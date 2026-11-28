@@ -1011,9 +1011,20 @@ data class SetllStmt(
     override fun execute(interpreter: InterpreterCore) {
         super.execute(interpreter)
         eqIndicator?.let {
-            interpreter.getIndicators()[it] = interpreter.dbFile(name, this).equal().asValue()
+            interpreter.getIndicators()[it] = equalOrFalseIfTableIsMissing(interpreter.dbFile(name, this)).asValue()
         }
     }
+
+    // The probe is the first access to the table that the statement makes. A file that the program redirects with
+    // OVRDBF (not supported) to a work table that does not exist would make the whole statement fail, while before
+    // the EQ indicator was handled the statement did nothing. Only a "table not found" is tolerated here (the
+    // indicator is then off, as for a key that is not there); any other database error is raised as before.
+    private fun equalOrFalseIfTableIsMissing(dbFile: DBFile): Boolean =
+        try {
+            dbFile.equal()
+        } catch (e: Exception) {
+            if (e.isTableNotFound()) false else throw e
+        }
 
     override fun set(
         dbFile: DBFile,
