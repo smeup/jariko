@@ -76,4 +76,51 @@ class SqlTextTest {
         assertEquals(-911, SQLException("other", "99999").toSqlOutcome().code)
         assertEquals("23505", SQLException("dup", "23505").toSqlOutcome().state)
     }
+
+    @Test
+    fun parsePrepareAndExecute() {
+        assertEquals(PrepareSpec("S1", ":§SQL"), parsePrepare("PREPARE S1 FROM :§SQL"))
+        assertEquals(PrepareSpec("STMT", "SELECT A FROM T WHERE B = ?"), parsePrepare("prepare stmt from SELECT A FROM T WHERE B = ?"))
+        assertNull(parsePrepare("PREPARE S1"))
+        assertEquals("STMT", parseExecuteName("EXECUTE STMT"))
+        assertNull(parseExecuteName("EXECUTE IMMEDIATE :X"))
+        assertEquals(":X", parseExecuteImmediate("EXECUTE IMMEDIATE :X"))
+    }
+
+    @Test
+    fun parseDeclare() {
+        assertEquals(DeclareSpec("C1", "S1"), parseDeclare("DECLARE C1 CURSOR FOR S1"))
+        assertEquals(DeclareSpec("C1", "S1"), parseDeclare("DECLARE C1 SCROLL CURSOR FOR S1"))
+        assertEquals(DeclareSpec("C1", "S1"), parseDeclare("declare c1 insensitive scroll cursor with hold for S1"))
+        assertEquals(
+            DeclareSpec("C2", "SELECT A FROM T WHERE B = :K"),
+            parseDeclare("DECLARE C2 CURSOR FOR SELECT A FROM T WHERE B = :K FOR READ ONLY"),
+        )
+        assertNull(parseDeclare("SELECT 1"))
+        assertEquals(true, isStatementName("S1"))
+        assertEquals(false, isStatementName("SELECT A FROM T"))
+        assertEquals(false, isStatementName("SELECT"))
+    }
+
+    @Test
+    fun parseFetch() {
+        assertEquals(FetchSpec("NEXT", null, "C1"), parseFetch("FETCH C1"))
+        assertEquals(FetchSpec("NEXT", null, "C1"), parseFetch("FETCH NEXT FROM C1"))
+        assertEquals(FetchSpec("PRIOR", null, "C1"), parseFetch("FETCH PRIOR FROM C1"))
+        assertEquals(FetchSpec("BEFORE", null, "C1"), parseFetch("FETCH BEFORE FROM C1"))
+        assertEquals(FetchSpec("ABSOLUTE", "3", "C1"), parseFetch("FETCH ABSOLUTE 3 FROM C1"))
+        assertEquals(FetchSpec("RELATIVE", ":N", "C1"), parseFetch("FETCH RELATIVE :N FROM C1"))
+        assertEquals(FetchSpec("RELATIVE", "-1", "C1"), parseFetch("FETCH RELATIVE -1 C1"))
+    }
+
+    @Test
+    fun usingAndCursorNames() {
+        val r = extractUsingClause("OPEN C1 USING :A, :B.F")
+        assertEquals("OPEN C1", r.sql)
+        assertEquals(listOf("A", "B.F"), r.usingVariables)
+        assertEquals(emptyList(), extractUsingClause("OPEN C1").usingVariables)
+        assertEquals("C1", parseCursorName("OPEN C1"))
+        assertEquals("C1", parseCursorName("close c1"))
+        assertNull(parseCursorName("OPEN"))
+    }
 }

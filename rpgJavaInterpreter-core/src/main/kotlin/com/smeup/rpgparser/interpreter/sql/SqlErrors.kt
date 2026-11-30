@@ -31,6 +31,7 @@ internal data class SqlOutcome(
         val TOO_MANY_ROWS = SqlOutcome(-811, "21000", "The result of a SELECT INTO has more than one row")
         val NOT_SUPPORTED = SqlOutcome(-84, "42612", "Unsupported SQL statement")
         val NO_CONNECTION = SqlOutcome(-30080, "08001", "No SQL connection available")
+        val CURSOR_ALREADY_OPEN = SqlOutcome(-502, "24502", "The cursor is already open")
         val UNKNOWN_CURSOR = SqlOutcome(-501, "24501", "The cursor is not open")
         val UNKNOWN_STATEMENT = SqlOutcome(-518, "07003", "The statement is not prepared")
         val HOST_VARIABLE_ERROR = SqlOutcome(-206, "42703", "Host variable not found or not usable")

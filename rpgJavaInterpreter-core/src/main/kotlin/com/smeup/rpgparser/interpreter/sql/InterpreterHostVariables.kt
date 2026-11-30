@@ -18,9 +18,12 @@ package com.smeup.rpgparser.interpreter.sql
 
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InterpreterCore
+import com.smeup.rpgparser.interpreter.RpgProgram
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.Type
 import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.parsing.ast.ExecSqlStmt
+import com.smeup.rpgparser.parsing.parsetreetoast.allStatements
 
 private const val SQLERM_LENGTH = 70
 
@@ -49,3 +52,18 @@ internal class InterpreterHostVariables(
         set("SQLERM", StringValue(outcome.message.take(SQLERM_LENGTH)))
     }
 }
+
+/**
+ * The text of the `DECLARE` of the cursor [cursorName] in [program], for a cursor opened before its DECLARE has been
+ * executed: DECLARE is a declaration, its position in the source does not matter.
+ */
+internal fun findCursorDeclaration(
+    program: RpgProgram?,
+    cursorName: String,
+): String? =
+    program
+        ?.cu
+        ?.allStatements()
+        ?.filterIsInstance<ExecSqlStmt>()
+        ?.firstOrNull { parseDeclareName(it.sql) == cursorName.uppercase() }
+        ?.sql

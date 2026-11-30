@@ -10,9 +10,9 @@ import org.junit.Test
 import kotlin.test.assertEquals
 
 /**
- * Embedded SQL (EXEC SQL) executed through the Reload connections.
+ * Common part of the tests of embedded SQL (EXEC SQL) executed through the Reload connections.
  */
-open class EmbeddedSqlTest : AbstractTest() {
+abstract class EmbeddedSqlTestBase : AbstractTest() {
     protected open fun configuration() =
         Configuration(
             jarikoCallback =
@@ -31,7 +31,12 @@ open class EmbeddedSqlTest : AbstractTest() {
             initialSQL = initialSql.toList(),
             configuration = configuration(),
         )
+}
 
+/**
+ * Embedded SQL (EXEC SQL) executed through the Reload connections: statements without cursors.
+ */
+class EmbeddedSqlTest : EmbeddedSqlTestBase() {
     @Before
     fun dropTables() {
         com.smeup.rpgparser.db.utilities

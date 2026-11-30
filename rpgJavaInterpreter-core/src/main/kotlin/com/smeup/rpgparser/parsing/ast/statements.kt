@@ -3664,7 +3664,12 @@ data class ExecSqlStmt(
             val vars =
                 com.smeup.rpgparser.interpreter.sql
                     .InterpreterHostVariables(interpreter)
-            val outcome = manager.execute(sql, vars)
+            val program = MainExecutionContext.getProgramStack().lastOrNull()
+            val outcome =
+                manager.execute(sql, vars, program?.name ?: "") { cursorName ->
+                    com.smeup.rpgparser.interpreter.sql
+                        .findCursorDeclaration(program, cursorName)
+                }
             vars.publish(outcome)
         }
     }

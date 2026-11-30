@@ -179,3 +179,116 @@ internal fun firstTableName(sql: String): String {
     val unqualified = raw.substringAfterLast('.').substringAfterLast('/').trim('"')
     return unqualified.uppercase().ifBlank { "*" }
 }
+
+private const val NAME_CHARS = "A-Za-z0-9_£§@#$"
+
+private val PREPARE_REGEX =
+    Regex("""^\s*PREPARE\s+([$NAME_CHARS]+)\s+FROM\s+(.+?)\s*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+/** `PREPARE name FROM source`: [source] is either `:hostVariable` or the text of the statement. */
+internal data class PrepareSpec(
+    val name: String,
+    val source: String,
+)
+
+internal fun parsePrepare(sql: String): PrepareSpec? =
+    PREPARE_REGEX.find(sql)?.let { PrepareSpec(it.groupValues[1].uppercase(), it.groupValues[2]) }
+
+private val DECLARE_REGEX =
+    Regex(
+        """^\s*DECLARE\s+([$NAME_CHARS]+)\s+(?:(?:INSENSITIVE|SENSITIVE|ASENSITIVE|DYNAMIC|NO\s+SCROLL|SCROLL)\s+)*""" +
+            """CURSOR\s+(?:WITH(?:OUT)?\s+(?:HOLD|RETURN)\s+)*FOR\s+(.+?)\s*;?\s*$""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+private val FOR_READ_ONLY_REGEX = Regex("""\s+FOR\s+(?:READ|FETCH)\s+ONLY\s*$""", RegexOption.IGNORE_CASE)
+
+/**
+ * `DECLARE name [SCROLL] CURSOR [WITH HOLD] FOR body`: [body] is the name of a prepared statement or a SELECT.
+ * The DB2 only `FOR READ ONLY` / `FOR FETCH ONLY` clause is removed from the body.
+ */
+internal data class DeclareSpec(
+    val name: String,
+    val body: String,
+)
+
+internal fun parseDeclare(sql: String): DeclareSpec? =
+    DECLARE_REGEX.find(sql)?.let { DeclareSpec(it.groupValues[1].uppercase(), it.groupValues[2].replace(FOR_READ_ONLY_REGEX, "")) }
+
+/** True if [body] is just the name of a statement, not a SELECT. */
+internal fun isStatementName(body: String) = Regex("^[$NAME_CHARS]+$").matches(body.trim()) && classify(body) == SqlKind.OTHER
+
+/** `FETCH [orientation [argument]] [FROM] cursor` (the INTO clause already taken out). */
+internal data class FetchSpec(
+    val orientation: String,
+    val argument: String?,
+    val cursor: String,
+)
+
+private val FETCH_REGEX =
+    Regex(
+        """^\s*FETCH\s+(?:(NEXT|PRIOR|FIRST|LAST|BEFORE|AFTER|CURRENT)\s+|(ABSOLUTE|RELATIVE)\s+(:?[$NAME_CHARS+-]+)\s+)?""" +
+            """(?:FROM\s+)?([$NAME_CHARS]+)\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+internal fun parseFetch(sql: String): FetchSpec? =
+    FETCH_REGEX.find(sql)?.let {
+        val simple = it.groupValues[1]
+        val withArg = it.groupValues[2]
+        FetchSpec(
+            orientation = (simple.ifEmpty { withArg }.ifEmpty { "NEXT" }).uppercase(),
+            argument = it.groupValues[3].ifEmpty { null },
+            cursor = it.groupValues[4].uppercase(),
+        )
+    }
+
+private val USING_REGEX = Regex("""\s+USING\s+((?::[$NAME_CHARS.]+\s*,?\s*)+)\s*$""", RegexOption.IGNORE_CASE)
+
+/** A statement whose trailing `USING :a, :b` clause has been taken out. */
+internal data class SqlWithUsing(
+    val sql: String,
+    val usingVariables: List<String>,
+)
+
+internal fun extractUsingClause(sql: String): SqlWithUsing {
+    val match = USING_REGEX.find(sql) ?: return SqlWithUsing(sql, emptyList())
+    val names =
+        match.groupValues[1]
+            .split(',')
+            .map { it.trim().removePrefix(":").uppercase() }
+            .filter { it.isNotEmpty() }
+    return SqlWithUsing(sql.substring(0, match.range.first), names)
+}
+
+private val SIMPLE_CURSOR_REGEX = Regex("""^\s*(OPEN|CLOSE)\s+([$NAME_CHARS]+)\s*$""", RegexOption.IGNORE_CASE)
+
+/** Name of the cursor of an `OPEN c` / `CLOSE c` (USING clause already taken out). */
+internal fun parseCursorName(sql: String): String? =
+    SIMPLE_CURSOR_REGEX
+        .find(sql)
+        ?.groupValues
+        ?.get(2)
+        ?.uppercase()
+
+private val EXECUTE_REGEX = Regex("""^\s*EXECUTE\s+([$NAME_CHARS]+)\s*$""", RegexOption.IGNORE_CASE)
+private val EXECUTE_IMMEDIATE_REGEX =
+    Regex("""^\s*EXECUTE\s+IMMEDIATE\s+(.+?)\s*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+/** Name of the statement of an `EXECUTE name` (USING clause already taken out). */
+internal fun parseExecuteName(sql: String): String? =
+    if (EXECUTE_IMMEDIATE_REGEX.containsMatchIn(sql)) {
+        null
+    } else {
+        EXECUTE_REGEX
+            .find(sql)
+            ?.groupValues
+            ?.get(1)
+            ?.uppercase()
+    }
+
+/** Source of an `EXECUTE IMMEDIATE source`: `:hostVariable` or the text of the statement. */
+internal fun parseExecuteImmediate(sql: String): String? = EXECUTE_IMMEDIATE_REGEX.find(sql)?.groupValues?.get(1)
+
+/** Name of the cursor declared by a `DECLARE` statement, upper case; null if [sql] is not a DECLARE. */
+internal fun parseDeclareName(sql: String): String? = parseDeclare(sql)?.name
