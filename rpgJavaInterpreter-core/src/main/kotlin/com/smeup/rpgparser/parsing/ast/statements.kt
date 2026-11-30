@@ -3631,6 +3631,10 @@ data class DeallocStmt(
 @Serializable
 data class ExecSqlStmt(
     override val position: Position? = null,
+    /**
+     * Text of the embedded SQL statement, without `C/EXEC SQL` / `C/END-EXEC` and with the continuation lines joined by a blank.
+     */
+    val sql: String = "",
 ) : Statement(position),
     StatementThatCanDefineData,
     MockStatement {

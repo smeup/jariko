@@ -1387,7 +1387,11 @@ internal fun Cspec_fixed_standard_partsContext.validate(
 
 internal fun Cspec_fixed_sqlContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): Statement =
     when {
-        this.CS_ExecSQL() != null -> ExecSqlStmt(toPosition(conf.considerPosition))
+        this.CS_ExecSQL() != null ->
+            ExecSqlStmt(
+                position = toPosition(conf.considerPosition),
+                sql = this.CSQL_TEXT().joinToString(" ") { it.text.trim() }.trim(),
+            )
         this.CSQL_TEXT() != null -> CsqlTextStmt(toPosition(conf.considerPosition))
         this.CSQL_END() != null -> CsqlEndStmt(toPosition(conf.considerPosition))
         else -> todo(conf = conf)
