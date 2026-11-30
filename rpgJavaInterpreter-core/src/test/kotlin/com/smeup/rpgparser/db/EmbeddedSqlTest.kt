@@ -5,15 +5,15 @@ import com.smeup.rpgparser.db.utilities.outputOfDBPgm
 import com.smeup.rpgparser.execution.Configuration
 import com.smeup.rpgparser.execution.JarikoCallback
 import com.smeup.rpgparser.interpreter.FeatureFlag
-import org.junit.Before
 import org.junit.Test
 import kotlin.test.assertEquals
 
 /**
- * Common part of the tests of embedded SQL (EXEC SQL) executed through the Reload connections.
+ * Embedded SQL (EXEC SQL) executed through the Reload connections. The scenarios are written once, and run on
+ * every supported database by the subclasses.
  */
 abstract class EmbeddedSqlTestBase : AbstractTest() {
-    protected open fun configuration() =
+    protected fun configuration() =
         Configuration(
             jarikoCallback =
                 JarikoCallback().apply {
@@ -21,30 +21,24 @@ abstract class EmbeddedSqlTestBase : AbstractTest() {
                 },
         )
 
-    protected fun run(
+    /** Executes the DB program after the [initialSql], and returns what it displays */
+    protected abstract fun run(
         program: String,
         vararg initialSql: String,
-    ): List<String> =
-        outputOfDBPgm(
-            programName = program,
-            metadata = emptyList(),
-            initialSQL = initialSql.toList(),
-            configuration = configuration(),
-        )
-}
+    ): List<String>
 
-/**
- * Embedded SQL (EXEC SQL) executed through the Reload connections: statements without cursors.
- */
-class EmbeddedSqlTest : EmbeddedSqlTestBase() {
-    @Before
-    fun dropTables() {
-        com.smeup.rpgparser.db.utilities
-            .execute(listOf("DROP TABLE SQLEMB01T IF EXISTS"))
-    }
+    /** Drops the tables which the test creates, so that it can run again */
+    protected abstract fun dropTables(vararg tables: String)
+
+    /** SQLSTATE the database reports for a table which does not exist */
+    protected abstract val tableNotFoundState: String
+
+    /** SQLSTATE the database reports for a syntax error */
+    protected abstract val syntaxErrorState: String
 
     @Test
     fun insertSelectUpdateDelete() {
+        dropTables("SQLEMB01T")
         val output =
             run(
                 "db/SQLEMB01",
@@ -62,9 +56,130 @@ class EmbeddedSqlTest : EmbeddedSqlTestBase() {
                 "MANY -811 21000",
                 "DEL 0 00000",
                 "DELNONE 100 02000",
-                "NOTABLE -204 42501",
+                "NOTABLE -204 $tableNotFoundState",
             ),
             output,
+        )
+    }
+
+    @Test
+    fun cursorsAndDynamicSql() {
+        dropTables("SQLEMB03T")
+        val output =
+            run(
+                "db/SQLEMB03",
+                "CREATE TABLE SQLEMB03T (UTE VARCHAR(10) PRIMARY KEY, CON VARCHAR(10))",
+                "INSERT INTO SQLEMB03T VALUES ('A', '1')",
+                "INSERT INTO SQLEMB03T VALUES ('B', '2')",
+                "INSERT INTO SQLEMB03T VALUES ('C', '3')",
+            )
+        assertEquals(
+            listOf(
+                "PREPARE 0",
+                "OPEN 0",
+                "REOPEN -502",
+                "NEXT A/1 0",
+                "NEXT B/2 0",
+                "NEXT C/3 0",
+                "END 100",
+                "PRIOR C/3 0",
+                "FIRST A/1 0",
+                "LAST C/3 0",
+                "ABS2 B/2 0",
+                "REL2 100",
+                "BEFORE 100",
+                "AFTERBEFORE A/1 0",
+                "CLOSE 0",
+                "CLOSEAGAIN -501",
+                "FETCHCLOSED -501",
+                "EXEC 0",
+                "EXECBAD 100",
+                "EXECUNKNOWN -518",
+                "IMMEDIATE 0",
+                "OPENC2 0",
+                "C2 B/UPDATED 0",
+            ),
+            output,
+        )
+    }
+
+    @Test
+    fun typesNullsDataStructuresErrorsAndNestedPrograms() {
+        dropTables("SQLEMB04T")
+        val output =
+            run(
+                "db/SQLEMB04",
+                "CREATE TABLE SQLEMB04T (UTE VARCHAR(10) PRIMARY KEY, CON VARCHAR(10), NUM DECIMAL(7,2), INT INTEGER)",
+                "INSERT INTO SQLEMB04T VALUES ('A', 'ALPHA', 1.5, 1)",
+                "INSERT INTO SQLEMB04T VALUES ('N', NULL, NULL, NULL)",
+            )
+        assertEquals(
+            listOf(
+                "DS ALPHA 1.50 0",
+                "NULL [] .00 0",
+                "COUNT 2 0",
+                "TYPES 3.14 42 0",
+                "NOHOSTVAR -206",
+                "PREPNOTABLE -204",
+                "PREPSYNTAX -104",
+                "COMMIT 0",
+                "ROLLBACK 0",
+                "OUTER1 A 0",
+                "INNEROPEN 0",
+                "INNER TYPES",
+                "OUTER2 N 0",
+            ),
+            output,
+        )
+    }
+}
+
+/**
+ * Embedded SQL on the in memory HSQLDB of the DB tests.
+ */
+class EmbeddedSqlTest : EmbeddedSqlTestBase() {
+    override val tableNotFoundState = "42501"
+    override val syntaxErrorState = "42581"
+
+    override fun run(
+        program: String,
+        vararg initialSql: String,
+    ): List<String> =
+        outputOfDBPgm(
+            programName = program,
+            metadata = emptyList(),
+            initialSQL = initialSql.toList(),
+            configuration = configuration(),
+        )
+
+    override fun dropTables(vararg tables: String) {
+        com.smeup.rpgparser.db.utilities
+            .execute(tables.map { "DROP TABLE $it IF EXISTS" })
+    }
+
+    @Test
+    fun aNotJdbcConnectionIsNotSupported() {
+        val config =
+            configuration().apply {
+                reloadConfig =
+                    com.smeup.rpgparser.execution.ReloadConfig(
+                        nativeAccessConfig =
+                            com.smeup.dbnative.DBNativeAccessConfig(
+                                listOf(
+                                    com.smeup.dbnative.ConnectionConfig(
+                                        fileName = "*",
+                                        url = "as400://localhost/SOMELIB",
+                                        user = "u",
+                                        password = "p",
+                                    ),
+                                ),
+                            ),
+                        metadataProducer = { error("no metadata expected") },
+                    )
+            }
+        assertEquals(
+            listOf("CODE -30080"),
+            outputOfDBPgm(programName = "db/SQLEMB02", metadata = emptyList(), initialSQL = emptyList(), configuration = config),
         )
     }
 

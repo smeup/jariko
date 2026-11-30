@@ -35,6 +35,7 @@ import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
+import java.sql.SQLFeatureNotSupportedException
 
 /**
  * Access of the program to its host variables, as seen by the SQL layer.
@@ -158,8 +159,15 @@ internal class SqlManager(
         val spec = parsePrepare(sql) ?: return SqlOutcome.NOT_SUPPORTED
         val text = sourceText(spec.source, ctx.vars)
         val connection = connectionFor(text) ?: return SqlOutcome.NO_CONNECTION
-        // The database validates the statement now, as DB2 does
-        connection.prepareStatement(parseHostVariables(text).sql).close()
+        // The database validates the statement now, as DB2 does. Some drivers (PostgreSQL) prepare lazily, so
+        // the parameter metadata is asked, which makes them describe the statement.
+        connection.prepareStatement(parseHostVariables(text).sql).use { ps ->
+            try {
+                ps.parameterMetaData
+            } catch (e: SQLFeatureNotSupportedException) {
+                // The driver cannot describe the statement: it is validated at its first use
+            }
+        }
         prepared[ctx.key(spec.name)] = Prepared(text)
         return SqlOutcome.OK
     }
