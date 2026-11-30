@@ -172,7 +172,12 @@ abstract class Statement(
 /**
  * For statements with this interface there isn't execution but will be called the callback `onMockStatement`.
  */
-interface MockStatement
+interface MockStatement {
+    /**
+     * @return false if, in the current execution, the statement is really executed, so the callback must not be called.
+     */
+    fun isMock(): Boolean = true
+}
 
 interface CompositeStatement {
     val body: List<Statement>
@@ -3641,36 +3646,68 @@ data class ExecSqlStmt(
     override val loggableEntityName: String
         get() = "SQL - EXEC SQL"
 
+    private fun sqlManager(): com.smeup.rpgparser.interpreter.sql.SqlManager? =
+        if (FeatureFlag.EmbeddedSqlFlag.isOn()) {
+            com.smeup.rpgparser.interpreter.sql.SqlManager
+                .current()
+        } else {
+            null
+        }
+
+    override fun isMock() = sqlManager() == null
+
     override fun execute(interpreter: InterpreterCore) {
-        val dataDefinition = interpreter.getGlobalSymbolTable().dataDefinitionByName("SQLCOD")
-        interpreter.getGlobalSymbolTable().set(dataDefinition!!, IntValue(100))
+        val manager = sqlManager()
+        if (manager == null) {
+            executeMock(interpreter)
+        } else {
+            val vars =
+                com.smeup.rpgparser.interpreter.sql
+                    .InterpreterHostVariables(interpreter)
+            val outcome = manager.execute(sql, vars)
+            vars.publish(outcome)
+        }
     }
 
-    override fun dataDefinition(): List<InStatementDataDefinition> {
-        val sqlCodDefinition =
+    /**
+     * Without embedded SQL support (flag off or no Reload configuration) the statement does nothing but telling
+     * the program that there is no data.
+     */
+    private fun executeMock(interpreter: InterpreterCore) {
+        // DECLARE is not executable: it leaves SQLCODE as it is
+        if (com.smeup.rpgparser.interpreter.sql
+                .classify(sql) == com.smeup.rpgparser.interpreter.sql.SqlKind.DECLARE
+        ) {
+            return
+        }
+        com.smeup.rpgparser.interpreter.sql
+            .InterpreterHostVariables(interpreter)
+            .publish(com.smeup.rpgparser.interpreter.sql.SqlOutcome.NO_DATA)
+    }
+
+    override fun dataDefinition(): List<InStatementDataDefinition> =
+        listOf(
             InStatementDataDefinition(
                 name = "SQLCOD",
-                type =
-                    NumberType(
-                        entireDigits = 5,
-                        decimalDigits = 0,
-                        rpgType = RpgType.PACKED,
-                    ),
+                type = NumberType(entireDigits = 5, decimalDigits = 0, rpgType = RpgType.PACKED),
                 position = position,
-            )
-
-        val sqlErmDefinition =
+            ),
             InStatementDataDefinition(
                 name = "SQLERM",
-                type =
-                    CharacterType(
-                        nChars = 70,
-                    ),
+                type = CharacterType(nChars = 70),
                 position = position,
-            )
-
-        return listOf(sqlCodDefinition, sqlErmDefinition)
-    }
+            ),
+            InStatementDataDefinition(
+                name = "SQLCODE",
+                type = NumberType(entireDigits = 9, decimalDigits = 0, rpgType = RpgType.PACKED),
+                position = position,
+            ),
+            InStatementDataDefinition(
+                name = "SQLSTATE",
+                type = CharacterType(nChars = 5),
+                position = position,
+            ),
+        )
 }
 
 @Serializable

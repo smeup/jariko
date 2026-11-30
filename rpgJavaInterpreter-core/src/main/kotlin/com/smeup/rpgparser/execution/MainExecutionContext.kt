@@ -100,6 +100,8 @@ object MainExecutionContext {
                 }.getOrThrow()
         } finally {
             if (isRootContext) {
+                com.smeup.rpgparser.interpreter.sql.SqlManager
+                    .closeCurrent()
                 context.get()?.dbFileFactory?.close()
                 context.remove()
             }

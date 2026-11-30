@@ -695,7 +695,7 @@ open class InternalInterpreter(
                 }
 
                 if (statement is MockStatement) {
-                    configuration.jarikoCallback.onMockStatement(statement)
+                    if (statement.isMock()) configuration.jarikoCallback.onMockStatement(statement)
                     execute(statement)
                 } else {
                     execute(statement)

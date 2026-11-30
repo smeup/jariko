@@ -27,4 +27,12 @@ class ExecSqlStmtTest {
     fun singleLineFetchIsRetained() {
         assertEquals(listOf("FETCH C1 INTO :SQL_DAT"), sqlOf("SQL01"))
     }
+
+    @Test
+    fun sqlInTheMainBodyIsNotDropped() {
+        assertEquals(
+            listOf("DECLARE C1 CURSOR FOR S1", "SELECT CON INTO :XCON FROM T"),
+            sqlOf("SQL03"),
+        )
+    }
 }

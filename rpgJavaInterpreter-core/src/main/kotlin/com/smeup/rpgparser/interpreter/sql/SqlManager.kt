@@ -1,0 +1,271 @@
+/*
+ * Copyright 2019 Sme.UP S.p.A.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.smeup.rpgparser.interpreter.sql
+
+import com.smeup.dbnative.ConnectionConfig
+import com.smeup.dbnative.ConnectionProvider
+import com.smeup.dbnative.findConnectionConfigFor
+import com.smeup.dbnative.sql.SQLDBMManager
+import com.smeup.rpgparser.execution.MainExecutionContext
+import com.smeup.rpgparser.execution.ReloadConfig
+import com.smeup.rpgparser.interpreter.BlanksValue
+import com.smeup.rpgparser.interpreter.BooleanValue
+import com.smeup.rpgparser.interpreter.DecimalValue
+import com.smeup.rpgparser.interpreter.IntValue
+import com.smeup.rpgparser.interpreter.NumberType
+import com.smeup.rpgparser.interpreter.StringValue
+import com.smeup.rpgparser.interpreter.Type
+import com.smeup.rpgparser.interpreter.Value
+import java.math.BigDecimal
+import java.sql.Connection
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.SQLException
+
+/**
+ * Access of the program to its host variables, as seen by the SQL layer.
+ */
+internal interface HostVariables {
+    /** @return the value of the variable, or null if it does not exist */
+    fun get(name: String): Value?
+
+    /** @return the type of the variable, or null if it does not exist */
+    fun typeOf(name: String): Type?
+
+    /** Assigns the variable; ignored if it does not exist */
+    fun set(
+        name: String,
+        value: Value,
+    )
+}
+
+private class HostVariableException(
+    message: String,
+) : RuntimeException(message)
+
+/**
+ * Executes the embedded SQL of the programs run in one [MainExecutionContext], through the connections
+ * configured in the Reload configuration.
+ *
+ * The connection of a statement is resolved like Reload does for a file: by the name of the first table the statement
+ * names (see [firstTableName]), so the per-file entries of the connection configuration, and its `*` entry, work.
+ * Only JDBC connections (`SQLDBMManager`) are supported.
+ */
+internal class SqlManager(
+    private val reloadConfig: ReloadConfig,
+) : AutoCloseable {
+    /** Managers created here, which are closed here. A manager of an active Reload scope belongs to the embedder. */
+    private val ownedManagers = mutableMapOf<ConnectionConfig, SQLDBMManager>()
+    private var lastConnection: Connection? = null
+
+    /**
+     * Executes [sql] and returns the outcome. It never throws for a database or host variable error: the outcome
+     * carries the SQLCODE/SQLSTATE the program has to see.
+     */
+    fun execute(
+        sql: String,
+        vars: HostVariables,
+    ): SqlOutcome =
+        try {
+            when (classify(sql)) {
+                SqlKind.SELECT -> select(sql, vars)
+                SqlKind.INSERT, SqlKind.UPDATE, SqlKind.DELETE -> update(sql, vars)
+                SqlKind.COMMIT -> endTransaction(sql, commit = true)
+                SqlKind.ROLLBACK -> endTransaction(sql, commit = false)
+                SqlKind.SET -> if (isSetOption(sql)) SqlOutcome.OK else update(sql, vars)
+                SqlKind.OTHER -> update(sql, vars)
+                else -> SqlOutcome.NOT_SUPPORTED
+            }
+        } catch (e: SQLException) {
+            e.toSqlOutcome()
+        } catch (e: HostVariableException) {
+            SqlOutcome.HOST_VARIABLE_ERROR.copy(message = e.message ?: "")
+        }
+
+    private fun isSetOption(sql: String) = Regex("""^\s*SET\s+OPTION\b""", RegexOption.IGNORE_CASE).containsMatchIn(sql)
+
+    // SELECT ... INTO :a, :b ...
+    private fun select(
+        sql: String,
+        vars: HostVariables,
+    ): SqlOutcome {
+        val withInto = extractIntoClause(sql) ?: return SqlOutcome.NOT_SUPPORTED
+        val connection = connectionFor(withInto.sql) ?: return SqlOutcome.NO_CONNECTION
+        return prepare(connection, withInto.sql, vars).use { ps ->
+            ps.executeQuery().use { rs ->
+                if (!rs.next()) {
+                    SqlOutcome.NO_DATA
+                } else {
+                    // Read the row before checking for a second one: the cursor of the result set moves
+                    val row = readRow(rs, withInto.intoVariables, vars)
+                    if (rs.next()) {
+                        SqlOutcome.TOO_MANY_ROWS
+                    } else {
+                        assign(row, vars)
+                        SqlOutcome.OK
+                    }
+                }
+            }
+        }
+    }
+
+    // INSERT, UPDATE, DELETE and every other statement without a result set
+    private fun update(
+        sql: String,
+        vars: HostVariables,
+    ): SqlOutcome {
+        val connection = connectionFor(sql) ?: return SqlOutcome.NO_CONNECTION
+        val kind = classify(sql)
+        return prepare(connection, sql, vars).use { ps ->
+            val count = ps.executeUpdate()
+            if (count == 0 && (kind == SqlKind.UPDATE || kind == SqlKind.DELETE)) SqlOutcome.NO_DATA else SqlOutcome.OK
+        }
+    }
+
+    private fun endTransaction(
+        sql: String,
+        commit: Boolean,
+    ): SqlOutcome {
+        val connection = connectionFor(sql) ?: return SqlOutcome.NO_CONNECTION
+        if (!connection.autoCommit) {
+            if (commit) connection.commit() else connection.rollback()
+        }
+        return SqlOutcome.OK
+    }
+
+    private fun prepare(
+        connection: Connection,
+        sql: String,
+        vars: HostVariables,
+    ): PreparedStatement {
+        val parsed = parseHostVariables(sql)
+        val ps = connection.prepareStatement(parsed.sql)
+        try {
+            parsed.hostVariables.forEachIndexed { index, name -> bind(ps, index + 1, hostValue(name, vars)) }
+        } catch (e: Throwable) {
+            ps.close()
+            throw e
+        }
+        return ps
+    }
+
+    private fun hostValue(
+        name: String,
+        vars: HostVariables,
+    ): Value = vars.get(name) ?: throw HostVariableException("Host variable $name not found")
+
+    private fun bind(
+        ps: PreparedStatement,
+        index: Int,
+        value: Value,
+    ) {
+        when (value) {
+            is IntValue -> ps.setLong(index, value.value)
+            is DecimalValue -> ps.setBigDecimal(index, value.value)
+            is BlanksValue -> ps.setString(index, "")
+            is BooleanValue -> ps.setString(index, if (value.value) "1" else "0")
+            // Trailing blanks are the padding of the RPG field, not part of the data
+            is StringValue -> ps.setString(index, value.value.trimEnd())
+            else -> ps.setString(index, value.asString().value.trimEnd())
+        }
+    }
+
+    private class RowValues(
+        val names: List<String>,
+        val values: List<Value>,
+    )
+
+    private fun readRow(
+        rs: ResultSet,
+        targets: List<String>,
+        vars: HostVariables,
+    ): RowValues {
+        if (rs.metaData.columnCount < targets.size) {
+            throw HostVariableException("The result has ${rs.metaData.columnCount} columns, ${targets.size} host variables given")
+        }
+        val values =
+            targets.mapIndexed { i, name ->
+                val type = vars.typeOf(name) ?: throw HostVariableException("Host variable $name not found")
+                columnValue(rs, i + 1, type)
+            }
+        return RowValues(targets, values)
+    }
+
+    private fun columnValue(
+        rs: ResultSet,
+        column: Int,
+        type: Type,
+    ): Value =
+        if (type is NumberType) {
+            DecimalValue(rs.getBigDecimal(column) ?: BigDecimal.ZERO)
+        } else {
+            StringValue(rs.getString(column) ?: "")
+        }
+
+    private fun assign(
+        row: RowValues,
+        vars: HostVariables,
+    ) {
+        row.names.forEachIndexed { i, name -> vars.set(name, row.values[i]) }
+    }
+
+    /**
+     * The connection to run [sql] on, or null if the configuration does not provide a usable one.
+     * A statement that names no table (COMMIT...) runs on the connection of the previous statement.
+     */
+    private fun connectionFor(sql: String): Connection? {
+        val name = firstTableName(sql)
+        if (name == "*" && lastConnection != null) return lastConnection
+        val manager = managerFor(name) ?: return null
+        return manager.connection.also { lastConnection = it }
+    }
+
+    private fun managerFor(name: String): SQLDBMManager? {
+        val scoped = ConnectionProvider.currentManagerOrNull(name)
+        if (scoped != null) return scoped as? SQLDBMManager
+        val config =
+            runCatching { findConnectionConfigFor(name, reloadConfig.nativeAccessConfig.connectionsConfig) }.getOrNull()
+                ?: return null
+        if (!config.isJdbc()) return null
+        return ownedManagers.getOrPut(config) { SQLDBMManager(config) }
+    }
+
+    private fun ConnectionConfig.isJdbc() = url.startsWith("jdbc:") || impl?.trim() == SQLDBMManager::class.java.name
+
+    override fun close() {
+        ownedManagers.values.forEach { runCatching { it.close() } }
+        ownedManagers.clear()
+        lastConnection = null
+    }
+
+    companion object {
+        private const val ATTRIBUTE_KEY = "com.smeup.rpgparser.interpreter.sql.SqlManager"
+
+        /**
+         * The manager of the current execution context, created on first use. Null if the context has no Reload configuration.
+         */
+        fun current(): SqlManager? {
+            val reloadConfig = MainExecutionContext.getConfiguration().reloadConfig ?: return null
+            return MainExecutionContext.getAttributes().computeIfAbsent(ATTRIBUTE_KEY) { SqlManager(reloadConfig) } as SqlManager
+        }
+
+        /** Closes the manager of the current execution context, if any. */
+        fun closeCurrent() {
+            (MainExecutionContext.getAttributes().remove(ATTRIBUTE_KEY) as? SqlManager)?.close()
+        }
+    }
+}
