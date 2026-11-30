@@ -6,6 +6,8 @@
      D PK2             S              9P 2
      D INTV            S             10I 0 INZ(42)
      D INTV2           S             10I 0
+     D IND1            S              5I 0
+     D IND2            S              5I 0
      D §SQL            S            200A
      D MYDS            DS
      D  DSA                          10A
@@ -17,6 +19,7 @@
      C                   EXSR      TYPES
      C                   EXSR      ERRORS
      C                   EXSR      TRANS
+     C                   EXSR      INDIC
      C                   EXSR      NESTED
      C                   SETON                                          LR
 
@@ -96,6 +99,39 @@
      C+ ROLLBACK
      C/END-EXEC
      C                   EVAL      MSG = 'ROLLBACK'
+     C                   EXSR      SHOW
+     C                   ENDSR
+
+     C     INDIC         BEGSR
+     C                   EVAL      XCON = 'KEEP'
+     C                   EVAL      XNUM = 9
+     C/EXEC SQL
+     C+ SELECT CON, NUM INTO :XCON:IND1, :XNUM:IND2
+     C+ FROM SQLEMB04T WHERE UTE = 'N'
+     C/END-EXEC
+     C                   EVAL      MSG = 'IND ' + %TRIM(XCON)
+     C                   EVAL      MSG = %TRIM(MSG) + ' ' + %CHAR(IND1)
+     C                   EVAL      MSG = %TRIM(MSG) + ' ' + %CHAR(XNUM)
+     C                   EVAL      MSG = %TRIM(MSG) + ' ' + %CHAR(IND2)
+     C                   EXSR      SHOW
+     C/EXEC SQL
+     C+ SELECT CON, NUM INTO :XCON:IND1, :XNUM:IND2
+     C+ FROM SQLEMB04T WHERE UTE = 'A'
+     C/END-EXEC
+     C                   EVAL      MSG = 'IND2 ' + %TRIM(XCON)
+     C                   EVAL      MSG = %TRIM(MSG) + ' ' + %CHAR(IND1)
+     C                   EVAL      MSG = %TRIM(MSG) + ' ' + %CHAR(XNUM)
+     C                   EVAL      MSG = %TRIM(MSG) + ' ' + %CHAR(IND2)
+     C                   EXSR      SHOW
+     C                   EVAL      IND1 = -1
+     C/EXEC SQL
+     C+ INSERT INTO SQLEMB04T (UTE, CON, NUM) VALUES ('I', :XCON:IND1, 5)
+     C/END-EXEC
+     C/EXEC SQL
+     C+ SELECT COUNT(*) INTO :CNT FROM SQLEMB04T
+     C+ WHERE UTE = 'I' AND CON IS NULL
+     C/END-EXEC
+     C                   EVAL      MSG = 'INDNULL ' + %CHAR(CNT)
      C                   EXSR      SHOW
      C                   ENDSR
 

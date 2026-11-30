@@ -117,7 +117,7 @@ RPG files can contain inline test assertions (lines starting with `MU*`). These 
 
 ### Feature flags
 
-Runtime feature flags are toggled via system properties or `Configuration.jarikoCallback.featureFlagIsOn`. Current flags: `jariko.features.UnlimitedStringTypeFlag`, `jariko.features.ChainCacheFlag`, `jariko.features.ZAddLegacyFlag`.
+Runtime feature flags are toggled via system properties or `Configuration.jarikoCallback.featureFlagIsOn`. Current flags: `jariko.features.UnlimitedStringTypeFlag`, `jariko.features.ChainCacheFlag`, `jariko.features.ZAddLegacyFlag`, `jariko.features.EmbeddedSqlFlag` (embedded SQL, see `docs/embedded_sql.md`).
 
 ### Error handling convention
 

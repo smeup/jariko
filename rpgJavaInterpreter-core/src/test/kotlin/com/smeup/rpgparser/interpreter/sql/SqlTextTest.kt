@@ -123,4 +123,26 @@ class SqlTextTest {
         assertEquals("C1", parseCursorName("close c1"))
         assertNull(parseCursorName("OPEN"))
     }
+
+    @Test
+    fun indicatorVariables() {
+        val parsed = parseHostVariables("INSERT INTO T VALUES (:A:IA, :B, :C:IC)")
+        assertEquals("INSERT INTO T VALUES (?, ?, ?)", parsed.sql)
+        assertEquals(listOf("A", "B", "C"), parsed.hostVariables)
+        assertEquals(listOf("IA", null, "IC"), parsed.indicators)
+
+        val into = extractIntoClause("FETCH C1 INTO :WKTO, :WKAN:XIANA, :WKCO:XICON")!!
+        assertEquals("FETCH C1", into.sql)
+        assertEquals(listOf("WKTO", "WKAN", "WKCO"), into.intoVariables)
+        assertEquals(listOf(null, "XIANA", "XICON"), into.intoIndicators)
+
+        val using = extractUsingClause("OPEN C1 USING :A:IA, :B")
+        assertEquals("OPEN C1", using.sql)
+        assertEquals(listOf("A", "B"), using.usingVariables)
+        assertEquals(listOf("IA", null), using.usingIndicators)
+
+        // a cast is not an indicator
+        assertEquals(listOf("A"), parseHostVariables("SELECT :A::int FROM T").hostVariables)
+        assertEquals(listOf<String?>(null), parseHostVariables("SELECT :A::int FROM T").indicators)
+    }
 }

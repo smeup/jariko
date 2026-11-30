@@ -36,6 +36,7 @@ import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.sql.SQLFeatureNotSupportedException
+import java.sql.Types
 
 /**
  * Access of the program to its host variables, as seen by the SQL layer.
@@ -189,7 +190,7 @@ internal class SqlManager(
         val connection = connectionFor(text) ?: return SqlOutcome.NO_CONNECTION
         val kind = classify(text)
         if (kind == SqlKind.SELECT) return SqlOutcome.NOT_SUPPORTED
-        return prepare(connection, text, ctx.vars, withUsing.usingVariables).use { ps ->
+        return prepare(connection, text, ctx.vars, withUsing).use { ps ->
             val count = ps.executeUpdate()
             if (count == 0 && (kind == SqlKind.UPDATE || kind == SqlKind.DELETE)) SqlOutcome.NO_DATA else SqlOutcome.OK
         }
@@ -227,7 +228,7 @@ internal class SqlManager(
                 connection,
                 text,
                 ctx.vars,
-                withUsing.usingVariables,
+                withUsing,
                 scrollable = true,
             )
         try {
@@ -262,7 +263,7 @@ internal class SqlManager(
                 else -> return SqlOutcome.NOT_SUPPORTED
             }
         if (!moved) return SqlOutcome.NO_DATA
-        if (withInto != null) assign(readRow(rs, withInto.intoVariables, ctx.vars), ctx.vars)
+        if (withInto != null) assign(readRow(rs, withInto, ctx.vars), ctx.vars)
         return SqlOutcome.OK
     }
 
@@ -304,7 +305,7 @@ internal class SqlManager(
                     SqlOutcome.NO_DATA
                 } else {
                     // Read the row before checking for a second one: the cursor of the result set moves
-                    val row = readRow(rs, withInto.intoVariables, vars)
+                    val row = readRow(rs, withInto, vars)
                     if (rs.next()) {
                         SqlOutcome.TOO_MANY_ROWS
                     } else {
@@ -344,12 +345,13 @@ internal class SqlManager(
         connection: Connection,
         sql: String,
         vars: HostVariables,
-        usingVariables: List<String> = emptyList(),
+        using: SqlWithUsing = SqlWithUsing("", emptyList()),
         scrollable: Boolean = false,
     ): PreparedStatement {
         val parsed = parseHostVariables(sql)
         // `?` markers of a prepared statement are filled by the USING clause, `:host` markers by their own names
-        val names = parsed.hostVariables.ifEmpty { usingVariables }
+        val names = parsed.hostVariables.ifEmpty { using.usingVariables }
+        val indicators = if (parsed.hostVariables.isEmpty()) using.usingIndicators else parsed.indicators
         val ps =
             if (scrollable) {
                 connection.prepareStatement(parsed.sql, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY)
@@ -357,13 +359,25 @@ internal class SqlManager(
                 connection.prepareStatement(parsed.sql)
             }
         try {
-            names.forEachIndexed { index, name -> bind(ps, index + 1, hostValue(name, vars)) }
+            names.forEachIndexed { index, name ->
+                if (isNullByIndicator(indicators[index], vars)) {
+                    ps.setNull(index + 1, Types.NULL)
+                } else {
+                    bind(ps, index + 1, hostValue(name, vars))
+                }
+            }
         } catch (e: Throwable) {
             ps.close()
             throw e
         }
         return ps
     }
+
+    // An indicator variable below zero means NULL
+    private fun isNullByIndicator(
+        indicator: String?,
+        vars: HostVariables,
+    ): Boolean = indicator != null && hostValue(indicator, vars).asInt().value < 0
 
     private fun hostValue(
         name: String,
@@ -388,23 +402,28 @@ internal class SqlManager(
 
     private class RowValues(
         val names: List<String>,
-        val values: List<Value>,
+        val indicators: List<String?>,
+        // null: the column is NULL
+        val values: List<Value?>,
     )
 
     private fun readRow(
         rs: ResultSet,
-        targets: List<String>,
+        into: SqlWithInto,
         vars: HostVariables,
     ): RowValues {
+        val targets = into.intoVariables
         if (rs.metaData.columnCount < targets.size) {
             throw HostVariableException("The result has ${rs.metaData.columnCount} columns, ${targets.size} host variables given")
         }
         val values =
             targets.mapIndexed { i, name ->
                 val type = vars.typeOf(name) ?: throw HostVariableException("Host variable $name not found")
-                columnValue(rs, i + 1, type)
+                val value = columnValue(rs, i + 1, type)
+                // A NULL column is a null value only for the variables which have an indicator: the others get blanks / zero
+                if (rs.wasNull() && into.intoIndicators[i] != null) null else value
             }
-        return RowValues(targets, values)
+        return RowValues(targets, into.intoIndicators, values)
     }
 
     private fun columnValue(
@@ -418,11 +437,16 @@ internal class SqlManager(
             StringValue(rs.getString(column) ?: "")
         }
 
+    // A NULL leaves the host variable as it is and sets its indicator to -1; any other value sets the indicator to 0
     private fun assign(
         row: RowValues,
         vars: HostVariables,
     ) {
-        row.names.forEachIndexed { i, name -> vars.set(name, row.values[i]) }
+        row.names.forEachIndexed { i, name ->
+            val value = row.values[i]
+            if (value != null) vars.set(name, value)
+            row.indicators[i]?.let { vars.set(it, IntValue(if (value == null) -1L else 0L)) }
+        }
     }
 
     /**

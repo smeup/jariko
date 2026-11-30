@@ -41,26 +41,65 @@ internal fun classify(sql: String): SqlKind {
     return SqlKind.values().firstOrNull { it.name == first && it != SqlKind.OTHER } ?: SqlKind.OTHER
 }
 
-/** SQL with every host variable replaced by `?`; [hostVariables] are the names, in order of appearance, upper case. */
+/**
+ * SQL with every host variable replaced by `?`; [hostVariables] are the names, in order of appearance, upper case.
+ * [indicators] has the same size: the name of the indicator variable of `:host:indicator`, or null.
+ */
 internal data class ParsedSql(
     val sql: String,
     val hostVariables: List<String>,
+    val indicators: List<String?> = hostVariables.map { null },
 )
 
 private fun isHostVarStart(c: Char) = c.isLetter() || c in "£§@#\$_"
 
 private fun isHostVarPart(c: Char) = c.isLetterOrDigit() || c in "£§@#\$_"
 
+/** A host variable found in the text: `:name` or `:name:indicator`, which ends at [end] (excluded). */
+private class HostRef(
+    val name: String,
+    val indicator: String?,
+    val end: Int,
+)
+
+// Name (with the `ds.field` form) starting at [start]: the index after it
+private fun scanName(
+    sql: String,
+    start: Int,
+): Int {
+    var j = start
+    while (j < sql.length && (isHostVarPart(sql[j]) || (sql[j] == '.' && j + 1 < sql.length && isHostVarStart(sql[j + 1])))) j++
+    return j
+}
+
+/** The host variable starting with the `:` at [colon], or null if it is not one (`::`, `: `...). */
+private fun scanHostRef(
+    sql: String,
+    colon: Int,
+): HostRef? {
+    if (colon + 1 >= sql.length || !isHostVarStart(sql[colon + 1])) return null
+    val nameEnd = scanName(sql, colon + 1)
+    val name = sql.substring(colon + 1, nameEnd).uppercase()
+    // :host:indicator
+    if (nameEnd + 1 < sql.length && sql[nameEnd] == ':' && isHostVarStart(sql[nameEnd + 1])) {
+        val indicatorEnd = scanName(sql, nameEnd + 1)
+        return HostRef(name, sql.substring(nameEnd + 1, indicatorEnd).uppercase(), indicatorEnd)
+    }
+    return HostRef(name, null, nameEnd)
+}
+
 /**
- * Replaces the host variables (`:name`, `:ds.field`) with `?`.
+ * Replaces the host variables (`:name`, `:ds.field`, `:name:indicator`) with `?`.
  * Quoted literals and identifiers are left untouched, and so is the PostgreSQL cast `::`.
  */
 internal fun parseHostVariables(sql: String): ParsedSql {
     val out = StringBuilder()
     val names = mutableListOf<String>()
+    val indicators = mutableListOf<String?>()
     var i = 0
     while (i < sql.length) {
         val c = sql[i]
+        val ref = if (c == ':') scanHostRef(sql, i) else null
         when {
             c == '\'' || c == '"' -> {
                 val end = skipQuoted(sql, i)
@@ -71,12 +110,11 @@ internal fun parseHostVariables(sql: String): ParsedSql {
                 out.append("::")
                 i += 2
             }
-            c == ':' && i + 1 < sql.length && isHostVarStart(sql[i + 1]) -> {
-                var j = i + 1
-                while (j < sql.length && (isHostVarPart(sql[j]) || (sql[j] == '.' && j + 1 < sql.length && isHostVarStart(sql[j + 1])))) j++
-                names.add(sql.substring(i + 1, j).uppercase())
+            ref != null -> {
+                names.add(ref.name)
+                indicators.add(ref.indicator)
                 out.append('?')
-                i = j
+                i = ref.end
             }
             else -> {
                 out.append(c)
@@ -84,7 +122,7 @@ internal fun parseHostVariables(sql: String): ParsedSql {
             }
         }
     }
-    return ParsedSql(out.toString(), names)
+    return ParsedSql(out.toString(), names, indicators)
 }
 
 /** Index just after the closing quote of the literal starting at [start]; a doubled quote is an escaped one. */
@@ -108,14 +146,15 @@ private fun skipQuoted(
     return sql.length
 }
 
-/** A statement whose `INTO :a, :b` clause has been taken out. */
+/** A statement whose `INTO :a, :b` clause has been taken out; [intoIndicators] as [ParsedSql.indicators]. */
 internal data class SqlWithInto(
     val sql: String,
     val intoVariables: List<String>,
+    val intoIndicators: List<String?> = intoVariables.map { null },
 )
 
 /**
- * Takes the `INTO :host1, :host2` clause out of [sql] (SELECT INTO / FETCH INTO).
+ * Takes the `INTO :host1, :host2:indicator2` clause out of [sql] (SELECT INTO / FETCH INTO).
  * `INSERT INTO table` is not touched: the INTO of a host clause is the one followed by a `:`.
  * Returns null if the statement has no such clause.
  */
@@ -132,15 +171,12 @@ internal fun extractIntoClause(sql: String): SqlWithInto? {
             while (j < sql.length && sql[j].isWhitespace()) j++
             if (j < sql.length && sql[j] == ':') {
                 val names = mutableListOf<String>()
+                val indicators = mutableListOf<String?>()
                 while (j < sql.length && sql[j] == ':') {
-                    var k = j + 1
-                    while (k < sql.length &&
-                        (isHostVarPart(sql[k]) || (sql[k] == '.' && k + 1 < sql.length && isHostVarStart(sql[k + 1])))
-                    ) {
-                        k++
-                    }
-                    names.add(sql.substring(j + 1, k).uppercase())
-                    j = k
+                    val ref = scanHostRef(sql, j) ?: break
+                    names.add(ref.name)
+                    indicators.add(ref.indicator)
+                    j = ref.end
                     while (j < sql.length && sql[j].isWhitespace()) j++
                     if (j < sql.length && sql[j] == ',') {
                         j++
@@ -149,9 +185,10 @@ internal fun extractIntoClause(sql: String): SqlWithInto? {
                         break
                     }
                 }
+                if (names.isEmpty()) return null
                 val rest = sql.substring(j)
                 val head = sql.substring(0, i).trimEnd()
-                return SqlWithInto(if (rest.isBlank()) head else "$head $rest", names)
+                return SqlWithInto(if (rest.isBlank()) head else "$head $rest", names, indicators)
             }
         }
         i++
@@ -243,22 +280,32 @@ internal fun parseFetch(sql: String): FetchSpec? =
         )
     }
 
-private val USING_REGEX = Regex("""\s+USING\s+((?::[$NAME_CHARS.]+\s*,?\s*)+)\s*$""", RegexOption.IGNORE_CASE)
+private val USING_REGEX = Regex("""\s+USING\s+((?::[$NAME_CHARS.]+(?::[$NAME_CHARS.]+)?\s*,?\s*)+)\s*$""", RegexOption.IGNORE_CASE)
 
-/** A statement whose trailing `USING :a, :b` clause has been taken out. */
+/** A statement whose trailing `USING :a, :b:indicator` clause has been taken out. */
 internal data class SqlWithUsing(
     val sql: String,
     val usingVariables: List<String>,
+    val usingIndicators: List<String?> = usingVariables.map { null },
 )
 
 internal fun extractUsingClause(sql: String): SqlWithUsing {
     val match = USING_REGEX.find(sql) ?: return SqlWithUsing(sql, emptyList())
-    val names =
+    val refs =
         match.groupValues[1]
             .split(',')
-            .map { it.trim().removePrefix(":").uppercase() }
+            .map { it.trim() }
             .filter { it.isNotEmpty() }
-    return SqlWithUsing(sql.substring(0, match.range.first), names)
+    val names = refs.map { it.removePrefix(":").substringBefore(':').uppercase() }
+    val indicators =
+        refs.map { ref ->
+            ref
+                .removePrefix(":")
+                .substringAfter(':', "")
+                .uppercase()
+                .ifEmpty { null }
+        }
+    return SqlWithUsing(sql.substring(0, match.range.first), names, indicators)
 }
 
 private val SIMPLE_CURSOR_REGEX = Regex("""^\s*(OPEN|CLOSE)\s+([$NAME_CHARS]+)\s*$""", RegexOption.IGNORE_CASE)
