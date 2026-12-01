@@ -1285,6 +1285,8 @@ data class CallStmt(
                     if (errorIndicator == null && operationExtender == null) {
                         if (program is RpgProgram) {
                             MainExecutionContext.getProgramStack().pop()
+                            com.smeup.rpgparser.interpreter.sql.SqlManager
+                                .programEnded(program.name)
                         }
                         throw e
                     }
@@ -1325,6 +1327,8 @@ data class CallStmt(
 
             if (program is RpgProgram) {
                 MainExecutionContext.getProgramStack().pop()
+                com.smeup.rpgparser.interpreter.sql.SqlManager
+                    .programEnded(program.name)
             }
         } catch (e: Exception) {
             throw e

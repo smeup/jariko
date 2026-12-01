@@ -33,6 +33,8 @@ internal enum class SqlKind {
     COMMIT,
     ROLLBACK,
     SET,
+    VALUES,
+    WITH,
     OTHER,
 }
 
@@ -204,18 +206,67 @@ private fun isIntoKeywordAt(
         (i == 0 || !isHostVarPart(sql[i - 1])) &&
         (i + 4 >= sql.length || sql[i + 4].isWhitespace())
 
-private val TABLE_REGEX = Regex("""\b(?:FROM|INTO|UPDATE|JOIN)\s+([^\s,;()]+)""", RegexOption.IGNORE_CASE)
+private val TABLE_REGEX = Regex("""\b(?:FROM|UPDATE|JOIN|INTO(?!\s+:))\s+([^\s,;()]+)""", RegexOption.IGNORE_CASE)
 
 /**
  * Name used to resolve the connection of a statement: the first table it names, without library/schema qualifier or quotes.
  * `*` (the catch-all of the connection configuration) if the statement names no table.
  */
 internal fun firstTableName(sql: String): String {
-    val raw = TABLE_REGEX.find(sql)?.groupValues?.get(1) ?: return "*"
+    // A FROM inside parentheses (EXTRACT(YEAR FROM d), TRIM(BOTH ' ' FROM x), a subquery of the select list) does not
+    // name the table of the statement: look at the text outside the parentheses first
+    val raw =
+        TABLE_REGEX.find(maskParenthesesAndLiterals(sql))?.groupValues?.get(1)
+            ?: TABLE_REGEX.find(sql)?.groupValues?.get(1)
+            ?: return "*"
     if (raw.startsWith(":") || raw == "?") return "*"
     val unqualified = raw.substringAfterLast('.').substringAfterLast('/').trim('"')
     return unqualified.uppercase().ifBlank { "*" }
 }
+
+// The same text, with the content of the parentheses and of the string literals replaced by blanks
+private fun maskParenthesesAndLiterals(sql: String): String {
+    val out = StringBuilder(sql.length)
+    var depth = 0
+    var i = 0
+    while (i < sql.length) {
+        val c = sql[i]
+        if (c == '\'') {
+            val end = skipQuoted(sql, i)
+            repeat(end - i) { out.append(' ') }
+            i = end
+            continue
+        }
+        when {
+            // The parentheses stay: a FROM followed by one is a derived table, which names no table of its own
+            c == '(' -> {
+                depth++
+                out.append('(')
+            }
+            c == ')' && depth > 0 -> {
+                depth--
+                out.append(')')
+            }
+            depth > 0 -> out.append(' ')
+            else -> out.append(c)
+        }
+        i++
+    }
+    return out.toString()
+}
+
+private val CLOSQLCSR_REGEX = Regex("""\bCLOSQLCSR\s*=\s*\*([A-Za-z]+)""", RegexOption.IGNORE_CASE)
+
+/**
+ * `SET OPTION CLOSQLCSR = *ENDMOD | *ENDPGM | *ENDACTGRP | ...`: the option as written (without the `*`, upper case),
+ * or null if the statement does not set it.
+ */
+internal fun parseCloseCursorOption(sql: String): String? =
+    CLOSQLCSR_REGEX
+        .find(sql)
+        ?.groupValues
+        ?.get(1)
+        ?.uppercase()
 
 private const val NAME_CHARS = "A-Za-z0-9_£§@#$"
 

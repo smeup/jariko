@@ -21,14 +21,15 @@ Fixed format only (`C/EXEC SQL` ... `C+` ... `C/END-EXEC`), in the main body and
 
 | Statement | Notes |
 |---|---|
-| `SELECT ... INTO :a, :b ...` | one row; no row: SQLCODE 100; more than one row: -811, nothing is assigned |
+| `SELECT ... INTO :a, :b ...` | one row; no row: SQLCODE 100; more than one row: -811, the first row is assigned (as DB2 does) |
 | `INSERT`, `UPDATE`, `DELETE` | `UPDATE`/`DELETE` affecting no row: SQLCODE 100 |
 | `PREPARE name FROM :var` / `FROM text` | the database validates the statement now, as DB2 does |
 | `EXECUTE name [USING :a, :b]`, `EXECUTE IMMEDIATE :var` | `?` markers are filled by `USING` |
 | `DECLARE c [SCROLL] CURSOR [WITH HOLD] FOR name` / `FOR select` | a cursor opened before its `DECLARE` is executed is found in the program |
 | `OPEN c [USING :a]`, `CLOSE c` | open cursor: -502, not open cursor: -501 |
 | `FETCH [NEXT\|PRIOR\|FIRST\|LAST\|BEFORE\|AFTER\|CURRENT\|ABSOLUTE n\|RELATIVE n] [FROM] c [INTO :a, :b]` | no row: SQLCODE 100 |
-| `COMMIT`, `ROLLBACK`, `SET OPTION` | `SET OPTION` is ignored |
+| `COMMIT`, `ROLLBACK`, `SET OPTION` | `SET OPTION` is ignored, except `CLOSQLCSR` (see below). `COMMIT`/`ROLLBACK` with no connection used yet do nothing |
+| `VALUES expr INTO :a`, `WITH ... SELECT ... INTO :a` | handled like `SELECT INTO` |
 | any other statement without result set | executed as it is |
 
 Not supported: free format `exec sql ... ;`, `WHENEVER`, `DESCRIBE`/`SQLDA`, `USING DESCRIPTOR`,
@@ -90,9 +91,20 @@ gives SQLCODE -30080.
 
 ## Lifetime of prepared statements and cursors
 
-They belong to the program which created them (a called program has its own `C1`), and they live until the
-execution context ends, when open cursors are closed. This is the same as the default of the IBM i precompiler
-(`CLOSQLCSR(*ENDACTGRP)`).
+They belong to the program which created them (a called program has its own `C1`). Like on IBM i, how long they
+live depends on the `CLOSQLCSR` option of the program:
+
+- `*ENDACTGRP` (the default, and what `SET OPTION CloSqlCsr = *ENDACTGRP` says): they live until the execution
+  context ends, when open cursors are closed. A program which ends without `CLOSE` and is called again finds the
+  cursor still open (SQLCODE -502);
+- `*ENDMOD` / `*ENDPGM` (`SET OPTION CloSqlCsr = *ENDMOD`, as in `QILEGEN/£INIZSQ2`): when the program ends,
+  its cursors are closed and its prepared statements forgotten.
+
+The option is read when its `SET OPTION` statement is executed. The `*COP* CLOSQLCSR(...)` compile comments
+of the sources are not read.
+
+A runtime failure of the SQL layer which is not an `SQLException` (for example while connecting) is reported
+as SQLCODE -911; the program never gets a Kotlin exception from `EXEC SQL`.
 
 ## Tests
 

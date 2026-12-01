@@ -104,6 +104,47 @@ abstract class EmbeddedSqlTestBase : AbstractTest() {
     }
 
     @Test
+    fun valuesWithFirstRowOnTooManyRowsCommitFirstAndSetHost() {
+        dropTables("SQLEMB06T")
+        val output =
+            run(
+                "db/SQLEMB06",
+                "CREATE TABLE SQLEMB06T (K VARCHAR(10) PRIMARY KEY, V VARCHAR(10))",
+            )
+        assertEquals(
+            listOf(
+                "COMMITFIRST 0",
+                "MANY ONE -811",
+                "WITH TWO 0",
+                "VALUES 7 0",
+                "EXTRACT 2020 0",
+                "SETHOST -84",
+            ),
+            output,
+        )
+    }
+
+    @Test
+    fun cursorsAreClosedAtTheEndOfTheProgramOnlyWithEndMod() {
+        dropTables("SQLEMB07T")
+        val output =
+            run(
+                "db/SQLEMB09",
+                "CREATE TABLE SQLEMB07T (V VARCHAR(10))",
+                "INSERT INTO SQLEMB07T VALUES ('A')",
+            )
+        assertEquals(
+            listOf(
+                "ENDMOD OPEN 0",
+                "ENDMOD OPEN 0",
+                "ENDACTGRP OPEN 0",
+                "ENDACTGRP OPEN -502",
+            ),
+            output,
+        )
+    }
+
+    @Test
     fun typesNullsDataStructuresErrorsAndNestedPrograms() {
         dropTables("SQLEMB04T")
         val output =

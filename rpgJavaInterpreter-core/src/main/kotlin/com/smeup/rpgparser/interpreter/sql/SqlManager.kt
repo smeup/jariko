@@ -96,6 +96,10 @@ internal class SqlManager(
     private val declared = mutableMapOf<String, DeclareSpec>()
     private val open = mutableMapOf<String, OpenCursor>()
 
+    // Programs which asked `SET OPTION CLOSQLCSR = *ENDMOD` (or *ENDPGM): their cursors are closed when they end.
+    // The others (*ENDACTGRP, the default) keep them until the end of the execution context, which is the activation group.
+    private val closeAtProgramEnd = mutableSetOf<String>()
+
     /**
      * Executes [sql] and returns the outcome. It never throws for a database or host variable error: the outcome
      * carries the SQLCODE/SQLSTATE the program has to see.
@@ -114,10 +118,18 @@ internal class SqlManager(
             val ctx = Ctx(scope.uppercase(), vars, findDeclaration)
             when (classify(sql)) {
                 SqlKind.SELECT -> select(sql, vars)
+                // VALUES expr INTO :x and WITH ... SELECT ... INTO :x return a row as a SELECT does
+                SqlKind.VALUES, SqlKind.WITH -> if (extractIntoClause(sql) != null) select(sql, vars) else update(sql, vars)
                 SqlKind.INSERT, SqlKind.UPDATE, SqlKind.DELETE -> update(sql, vars)
                 SqlKind.COMMIT -> endTransaction(sql, commit = true)
                 SqlKind.ROLLBACK -> endTransaction(sql, commit = false)
-                SqlKind.SET -> if (isSetOption(sql)) SqlOutcome.OK else update(sql, vars)
+                SqlKind.SET ->
+                    when {
+                        isSetOption(sql) -> setOption(sql, ctx)
+                        // SET :host = expression assigns a host variable: not supported
+                        Regex("""^\s*SET\s+:""", RegexOption.IGNORE_CASE).containsMatchIn(sql) -> SqlOutcome.NOT_SUPPORTED
+                        else -> update(sql, vars)
+                    }
                 SqlKind.PREPARE -> prepare(sql, ctx)
                 SqlKind.EXECUTE -> executePrepared(sql, ctx)
                 SqlKind.DECLARE -> declare(sql, ctx)
@@ -130,6 +142,10 @@ internal class SqlManager(
             e.toSqlOutcome()
         } catch (e: HostVariableException) {
             SqlOutcome.HOST_VARIABLE_ERROR.copy(message = e.message ?: "")
+        } catch (e: RuntimeException) {
+            // A driver or Reload failure which is not an SQLException (e.g. while connecting): the program has to see
+            // an SQLCODE, not an exception
+            SqlOutcome(-911, "58004", e.message ?: e.javaClass.simpleName)
         }
 
     private class Ctx(
@@ -290,6 +306,32 @@ internal class SqlManager(
         return SqlOutcome.OK
     }
 
+    // SET OPTION CLOSQLCSR = *ENDMOD: the other options do not matter here
+    private fun setOption(
+        sql: String,
+        ctx: Ctx,
+    ): SqlOutcome {
+        when (parseCloseCursorOption(sql)) {
+            "ENDMOD", "ENDPGM" -> closeAtProgramEnd.add(ctx.scope)
+            null -> {}
+            else -> closeAtProgramEnd.remove(ctx.scope)
+        }
+        return SqlOutcome.OK
+    }
+
+    /**
+     * The program [scope] has ended: if it asked to close the cursors at the end of the module/program
+     * (`CLOSQLCSR(*ENDMOD)`), its cursors and statements go away.
+     */
+    fun programEnded(scope: String) {
+        val name = scope.uppercase()
+        if (name !in closeAtProgramEnd) return
+        val prefix = "$name/"
+        open.keys.filter { it.startsWith(prefix) }.forEach { open.remove(it)?.close() }
+        prepared.keys.removeAll { it.startsWith(prefix) }
+        declared.keys.removeAll { it.startsWith(prefix) }
+    }
+
     private fun isSetOption(sql: String) = Regex("""^\s*SET\s+OPTION\b""", RegexOption.IGNORE_CASE).containsMatchIn(sql)
 
     // SELECT ... INTO :a, :b ...
@@ -306,12 +348,9 @@ internal class SqlManager(
                 } else {
                     // Read the row before checking for a second one: the cursor of the result set moves
                     val row = readRow(rs, withInto, vars)
-                    if (rs.next()) {
-                        SqlOutcome.TOO_MANY_ROWS
-                    } else {
-                        assign(row, vars)
-                        SqlOutcome.OK
-                    }
+                    // As DB2 does, the first row is assigned even if there are more rows
+                    assign(row, vars)
+                    if (rs.next()) SqlOutcome.TOO_MANY_ROWS else SqlOutcome.OK
                 }
             }
         }
@@ -334,7 +373,8 @@ internal class SqlManager(
         sql: String,
         commit: Boolean,
     ): SqlOutcome {
-        val connection = connectionFor(sql) ?: return SqlOutcome.NO_CONNECTION
+        // With no connection used yet there is nothing to commit or roll back
+        val connection = connectionFor(sql) ?: return SqlOutcome.OK
         if (!connection.autoCommit) {
             if (commit) connection.commit() else connection.rollback()
         }
@@ -455,7 +495,8 @@ internal class SqlManager(
      */
     private fun connectionFor(sql: String): Connection? {
         val name = firstTableName(sql)
-        if (name == "*" && lastConnection != null) return lastConnection
+        val last = lastConnection?.takeUnless { runCatching { it.isClosed }.getOrDefault(true) }
+        if (name == "*" && last != null) return last
         val manager = managerFor(name) ?: return null
         return manager.connection.also { lastConnection = it }
     }
@@ -491,6 +532,11 @@ internal class SqlManager(
         fun current(): SqlManager? {
             val reloadConfig = MainExecutionContext.getConfiguration().reloadConfig ?: return null
             return MainExecutionContext.getAttributes().computeIfAbsent(ATTRIBUTE_KEY) { SqlManager(reloadConfig) } as SqlManager
+        }
+
+        /** Tells the manager of the current execution context, if any, that the program [scope] has ended. */
+        fun programEnded(scope: String) {
+            (MainExecutionContext.getAttributes()[ATTRIBUTE_KEY] as? SqlManager)?.programEnded(scope)
         }
 
         /** Closes the manager of the current execution context, if any. */

@@ -63,6 +63,9 @@ class SqlTextTest {
         assertEquals("T1", firstTableName("update \"T1\" set a=1"))
         assertEquals("T", firstTableName("INSERT INTO LIB/T (A) VALUES (1)"))
         assertEquals("*", firstTableName("COMMIT"))
+        assertEquals("TAB", firstTableName("SELECT EXTRACT(YEAR FROM D) INTO :Y FROM TAB"))
+        assertEquals("TAB", firstTableName("SELECT TRIM(BOTH ' ' FROM X) FROM TAB"))
+        assertEquals("T", firstTableName("SELECT * FROM (SELECT A FROM T) X"))
         assertEquals("*", firstTableName("SET OPTION COMMIT=*NONE"))
     }
 
@@ -144,5 +147,18 @@ class SqlTextTest {
         // a cast is not an indicator
         assertEquals(listOf("A"), parseHostVariables("SELECT :A::int FROM T").hostVariables)
         assertEquals(listOf<String?>(null), parseHostVariables("SELECT :A::int FROM T").indicators)
+    }
+
+    @Test
+    fun closeCursorOption() {
+        assertEquals("ENDMOD", parseCloseCursorOption("SET OPTION CloSqlCsr = *ENDMOD"))
+        assertEquals("ENDACTGRP", parseCloseCursorOption("Set Option Commit = *NONE, CLOSQLCSR=*ENDACTGRP"))
+        assertNull(parseCloseCursorOption("SET OPTION COMMIT = *NONE"))
+    }
+
+    @Test
+    fun valuesAndWithAreClassified() {
+        assertEquals(SqlKind.VALUES, classify("VALUES CURRENT DATE INTO :D"))
+        assertEquals(SqlKind.WITH, classify("WITH X AS (SELECT 1 FROM T) SELECT A INTO :A FROM X"))
     }
 }
