@@ -169,9 +169,9 @@ enum class FeatureFlag(
      * If "on" the embedded SQL (`EXEC SQL`) is executed through the connections of the Reload configuration
      * (see `Configuration.reloadConfig`). If "off", or if there is no Reload configuration, `EXEC SQL` is a mock
      * statement which sets SQLCOD to 100.
-     * Default off
+     * Default on
      */
-    EmbeddedSqlFlag(on = false),
+    EmbeddedSqlFlag(on = true),
     ;
 
     fun getPropertyName() = "jariko.features.$name"

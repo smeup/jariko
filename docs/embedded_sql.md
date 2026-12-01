@@ -8,8 +8,8 @@ Jariko can execute the SQL embedded in RPG programs, through the connections of 
 
 Embedded SQL is executed only if **both** are true:
 
-- the feature flag `EmbeddedSqlFlag` is on (system property `jariko.features.EmbeddedSqlFlag=true`, or
-  `Configuration.jarikoCallback.featureFlagIsOn`). Default: off;
+- the feature flag `EmbeddedSqlFlag` is on (it is by default; turn it off with the system property
+  `jariko.features.EmbeddedSqlFlag=false`, or with `Configuration.jarikoCallback.featureFlagIsOn`);
 - `Configuration.reloadConfig` is set.
 
 Otherwise `EXEC SQL` stays a *mock statement*: the `onMockStatement` callback is invoked and the program

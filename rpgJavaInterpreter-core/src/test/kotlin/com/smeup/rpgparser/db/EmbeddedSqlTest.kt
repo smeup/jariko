@@ -187,19 +187,23 @@ class EmbeddedSqlTest : EmbeddedSqlTestBase() {
     }
 
     @Test
-    fun withoutTheFlagExecSqlIsStillAMock() {
+    fun withTheFlagTurnedOffExecSqlIsAMock() {
+        val config =
+            configuration().apply {
+                jarikoCallback.featureFlagIsOn = { false }
+            }
         val output =
             outputOfDBPgm(
                 programName = "db/SQLEMB02",
                 metadata = emptyList(),
                 initialSQL = emptyList(),
-                configuration = Configuration(),
+                configuration = config,
             )
         assertEquals(listOf("CODE 100"), output)
     }
 
     @Test
-    fun withTheFlagButWithoutReloadConfigExecSqlIsStillAMock() {
+    fun withoutReloadConfigExecSqlIsStillAMock() {
         val si = com.smeup.rpgparser.CollectorSystemInterface()
         val program =
             com.smeup.rpgparser.execution.getProgram(
