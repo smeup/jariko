@@ -876,9 +876,8 @@ class ExpressionEvaluation(
                     when {
                         // EVAL(H)
                         parent.flags.halfAdjust -> {
-                            v1.bigDecimal
-                                .setScale(decimalDigits)
-                                .divide(v2.bigDecimal.setScale(decimalDigits), RoundingMode.HALF_UP)
+                            // Divide at full operand precision and round half up once, at the result scale
+                            v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.HALF_UP)
                         }
                         // Eval(M)
                         parent.flags.maximumNumberOfDigitsRule -> {
@@ -1024,6 +1023,19 @@ class ExpressionEvaluation(
             val n = evalAsLong(expression.dividend)
             val m = evalAsLong(expression.divisor)
             IntValue(n % m)
+        }
+
+    override fun eval(expression: DivFunctionExpr): Value =
+        proxyLogging(expression) {
+            // Integer quotient, truncated toward zero (as the RPG %DIV does)
+            val n = evalAsLong(expression.dividend)
+            val m = evalAsLong(expression.divisor)
+            IntValue(n / m)
+        }
+
+    override fun eval(expression: ErrorExpr): Value =
+        proxyLogging(expression) {
+            BooleanValue(interpreterStatus.lastError.get())
         }
 
     override fun eval(expression: QualifiedAccessExpr): Value =

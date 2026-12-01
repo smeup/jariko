@@ -458,6 +458,18 @@ open class InterpreterTest : AbstractTest() {
         )
     }
 
+    /**
+     * MOVE/MOVEL from an alphanumeric source with blanks to a numeric target: as in RPG each blank
+     * is moved as digit 0 (no exception).
+     */
+    @Test
+    fun executeMOVEL08_blanksInAlphaToNumeric() {
+        assertEquals(
+            listOf("31231000", "1204", "123", "1230.00"),
+            outputOf("MOVEL08"),
+        )
+    }
+
     @Test
     fun executeMOVELDEF1_variable_definition_after_first_usage() {
         assertEquals(listOf("02"), outputOf("MOVELDEF1"))
@@ -2659,6 +2671,16 @@ Test 6
         assertEquals(expected, "MVR".outputOf())
     }
 
+    /**
+     * Fixed-form MULT drops the high-order digits when the result does not fit the result field
+     * (no error, as on IBM i).
+     */
+    @Test
+    fun executeMULTOverflow() {
+        val expected = listOf("47029157646336.00000000", "34570", "-34570", "34570", "1234570.00")
+        assertEquals(expected, "MULTOVERFLOW".outputOf())
+    }
+
     @Test
     fun executeXLATEOP() {
         assertEquals(
@@ -2730,6 +2752,59 @@ Test 6
     fun executeRESET01() {
         val expected = listOf("A1_OK", "A2_OK", "A3_OK", "N1_OK", "N2_OK", "N3_OK", "DS_OK", "DSA1_OK", "DSA2_OK")
         assertEquals(expected, "RESET01".outputOf())
+    }
+
+    @Test
+    fun executeARRAYCASE01() {
+        assertEquals(listOf("AB DXYGHIJ"), "ARRAYCASE01".outputOf())
+    }
+
+    @Test
+    fun executeRESET02() {
+        val expected = listOf("ARR_OK", "F1_OK", "F2_OK", "F3_OK")
+        assertEquals(expected, "RESET02".outputOf())
+    }
+
+    @Test
+    fun executeINDCONT01() {
+        val expected = listOf("1:A_", "2:_B", "3:A_", "4:_B")
+        assertEquals(expected, "INDCONT01".outputOf())
+    }
+
+    @Test
+    fun executeRESET03() {
+        // Expected output verified on a real IBM i (see docs/ibmi-proof/RESULTS.md in the smeuperp workspace)
+        val expected =
+            listOf(
+                "T1a CODRIO(1) is *HIVAL at start: YES",
+                "T1b CODRIO(3) is *HIVAL at start: YES",
+                "T1c SUB1(3) is XXX at start: YES",
+                "T2a after RESET LISATT CODRIO(1)=HIVAL: YES",
+                "T2b after RESET LISATT CODRIO(3)=HIVAL: YES",
+                "T2c after RESET LISATT PNTDAT(1)=blank: YES",
+                "T2d after RESET LISATT PNTDAT(3)=blank: YES",
+                "T3a after RESET ARR SUB1(1)=XXX: YES",
+                "T3b after RESET ARR SUB1(2)=XXX: YES",
+                "T3c after RESET ARR SUB2(1)=blank: YES",
+                "T3d ARR(1)=[XXX   ]",
+            )
+        assertEquals(expected, "RESET03".outputOf())
+    }
+
+    @Test
+    fun executeSUBARR_SCALAR01() {
+        // Expected output verified on a real IBM i (see docs/ibmi-proof/RESULTS.md in the smeuperp workspace)
+        val expected =
+            listOf(
+                "T4a elements 1-2 untouched: YES",
+                "T4b elements 3-4 blank: YES",
+                "T4c LAST element (5) blank: YES",
+                "T5a elements 1 and 4 untouched: YES",
+                "T5b elements 2-3 blank: YES",
+                "T6a element 3 untouched: YES",
+                "T6b elements 4-5 zero: YES",
+            )
+        assertEquals(expected, "SUBARR_SCALAR01".outputOf())
     }
 
     @Test
@@ -3245,4 +3320,19 @@ Test 6
      * A simple exception to stop execution on-demand
      */
     class StopExecutionException : Exception()
+
+    @Test
+    fun executeBIFDIV01() {
+        assertEquals(listOf("R1=3", "R2=-3", "R3=6"), "BIFDIV01".outputOf())
+    }
+
+    @Test
+    fun executeBIFERROR01() {
+        assertEquals(listOf("OPEN PRT=OK", "CALL NOPROG=ERR"), "BIFERROR01".outputOf())
+    }
+
+    @Test
+    fun executeBIFERROR02() {
+        assertEquals(listOf("10", "CALL N=1 ERR=N", "CALL N=0 ERR=Y"), "BIFERROR02".outputOf())
+    }
 }

@@ -899,11 +899,27 @@ internal fun FunctionContext.toAst(conf: ToAstConfiguration = ToAstConfiguration
             )
     }
 
-internal fun String.isInt() = this.matches(Regex("^-?[0-9]+$"))
+/**
+ * Same result as matching `^-?[0-9]+$`, without a regular expression: it runs at every indicator lookup
+ * ([com.smeup.rpgparser.parsing.ast.toIndicatorKey]), and compiling the pattern at each call was a large share of
+ * the interpreter CPU and allocations.
+ */
+internal fun String.isInt(): Boolean {
+    val start = if (this.startsWith('-')) 1 else 0
+    if (this.length == start) return false
+    for (i in start until this.length) {
+        if (this[i] !in '0'..'9') return false
+    }
+    return true
+}
 
-internal fun String.isDecimal() = this.matches(Regex("^-?[0-9]*.[0-9]+$"))
+// Compiled once: these checks run while interpreting (coercions, MOVEL), not only while parsing.
+private val DECIMAL_PATTERN = Regex("^-?[0-9]*.[0-9]+$")
+private val FLOATING_POINT_PATTERN = Regex("[+-]?(\\d+([.]\\d*)?([eE][+-]?\\d+)?|[.]\\d+([eE][+-]?\\d+)?)")
 
-internal fun String.isFloatingPointNumber() = this.matches(Regex("[+-]?(\\d+([.]\\d*)?([eE][+-]?\\d+)?|[.]\\d+([eE][+-]?\\d+)?)"))
+internal fun String.isDecimal() = this.matches(DECIMAL_PATTERN)
+
+internal fun String.isFloatingPointNumber() = this.matches(FLOATING_POINT_PATTERN)
 
 internal fun String.toDecimal() = this.toDouble()
 
@@ -1831,7 +1847,8 @@ internal fun CsREADPEContext.toAst(conf: ToAstConfiguration): Statement {
 
 internal fun CsSETLLContext.toAst(conf: ToAstConfiguration): Statement {
     val position = toPosition(conf.considerPosition)
-    // TODO implement indicators handling
+    // Only the EQ indicator (75-76) is handled. TODO the not found indicator (71-72) needs a DBFile API, see
+    // https://github.com/smeup/jariko/issues/859. The 73-74 position is the error indicator (E extender), not a LO.
     val factor1 = this.factor1Context()?.content?.toAst(conf) ?: this.factor1Context()?.constant?.toAst(conf)
     require(factor1 != null) {
         "SETLL operation requires factor 1: ${this.text} - ${position.atLine()}"
@@ -1839,7 +1856,8 @@ internal fun CsSETLLContext.toAst(conf: ToAstConfiguration): Statement {
     val factor2 =
         this.cspec_fixed_standard_parts().factor2.text
             ?: throw UnsupportedOperationException("SETLL operation requires factor 2: ${this.text} - ${position.atLine()}")
-    return SetllStmt(factor1, factor2, position)
+    val eq = this.cspec_fixed_standard_parts().eq.toIndicatorKey()
+    return SetllStmt(factor1, factor2, position, eq)
 }
 
 internal fun CsSETGTContext.toAst(conf: ToAstConfiguration): Statement {
@@ -2390,6 +2408,7 @@ internal fun CsCALLContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
         this.csPARM().map { it.toAst(conf) },
         this.cspec_fixed_standard_parts().lo.asIndex(),
         toPosition(conf.considerPosition),
+        operationExtender = this.operationExtender?.text,
     )
 }
 

@@ -24,14 +24,25 @@ import com.smeup.rpgparser.parsing.parsetreetoast.toInt
 import com.smeup.rpgparser.utils.asInt
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import kotlinx.serialization.Contextual
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.encoding.decodeStructure
+import kotlinx.serialization.encoding.encodeStructure
 import java.math.BigDecimal
 import java.nio.charset.Charset
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.*
+import java.util.Date
+import java.util.LinkedList
 
 const val PAD_CHAR = ' '
 const val PAD_STRING = PAD_CHAR.toString()
@@ -106,7 +117,7 @@ interface AbstractStringValue : Value {
     fun isBlank(): Boolean = getWrappedString().isBlank()
 }
 
-@Serializable
+@Serializable(with = StringValueSerializer::class)
 data class StringValue(
     var value: String,
     var varying: Boolean = false,
@@ -268,6 +279,50 @@ data class StringValue(
     override fun getWrappedString() = value
 }
 
+/**
+ * Serializes a [StringValue] without its trailing blanks, plus its length when some were dropped.
+ * Fixed-length fields and array elements are mostly blanks, and they were most of a saved program state.
+ * Values serialized without `length` are read as they are.
+ */
+object StringValueSerializer : KSerializer<StringValue> {
+    override val descriptor: SerialDescriptor =
+        buildClassSerialDescriptor("com.smeup.rpgparser.interpreter.StringValue") {
+            element<String>("value")
+            element<Boolean>("varying", isOptional = true)
+            element<Int>("length", isOptional = true)
+        }
+
+    override fun serialize(
+        encoder: Encoder,
+        value: StringValue,
+    ) {
+        encoder.encodeStructure(descriptor) {
+            val trimmed = value.value.trimEnd(' ')
+            encodeStringElement(descriptor, 0, trimmed)
+            if (value.varying) encodeBooleanElement(descriptor, 1, true)
+            if (trimmed.length != value.value.length) encodeIntElement(descriptor, 2, value.value.length)
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): StringValue =
+        decoder.decodeStructure(descriptor) {
+            var value: String? = null
+            var varying = false
+            var length: Int? = null
+            while (true) {
+                when (val index = decodeElementIndex(descriptor)) {
+                    0 -> value = decodeStringElement(descriptor, 0)
+                    1 -> varying = decodeBooleanElement(descriptor, 1)
+                    2 -> length = decodeIntElement(descriptor, 2)
+                    CompositeDecoder.DECODE_DONE -> break
+                    else -> throw SerializationException("Unexpected element index $index")
+                }
+            }
+            val content = value ?: throw SerializationException("Missing 'value'")
+            StringValue(if (length != null) content.padEnd(length) else content, varying)
+        }
+}
+
 @Serializable
 data class UnlimitedStringValue(
     var value: String,
@@ -293,13 +348,21 @@ data class UnlimitedStringValue(
 data class IntValue(
     val value: Long,
 ) : NumberValue() {
-    val digits: Int by lazy {
-        // Maybe not the most efficient way but the simplest. Should be called very rarely anyway.
-        val length = value.toString().length
-        if (value < 0) length - 1 else length
-    }
+    // IntValue is created for almost every numeric result: `by lazy` would allocate two delegates and two
+    // lambdas per instance, so `digits` is computed on demand and `bigDecimal` is cached in a plain field.
+    val digits: Int
+        get() {
+            // Maybe not the most efficient way but the simplest. Should be called very rarely anyway.
+            val length = value.toString().length
+            return if (value < 0) length - 1 else length
+        }
 
-    override val bigDecimal: BigDecimal by lazy { BigDecimal(value) }
+    // Benign race: BigDecimal is immutable, so two threads at worst build two equal instances
+    @kotlinx.serialization.Transient
+    private var bigDecimalCache: BigDecimal? = null
+
+    override val bigDecimal: BigDecimal
+        get() = bigDecimalCache ?: BigDecimal(value).also { bigDecimalCache = it }
 
     override fun negate(): NumberValue = IntValue(-value)
 
@@ -450,6 +513,9 @@ data class PointerValue(
     operator fun times(other: IntValue) = PointerValue(address * other.value)
 }
 
+// Compiled once: DecimalValue.render runs at every decimal-to-string conversion while interpreting.
+private val LEADING_ZEROS_PATTERN = Regex("^(-)?0+")
+
 @Serializable
 data class DecimalValue(
     @Contextual val value: BigDecimal,
@@ -489,7 +555,7 @@ data class DecimalValue(
         // zeros followed by decimal point has not be rendered
         return value.toPlainString().let {
             if ((it.startsWith("0") || it.startsWith("-0")) && it.indexOf('.') != -1) {
-                it.replace(Regex("^(-)?0+"), "$1")
+                it.replace(LEADING_ZEROS_PATTERN, "$1")
             } else {
                 it
             }
@@ -1402,6 +1468,15 @@ data class DataStructValue(
         if (field.type is UnlimitedStringType) {
             unlimitedStringField[field.name] = value
         } else {
+            if (value is ArrayValue && field.declaredArrayInLine != null && field.stepSize != field.elementSize()) {
+                // The elements of an array overlaying a DIM field are not contiguous in the DS (as in the IBM i):
+                // each element lives at the beginning of the corresponding element of the overlaid field
+                val projectedArray = ProjectedArrayValue.forData(this, field)
+                for (i in 1..minOf(projectedArray.arrayLength(), value.arrayLength())) {
+                    projectedArray.setElement(i, value.getElement(i))
+                }
+                return
+            }
             val v = field.toDataStructureValue(value)
             val startIndex = field.startOffset
             val endIndex = field.startOffset + field.size

@@ -78,6 +78,13 @@ abstract class AbstractDataDefinition(
         },
 ) : Node(position),
     Named {
+    // Name used as key of the symbol tables: computed once instead of at every assignment
+    @Transient
+    private var upperCaseNameCache: String? = null
+
+    internal val upperCaseName: String
+        get() = upperCaseNameCache ?: name.uppercase().also { upperCaseNameCache = it }
+
     fun numberOfElements() = type.numberOfElements()
 
     open fun elementSize() = type.elementSize()
@@ -461,6 +468,12 @@ data class FieldDefinition(
         }
 
     fun isCompileTimeArray() = type is ArrayType && type.compileTimeArray()
+
+    /**
+     * True if this field overlays [other], directly or through other overlaying fields
+     */
+    fun isOverlayingOn(other: FieldDefinition): Boolean =
+        generateSequence(overlayingOn as? FieldDefinition) { it.overlayingOn as? FieldDefinition }.any { it.name == other.name }
 
     fun toDataStructureValue(value: Value) = type.toDataStructureValue(value)
 

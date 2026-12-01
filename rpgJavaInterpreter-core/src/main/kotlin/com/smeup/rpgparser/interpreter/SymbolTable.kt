@@ -62,7 +62,9 @@ class SymbolTable : ISymbolTable {
         data: AbstractDataDefinition,
         value: Value,
     ): Value? {
-        val start = System.nanoTime()
+        // Timing is only needed for the performance log: do not read the clock when logging is off
+        val loggingEnabled = MainExecutionContext.isLoggingEnabled
+        val start = if (loggingEnabled) System.nanoTime() else 0L
 
         val output =
             when (data.scope.visibility) {
@@ -71,8 +73,8 @@ class SymbolTable : ISymbolTable {
                 Visibility.Static -> (getStaticSymbolTable(data.scope.reference!!) as SymbolTable).setLocal(data, value)
             }
 
-        val elapsed = System.nanoTime() - start
-        if (MainExecutionContext.isLoggingEnabled) {
+        if (loggingEnabled) {
+            val elapsed = System.nanoTime() - start
             val programName = MainExecutionContext.getExecutionProgramName()
             MainExecutionContext.log(
                 LazyLogEntry.producePerformanceAndUpdateAnalytics(
@@ -126,8 +128,10 @@ class SymbolTable : ISymbolTable {
                 }
             }
         } else {
-            names[data.name.uppercase()] = data
-            return values.put(data, value.forType(data.type))
+            val previous = values.put(data, value.forType(data.type))
+            // On an update the name is already indexed: only the first assignment has to register it
+            if (previous == null) names[data.upperCaseName] = data
+            return previous
         }
     }
 

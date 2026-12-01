@@ -267,7 +267,6 @@ open class InternalInterpreter(
                                     else -> blankValue(it)
                                 }
                             if (it.name !in initialValues) {
-                                blankValue(it)
                                 it.fields.forEach { field ->
                                     if (field.initializationValue != null) {
                                         val fieldValue = coerce(eval(field.initializationValue), field.type)
@@ -310,9 +309,10 @@ open class InternalInterpreter(
                                 }
                         }
                     }
-                    // Fix issue on CTDATA
-                    val ctdata = compilationUnit.compileTimeArray(it.name)
-                    if (ctdata.name == it.name) {
+                    // Fix issue on CTDATA (without compile-time arrays the lookup can never match: skip it)
+                    val ctdata =
+                        if (compilationUnit.compileTimeArrays.isEmpty()) null else compilationUnit.compileTimeArray(it.name)
+                    if (ctdata != null && ctdata.name == it.name) {
                         value =
                             toArrayValue(
                                 compilationUnit.compileTimeArray(it.name),
@@ -399,17 +399,12 @@ open class InternalInterpreter(
      * that activation-group memory-slice restoration may have just applied to them.
      */
     private fun refreshParmsKeywordFields(compilationUnit: CompilationUnit) {
-        compilationUnit.allDataDefinitions.filterIsInstance<DataDefinition>().forEach { ds ->
-            ds.fields.forEach { field ->
-                val initializationValue = field.initializationValue
-                if (initializationValue is ParmsExpr) {
-                    val fieldValue = coerce(eval(initializationValue), field.type)
-                    when (val value = get(ds.name)) {
-                        is DataStructValue -> value.set(field, fieldValue)
-                        is OccurableDataStructValue -> value.initializeField(field, fieldValue)
-                        else -> Unit
-                    }
-                }
+        compilationUnit.parmsKeywordFields.forEach { (ds, field) ->
+            val fieldValue = coerce(eval(field.initializationValue as ParmsExpr), field.type)
+            when (val value = get(ds.name)) {
+                is DataStructValue -> value.set(field, fieldValue)
+                is OccurableDataStructValue -> value.initializeField(field, fieldValue)
+                else -> Unit
             }
         }
     }
@@ -460,16 +455,7 @@ open class InternalInterpreter(
      */
     private fun AbstractDataDefinition.getResultNameByFactor1(compilationUnit: CompilationUnit): String? {
         val resultName =
-            compilationUnit.entryPlist
-                ?.params
-                ?.filter { plistParam -> plistParam.factor1 is DataRefExpr }
-                ?.firstOrNull { plistParamFiltered ->
-                    (plistParamFiltered.factor1 as DataRefExpr).variable.name.equals(
-                        this.name,
-                        true,
-                    )
-                }?.result
-                ?.name
+            compilationUnit.entryPlistResultNameByFactor1[this.name.uppercase()]
         return resultName
     }
 
@@ -485,10 +471,7 @@ open class InternalInterpreter(
      * @return `true` if the `AbstractDataDefinition` is present in the PList, otherwise `false`
      */
     private fun AbstractDataDefinition.isInPlist(compilationUnit: CompilationUnit) =
-        compilationUnit.entryPlist
-            ?.params
-            ?.filter { plistParam -> plistParam.factor1 is DataRefExpr }
-            ?.any { plistParamFiltered -> (plistParamFiltered.factor1 as DataRefExpr).variable.name.equals(this.name, true) } == true
+        compilationUnit.entryPlistResultNameByFactor1.let { it.isNotEmpty() && it.containsKey(this.name.uppercase()) }
 
     private fun toArrayValue(
         compileTimeArray: CompileTimeArray,
@@ -525,8 +508,14 @@ open class InternalInterpreter(
     }
 
     private fun configureLogHandlers() {
-        val logHandlers = systemInterface.getAllLogHandlers()
-        loggingContext.logHandlers = logHandlers
+        // The handlers are stateless and already built once per execution context: rebuilding them at every
+        // program/function call (configureLog + log4j channel setup) is pure overhead on the hot path.
+        loggingContext.logHandlers =
+            if (MainExecutionContext.isCreated()) {
+                MainExecutionContext.logHandlers
+            } else {
+                systemInterface.getAllLogHandlers()
+            }
     }
 
     /**
@@ -880,10 +869,10 @@ open class InternalInterpreter(
     )
 
     private fun Statement.solveIndicatorValues(): List<SolvedIndicatorCondition> =
-        this.continuedIndicators.map { (indicatorKey, continuedIndicator) ->
-            val indicator = status.indicator(indicatorKey).value
+        this.continuedIndicators.map { continuedIndicator ->
+            val indicator = status.indicator(continuedIndicator.key).value
             val condition: Boolean = if (continuedIndicator.negate) !indicator else indicator
-            val solvedIndicatorCondition = SolvedIndicatorCondition(indicatorKey, condition, continuedIndicator.level)
+            val solvedIndicatorCondition = SolvedIndicatorCondition(continuedIndicator.key, condition, continuedIndicator.level)
             solvedIndicatorCondition
         }
 
@@ -1170,22 +1159,27 @@ open class InternalInterpreter(
                 return assign(target.string as AssignableExpression, newValue)
             }
             is SubarrExpr -> {
-                require(value is ArrayValue)
-                // replace portion of array with another array
+                // replace portion of array with another array or with a scalar value (e.g. *BLANKS, *ZEROS),
+                // which is assigned to every element of the portion
                 val start: Int = eval(target.start).asInt().value.toInt()
                 val numberOfElement: Int? =
                     if (target.numberOfElements != null) eval(target.numberOfElements).asInt().value.toInt() else null
                 val array: ArrayValue = eval(target.array).asArray().copy()
-                val to: Int =
-                    if (numberOfElement == null) {
-                        array.arrayLength()
-                    } else {
-                        (start) + numberOfElement
-                    } - 1
+                // without the number of elements the portion goes up to the last element
+                val to: Int = if (numberOfElement == null) array.arrayLength() else start + numberOfElement - 1
                 // replace elements
+                val elementType = target.type().asArray().element
                 var j = 1
                 for (i in start..to) {
-                    array.setElement(i, coerce(value.getElement(j), target.type().asArray().element))
+                    val element =
+                        when {
+                            value is ArrayValue -> value.getElement(j)
+                            // coerce() leaves *ZEROS as it is, so we build the zero of the element type here
+                            value is ZeroValue && elementType is NumberType -> DecimalValue.ZERO
+                            value is ZeroValue && elementType is StringType -> StringValue("0".repeat(elementType.length))
+                            else -> value
+                        }
+                    array.setElement(i, coerce(element, elementType))
                     j++
                 }
                 return assign(target.array as AssignableExpression, array)
@@ -1347,6 +1341,14 @@ open class InternalInterpreter(
         ) ?: exitRT
     }
 
+    /**
+     * Called when the program exits without keeping its state: puts its files back to what the next activation expects.
+     * Procedures don't own the files (they share the ones of the program that called them), so they override it.
+     */
+    protected open fun releaseFiles() {
+        status.dbFileMap.resetForNewActivation()
+    }
+
     // I had to introduce this function, which will be called from external, because symbol table cleaning before exits
     // could make failing RpgProgram.execute.
     // The failure depends on whether that the initialvalues are searched in symboltable
@@ -1357,6 +1359,8 @@ open class InternalInterpreter(
         }
         if (!exitingRT) {
             globalSymbolTable.clear()
+            // files are closed at exit: the next activation of this program finds them at their first record
+            releaseFiles()
             // if I exit in LR have to mark inzsrExecuted to false
             status.inzsrExecuted.set(false)
         }
@@ -1399,8 +1403,13 @@ open class InternalInterpreter(
             val attachAfterProfilingAnnotations = statement.getProfilingAnnotations(ProfilingAnnotationAttachStrategy.AttachToPrevious)
 
             executeProfiling(attachBeforeProfilingAnnotations)
-            val executionTime = measureNanoTime { statement.execute(this) }.nanoseconds
-            sourceProducer?.let { loggingContext.closeLoggingScope(statement, programName, sourceProducer, executionTime) }
+            if (sourceProducer != null) {
+                val executionTime = measureNanoTime { statement.execute(this) }.nanoseconds
+                loggingContext.closeLoggingScope(statement, programName, sourceProducer, executionTime)
+            } else {
+                // Nobody will read the elapsed time: avoid reading the clock twice for every statement
+                statement.execute(this)
+            }
             executeProfiling(attachAfterProfilingAnnotations)
         }
 

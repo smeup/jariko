@@ -156,7 +156,9 @@ abstract class Statement(
     }
 
     var indicatorCondition: IndicatorCondition? = null
-    var continuedIndicators: HashMap<IndicatorKey, ContinuedIndicator> = HashMap<IndicatorKey, ContinuedIndicator>()
+
+    // Kept in source order: AND/OR relations between indicators depend on it
+    var continuedIndicators: MutableList<ContinuedIndicator> = mutableListOf()
 
     @Throws(
         ControlFlowException::class,
@@ -995,6 +997,9 @@ data class SetllStmt(
     override val searchArg: Expression,
     override val name: String,
     override val position: Position?,
+    // EQ indicator (columns 75-76): on when a record with a key equal to the search argument exists.
+    // The probe query (DBFile.equal()) runs only when the indicator is specified.
+    val eqIndicator: IndicatorKey? = null,
 ) : AbstractSetStmt(
         searchArg = searchArg,
         name = name,
@@ -1002,6 +1007,24 @@ data class SetllStmt(
     ) {
     override val loggableEntityName: String
         get() = "SETLL"
+
+    override fun execute(interpreter: InterpreterCore) {
+        super.execute(interpreter)
+        eqIndicator?.let {
+            interpreter.getIndicators()[it] = equalOrFalseIfTableIsMissing(interpreter.dbFile(name, this)).asValue()
+        }
+    }
+
+    // The probe is the first access to the table that the statement makes. A file that the program redirects with
+    // OVRDBF (not supported) to a work table that does not exist would make the whole statement fail, while before
+    // the EQ indicator was handled the statement did nothing. Only a "table not found" is tolerated here (the
+    // indicator is then off, as for a key that is not there); any other database error is raised as before.
+    private fun equalOrFalseIfTableIsMissing(dbFile: DBFile): Boolean =
+        try {
+            dbFile.equal()
+        } catch (e: Exception) {
+            if (e.isTableNotFound()) false else throw e
+        }
 
     override fun set(
         dbFile: DBFile,
@@ -1126,10 +1149,17 @@ data class CallStmt(
     val params: List<PlistParam>,
     val errorIndicator: IndicatorKey? = null,
     override val position: Position? = null,
+    val operationExtender: String? = null,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "CALL"
+
+    init {
+        require(operationExtender.isNullOrErrorExtender()) {
+            "Operation extender not supported"
+        }
+    }
 
     override fun dataDefinition(): List<InStatementDataDefinition> =
         params.mapNotNull {
@@ -1149,14 +1179,16 @@ data class CallStmt(
         val start = System.nanoTime()
         try {
             val program: Program?
+            if (operationExtender != null) interpreter.getStatus().lastError.set(false)
             try {
                 program = interpreter.getSystemInterface().findProgram(programToCall)
                 if (errorIndicator != null) {
                     interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
                 }
             } catch (e: Exception) {
-                errorIndicator ?: throw buildProgramNotFoundException(programToCall)
-                interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                if (errorIndicator == null && operationExtender == null) throw buildProgramNotFoundException(programToCall)
+                if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                if (operationExtender != null) interpreter.getStatus().lastError.set(true)
                 return
             }
 
@@ -1245,7 +1277,7 @@ data class CallStmt(
                     }
 
                     // TODO Catch a more specific exception?
-                    if (errorIndicator == null) {
+                    if (errorIndicator == null && operationExtender == null) {
                         if (program is RpgProgram) {
                             MainExecutionContext.getProgramStack().pop()
                         }
@@ -1259,7 +1291,8 @@ data class CallStmt(
                         throw e
                     }
 
-                    interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                    if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                    if (operationExtender != null) interpreter.getStatus().lastError.set(true)
 
                     // If event is not in jariko runtime error stack it means the error originated externally
                     // In this case we need to report it first.
@@ -3266,6 +3299,34 @@ fun OccurableDataStructValue.pos(
     }
 }
 
+/** The only extender accepted by the operations that support it is E (error handling, sets %ERROR). */
+private fun String?.isNullOrErrorExtender(): Boolean {
+    if (this == null) return true
+    val extender = this.uppercase().filter { it != '(' && it != ')' && !it.isWhitespace() }
+    return extender == "E"
+}
+
+/**
+ * Runs [block]. With the (E) extender, resets %ERROR before and sets it if [block] throws,
+ * without propagating the exception. Without the extender the behavior is unchanged.
+ */
+private fun executeCatchingError(
+    interpreter: InterpreterCore,
+    operationExtender: String?,
+    block: () -> Unit,
+) {
+    if (operationExtender == null) {
+        block()
+        return
+    }
+    interpreter.getStatus().lastError.set(false)
+    try {
+        block()
+    } catch (e: Exception) {
+        interpreter.getStatus().lastError.set(true)
+    }
+}
+
 @Serializable
 data class OpenStmt(
     val name: String = "", // Factor 2
@@ -3277,7 +3338,7 @@ data class OpenStmt(
         get() = "OPEN"
 
     init {
-        require(operationExtender == null) {
+        require(operationExtender.isNullOrErrorExtender()) {
             "Operation extender not supported"
         }
     }
@@ -3294,8 +3355,10 @@ data class OpenStmt(
             return
         }
 
-        val dbFile = interpreter.dbFile(name, this)
-        dbFile.open = true
+        executeCatchingError(interpreter, operationExtender) {
+            val dbFile = interpreter.dbFile(name, this)
+            dbFile.open = true
+        }
     }
 }
 
@@ -3310,14 +3373,16 @@ data class CloseStmt(
         get() = "CLOSE"
 
     init {
-        require(operationExtender == null) {
+        require(operationExtender.isNullOrErrorExtender()) {
             "Operation extender not supported"
         }
     }
 
     override fun execute(interpreter: InterpreterCore) {
-        val dbFile = interpreter.dbFile(name, this)
-        dbFile.open = false
+        executeCatchingError(interpreter, operationExtender) {
+            val dbFile = interpreter.dbFile(name, this)
+            dbFile.closeFile()
+        }
     }
 }
 
@@ -3400,6 +3465,19 @@ data class ResetStmt(
 
             is InStatementDataDefinition -> {
                 interpreter.assign(dataDefinition, dataDefinition.type.blank())
+            }
+
+            // Subfield of a data structure (also an array one): restored to its INZ value or, if missing, to the blank value.
+            // As in the IBM i, the initial value of a subfield includes the INZ values of the subfields overlaying it
+            is FieldDefinition -> {
+                val initialValue = dataDefinition.initializationValue
+                interpreter.assign(
+                    dataDefinition,
+                    if (initialValue != null) interpreter.eval(initialValue) else dataDefinition.type.blank(),
+                )
+                dataDefinition.container.fields
+                    .filter { it.initializationValue != null && it.isOverlayingOn(dataDefinition) }
+                    .forEach { interpreter.assign(it, interpreter.eval(it.initializationValue!!)) }
             }
 
             else -> this.error("Data definition $name is not a valid instance of DataDefinition")
