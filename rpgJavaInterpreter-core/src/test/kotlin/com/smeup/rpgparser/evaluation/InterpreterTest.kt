@@ -3019,24 +3019,18 @@ Test 6
         val jarikoExecutorThread =
             Thread {
                 error = assertFails { executePgm(programName = "BIG_DO_LOOP") }
-            }.apply { isDaemon = true }
+            }
         val jarikoKillerThread =
             Thread {
-                println("Waiting 4 seconds before killing jariko")
-                Thread.sleep(4000)
+                println("Waiting 2 seconds before killing jariko")
+                Thread.sleep(2000)
                 println("Killing jariko")
-                // A single interrupt can be lost (e.g. swallowed while Jariko is loading the program),
-                // so keep interrupting until the program ends. BIG_DO_LOOP can only end by an interrupt.
-                while (jarikoExecutorThread.isAlive) {
-                    jarikoExecutorThread.interrupt()
-                    Thread.sleep(500)
-                }
-            }.apply { isDaemon = true }
+                jarikoExecutorThread.interrupt()
+                println(jarikoExecutorThread.state)
+            }
         jarikoExecutorThread.start()
         jarikoKillerThread.start()
-        // The timeout is only there to make the test fail instead of hanging the build
-        jarikoExecutorThread.join(60_000)
-        require(!jarikoExecutorThread.isAlive) { "Jariko was not interrupted" }
+        jarikoExecutorThread.join()
         require(error != null) { "Jariko should throw an error" }
         require(getRootCause(error!!) is InterruptedException)
     }
@@ -3085,24 +3079,18 @@ Test 6
                     } catch (e: RuntimeException) {
                         rootCause = getRootCause(e)
                     }
-                }.apply { isDaemon = true }
+                }
 
             val killer =
                 Thread {
                     // do not set it too short, Jariko should compile program...
                     Thread.sleep(2000)
-                    // A single interrupt can be lost, so keep interrupting until the program ends
-                    while (jariko.isAlive) {
-                        jariko.interrupt()
-                        Thread.sleep(500)
-                    }
-                }.apply { isDaemon = true }
+                    jariko.interrupt()
+                }
 
             jariko.start()
             killer.start()
-            // The timeout is only there to make the test fail instead of hanging the build
-            jariko.join(60_000)
-            require(!jariko.isAlive) { "Jariko was not interrupted" }
+            jariko.join()
 
             rootCause
         }
