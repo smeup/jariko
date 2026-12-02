@@ -3085,18 +3085,24 @@ Test 6
                     } catch (e: RuntimeException) {
                         rootCause = getRootCause(e)
                     }
-                }
+                }.apply { isDaemon = true }
 
             val killer =
                 Thread {
                     // do not set it too short, Jariko should compile program...
                     Thread.sleep(2000)
-                    jariko.interrupt()
-                }
+                    // A single interrupt can be lost, so keep interrupting until the program ends
+                    while (jariko.isAlive) {
+                        jariko.interrupt()
+                        Thread.sleep(500)
+                    }
+                }.apply { isDaemon = true }
 
             jariko.start()
             killer.start()
-            jariko.join()
+            // The timeout is only there to make the test fail instead of hanging the build
+            jariko.join(60_000)
+            require(!jariko.isAlive) { "Jariko was not interrupted" }
 
             rootCause
         }
