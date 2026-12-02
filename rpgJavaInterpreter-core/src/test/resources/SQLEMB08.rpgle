@@ -1,3 +1,10 @@
+      * Called twice by db/SQLEMB09. Same as SQLEMB07 but with CLOSQLCSR =
+      * *ENDACTGRP, the default: the open cursor survives the end of the
+      * program and lives until the execution context ends (the activation
+      * group, in RPG terms). The second call finds it still open: SQLCODE
+      * -502.
+      * See db/SQLEMB01.rpgle for notes on reading RPG.
+
      D MSG             S             60A
      D XV              S             10A
 

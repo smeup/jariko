@@ -1,3 +1,8 @@
+      * Called by SQLEMB04 (subroutine NESTED). It uses a cursor named C1,
+      * like its caller does: the two do not interfere because cursors belong
+      * to the program which declared them.
+      * See db/SQLEMB01.rpgle for notes on reading RPG.
+
      D MSG             S             60A
      D XCON            S             10A
 

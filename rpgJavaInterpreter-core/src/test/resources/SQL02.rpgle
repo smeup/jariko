@@ -1,3 +1,8 @@
+      * Parser test, never executed: EXEC SQL inside a subroutine, with a
+      * PREPARE and a SELECT written on several lines. The AST must keep the
+      * text of each statement (ExecSqlStmtTest).
+      * See db/SQLEMB01.rpgle for notes on reading RPG.
+
      D SQL_DAT         DS
      D XUTX                          10A
      D XCON                          10A

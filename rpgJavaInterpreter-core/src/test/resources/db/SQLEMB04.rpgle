@@ -1,3 +1,8 @@
+      * Host variable types, NULLs, data structure fields, indicator
+      * variables, errors, transactions and a call to another program. Run by
+      * EmbeddedSqlTestBase.typesNullsDataStructuresErrorsAndNestedPrograms.
+      * See SQLEMB01.rpgle for notes on reading RPG.
+
      D MSG             S             60A
      D XCON            S             10A
      D XNUM            S              7S 2
@@ -23,11 +28,14 @@
      C                   EXSR      NESTED
      C                   SETON                                          LR
 
+      * Appends SQLCODE to MSG and displays it.
      C     SHOW          BEGSR
      C                   EVAL      MSG = %TRIM(MSG) + ' ' + %CHAR(SQLCODE)
      C     MSG           DSPLY
      C                   ENDSR
 
+      * INTO targets which are fields of a data structure (MYDS, a group of
+      * variables).
      C     DSFIELDS      BEGSR
      C/EXEC SQL
      C+ SELECT CON, NUM INTO :DSA, :DSN FROM SQLEMB04T WHERE UTE = 'A'
@@ -37,6 +45,9 @@
      C                   EXSR      SHOW
      C                   ENDSR
 
+      * NULL columns read without an indicator variable: the targets get
+      * blanks and zero, they are not left untouched. This is deliberately
+      * lenient; DB2 would return SQLCODE -305.
      C     NULLS         BEGSR
      C                   EVAL      XCON = 'X'
      C                   EVAL      XNUM = 9
@@ -48,6 +59,7 @@
      C                   EXSR      SHOW
      C                   ENDSR
 
+      * Aggregate function.
      C     COUNT         BEGSR
      C/EXEC SQL
      C+ SELECT COUNT(*) INTO :CNT FROM SQLEMB04T
@@ -56,6 +68,8 @@
      C                   EXSR      SHOW
      C                   ENDSR
 
+      * Packed decimal (9P 2) and integer (10I 0) host variables, as bind
+      * parameters and as INTO targets.
      C     TYPES         BEGSR
      C/EXEC SQL
      C+ INSERT INTO SQLEMB04T (UTE, CON, NUM, INT) VALUES
@@ -69,6 +83,9 @@
      C                   EXSR      SHOW
      C                   ENDSR
 
+      * A host variable which is not declared: -206. PREPARE of a statement on
+      * a missing table: -204. PREPARE of invalid SQL: -104. The database
+      * validates the statement at PREPARE time, not at EXECUTE.
      C     ERRORS        BEGSR
      C/EXEC SQL
      C+ SELECT CON INTO :NOSUCH FROM SQLEMB04T
@@ -89,6 +106,7 @@
      C                   EXSR      SHOW
      C                   ENDSR
 
+      * COMMIT and ROLLBACK.
      C     TRANS         BEGSR
      C/EXEC SQL
      C+ COMMIT
@@ -102,6 +120,9 @@
      C                   EXSR      SHOW
      C                   ENDSR
 
+      * Indicator variables, written :VAR:IND. Reading: IND is -1 if the
+      * column is NULL (VAR is left as it was) and 0 otherwise. Writing: an
+      * IND below 0 sends NULL.
      C     INDIC         BEGSR
      C                   EVAL      XCON = 'KEEP'
      C                   EVAL      XNUM = 9
@@ -135,6 +156,8 @@
      C                   EXSR      SHOW
      C                   ENDSR
 
+      * Cursors belong to the program which declares them. The called program
+      * (SQLEMB05) has its own C1: the caller's C1 keeps its position.
      C     NESTED        BEGSR
      C/EXEC SQL
      C+ DECLARE C1 CURSOR FOR
@@ -148,6 +171,8 @@
      C/END-EXEC
      C                   EVAL      MSG = 'OUTER1 ' + %TRIM(XCON)
      C                   EXSR      SHOW
+      * CALL runs another RPG program (SQLEMB05.rpgle) in the same execution
+      * context.
      C                   CALL      'SQLEMB05'
      C/EXEC SQL
      C+ FETCH C1 INTO :XCON
