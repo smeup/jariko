@@ -3022,8 +3022,8 @@ Test 6
             }
         val jarikoKillerThread =
             Thread {
-                println("Waiting 2 seconds before killing jariko")
-                Thread.sleep(2000)
+                println("Waiting 4 seconds before killing jariko")
+                Thread.sleep(4000)
                 println("Killing jariko")
                 jarikoExecutorThread.interrupt()
                 println(jarikoExecutorThread.state)
