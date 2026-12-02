@@ -58,7 +58,7 @@ private val postgresConnection: Connection? by lazy {
 
 fun isPostgresAvailable(): Boolean = postgresConnection != null
 
-private fun executePostgres(sqlStatements: List<String>) {
+fun executePostgres(sqlStatements: List<String>) {
     val connection =
         requireNotNull(postgresConnection) {
             "PostgreSQL is not available - guard the caller with Assume.assumeTrue(isPostgresAvailable())"

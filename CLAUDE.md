@@ -111,13 +111,22 @@ Tests come in pairs: a base class (e.g. `InterpreterTest`) and a `*Compiled` sub
 
 RPG test programs live in `rpgJavaInterpreter-core/src/test/resources/`. `QILEGEN/` contains shared copy members (`/COPY` sources).
 
+### RPG examples and test programs
+
+Every `.rpgle` program you write (examples, test resources) must be commented for a Java developer who does not know RPG, because it will be reviewed by one:
+
+- start with a header comment: what the program checks, which Java test runs it, and the RPG notes needed to read it (fixed format, `D` = declarations, `C` = code, `EXSR`/`BEGSR` = subroutine calls, `DSPLY` = the output the test asserts on, `SETON LR` = end of program)
+- comment each subroutine or block: what it does, and the result the test expects (for example the `SQLCODE`)
+- use the fixed-format comment form: `*` in column 7 (`      * text`), at most 80 columns per line. Do not put comments inside a `C/EXEC SQL` ... `C/END-EXEC` block
+- when several programs share the notes, write them once (see `db/SQLEMB01.rpgle`) and point to them from the others
+
 ### MUTE annotations
 
 RPG files can contain inline test assertions (lines starting with `MU*`). These are parsed separately and verified after execution. `mutes_for_ci/` contains MUTE files run on every `./gradlew check`. See `docs/mute.md` for syntax.
 
 ### Feature flags
 
-Runtime feature flags are toggled via system properties or `Configuration.jarikoCallback.featureFlagIsOn`. Current flags: `jariko.features.UnlimitedStringTypeFlag`, `jariko.features.ChainCacheFlag`, `jariko.features.ZAddLegacyFlag`.
+Runtime feature flags are toggled via system properties or `Configuration.jarikoCallback.featureFlagIsOn`. Current flags: `jariko.features.UnlimitedStringTypeFlag`, `jariko.features.ChainCacheFlag`, `jariko.features.ZAddLegacyFlag`, `jariko.features.EmbeddedSqlFlag` (embedded SQL, see `docs/embedded_sql.md`).
 
 ### Error handling convention
 

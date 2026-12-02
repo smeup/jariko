@@ -84,7 +84,7 @@ In this example CALC_VAT, standing for "calculate vat" does not exist in RPG, bu
 #### 4.Do you handle multiple member files, DDM files, multiple physical logical files
  No. We're also not implementing DDS, SUBFILE, CLP. And absolutely none of the os/400 system apis.
 #### 5.Data areas and user spaces? 
- Yes. Also QTEMP, RLA (read, write, chain, setll, etc...), SQLRPGLE (maybe...), /COPY
+ Yes. Also QTEMP, RLA (read, write, chain, setll, etc...), SQLRPGLE (embedded SQL, see [docs](docs/embedded_sql.md)), /COPY
 
 ## Development
 
@@ -99,7 +99,8 @@ The following list shows all the implemented features:
 - [/COPY](docs/copy.md)  
 - [/API](docs/api.md)   
 - [AST Serialization](docs/ast_serialization.md)
-- [File access and name resolution](docs/file_access.md)
+- [File access and name resolution](docs/file_access.md)  
+- [Embedded SQL (EXEC SQL)](docs/embedded_sql.md)
 
 ## Logging
 
