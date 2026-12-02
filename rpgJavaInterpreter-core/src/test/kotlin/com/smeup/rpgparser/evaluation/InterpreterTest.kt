@@ -3019,18 +3019,24 @@ Test 6
         val jarikoExecutorThread =
             Thread {
                 error = assertFails { executePgm(programName = "BIG_DO_LOOP") }
-            }
+            }.apply { isDaemon = true }
         val jarikoKillerThread =
             Thread {
                 println("Waiting 4 seconds before killing jariko")
                 Thread.sleep(4000)
                 println("Killing jariko")
-                jarikoExecutorThread.interrupt()
-                println(jarikoExecutorThread.state)
-            }
+                // A single interrupt can be lost (e.g. swallowed while Jariko is loading the program),
+                // so keep interrupting until the program ends. BIG_DO_LOOP can only end by an interrupt.
+                while (jarikoExecutorThread.isAlive) {
+                    jarikoExecutorThread.interrupt()
+                    Thread.sleep(500)
+                }
+            }.apply { isDaemon = true }
         jarikoExecutorThread.start()
         jarikoKillerThread.start()
-        jarikoExecutorThread.join()
+        // The timeout is only there to make the test fail instead of hanging the build
+        jarikoExecutorThread.join(60_000)
+        require(!jarikoExecutorThread.isAlive) { "Jariko was not interrupted" }
         require(error != null) { "Jariko should throw an error" }
         require(getRootCause(error!!) is InterruptedException)
     }
