@@ -326,7 +326,10 @@ fun Expression.createKList(
                         // Unkeyed (arrival-sequence) file: this is a CHAIN/READE/READPE/SETLL/SETGT
                         // by Relative Record Number, not by key - there is no field type to coerce
                         // against, so stringify the raw value directly (RRN is always numeric).
-                        value.asString().value
+                        // *HIVAL has no string form: as an RRN it means "past the last record", so it
+                        // becomes the highest RRN (HiValValue.asInt()). Verified on IBM i for SETGT/SETLL.
+                        // *LOVAL is not valid as factor 1 on an unkeyed file (RNF7055): not handled.
+                        if (value is HiValValue) value.asInt().value.toString() else value.asString().value
                     },
                 )
             }
