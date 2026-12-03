@@ -36,6 +36,21 @@ Not supported: free format `exec sql ... ;`, `WHENEVER`, `DESCRIBE`/`SQLDA`, `US
 qualified (`ds.field`) host variables, `FETCH ... FOR n ROWS`, multiple row `INSERT` from arrays.
 An unsupported statement gives SQLCODE -84.
 
+## Identifiers on PostgreSQL
+
+DB2 for i resolves unquoted names in upper case, PostgreSQL in lower case, while the tables created through Reload on
+PostgreSQL are quoted upper case (`"MUDB010F"`). On a PostgreSQL connection the unquoted identifiers of the statement
+(tables, columns, aliases) are therefore quoted in upper case, as DB2 would resolve them. Keywords, functions,
+literals, quoted names, numbers and `::` casts are left as they are, and `RRN(t)` becomes `"T"."__RNN"`. The
+rewritten statement is cached.
+
+## Positioned `DELETE`
+
+`DELETE FROM t WHERE CURRENT OF cursor` deletes the row the cursor is on; the cursor then goes before the next row,
+so the next `FETCH` returns the following one. The cursor must be declared `FOR UPDATE` (it is opened updatable). The
+codes were verified on IBM i: cursor not open -507, not positioned on a row -508, not `FOR UPDATE` -510. Positioned
+`UPDATE` is not supported.
+
 ## SQLCODE and SQLSTATE
 
 After every statement the program finds the result in `SQLCODE`, `SQLSTATE` and the RPG III names `SQLCOD` and
@@ -66,6 +81,13 @@ The SQLSTATE is the one reported by the database.
 `:name` in the statement is replaced by a `?` parameter and bound by the type of its current value
 (character, number, indicator). Names may contain `£ § @ # $ _`. Quoted literals and PostgreSQL's `::` casts
 are not touched. Fields of a data structure can be used as they are in the RPG source.
+
+- **A data structure as the only host variable** of `INSERT INTO t VALUES(:ds)`, `UPDATE t SET ROW = :ds WHERE ...`,
+  `FETCH c INTO :ds` and `SELECT ... INTO :ds` stands for its subfields, in declaration order, one per column (as on IBM i). For `INSERT` the
+  statement gets an explicit column list and for `UPDATE ... SET ROW` an explicit `SET "c1" = ?, ...` list: the columns of the table, read once per table, without the hidden ones
+  Reload adds (`__RNN`, `__SID`, `__TSTAMP`); a different number of subfields and columns is SQLCODE -206. For
+  `FETCH`/`SELECT INTO` the hidden columns are skipped too. Other uses of a structure (in `WHERE`, among several host variables) are
+  not supported.
 
 - Trailing blanks of an alphanumeric variable are removed when it is bound.
 - **Indicator variables** (`:host:indicator`, in `INTO` and `USING`, and in any statement text) are supported. Reading

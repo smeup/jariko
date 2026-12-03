@@ -161,4 +161,32 @@ class SqlTextTest {
         assertEquals(SqlKind.VALUES, classify("VALUES CURRENT DATE INTO :D"))
         assertEquals(SqlKind.WITH, classify("WITH X AS (SELECT 1 FROM T) SELECT A INTO :A FROM X"))
     }
+
+    @Test
+    fun deleteWhereCurrentOfIsParsed() {
+        assertEquals("C_DEL", parseDeleteCurrentOf("DELETE FROM MUDB010F WHERE CURRENT OF C_DEL"))
+        assertEquals("C_DEL", parseDeleteCurrentOf("delete from LIB/T where current of c_del"))
+        assertNull(parseDeleteCurrentOf("DELETE FROM T WHERE K = 1"))
+    }
+
+    @Test
+    fun forUpdateCursorsAreRecognised() {
+        assertEquals(true, parseDeclare("DECLARE C CURSOR FOR SELECT * FROM T FOR UPDATE")?.forUpdate)
+        assertEquals(true, parseDeclare("DECLARE C CURSOR FOR SELECT * FROM T FOR UPDATE OF A, B")?.forUpdate)
+        assertEquals(false, parseDeclare("DECLARE C CURSOR FOR SELECT * FROM T ORDER BY A FOR READ ONLY")?.forUpdate)
+        assertEquals(false, parseDeclare("DECLARE C CURSOR FOR SELECT * FROM T")?.forUpdate)
+    }
+
+    @Test
+    fun updateSetRowIsParsed() {
+        assertEquals(
+            UpdateSetRow("MUDB030F", "T", " WHERE RRN(T) = ?"),
+            parseUpdateSetRow("UPDATE MUDB030F T SET ROW = ? WHERE RRN(T) = ?"),
+        )
+        assertEquals(
+            UpdateSetRow("MUDB020F", null, " WHERE F§D02A = ?"),
+            parseUpdateSetRow("update MUDB020F set row = ? WHERE F§D02A = ?"),
+        )
+        assertNull(parseUpdateSetRow("UPDATE T SET A = ? WHERE B = ?"))
+    }
 }

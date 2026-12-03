@@ -63,6 +63,48 @@ abstract class EmbeddedSqlTestBase : AbstractTest() {
     }
 
     @Test
+    fun deleteWhereCurrentOf() {
+        dropTables("SQLEMB10T")
+        val output =
+            run(
+                "db/SQLEMB10",
+                "CREATE TABLE SQLEMB10T (K INTEGER PRIMARY KEY)",
+                "INSERT INTO SQLEMB10T VALUES (1)",
+                "INSERT INTO SQLEMB10T VALUES (2)",
+                "INSERT INTO SQLEMB10T VALUES (3)",
+            )
+        // Codes verified on IBM i with RPGPROOF11: not open -507, not positioned -508, not FOR UPDATE -510
+        assertEquals(
+            listOf("NOTOPEN -507", "NOTPOS -508", "DEL 1 0", "COUNT 2", "TWICE -508", "NEXT 2", "READONLY -510", "LOOP 2 0"),
+            output,
+        )
+    }
+
+    @Test
+    fun dataStructureAsHostVariable() {
+        dropTables("SQLEMB11T")
+        val output =
+            run(
+                "db/SQLEMB11",
+                "CREATE TABLE SQLEMB11T (\"__RNN\" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, " +
+                    "A VARCHAR(5), B INTEGER, C VARCHAR(3))",
+            )
+        // Subfields in column order; the hidden __RNN column is not part of the record (verified on IBM i, RPGPROOF12)
+        assertEquals(
+            listOf(
+                "INS 0",
+                "INSQ 0",
+                "SEL 0 AAAAA 125 CCC",
+                "UPD 0",
+                "UPDQ 0",
+                "AFTER NEWAA 99 ZZZ",
+                "FET 0 EEEEE 8 FFF",
+            ),
+            output,
+        )
+    }
+
+    @Test
     fun cursorsAndDynamicSql() {
         dropTables("SQLEMB03T")
         val output =

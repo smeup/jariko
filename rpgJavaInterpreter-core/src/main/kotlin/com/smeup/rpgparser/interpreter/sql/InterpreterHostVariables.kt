@@ -16,6 +16,9 @@
 
 package com.smeup.rpgparser.interpreter.sql
 
+import com.smeup.rpgparser.interpreter.AbstractDataDefinition
+import com.smeup.rpgparser.interpreter.DataDefinition
+import com.smeup.rpgparser.interpreter.DataStructureType
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InterpreterCore
 import com.smeup.rpgparser.interpreter.RpgProgram
@@ -33,15 +36,33 @@ private const val SQLERM_LENGTH = 70
 internal class InterpreterHostVariables(
     private val interpreter: InterpreterCore,
 ) : HostVariables {
-    override fun get(name: String): Value? = interpreter.dataDefinitionByName(name)?.let { interpreter[it] }
+    // `ds.field` of a qualified data structure is not in the symbol table by that name: the field of the structure is used
+    private fun resolve(name: String): AbstractDataDefinition? =
+        interpreter.dataDefinitionByName(name)
+            ?: name.substringBefore('.', "").takeIf { it.isNotEmpty() }?.let { structure ->
+                (interpreter.dataDefinitionByName(structure) as? DataDefinition)
+                    ?.fields
+                    ?.firstOrNull { it.name.equals(name.substringAfter('.'), ignoreCase = true) }
+            }
 
-    override fun typeOf(name: String): Type? = interpreter.dataDefinitionByName(name)?.type
+    override fun get(name: String): Value? = resolve(name)?.let { interpreter[it] }
+
+    override fun typeOf(name: String): Type? = resolve(name)?.type
 
     override fun set(
         name: String,
         value: Value,
     ) {
-        interpreter.dataDefinitionByName(name)?.let { interpreter.assign(it, value) }
+        resolve(name)?.let { interpreter.assign(it, value) }
+    }
+
+    override fun fieldsOf(name: String): List<String>? {
+        val definition = interpreter.dataDefinitionByName(name) as? DataDefinition ?: return null
+        val type = definition.type as? DataStructureType ?: return null
+        // A structure made from a file (EXTNAME) also has a field with the name of the structure itself: not a subfield
+        return definition.fields
+            .filterNot { it.name.equals(definition.name, ignoreCase = true) }
+            .map { if (type.isQualified) "${definition.name}.${it.name}" else it.name }
     }
 
     /** Tells the program the outcome of the statement: SQLCODE, SQLSTATE and their legacy RPG III names. */

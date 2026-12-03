@@ -53,7 +53,16 @@ internal interface HostVariables {
         name: String,
         value: Value,
     )
+
+    /**
+     * The names of the subfields, in declaration order, if [name] is a data structure: the names usable with
+     * [get], [set] and [typeOf]. Null if the variable is not a data structure.
+     */
+    fun fieldsOf(name: String): List<String>? = null
 }
+
+/** Columns Reload adds to the tables: they are not part of the record a program sees. */
+private val HIDDEN_COLUMNS = setOf("__RNN", "__SID", "__TSTAMP")
 
 private class HostVariableException(
     message: String,
@@ -83,7 +92,12 @@ internal class SqlManager(
     private class OpenCursor(
         val statement: PreparedStatement,
         val resultSet: ResultSet,
+        /** Declared `FOR UPDATE`: `DELETE ... WHERE CURRENT OF` is allowed. */
+        val updatable: Boolean = false,
     ) : AutoCloseable {
+        /** True after a FETCH that returned a row, until the row is deleted. */
+        var onRow = false
+
         override fun close() {
             runCatching { resultSet.close() }
             runCatching { statement.close() }
@@ -120,7 +134,8 @@ internal class SqlManager(
                 SqlKind.SELECT -> select(sql, vars)
                 // VALUES expr INTO :x and WITH ... SELECT ... INTO :x return a row as a SELECT does
                 SqlKind.VALUES, SqlKind.WITH -> if (extractIntoClause(sql) != null) select(sql, vars) else update(sql, vars)
-                SqlKind.INSERT, SqlKind.UPDATE, SqlKind.DELETE -> update(sql, vars)
+                SqlKind.DELETE -> parseDeleteCurrentOf(sql)?.let { deleteCurrentOf(it, ctx) } ?: update(sql, vars)
+                SqlKind.INSERT, SqlKind.UPDATE -> update(sql, vars)
                 SqlKind.COMMIT -> endTransaction(sql, commit = true)
                 SqlKind.ROLLBACK -> endTransaction(sql, commit = false)
                 SqlKind.SET ->
@@ -178,7 +193,7 @@ internal class SqlManager(
         val connection = connectionFor(text) ?: return SqlOutcome.NO_CONNECTION
         // The database validates the statement now, as DB2 does. Some drivers (PostgreSQL) prepare lazily, so
         // the parameter metadata is asked, which makes them describe the statement.
-        connection.prepareStatement(parseHostVariables(text).sql).use { ps ->
+        connection.prepareStatement(forConnection(connection, parseHostVariables(text).sql)).use { ps ->
             try {
                 ps.parameterMetaData
             } catch (e: SQLFeatureNotSupportedException) {
@@ -246,9 +261,10 @@ internal class SqlManager(
                 ctx.vars,
                 withUsing,
                 scrollable = true,
+                updatable = spec.forUpdate,
             )
         try {
-            open[key] = OpenCursor(ps, ps.executeQuery())
+            open[key] = OpenCursor(ps, ps.executeQuery(), spec.forUpdate)
         } catch (e: Throwable) {
             ps.close()
             throw e
@@ -278,8 +294,22 @@ internal class SqlManager(
                 "RELATIVE" -> rs.relative(fetchOffset(spec.argument, ctx.vars))
                 else -> return SqlOutcome.NOT_SUPPORTED
             }
+        cursor.onRow = moved
         if (!moved) return SqlOutcome.NO_DATA
         if (withInto != null) assign(readRow(rs, withInto, ctx.vars), ctx.vars)
+        return SqlOutcome.OK
+    }
+
+    // DELETE FROM t WHERE CURRENT OF c: deletes the row the cursor is on; the cursor goes before the next row
+    private fun deleteCurrentOf(
+        cursorName: String,
+        ctx: Ctx,
+    ): SqlOutcome {
+        val cursor = open[ctx.key(cursorName)] ?: return SqlOutcome.CURSOR_NOT_OPEN_FOR_UPDATE
+        if (!cursor.updatable) return SqlOutcome.CURSOR_NOT_UPDATABLE
+        if (!cursor.onRow) return SqlOutcome.CURSOR_NOT_POSITIONED
+        cursor.resultSet.deleteRow()
+        cursor.onRow = false
         return SqlOutcome.OK
     }
 
@@ -387,16 +417,22 @@ internal class SqlManager(
         vars: HostVariables,
         using: SqlWithUsing = SqlWithUsing("", emptyList()),
         scrollable: Boolean = false,
+        updatable: Boolean = false,
     ): PreparedStatement {
-        val parsed = parseHostVariables(sql)
+        val parsed = expandStructures(connection, parseHostVariables(sql), vars)
+        val statement = forConnection(connection, parsed.sql)
         // `?` markers of a prepared statement are filled by the USING clause, `:host` markers by their own names
         val names = parsed.hostVariables.ifEmpty { using.usingVariables }
         val indicators = if (parsed.hostVariables.isEmpty()) using.usingIndicators else parsed.indicators
         val ps =
             if (scrollable) {
-                connection.prepareStatement(parsed.sql, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY)
+                connection.prepareStatement(
+                    statement,
+                    ResultSet.TYPE_SCROLL_INSENSITIVE,
+                    if (updatable) ResultSet.CONCUR_UPDATABLE else ResultSet.CONCUR_READ_ONLY,
+                )
             } else {
-                connection.prepareStatement(parsed.sql)
+                connection.prepareStatement(statement)
             }
         try {
             names.forEachIndexed { index, name ->
@@ -412,6 +448,84 @@ internal class SqlManager(
         }
         return ps
     }
+
+    /**
+     * A data structure used as the only host variable of `INSERT INTO t VALUES(:ds)` (or as the row of
+     * `UPDATE t SET ROW = :ds`) stands for its subfields, one per
+     * column, in order (verified on IBM i, RPGPROOF12). The statement gets an explicit column list: the columns of the
+     * table, without the hidden ones Reload adds.
+     */
+    private fun expandStructures(
+        connection: Connection,
+        parsed: ParsedSql,
+        vars: HostVariables,
+    ): ParsedSql {
+        val structures = parsed.hostVariables.map { visibleFields(vars, it) }
+        if (structures.all { it == null }) return parsed
+        val setRow = parseUpdateSetRow(parsed.sql)
+        if (setRow != null && structures.first() != null && structures.drop(1).all { it == null }) {
+            return expandSetRow(connection, parsed, setRow, structures.first()!!)
+        }
+        val table = parseInsertValuesMarker(parsed.sql)
+        val fields = structures.singleOrNull()
+        if (table == null || fields == null) {
+            throw HostVariableException("A data structure is only supported as INSERT INTO table VALUES(:structure)")
+        }
+        val columns = tableColumns(connection, table)
+        if (columns.size != fields.size) {
+            throw HostVariableException(
+                "The structure has ${fields.size} subfields, $table ${columns.size} columns",
+            )
+        }
+        val columnList = columns.joinToString(", ") { "\"" + it.replace("\"", "\"\"") + "\"" }
+        val markers = fields.joinToString(", ") { "?" }
+        return ParsedSql("INSERT INTO $table ($columnList) VALUES ($markers)", fields, fields.map { null })
+    }
+
+    /**
+     * `UPDATE t SET ROW = :ds WHERE ...` sets every column from the subfields, in order (verified on IBM i,
+     * RPGPROOF13): the statement gets an explicit `SET "c1" = ?, "c2" = ?, ...`; the markers of the WHERE follow.
+     */
+    private fun expandSetRow(
+        connection: Connection,
+        parsed: ParsedSql,
+        setRow: UpdateSetRow,
+        fields: List<String>,
+    ): ParsedSql {
+        val columns = tableColumns(connection, setRow.table)
+        if (columns.size != fields.size) {
+            throw HostVariableException(
+                "The structure has ${fields.size} subfields, ${setRow.table} ${columns.size} columns",
+            )
+        }
+        val assignments = columns.joinToString(", ") { "\"" + it.replace("\"", "\"\"") + "\" = ?" }
+        val alias = setRow.alias?.let { " $it" } ?: ""
+        return ParsedSql(
+            "UPDATE ${setRow.table}$alias SET $assignments${setRow.rest}",
+            fields + parsed.hostVariables.drop(1),
+            fields.map { null } + parsed.indicators.drop(1),
+        )
+    }
+
+    // The structure of a Reload file also has the hidden fields (__RNN): they are not columns of the table
+    private fun visibleFields(
+        vars: HostVariables,
+        name: String,
+    ): List<String>? = vars.fieldsOf(name)?.filterNot { it.substringAfterLast('.').uppercase() in HIDDEN_COLUMNS }
+
+    private val columnsOfTable = mutableMapOf<String, List<String>>()
+
+    /** The columns of [table] in order, without the hidden ones; read once per database and table. */
+    private fun tableColumns(
+        connection: Connection,
+        table: String,
+    ): List<String> =
+        columnsOfTable.getOrPut("${connection.metaData.url}|${table.uppercase()}") {
+            connection.prepareStatement("SELECT * FROM ${forConnection(connection, table)} WHERE 1 = 0").use { ps ->
+                val meta = ps.metaData ?: ps.executeQuery().use { it.metaData }
+                (1..meta.columnCount).map { meta.getColumnName(it) }.filterNot { it.uppercase() in HIDDEN_COLUMNS }
+            }
+        }
 
     // An indicator variable below zero means NULL
     private fun isNullByIndicator(
@@ -453,6 +567,8 @@ internal class SqlManager(
         vars: HostVariables,
     ): RowValues {
         val targets = into.intoVariables
+        val structure = if (targets.size == 1) visibleFields(vars, targets[0]) else null
+        if (structure != null) return readStructure(rs, structure, vars)
         if (rs.metaData.columnCount < targets.size) {
             throw HostVariableException("The result has ${rs.metaData.columnCount} columns, ${targets.size} host variables given")
         }
@@ -464,6 +580,25 @@ internal class SqlManager(
                 if (rs.wasNull() && into.intoIndicators[i] != null) null else value
             }
         return RowValues(targets, into.intoIndicators, values)
+    }
+
+    // A data structure as the only INTO target stands for its subfields, filled by the columns in order
+    private fun readStructure(
+        rs: ResultSet,
+        fields: List<String>,
+        vars: HostVariables,
+    ): RowValues {
+        val meta = rs.metaData
+        val columns = (1..meta.columnCount).filterNot { meta.getColumnName(it).uppercase() in HIDDEN_COLUMNS }
+        if (columns.size < fields.size) {
+            throw HostVariableException("The data structure has ${fields.size} subfields, the result ${columns.size} columns")
+        }
+        val values =
+            fields.mapIndexed { i, name ->
+                val type = vars.typeOf(name) ?: throw HostVariableException("Host variable $name not found")
+                columnValue(rs, columns[i], type)
+            }
+        return RowValues(fields, fields.map { null }, values)
     }
 
     private fun columnValue(
