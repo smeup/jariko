@@ -68,6 +68,24 @@ open class SetgtHivalUnkeyedDBTest : AbstractTest() {
         )
     }
 
+    @Test
+    open fun executeSETLLHIVALUNKEYED() {
+        assertEquals(
+            listOf("Last: Third"),
+            outputOfDBPgm(
+                "db/SETLLHIVALUNKEYED",
+                listOf(createMetadata("HVSETLL", "HVFMTL")),
+                listOf(
+                    sqlCreateTestTable("HVSETLL"),
+                    recordFormatTestTable("HVSETLL", "HVFMTL"),
+                    insertTestRecord("HVSETLL", "A0001", "First"),
+                    insertTestRecord("HVSETLL", "A0002", "Second"),
+                    insertTestRecord("HVSETLL", "A0003", "Third"),
+                ),
+            ),
+        )
+    }
+
     // accessFields = emptyList(): the file has no key from jariko's point of view, so every
     // positioning/read argument is a Relative Record Number
     private fun createMetadata(
