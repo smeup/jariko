@@ -450,7 +450,8 @@ internal class SqlManager(
     }
 
     /**
-     * A data structure used as the only host variable of `INSERT INTO t VALUES(:ds)` stands for its subfields, one per
+     * A data structure used as the only host variable of `INSERT INTO t VALUES(:ds)` (or as the row of
+     * `UPDATE t SET ROW = :ds`) stands for its subfields, one per
      * column, in order (verified on IBM i, RPGPROOF12). The statement gets an explicit column list: the columns of the
      * table, without the hidden ones Reload adds.
      */
@@ -461,6 +462,10 @@ internal class SqlManager(
     ): ParsedSql {
         val structures = parsed.hostVariables.map { visibleFields(vars, it) }
         if (structures.all { it == null }) return parsed
+        val setRow = parseUpdateSetRow(parsed.sql)
+        if (setRow != null && structures.first() != null && structures.drop(1).all { it == null }) {
+            return expandSetRow(connection, parsed, setRow, structures.first()!!)
+        }
         val table = parseInsertValuesMarker(parsed.sql)
         val fields = structures.singleOrNull()
         if (table == null || fields == null) {
@@ -475,6 +480,31 @@ internal class SqlManager(
         val columnList = columns.joinToString(", ") { "\"" + it.replace("\"", "\"\"") + "\"" }
         val markers = fields.joinToString(", ") { "?" }
         return ParsedSql("INSERT INTO $table ($columnList) VALUES ($markers)", fields, fields.map { null })
+    }
+
+    /**
+     * `UPDATE t SET ROW = :ds WHERE ...` sets every column from the subfields, in order (verified on IBM i,
+     * RPGPROOF13): the statement gets an explicit `SET "c1" = ?, "c2" = ?, ...`; the markers of the WHERE follow.
+     */
+    private fun expandSetRow(
+        connection: Connection,
+        parsed: ParsedSql,
+        setRow: UpdateSetRow,
+        fields: List<String>,
+    ): ParsedSql {
+        val columns = tableColumns(connection, setRow.table)
+        if (columns.size != fields.size) {
+            throw HostVariableException(
+                "The structure has ${fields.size} subfields, ${setRow.table} ${columns.size} columns",
+            )
+        }
+        val assignments = columns.joinToString(", ") { "\"" + it.replace("\"", "\"\"") + "\" = ?" }
+        val alias = setRow.alias?.let { " $it" } ?: ""
+        return ParsedSql(
+            "UPDATE ${setRow.table}$alias SET $assignments${setRow.rest}",
+            fields + parsed.hostVariables.drop(1),
+            fields.map { null } + parsed.indicators.drop(1),
+        )
     }
 
     // The structure of a Reload file also has the hidden fields (__RNN): they are not columns of the table

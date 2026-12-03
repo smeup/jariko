@@ -91,7 +91,15 @@ abstract class EmbeddedSqlTestBase : AbstractTest() {
             )
         // Subfields in column order; the hidden __RNN column is not part of the record (verified on IBM i, RPGPROOF12)
         assertEquals(
-            listOf("INS 0", "INSQ 0", "SEL 0 AAAAA 125 CCC", "FET 0 BBBBB 7 DDD"),
+            listOf(
+                "INS 0",
+                "INSQ 0",
+                "SEL 0 AAAAA 125 CCC",
+                "UPD 0",
+                "UPDQ 0",
+                "AFTER NEWAA 99 ZZZ",
+                "FET 0 EEEEE 8 FFF",
+            ),
             output,
         )
     }

@@ -176,4 +176,17 @@ class SqlTextTest {
         assertEquals(false, parseDeclare("DECLARE C CURSOR FOR SELECT * FROM T ORDER BY A FOR READ ONLY")?.forUpdate)
         assertEquals(false, parseDeclare("DECLARE C CURSOR FOR SELECT * FROM T")?.forUpdate)
     }
+
+    @Test
+    fun updateSetRowIsParsed() {
+        assertEquals(
+            UpdateSetRow("MUDB030F", "T", " WHERE RRN(T) = ?"),
+            parseUpdateSetRow("UPDATE MUDB030F T SET ROW = ? WHERE RRN(T) = ?"),
+        )
+        assertEquals(
+            UpdateSetRow("MUDB020F", null, " WHERE F§D02A = ?"),
+            parseUpdateSetRow("update MUDB020F set row = ? WHERE F§D02A = ?"),
+        )
+        assertNull(parseUpdateSetRow("UPDATE T SET A = ? WHERE B = ?"))
+    }
 }

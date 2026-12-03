@@ -417,3 +417,21 @@ private val INSERT_VALUES_MARKER_REGEX =
 
 /** The table of `INSERT INTO table VALUES(?)`, as written; null if [sql] is another statement. */
 internal fun parseInsertValuesMarker(sql: String): String? = INSERT_VALUES_MARKER_REGEX.find(sql)?.groupValues?.get(1)
+
+private val UPDATE_SET_ROW_REGEX =
+    Regex(
+        """^\s*UPDATE\s+(\S+?)(?:\s+(?:AS\s+)?([$NAME_CHARS]+))?\s+SET\s+ROW\s*=\s*\?(.*)$""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+/** `UPDATE table [AS alias] SET ROW = ? rest`: [rest] is what follows the marker (WHERE ...). */
+internal data class UpdateSetRow(
+    val table: String,
+    val alias: String?,
+    val rest: String,
+)
+
+internal fun parseUpdateSetRow(sql: String): UpdateSetRow? =
+    UPDATE_SET_ROW_REGEX.find(sql)?.let {
+        UpdateSetRow(it.groupValues[1], it.groupValues[2].ifEmpty { null }, it.groupValues[3])
+    }
