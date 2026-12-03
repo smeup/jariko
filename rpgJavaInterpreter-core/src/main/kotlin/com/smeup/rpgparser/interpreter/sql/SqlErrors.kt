@@ -33,6 +33,9 @@ internal data class SqlOutcome(
         val NO_CONNECTION = SqlOutcome(-30080, "08001", "No SQL connection available")
         val CURSOR_ALREADY_OPEN = SqlOutcome(-502, "24502", "The cursor is already open")
         val UNKNOWN_CURSOR = SqlOutcome(-501, "24501", "The cursor is not open")
+        val CURSOR_NOT_OPEN_FOR_UPDATE = SqlOutcome(-507, "24501", "The cursor is not open")
+        val CURSOR_NOT_POSITIONED = SqlOutcome(-508, "24504", "The cursor is not positioned on a row")
+        val CURSOR_NOT_UPDATABLE = SqlOutcome(-510, "42828", "The cursor is not updatable")
         val UNKNOWN_STATEMENT = SqlOutcome(-518, "07003", "The statement is not prepared")
         val HOST_VARIABLE_ERROR = SqlOutcome(-206, "42703", "Host variable not found or not usable")
     }

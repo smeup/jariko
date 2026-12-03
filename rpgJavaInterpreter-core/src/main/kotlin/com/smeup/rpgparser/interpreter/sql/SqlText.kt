@@ -298,10 +298,31 @@ private val FOR_READ_ONLY_REGEX = Regex("""\s+FOR\s+(?:READ|FETCH)\s+ONLY\s*$"""
 internal data class DeclareSpec(
     val name: String,
     val body: String,
+    /** The body ends with `FOR UPDATE [OF ...]`: the cursor can be used with `DELETE ... WHERE CURRENT OF`. */
+    val forUpdate: Boolean = false,
 )
 
+private val FOR_UPDATE_REGEX = Regex("""\s+FOR\s+UPDATE(?:\s+OF\s+.+)?\s*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
 internal fun parseDeclare(sql: String): DeclareSpec? =
-    DECLARE_REGEX.find(sql)?.let { DeclareSpec(it.groupValues[1].uppercase(), it.groupValues[2].replace(FOR_READ_ONLY_REGEX, "")) }
+    DECLARE_REGEX.find(sql)?.let {
+        val body = it.groupValues[2].replace(FOR_READ_ONLY_REGEX, "")
+        DeclareSpec(it.groupValues[1].uppercase(), body, FOR_UPDATE_REGEX.containsMatchIn(body))
+    }
+
+private val DELETE_CURRENT_OF_REGEX =
+    Regex(
+        """^\s*DELETE\s+FROM\s+\S+(?:\s+(?:AS\s+)?[$NAME_CHARS]+)?\s+WHERE\s+CURRENT\s+OF\s+([$NAME_CHARS]+)\s*;?\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+/** The cursor of `DELETE FROM table WHERE CURRENT OF cursor`, upper case; null if [sql] is another statement. */
+internal fun parseDeleteCurrentOf(sql: String): String? =
+    DELETE_CURRENT_OF_REGEX
+        .find(sql)
+        ?.groupValues
+        ?.get(1)
+        ?.uppercase()
 
 /** True if [body] is just the name of a statement, not a SELECT. */
 internal fun isStatementName(body: String) = Regex("^[$NAME_CHARS]+$").matches(body.trim()) && classify(body) == SqlKind.OTHER
@@ -390,3 +411,9 @@ internal fun parseExecuteImmediate(sql: String): String? = EXECUTE_IMMEDIATE_REG
 
 /** Name of the cursor declared by a `DECLARE` statement, upper case; null if [sql] is not a DECLARE. */
 internal fun parseDeclareName(sql: String): String? = parseDeclare(sql)?.name
+
+private val INSERT_VALUES_MARKER_REGEX =
+    Regex("""^\s*INSERT\s+INTO\s+(\S+)\s+VALUES\s*\(\s*\?\s*\)\s*;?\s*$""", RegexOption.IGNORE_CASE)
+
+/** The table of `INSERT INTO table VALUES(?)`, as written; null if [sql] is another statement. */
+internal fun parseInsertValuesMarker(sql: String): String? = INSERT_VALUES_MARKER_REGEX.find(sql)?.groupValues?.get(1)
