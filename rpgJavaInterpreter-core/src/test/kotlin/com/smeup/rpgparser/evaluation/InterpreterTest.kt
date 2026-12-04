@@ -3340,4 +3340,9 @@ Test 6
     fun executeZONEDARR01() {
         assertEquals(listOf("11473.300000", "-2294.670000", "9178.630000"), "ZONEDARR01".outputOf())
     }
+
+    @Test
+    fun executePACKEDARR01() {
+        assertEquals(listOf("105508.610000", "-2294.670000", "-12.50"), "PACKEDARR01".outputOf())
+    }
 }
