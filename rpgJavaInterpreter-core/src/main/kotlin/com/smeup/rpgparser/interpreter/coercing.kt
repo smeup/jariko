@@ -159,8 +159,13 @@ private fun coerceString(
                 if (!value.isBlank()) {
                     when {
                         type.rpgType == RpgType.ZONED.rpgType -> {
-                            val decimalValue = decodeFromZoned(value.value.trim(), type.numberOfDigits, type.decimalDigits)
-                            DecimalValue(decimalValue)
+                            val zoned = value.value.trim()
+                            if (zoned.contains('.') && zoned.isNumber()) {
+                                // A DB number already expressed with the decimal point (e.g. 1028731.329200000), not a zoned encoding
+                                DecimalValue(zoned.toBigDecimal())
+                            } else {
+                                DecimalValue(decodeFromZoned(zoned, type.numberOfDigits, type.decimalDigits))
+                            }
                         }
                         else -> {
                             /*
