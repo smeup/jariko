@@ -3335,4 +3335,9 @@ Test 6
     fun executeBIFERROR02() {
         assertEquals(listOf("10", "CALL N=1 ERR=N", "CALL N=0 ERR=Y"), "BIFERROR02".outputOf())
     }
+
+    @Test
+    fun executeZONEDARR01() {
+        assertEquals(listOf("11473.300000", "-2294.670000", "9178.630000"), "ZONEDARR01".outputOf())
+    }
 }

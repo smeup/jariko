@@ -1169,10 +1169,15 @@ class ProjectedArrayValue(
         require(value.assignableTo((field.type as ArrayType).element)) { "Assigning to field $field incompatible value $value" }
         val startIndex = (this.startOffset + this.step * (index - 1))
         val endIndex = (startIndex + this.field.elementSize())
+        val elementType = this.field.type.element
         val coercedValue: StringValue =
-            coerce(value, this.field.type.element).let {
-                when (it) {
-                    is DecimalValue -> it.asStringWithoutComma()
+            coerce(value, elementType).let {
+                when {
+                    // A zoned element must be stored as zoned data (leading zeros, sign in the last digit): the plain digits
+                    // padded with trailing blanks would not be readable back (XFOOT, reading the whole array...).
+                    elementType is NumberType && elementType.rpgType == RpgType.ZONED.rpgType ->
+                        elementType.toDataStructureValue(it)
+                    it is DecimalValue -> it.asStringWithoutComma()
                     else -> it.asString()
                 }
             }

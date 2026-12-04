@@ -7,14 +7,15 @@ fun xfoot(array: ArrayValue): DecimalValue {
     val type: NumberType = array.elementType as NumberType
     // list of DecimalValue
     val searchedArray: List<Value> = array.elements()
-    var sum = 0.0
+    // Summed as BigDecimal: a Double accumulator turns 11473.3 + -2294.67 into 9178.629999...
+    var sum = BigDecimal.ZERO
     for (value in searchedArray) {
         // scale value
         val bd = (value as DecimalValue).value
         val newDecimalValue = BigDecimal(bd.unscaledValue(), type.decimalDigits).asValue()
-        sum += newDecimalValue.asDecimal().value.toDouble()
+        sum = sum.add(newDecimalValue.asDecimal().value)
     }
-    return BigDecimal(sum).asValue()
+    return sum.asValue()
 }
 
 fun xfoot(
