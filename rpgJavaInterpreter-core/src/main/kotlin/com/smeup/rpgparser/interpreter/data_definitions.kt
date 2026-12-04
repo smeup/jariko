@@ -781,27 +781,14 @@ fun encodeToZoned(
             .movePointRight(scale)
             .toBigInteger()
             .toString()
-            .toCharArray()
-    val buffer = IntArray(inChars.size)
-
-    // read the sign
-    val sign = inValue.signum()
-
-    inChars.forEachIndexed { index, char ->
-        val digit = char.code
-        buffer[index] = digit
+    // one buffer, already left padded with '0' to the number of digits (a longer value is not truncated)
+    val out = CharArray(maxOf(inChars.length, digits)) { '0' }
+    inChars.toCharArray(out, out.size - inChars.length)
+    // the sign of a negative value is in the last digit
+    if (inValue.signum() < 0) {
+        out[out.size - 1] = out[out.size - 1] + (0x0049 - 0x030)
     }
-    if (sign < 0) {
-        buffer[inChars.size - 1] = (buffer[inChars.size - 1] - 0x030) + 0x0049
-    }
-
-    var s = ""
-    buffer.forEach { byte ->
-        s += byte.toChar()
-    }
-
-    s = s.padStart(digits, '0')
-    return s
+    return String(out)
 }
 
 fun decodeFromZoned(
