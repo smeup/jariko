@@ -1218,7 +1218,7 @@ class ProjectedArrayValue(
      * ### Behavior:
      * - **DecimalValue**:
      *   - If the element type is not `RpgType.PACKED`, each decimal is converted to its zoned representation using `encodeToZoned()`.
-     *   - If the type *is* `PACKED`, only the decimal point (dot) is removed using `asStringWithoutComma()`.
+     *   - If the type *is* `PACKED`, it is encoded as packed and fitted to the element size (`toDataStructureValue`).
      * - **IntValue**:
      *   - Each integer value is converted to zoned decimal format using `encodeToZoned()`.
      * - **Other types**:
@@ -1234,7 +1234,8 @@ class ProjectedArrayValue(
             is DecimalValue -> {
                 /*
                  * More important: a decimal value as Packed has own format and business logic.
-                 * So, in this case is removed only the dot.
+                 * So, in this case it is encoded as packed, fitted to the element size: the plain digits would have
+                 * no fixed width (the elements would shift) and would not be what setElement stores.
                  */
                 result =
                     if ((this.elementType as NumberType).rpgType != RpgType.PACKED.rpgType) {
@@ -1246,7 +1247,7 @@ class ProjectedArrayValue(
                             ),
                         )
                     } else {
-                        result.asStringWithoutComma()
+                        (this.elementType as NumberType).toDataStructureValue(result)
                     }
 
                 for (i in 1 until arrayLength()) {
@@ -1262,7 +1263,7 @@ class ProjectedArrayValue(
                                 ),
                             )
                         } else {
-                            element.asStringWithoutComma()
+                            (this.elementType as NumberType).toDataStructureValue(element)
                         }
                     result = result.concatenate(itemResult)
                 }
