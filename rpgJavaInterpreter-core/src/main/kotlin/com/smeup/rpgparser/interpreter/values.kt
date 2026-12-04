@@ -1173,9 +1173,10 @@ class ProjectedArrayValue(
         val coercedValue: StringValue =
             coerce(value, elementType).let {
                 when {
-                    // A zoned element must be stored as zoned data (leading zeros, sign in the last digit): the plain digits
-                    // padded with trailing blanks would not be readable back (XFOOT, reading the whole array...).
-                    elementType is NumberType && elementType.rpgType == RpgType.ZONED.rpgType ->
+                    // A zoned or packed element must be stored encoded (zoned: leading zeros, sign in the last digit;
+                    // packed: BCD, size/2+1 bytes): the plain digits would not be readable back (XFOOT, reading the whole
+                    // array...) and could be longer than the element (packed 20,6 is 11 bytes, its digits 20).
+                    elementType is NumberType && elementType.isZonedOrPacked() ->
                         elementType.toDataStructureValue(it)
                     it is DecimalValue -> it.asStringWithoutComma()
                     else -> it.asString()
@@ -1852,3 +1853,5 @@ internal fun List<FieldType>.toFieldDefinitions(): List<FieldDefinition> {
         }
     return definitions
 }
+
+private fun NumberType.isZonedOrPacked() = rpgType == RpgType.ZONED.rpgType || rpgType == RpgType.PACKED.rpgType || rpgType == ""
