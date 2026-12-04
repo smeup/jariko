@@ -3345,4 +3345,10 @@ Test 6
     fun executePACKEDARR01() {
         assertEquals(listOf("105508.610000", "-2294.670000", "-12.50"), "PACKEDARR01".outputOf())
     }
+
+    @Test
+    fun executePACKEDARR02() {
+        val expected = "3.250000 -3.250000 12.500000 -12.500000 -100.000000 100.000000 -105508.610000 1.000001 -1.000001"
+        assertEquals(expected.split(" "), "PACKEDARR02".outputOf())
+    }
 }
