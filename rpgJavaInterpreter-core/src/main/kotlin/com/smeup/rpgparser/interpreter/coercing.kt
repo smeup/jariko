@@ -147,6 +147,8 @@ private fun coerceString(
                                 IntValue(withoutPadding.toLong())
                             } else {
                                 // A Packed could end with a char. Consider MUDRNRAPU00115.
+                                // Trim only the blank padding: the last byte of a packed with an odd number of digits can be a
+                                // whitespace character (0x0D, 0x1D, 0x1F: digit 0/1 + sign nibble) that must not be removed.
                                 val packedValue = decodeFromPacked(withoutPadding, type.numberOfDigits, type.decimalDigits)
                                 IntValue(packedValue.longValueExact())
                             }
@@ -197,7 +199,9 @@ private fun coerceString(
                                 DecimalValue(numberWithDot.toBigDecimal())
                             } else {
                                 // A Packed could end with a char. Consider MUDRNRAPU00115.
-                                val packedValue = decodeFromPacked(value.value.trimEnd(), type.numberOfDigits, type.decimalDigits)
+                                // Trim only the blank padding: the last byte of a packed with an odd number of digits can be a
+                                // whitespace character (0x0D, 0x1D, 0x1F: digit 0/1 + sign nibble) that must not be removed.
+                                val packedValue = decodeFromPacked(value.value.trimEnd(' '), type.numberOfDigits, type.decimalDigits)
                                 DecimalValue(packedValue)
                             }
                         }
