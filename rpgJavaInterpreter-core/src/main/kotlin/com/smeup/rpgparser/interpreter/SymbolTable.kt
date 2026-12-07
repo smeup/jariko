@@ -95,14 +95,12 @@ class SymbolTable : ISymbolTable {
         // replaced "data.name in this" with "data.name in names" because I must search for local name
         // whereas "data.name in this" search for name also in parent symbol table
         // remember that this function set a local scope variable
-        require(!(data !in this && data.name in names)) {
-            "This data definition would conflict with an existing data definition with the same name. This data definition: $data. Existing data definition: ${this[data.name]}"
-        }
         require(data.type.canBeAssigned(value)) {
             "Value $value cannot be assigned to data: $data"
         }
 
         if (data is FieldDefinition) {
+            require(!(data !in this && data.name in names)) { conflictMessage(data) }
             val containerValue = get(data.container)
             if (data.container.isArray()) {
                 throw IllegalStateException("We do not yet handle an array container")
@@ -128,12 +126,23 @@ class SymbolTable : ISymbolTable {
                 }
             }
         } else {
+            // An update finds the value already there: the name conflict check and the name registration are only
+            // needed on the first assignment, so the common case does a single lookup
             val previous = values.put(data, value.forType(data.type))
-            // On an update the name is already indexed: only the first assignment has to register it
-            if (previous == null) names[data.upperCaseName] = data
+            if (previous == null) {
+                if (data.name in names) {
+                    values.remove(data)
+                    throw IllegalArgumentException(conflictMessage(data))
+                }
+                names[data.upperCaseName] = data
+            }
             return previous
         }
     }
+
+    private fun conflictMessage(data: AbstractDataDefinition) =
+        "This data definition would conflict with an existing data definition with the same name. " +
+            "This data definition: $data. Existing data definition: ${this[data.name]}"
 
     override fun getValues(): Map<AbstractDataDefinition, Value> = values
 
