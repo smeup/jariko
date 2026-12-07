@@ -24,6 +24,7 @@ import com.smeup.rpgparser.parsing.ast.Subroutine
 import com.smeup.rpgparser.parsing.facade.CopyBlocks
 import com.strumenta.kolasu.model.ReferenceByName
 import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -103,6 +104,7 @@ object MainExecutionContext {
                 com.smeup.rpgparser.interpreter.sql.SqlManager
                     .closeCurrent()
                 context.get()?.dbFileFactory?.close()
+                context.get()?.releasePossibleLogging()
                 context.remove()
             }
         }
@@ -196,9 +198,17 @@ object MainExecutionContext {
     val logHandlers get(): List<InterpreterLogHandler> = context.get()?.logHandlers ?: emptyList()
 
     /**
-     * Checks if logging is enabled
+     * Number of live contexts that may have the hot-path logging on: the ones that have not found out yet, and the
+     * ones where it is on. See [Context.isLoggingEnabled].
      */
-    val isLoggingEnabled get() = context.get()?.isLoggingEnabled ?: false
+    internal val contextsWithPossibleLogging = AtomicInteger()
+
+    /**
+     * Checks if logging is enabled.
+     * Read several times for every statement: when no live context can have logging on, the answer is false
+     * without reading the ThreadLocal.
+     */
+    val isLoggingEnabled get() = contextsWithPossibleLogging.get() != 0 && context.get()?.isLoggingEnabled ?: false
 
     /***
      * Get DB File Factory
@@ -251,11 +261,30 @@ data class Context(
         logHandlers.renderLog(renderer)
     }
 
+    // This context counts in MainExecutionContext.contextsWithPossibleLogging until it knows logging is off or it ends
+    private val countedForPossibleLogging = AtomicBoolean(true)
+
+    init {
+        MainExecutionContext.contextsWithPossibleLogging.incrementAndGet()
+    }
+
     /**
      * True when the interpreter hot-path logging (statements, expressions, symbol table, performance, analytics)
      * has to run. Not true when only the ERROR channel is configured: see [hasHotPathHandlers].
      */
-    val isLoggingEnabled by lazy { logHandlers.hasHotPathHandlers() }
+    val isLoggingEnabled by lazy {
+        logHandlers.hasHotPathHandlers().also { enabled -> if (!enabled) releasePossibleLogging() }
+    }
+
+    /**
+     * Stop counting this context among the ones that may log; called once logging is known to be off, and when
+     * the context ends.
+     */
+    internal fun releasePossibleLogging() {
+        if (countedForPossibleLogging.compareAndSet(true, false)) {
+            MainExecutionContext.contextsWithPossibleLogging.decrementAndGet()
+        }
+    }
 }
 
 data class ParsingProgram(
