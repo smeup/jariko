@@ -686,7 +686,7 @@ open class InternalInterpreter(
         }
 
         try {
-            if (statement.isStatementExecutable(getMapOfORs(statement.solveIndicatorValues()))) {
+            if (statement.isExecutable()) {
                 statement.position?.let { fireCopyObservingCallback(it.start.line) }
                 if (configuration.options.mustInvokeOnStatementCallback()) {
                     statement.position?.relative()?.let {
@@ -863,67 +863,42 @@ open class InternalInterpreter(
         return if (negate) !indicator else indicator
     }
 
-    data class SolvedIndicatorCondition(
-        val key: Int,
-        val value: Boolean,
-        val operator: String,
-    )
-
-    private fun Statement.solveIndicatorValues(): List<SolvedIndicatorCondition> =
-        this.continuedIndicators.map { continuedIndicator ->
-            val indicator = status.indicator(continuedIndicator.key).value
-            val condition: Boolean = if (continuedIndicator.negate) !indicator else indicator
-            val solvedIndicatorCondition = SolvedIndicatorCondition(continuedIndicator.key, condition, continuedIndicator.level)
-            solvedIndicatorCondition
-        }
-
-    private fun getMapOfORs(indicatorValues: List<SolvedIndicatorCondition>): ArrayList<ArrayList<Boolean>> {
-        val mapOfORs = ArrayList<ArrayList<Boolean>>()
-        val reversed = indicatorValues.reversed()
-        var previousOperator = ""
-        var loops = 0
-        var idxOfMapOfANDs = 0
-        reversed.forEach { solvedIndicator ->
-            if (loops == 0) {
-                mapOfORs.add(ArrayList<Boolean>())
-                mapOfORs[idxOfMapOfANDs].add(solvedIndicator.value)
-            } else {
-                if (previousOperator == "AND") {
-                    mapOfORs[idxOfMapOfANDs].add(solvedIndicator.value)
-                } else {
-                    mapOfORs.add(ArrayList<Boolean>())
-                    idxOfMapOfANDs++
-                    mapOfORs[idxOfMapOfANDs].add(solvedIndicator.value)
-                }
-            }
-            previousOperator = solvedIndicator.operator
-            loops++
-        }
-        return mapOfORs
-    }
-
     private fun Statement.shouldBeExecuted(): Boolean = this.indicatorCondition.shouldExecuteStatement()
 
-    private fun Statement.isStatementExecutable(mapOfORs: ArrayList<ArrayList<Boolean>>): Boolean {
-        var isExecutable = false
-        // True if at least one of "mapOfANDs" relations contains only true values
-        // loop through "mapOfORs" relations
-        for (mapOfANDs in mapOfORs) {
-            // loop through map of "AND" relations
-            for (b in mapOfANDs) {
-                if (!b) {
-                    isExecutable = false
-                    break
-                }
-                isExecutable = true
+    /**
+     * Whether the conditioning indicators of this statement let it run: the continued indicators (AND/OR lines)
+     * when there are any, the indicator condition otherwise.
+     */
+    private fun Statement.isExecutable(): Boolean =
+        if (this.continuedIndicators.isEmpty()) {
+            this.shouldBeExecuted()
+        } else {
+            this.continuedIndicatorsAllowExecution()
+        }
+
+    /**
+     * Evaluated without allocations: this runs for every execution of the statement.
+     * Read from the last indicator to the first, the indicators form groups: an indicator joins the group of the one
+     * read before it when that one has level AND, and starts a new group otherwise. The statement runs when all the
+     * conditions of at least one group are true.
+     */
+    private fun Statement.continuedIndicatorsAllowExecution(): Boolean {
+        val indicators = this.continuedIndicators
+        var groupIsTrue = true
+        var groupIsOpen = false
+        for (i in indicators.size - 1 downTo 0) {
+            val continuedIndicator = indicators[i]
+            val indicator = status.indicator(continuedIndicator.key).value
+            val condition = if (continuedIndicator.negate) !indicator else indicator
+            groupIsTrue = groupIsTrue && condition
+            groupIsOpen = true
+            if (continuedIndicator.level != "AND") {
+                if (groupIsTrue) return true
+                groupIsTrue = true
+                groupIsOpen = false
             }
-            if (isExecutable) break
         }
-        // Empty mapOfORs means no leftIndicator
-        if (mapOfORs.isEmpty()) {
-            isExecutable = this.shouldBeExecuted()
-        }
-        return isExecutable
+        return groupIsOpen && groupIsTrue
     }
 
     override fun optimizedIntExpression(expression: Expression): () -> Long =
