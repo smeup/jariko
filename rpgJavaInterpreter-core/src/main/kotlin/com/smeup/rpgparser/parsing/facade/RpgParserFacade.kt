@@ -742,7 +742,7 @@ class RpgParserFacade {
                 MainExecutionContext.log(LazyLogEntry.produceParsingStart(logSource, "RCONTEXT"))
                 val elapsedRoot =
                     measureNanoTime {
-                        root = parser.r()
+                        root = parser.parseRootInTwoStages()
                     }.nanoseconds
                 MainExecutionContext.log(LazyLogEntry.produceStatement(logSource, "RCONTEXT", "END"))
                 MainExecutionContext.log(LazyLogEntry.produceParsingEnd(logSource, "RCONTEXT", elapsedRoot))
