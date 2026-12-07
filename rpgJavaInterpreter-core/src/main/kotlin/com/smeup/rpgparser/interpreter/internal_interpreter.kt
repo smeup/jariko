@@ -1363,7 +1363,6 @@ open class InternalInterpreter(
      * Execute a statement keeping track of its state for observability purposes
      */
     private inline fun execute(statement: Statement) {
-        val programName = this.getInterpretationContext().currentProgramName
         val callback = configuration.jarikoCallback
         val trace = toTracePoint(statement)
 
@@ -1380,6 +1379,8 @@ open class InternalInterpreter(
 
             executeProfiling(attachBeforeProfilingAnnotations)
             if (sourceProducer != null) {
+                // Only the logging needs the program name: a procedure builds it at every request
+                val programName = this.getInterpretationContext().currentProgramName
                 val executionTime = measureNanoTime { statement.execute(this) }.nanoseconds
                 loggingContext.closeLoggingScope(statement, programName, sourceProducer, executionTime)
             } else {
