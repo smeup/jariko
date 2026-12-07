@@ -230,12 +230,13 @@ open class InternalInterpreter(
                     var value: Value? = null
                     when (it) {
                         is DataDefinition -> {
+                            // A single lookup in the case-insensitive map: this runs for every data definition at
+                            // every call of a program or procedure
+                            val passedValue = initialValues[it.name]
                             value =
                                 when {
-                                    it.name in initialValues -> {
-                                        val initialValue =
-                                            initialValues[it.name]
-                                                ?: throw RuntimeException("Initial values for ${it.name} not found")
+                                    passedValue != null -> {
+                                        val initialValue = passedValue
                                         if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
                                             require(initialValue.assignableTo(it.type)) {
                                                 "Initial value for ${it.name} is not compatible. Passed $initialValue, type: ${it.type}"
@@ -266,7 +267,7 @@ open class InternalInterpreter(
 
                                     else -> blankValue(it)
                                 }
-                            if (it.name !in initialValues) {
+                            if (passedValue == null) {
                                 it.fields.forEach { field ->
                                     if (field.initializationValue != null) {
                                         val fieldValue = coerce(eval(field.initializationValue), field.type)
