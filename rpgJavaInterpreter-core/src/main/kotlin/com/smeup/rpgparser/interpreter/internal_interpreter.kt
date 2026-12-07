@@ -746,10 +746,11 @@ open class InternalInterpreter(
         }"
 
     private fun fireCopyObservingCallback(currentStatementLine: Int) {
-        if (!MainExecutionContext
+        // Called for every statement: test the option first, the program stack is behind a ThreadLocal
+        if (configuration.options.mustCreateCopyBlocks() &&
+            !MainExecutionContext
                 .getProgramStack()
-                .empty() &&
-            configuration.options.mustCreateCopyBlocks()
+                .empty()
         ) {
             val copyBlocks =
                 MainExecutionContext
@@ -1435,3 +1436,5 @@ open class InternalInterpreter(
         loggingContext.emitAnalyticsReport()
     }
 }
+
+
