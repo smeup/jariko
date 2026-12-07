@@ -1413,5 +1413,3 @@ open class InternalInterpreter(
         loggingContext.emitAnalyticsReport()
     }
 }
-
-
