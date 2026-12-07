@@ -579,7 +579,10 @@ class RpgParserFacade {
     private fun findMutes(
         code: String,
         errors: MutableList<Error>,
-    ) = findMutes(code.byteInputStream(Charsets.UTF_8), errors)
+    ): MutesMap =
+        // A mute annotation is a line starting with "    MU*" (see below): without that text there is none to find,
+        // and the second lexing of the whole source, which costs as much as the first one, can be skipped
+        if (code.contains(MUTE_PREFIX)) findMutes(code.byteInputStream(Charsets.UTF_8), errors) else HashMap()
 
     private fun findMutes(
         code: InputStream,
@@ -597,6 +600,7 @@ class RpgParserFacade {
                         val token1 = lexResult.root[index + 1]
                         val token2 = lexResult.root[index + 2]
                         // Please note the leading spaces added
+                        // token0 + token1 is MUTE_PREFIX
                         if (token0.type == LEAD_WS5_Comments &&
                             token0.text == "".padStart(4) + "M" &&
                             token1.type == COMMENT_SPEC_FIXED &&
@@ -1197,3 +1201,6 @@ private fun addLastPoppedParsingProgram(parsingProgram: ParsingProgram) {
 
 internal fun getLastPoppedParsingProgram(): ParsingProgram? =
     MainExecutionContext.getAttributes()["${RpgParserFacade::javaClass.name}.lastPoppedParsingProgram"] as ParsingProgram?
+
+/** The start of a mute annotation line: four blanks, then MU* in columns 5-7. */
+private const val MUTE_PREFIX = "    MU*"
