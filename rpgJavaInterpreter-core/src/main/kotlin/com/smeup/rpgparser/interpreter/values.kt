@@ -1864,8 +1864,15 @@ private fun NumberType.isZonedOrPacked() = rpgType == RpgType.ZONED.rpgType || r
  */
 internal fun String.padWithBlanks(length: Int): String {
     if (this.length >= length) return this
-    val chars = CharArray(length)
-    this.toCharArray(chars, 0, 0, this.length)
-    java.util.Arrays.fill(chars, this.length, length, ' ')
-    return String(chars)
+    // A StringBuilder keeps one byte per character for Latin-1 text, where a CharArray takes two and is then copied
+    val builder = StringBuilder(length).append(this)
+    var missing = length - this.length
+    while (missing > 0) {
+        val chunk = minOf(missing, BLANKS.length)
+        builder.append(BLANKS, 0, chunk)
+        missing -= chunk
+    }
+    return builder.toString()
 }
+
+private val BLANKS = " ".repeat(1024)
