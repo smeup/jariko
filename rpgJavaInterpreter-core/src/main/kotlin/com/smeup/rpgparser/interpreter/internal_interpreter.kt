@@ -189,12 +189,23 @@ open class InternalInterpreter(
                     LazyLogEntry.produceAssignment(logSource, data, value)
                 }
                 // deny reassignment if data is a constant
-                globalSymbolTable.set(data, coerce(value, data.type))?.let {
+                globalSymbolTable.set(data, coerceForStore(value, data.type))?.let {
                     if (data.const) error("${data.name} is a const and cannot be assigned")
                 }
             }
         }
     }
+
+    /**
+     * [coerce] of a value before storing it. An assignment has already coerced it: an integer coerced to a number
+     * type without decimal digits is given back as it is (see [coerce]), so it is not coerced a second time. Every
+     * other value is coerced again, because a second coercion can change it (an integer coerced to a decimal type
+     * gets its decimal digits only then) or must copy it (a string value can be changed in place).
+     */
+    private fun coerceForStore(
+        value: Value,
+        type: Type,
+    ): Value = if (value is IntValue && type is NumberType && type.decimalDigits == 0) value else coerce(value, type)
 
     private fun initialize(
         compilationUnit: CompilationUnit,
