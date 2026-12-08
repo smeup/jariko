@@ -48,6 +48,8 @@ JaRIKo is a JVM-based interpreter for the RPG programming language (IBM AS/400 R
 
 Run `./gradlew ktlintCheck` before creating a commit only if the staged changes include `.kt` files (check with `git diff --cached --name-only`). Skip it for commits that touch no Kotlin files.
 
+If the staged changes touch hot-path code (see "Hot-path code" below) or add or change a performance test, run the `perf-check` skill before committing.
+
 ### Running a single test
 
 ```bash
@@ -133,6 +135,21 @@ Runtime feature flags are toggled via system properties or `Configuration.jariko
 Do not throw errors with Kotlin's built-in `error()`, `require()`, `check()`, or `TODO()` in AST/parsing code. Instead use the equivalently-named functions defined in `parsing/parsetreetoast/errors.kt`: `Node.error`, `Node.todo`, `Node.require`, `ParserRuleContext.error`, `ParserRuleContext.todo`, `ParserRuleContext.require`. These link the error to the AST/parse-tree node's source position, giving more helpful diagnostics than the stdlib equivalents.
 
 Note: unlike `kotlin.require`/`kotlin.check`, these custom `require` functions carry no compiler contract, so passing an `is` check to them (e.g. `node.require(x is Foo) { ... }`) does **not** smart-cast `x` to `Foo` afterward — assign the cast explicitly (`val foo = x as Foo`) after the check instead.
+
+### Hot-path code
+
+Code that runs once per statement, expression or value is hot: `interpreter/internal_interpreter.kt`, `execute` in `parsing/ast/statements.kt`, `interpreter/ExpressionEvaluation.kt`, `coercing.kt`, `values.kt`, `SymbolTable.kt`, `formatting.kt`, `execution/MainExecutionContext.kt`, and the parser in `parsing/facade/`. A small cost there is multiplied by millions of iterations. In this code:
+
+- do not allocate lists, maps or wrappers when there is nothing to put in them: test for the empty case first
+- test the cheapest condition first (a flag before a stack or a map lookup)
+- build log messages, and read what they need, only after checking that the log channel is on
+- look a key up once (`get` then null check, not `containsKey` then `get`)
+- create formatters, regexes and other immutable helpers once, not per call
+- build strings in bulk (`StringBuilder`, `fill`, `padEnd`), not one character at a time
+- do not convert or coerce a value that already has the right type
+- avoid `ThreadLocal` reads and stack walks per statement
+
+Never trade correctness for speed: values such as `StringValue` are mutable, so a copy can be skipped only when the value cannot be changed afterwards.
 
 ### PR descriptions
 
