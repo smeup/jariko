@@ -18,18 +18,20 @@ package com.smeup.rpgparser.parsing.facade
 
 import com.smeup.rpgparser.RpgParser
 import org.antlr.v4.runtime.BailErrorStrategy
-import org.antlr.v4.runtime.DefaultErrorStrategy
 import org.antlr.v4.runtime.atn.PredictionMode
 import org.antlr.v4.runtime.misc.ParseCancellationException
 
 /**
  * Parse the whole program in two stages, the usual ANTLR speed-up: first in SLL prediction mode, which avoids the
- * costly full-context predictions, stopping at the first syntax error; only if that fails, again in the default LL
- * mode, which reports the errors as before. A program that SLL parses without errors gets the parse tree LL would
- * build.
+ * costly full-context predictions, stopping at the first syntax error; only if that fails, again with the parser's
+ * own prediction mode and error handling (LL by default), which reports the errors as before. A program that SLL
+ * parses without errors gets the parse tree LL would build.
  */
 internal fun RpgParser.parseRootInTwoStages(): RpgParser.RContext {
+    // Whatever the parser was configured with is put back for the second stage
     val listeners = errorListeners.toList()
+    val previousPredictionMode = interpreter.predictionMode
+    val previousErrorHandler = errorHandler
     removeErrorListeners()
     interpreter.predictionMode = PredictionMode.SLL
     errorHandler = BailErrorStrategy()
@@ -40,8 +42,8 @@ internal fun RpgParser.parseRootInTwoStages(): RpgParser.RContext {
             null
         } finally {
             listeners.forEach { addErrorListener(it) }
-            interpreter.predictionMode = PredictionMode.LL
-            errorHandler = DefaultErrorStrategy()
+            interpreter.predictionMode = previousPredictionMode
+            errorHandler = previousErrorHandler
         }
     if (sllRoot != null) return sllRoot
     // Back to the first token: the tokens are already buffered, the lexer does not run again
