@@ -3013,26 +3013,33 @@ Test 6
         }
     }
 
+    /**
+     * Interrupting the thread that runs a program stops it with an InterruptedException.
+     * BIG_DO_LOOP loops forever and displays a message when its loop starts: the thread is interrupted as soon as the
+     * message arrives, so the test does not depend on how fast the host is. The waits are bounded, so a program that
+     * does not start or does not stop fails the test instead of blocking it.
+     */
     @Test
     fun executeBIG_DO_LOOP() {
+        val loopStarted = java.util.concurrent.CountDownLatch(1)
+        val systemInterface = JavaSystemInterface().apply { onDisplay = { _, _ -> loopStarted.countDown() } }
         var error: Throwable? = null
         val jarikoExecutorThread =
             Thread {
-                error = assertFails { executePgm(programName = "BIG_DO_LOOP") }
+                error = assertFails { executePgm(programName = "BIG_DO_LOOP", systemInterface = systemInterface) }
             }
-        val jarikoKillerThread =
-            Thread {
-                println("Waiting 2 seconds before killing jariko")
-                Thread.sleep(2000)
-                println("Killing jariko")
-                jarikoExecutorThread.interrupt()
-                println(jarikoExecutorThread.state)
-            }
+        // A program that is never stopped must not keep the test JVM alive
+        jarikoExecutorThread.isDaemon = true
         jarikoExecutorThread.start()
-        jarikoKillerThread.start()
-        jarikoExecutorThread.join()
-        require(error != null) { "Jariko should throw an error" }
-        require(getRootCause(error!!) is InterruptedException)
+
+        val minutes = java.util.concurrent.TimeUnit.MINUTES
+        assertTrue(loopStarted.await(1, minutes), "BIG_DO_LOOP should start its loop")
+        jarikoExecutorThread.interrupt()
+        jarikoExecutorThread.join(minutes.toMillis(1))
+
+        assertFalse(jarikoExecutorThread.isAlive, "Jariko should stop when its thread is interrupted")
+        assertNotNull(error, "Jariko should throw an error")
+        assertIs<InterruptedException>(getRootCause(error!!))
     }
 
     @Test
@@ -3176,7 +3183,9 @@ Test 6
                 it.isFile &&
                     !it.nameWithoutExtension.contains("ERR") &&
                     !it.nameWithoutExtension.contains("PERF") &&
-                    !APIPGM_BLACKLIST.contains(it.nameWithoutExtension)
+                    !APIPGM_BLACKLIST.contains(it.nameWithoutExtension) &&
+                    // Loops until its thread is interrupted (see executeBIG_DO_LOOP): here nothing would stop it
+                    it.nameWithoutExtension != "BIG_DO_LOOP"
             }
         candidates.forEachIndexed { index, file ->
             val oneBasedIndex = index + 1
