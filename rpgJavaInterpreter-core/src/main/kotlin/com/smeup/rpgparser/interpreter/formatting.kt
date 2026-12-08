@@ -741,11 +741,14 @@ object DecimalFormatSymbolsRepository {
     val italianSymbols = DecimalFormatSymbols(Locale.ITALY)
     val usSymbols = DecimalFormatSymbols(Locale.US)
 
+    // Built once per locale: the formats cached by cachedDecimalFormat are keyed by the identity of their symbols
+    private val otherSymbols = java.util.concurrent.ConcurrentHashMap<Locale, DecimalFormatSymbols>()
+
     fun getSymbols(locale: Locale): DecimalFormatSymbols =
         when (locale) {
             Locale.ITALY -> italianSymbols
             Locale.US -> usSymbols
-            else -> DecimalFormatSymbols(locale)
+            else -> otherSymbols.computeIfAbsent(locale) { DecimalFormatSymbols(it) }
         }
 }
 
