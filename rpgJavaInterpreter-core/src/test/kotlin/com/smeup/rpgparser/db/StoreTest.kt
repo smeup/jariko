@@ -21,6 +21,7 @@ import com.smeup.rpgparser.db.utilities.createEMPLOYEE
 import com.smeup.rpgparser.db.utilities.createEmployeeMetadata
 import com.smeup.rpgparser.db.utilities.dropEMPLOYEE
 import com.smeup.rpgparser.db.utilities.execute
+import com.smeup.rpgparser.interpreter.FeatureFlag
 import org.hsqldb.Server
 import org.junit.After
 import org.junit.Before
@@ -48,6 +49,22 @@ open class StoreTest : AbstractTest() {
             programName = "db/WRITE01",
             metadata = listOf(createEmployeeMetadata()),
         )
+    }
+
+    // With the flag on the WRITEs are declared deferrable: the program must still read what it wrote (SETLL/READE)
+    // and the records must be in the table at the end.
+    @Test
+    fun testWriteDeferred() {
+        val property = FeatureFlag.DeferredWriteFlag.getPropertyName()
+        System.setProperty(property, "on")
+        try {
+            outputOfDBPgm(
+                programName = "db/WRITE01",
+                metadata = listOf(createEmployeeMetadata()),
+            )
+        } finally {
+            System.clearProperty(property)
+        }
     }
 
     @Test

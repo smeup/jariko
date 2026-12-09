@@ -48,6 +48,12 @@ interface IFeaturesFactory {
     fun isChainCacheEnabled(): Boolean = FeatureFlag.ChainCacheFlag.isOn()
 
     /**
+     * @return true if the WRITE of a record may be deferred and sent in a batch together with the next ones, see
+     * [FeatureFlag.DeferredWriteFlag]
+     */
+    fun isDeferredWriteEnabled(): Boolean = FeatureFlag.DeferredWriteFlag.isOn()
+
+    /**
      * @return true if the Z-ADD legacy is enabled
      */
     fun isZAddLegacyEnabled(): Boolean = FeatureFlag.ZAddLegacyFlag.isOn()
@@ -157,6 +163,14 @@ enum class FeatureFlag(
      * Default on
      */
     ChainCacheFlag(on = true),
+
+    /**
+     * If "on" a WRITE is declared deferrable to the file (see `DBFile.write(record, deferrable)`): when the file
+     * supports it the record is sent later, in a batch, but always before any other access to the database, so the
+     * program reads what it wrote. A write that fails is reported by the access that sends it, not by the WRITE.
+     * Default off
+     */
+    DeferredWriteFlag(on = false),
 
     /**
      * if "on" Z-ADD follow the same behaviour of AS400,

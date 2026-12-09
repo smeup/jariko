@@ -184,6 +184,7 @@ data class EnrichedDBFile(
     var open = true
 
     private val cacheEnabled = MainExecutionContext.getSystemInterface()?.getFeaturesFactory()?.isChainCacheEnabled() ?: false
+    private val deferredWriteEnabled = MainExecutionContext.getSystemInterface()?.getFeaturesFactory()?.isDeferredWriteEnabled() ?: false
     private val cacheKey: MutableMap<String, Result>? = if (cacheEnabled) mutableMapOf() else null
     private val cacheKeys: MutableMap<List<String>, Result>? = if (cacheEnabled) mutableMapOf() else null
 
@@ -279,6 +280,16 @@ data class EnrichedDBFile(
     override fun update(record: Record): Result = checkOpened().update(record).validate().apply { deleteCache() }
 
     override fun write(record: Record): Result = checkOpened().write(record).validate().apply { deleteCache() }
+
+    override fun write(
+        record: Record,
+        deferrable: Boolean,
+    ): Result =
+        if (deferrable && deferredWriteEnabled) {
+            checkOpened().write(record, true).validate().apply { deleteCache() }
+        } else {
+            write(record)
+        }
 
     fun getDataDefinitionName(dbFieldName: String) = fileDefinition.getDataDefinitionName(dbFieldName)
 

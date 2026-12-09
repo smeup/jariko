@@ -963,10 +963,12 @@ data class WriteStmt(
     override val loggableEntityName: String
         get() = "WRITE"
 
+    // jariko does not manage the error indicator of a WRITE (a failing write always ends the program), so every
+    // WRITE is deferrable: the file decides, see FeatureFlag.DeferredWriteFlag
     override fun store(
         dbFile: DBFile,
         record: Record,
-    ) = dbFile.write(record)
+    ) = dbFile.write(record, true)
 }
 
 @Serializable
