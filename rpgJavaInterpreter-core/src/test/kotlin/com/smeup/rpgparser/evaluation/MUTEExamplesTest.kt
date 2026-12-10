@@ -15,6 +15,7 @@ import com.smeup.rpgparser.performance.*
 import org.junit.Test
 import org.junit.experimental.categories.Category
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 open class MUTEExamplesTest : AbstractTest() {
     @Test
@@ -62,19 +63,19 @@ open class MUTEExamplesTest : AbstractTest() {
     @Test
     @Category(PerformanceTest::class)
     fun executeMUTE10_05() {
-        assertMuteOK("MUTE10_05", withOutput = emptyList())
+        assertMuteOK("MUTE10_05", withOutputMatching = CALLED_PROGRAM_TIME_SPENT)
     }
 
     @Test
     @Category(PerformanceTest::class)
     fun executeMUTE10_84() {
-        assertMuteOK("MUTE10_84", withOutput = emptyList())
+        assertMuteOK("MUTE10_84", withOutputMatching = CALLED_PROGRAM_TIME_SPENT)
     }
 
     @Test
     @Category(PerformanceTest::class)
     fun executeMUTE10_85() {
-        assertMuteOK("MUTE10_85", withOutput = emptyList())
+        assertMuteOK("MUTE10_85", withOutputMatching = CALLED_PROGRAM_TIME_SPENT)
     }
 
     @Test
@@ -104,19 +105,19 @@ open class MUTEExamplesTest : AbstractTest() {
     @Test
     @Category(PerformanceTest::class)
     fun executeMUTE10_08() {
-        assertMuteOK("MUTE10_08", withOutput = emptyList())
+        assertMuteOK("MUTE10_08", withOutputMatching = CALLED_PROGRAM_TIME_SPENT)
     }
 
     @Test
     @Category(PerformanceTest::class)
     fun executeMUTE10_86() {
-        assertMuteOK("MUTE10_86", withOutput = emptyList())
+        assertMuteOK("MUTE10_86", withOutputMatching = CALLED_PROGRAM_TIME_SPENT)
     }
 
     @Test
     @Category(PerformanceTest::class)
     fun executeMUTE10_87() {
-        assertMuteOK("MUTE10_87", withOutput = emptyList())
+        assertMuteOK("MUTE10_87", withOutputMatching = CALLED_PROGRAM_TIME_SPENT)
     }
 
     private fun siWithProgramFinderInPerformanceFolder(
@@ -521,6 +522,7 @@ open class MUTEExamplesTest : AbstractTest() {
     private fun assertMuteOK(
         programName: String,
         withOutput: List<String>? = null,
+        withOutputMatching: Regex? = null,
         configuration: Configuration =
             Configuration(options = Options(muteSupport = true, compiledProgramsDir = getTestCompileDir(), muteVerbose = true)),
         jvmMockPrograms: List<JvmMockProgram> = emptyList<JvmMockProgram>(),
@@ -537,5 +539,17 @@ open class MUTEExamplesTest : AbstractTest() {
         withOutput?.let {
             assertEquals(it, si.displayed)
         }
+        withOutputMatching?.let { pattern ->
+            assertEquals(1, si.displayed.size, "one line expected, displayed: ${si.displayed}")
+            assertTrue(pattern.matches(si.displayed.single().trim()), "unexpected output: ${si.displayed}")
+        }
+    }
+
+    private companion object {
+        /**
+         * MUTE10_05A and MUTE10_08A, the programs called by these tests, display the time spent by their loop: the
+         * value changes at every run, the line is always there. The check is reached only when the TIMEOUT is met.
+         */
+        val CALLED_PROGRAM_TIME_SPENT = Regex("Time spent \\d+ms")
     }
 }

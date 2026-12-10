@@ -86,9 +86,9 @@ private fun coerceString(
                 // If not varying, cannot be empty but must be sized ad type.length
                 else ->
                     if (value.value.isEmpty()) {
-                        StringValue(" ".repeat(type.length), false)
+                        StringValue("".padWithBlanks(type.length), false)
                     } else {
-                        StringValue(value.value.padEnd(type.size, ' '), false)
+                        StringValue(value.value.padWithBlanks(type.size), false)
                     }
             }
 

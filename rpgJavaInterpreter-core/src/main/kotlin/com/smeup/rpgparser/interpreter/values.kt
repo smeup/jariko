@@ -161,7 +161,7 @@ data class StringValue(
         }
 
     fun pad(size: Int) {
-        value += " ".repeat(size - value.length)
+        value = value.padWithBlanks(size)
     }
 
     fun rightAdjusted(size: Int): StringValue {
@@ -1856,3 +1856,23 @@ internal fun List<FieldType>.toFieldDefinitions(): List<FieldDefinition> {
 }
 
 private fun NumberType.isZonedOrPacked() = rpgType == RpgType.ZONED.rpgType || rpgType == RpgType.PACKED.rpgType || rpgType == ""
+
+/**
+ * This string followed by blanks up to [length] characters; unchanged when it is already that long.
+ * Same result as `padEnd(length, ' ')`, which appends the blanks one at a time: fixed-length RPG fields of thousands
+ * of characters are padded at every assignment.
+ */
+internal fun String.padWithBlanks(length: Int): String {
+    if (this.length >= length) return this
+    // A StringBuilder keeps one byte per character for Latin-1 text, where a CharArray takes two and is then copied
+    val builder = StringBuilder(length).append(this)
+    var missing = length - this.length
+    while (missing > 0) {
+        val chunk = minOf(missing, BLANKS.length)
+        builder.append(BLANKS, 0, chunk)
+        missing -= chunk
+    }
+    return builder.toString()
+}
+
+private val BLANKS = " ".repeat(1024)
