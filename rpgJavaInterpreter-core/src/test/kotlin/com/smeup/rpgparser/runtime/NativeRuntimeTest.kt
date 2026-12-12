@@ -56,6 +56,14 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("1", "7", "3", "6", "42", "20-", "22", "13", "24", "0", "5"),
         )
 
+    /** DIV with and without (H), MVR, CLEAR, %REM and %DIV. */
+    @Test
+    fun divisionAndClear() =
+        assertSameOutput(
+            "runtime/NATIVE04",
+            listOf("3.33", ".010", "3.33-", "6", "1", "2.000", "3-", "2-", "8", ".00"),
+        )
+
     /** Decimal arithmetic, truncation, division with and without (H), MULT, ADD, SUB and BigDecimal fallbacks. */
     @Test
     fun decimals() = assertSameOutput("runtime/NATIVE03", EXPECTED_NATIVE03)

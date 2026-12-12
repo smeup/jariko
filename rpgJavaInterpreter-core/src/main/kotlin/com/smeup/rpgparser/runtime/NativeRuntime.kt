@@ -39,6 +39,7 @@ import com.smeup.rpgparser.parsing.ast.CabStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
 import com.smeup.rpgparser.parsing.ast.CheckStmt
 import com.smeup.rpgparser.parsing.ast.CheckrStmt
+import com.smeup.rpgparser.parsing.ast.ClearStmt
 import com.smeup.rpgparser.parsing.ast.CompStmt
 import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.smeup.rpgparser.parsing.ast.DOUxxStmt
@@ -47,6 +48,7 @@ import com.smeup.rpgparser.parsing.ast.DataRefExpr
 import com.smeup.rpgparser.parsing.ast.DifferentThanExpr
 import com.smeup.rpgparser.parsing.ast.DisplayStmt
 import com.smeup.rpgparser.parsing.ast.DivExpr
+import com.smeup.rpgparser.parsing.ast.DivFunctionExpr
 import com.smeup.rpgparser.parsing.ast.DivStmt
 import com.smeup.rpgparser.parsing.ast.DoStmt
 import com.smeup.rpgparser.parsing.ast.DouStmt
@@ -83,6 +85,7 @@ import com.smeup.rpgparser.parsing.ast.NegationExpr
 import com.smeup.rpgparser.parsing.ast.NotExpr
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
+import com.smeup.rpgparser.parsing.ast.RemExpr
 import com.smeup.rpgparser.parsing.ast.ScanStmt
 import com.smeup.rpgparser.parsing.ast.SelectStmt
 import com.smeup.rpgparser.parsing.ast.SetStmt
@@ -101,6 +104,7 @@ import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.time.Duration.Companion.nanoseconds
 
@@ -394,7 +398,8 @@ private class Compilation(
 
     private fun compileStmt(stmt: Statement): NativeStmt {
         val native = if (canRunNatively(stmt)) compileNativeOrUndo(stmt) else null
-        return native?.let { Wrapped(stmt, it) } ?: DelegatedStmt(stmt, namedData(stmt)).also {
+        // NativeDiv reports its own errors: its fallback must not be reported twice
+        return native?.let { if (it is NativeDiv) it else Wrapped(stmt, it) } ?: DelegatedStmt(stmt, namedData(stmt)).also {
             delegated += it
             if (repeatDepth > 0) repeatedDelegated += it
         }
@@ -472,6 +477,8 @@ private class Compilation(
             is ZSubStmt -> compileFixed(stmt.target, stmt.expression, null) { v, _ -> WrapNegExpr(v) }
             is ZAddStmt -> if (zaddLegacy) null else compileFixed(stmt.target, stmt.expression, null) { v, _ -> v }
             is MultStmt -> compileMult(stmt)
+            is DivStmt -> compileDiv(stmt)
+            is ClearStmt -> (stmt.value as? DataRefExpr)?.let { slotOf(it) }?.let { Clear(it) }
             else -> null
         }
 
@@ -578,6 +585,36 @@ private class Compilation(
         return Assign(slot, TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust), type.decimalDigits)
     }
 
+    /**
+     * DIV, with the MVR that may follow it: computed as the old runtime computes them, on BigDecimal; a result too
+     * long for its target goes to the old runtime, which reports the error.
+     */
+    private fun compileDiv(stmt: DivStmt): NativeStmt? {
+        val target = stmt.target as? DataRefExpr ?: return null
+        val slot = slotOf(target) ?: return null
+        val dividend = compileLong(stmt.dividend) ?: return null
+        val divisor = compileLong(stmt.divisor) ?: return null
+        val mvr = stmt.mvrStatement
+        val restSlot =
+            if (mvr == null) {
+                -1
+            } else {
+                if (mvr.indicatorCondition != null || mvr.continuedIndicators.isNotEmpty()) return null
+                (mvr.target as? DataRefExpr)?.let { slotOf(it) } ?: return null
+            }
+        return NativeDiv(
+            stmt,
+            dividend,
+            divisor,
+            slot,
+            target.variable.referred!!.type as NumberType,
+            stmt.halfAdjust,
+            restSlot,
+            if (restSlot < 0) null else (mvr!!.target as DataRefExpr).variable.referred!!.type as NumberType,
+            DelegatedStmt(stmt, null),
+        )
+    }
+
     /** FOR: assigns the start, runs while the index has not passed the end (evaluated at every pass), then steps. */
     private fun compileFor(stmt: ForStmt): NativeStmt? {
         val init = stmt.init as? AssignmentExpr ?: return null
@@ -609,6 +646,8 @@ private class Compilation(
             is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
             is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr.of(l, r) }
             is NegationExpr -> compileLong(expr.value1)?.let { NegExpr(it) }
+            is RemExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = true) }
+            is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
             else -> null
         }
 
@@ -763,6 +802,27 @@ private class MulExpr private constructor(
             r: LongExpr,
         ): LongExpr? = if (l.scale + r.scale > 18) null else MulExpr(l, r)
     }
+}
+
+/**
+ * %REM and %DIV: the integer remainder or quotient of the operands truncated to integers, an IntValue; by zero both
+ * paths fail as the old runtime does.
+ */
+private class IntDivExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+    val remainder: Boolean,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long = compute(rescale(l.eval(f), l.scale, 0), rescale(r.eval(f), r.scale, 0))
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(compute(l.big(f).toLong(), r.big(f).toLong()))
+
+    private fun compute(
+        n: Long,
+        m: Long,
+    ) = if (remainder) n % m else n / m
 }
 
 /**
@@ -1088,6 +1148,68 @@ private class Assign(
         val decimal = value.isDecimal(f)
         f.longs[slot] = value.valueAt(f, targetScale)
         f.decimal[slot] = decimal || targetScale > 0
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/** CLEAR of a number: the old runtime stores zero as a DecimalValue, whatever the decimals of the variable. */
+private class Clear(
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.longs[slot] = 0
+        f.decimal[slot] = true
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/**
+ * DIV and its MVR, as `div` in the old runtime computes them: the quotient to 34 digits, then truncated (or rounded
+ * half up with DIV(H)) to the decimals of the target; the remainder, dividend minus the truncated quotient times the
+ * divisor, is assigned first, truncated to the decimals of its own target. Both are DecimalValues.
+ */
+private class NativeDiv(
+    val stmt: DivStmt,
+    val dividend: LongExpr,
+    val divisor: LongExpr,
+    val slot: Int,
+    val type: NumberType,
+    val halfUp: Boolean,
+    val restSlot: Int,
+    val restType: NumberType?,
+    /** The statement on the old runtime, for a result too long for its target: it reports the error. */
+    val fallback: DelegatedStmt,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val rest: BigDecimal?
+        val result: BigDecimal
+        try {
+            val a = dividend.big(f)
+            val b = divisor.big(f)
+            val quotient = a.divide(b, MathContext.DECIMAL128)
+            rest =
+                restType?.let {
+                    val truncated = quotient.setScale(type.decimalDigits, RoundingMode.DOWN)
+                    a.subtract(truncated.multiply(b)).setScale(it.decimalDigits, RoundingMode.DOWN)
+                }
+            result = quotient.setScale(type.decimalDigits, if (halfUp) RoundingMode.HALF_UP else RoundingMode.DOWN)
+        } catch (t: Throwable) {
+            throw f.interpreter.statementError(stmt, t)
+        }
+        if (result.precision() > type.entireDigits + type.decimalDigits ||
+            (rest != null && rest.precision() > restType!!.entireDigits + restType.decimalDigits)
+        ) {
+            return fallback.exec(f)
+        }
+        if (rest != null) {
+            f.longs[restSlot] = rest.unscaledValue().longValueExact()
+            f.decimal[restSlot] = true
+            f.dirty[restSlot] = true
+        }
+        f.longs[slot] = result.unscaledValue().longValueExact()
+        f.decimal[slot] = true
         f.dirty[slot] = true
         return NORMAL
     }
