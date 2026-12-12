@@ -89,6 +89,10 @@ data class CompilationUnit(
 
     var timeouts = emptyList<MuteTimeoutAnnotation>()
 
+    /** The form compiled by the native runtime, built at the first run (see com.smeup.rpgparser.runtime). */
+    @kotlinx.serialization.Transient
+    internal var nativeProgram: Any? = null
+
     val minTimeOut by lazy {
         timeouts.minByOrNull { it.timeout }?.timeout
     }

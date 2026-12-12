@@ -172,6 +172,9 @@ enum class FeatureFlag(
      * Default on
      */
     EmbeddedSqlFlag(on = true),
+
+    /** Runs the statements it supports on native values (experimental, see com.smeup.rpgparser.runtime). */
+    NativeRuntimeFlag(on = false),
     ;
 
     fun getPropertyName() = "jariko.features.$name"

@@ -539,7 +539,11 @@ open class InternalInterpreter(
         var throwable =
             kotlin
                 .runCatching {
-                    execute(main.stmts)
+                    if (!com.smeup.rpgparser.runtime.NativeRuntime
+                            .executeMain(this, main)
+                    ) {
+                        execute(main.stmts)
+                    }
                 }.exceptionOrNull()
 
         val unwrappedStatement = main.stmts.unwrap()
@@ -713,25 +717,8 @@ open class InternalInterpreter(
                     execute(statement)
                 }
             }
-        } catch (e: ControlFlowException) {
-            throw e
-        } catch (e: InterpreterProgramStatusErrorException) {
-            // If statement information are unknown, inject them here
-            if (e.statement == null) e.statement = statement
-            if (e.position == null) e.position = statement.position
-            throw e
-        } catch (e: IllegalArgumentException) {
-            val message = e.toString()
-            if (!message.contains(statement.position.line())) {
-                throw IllegalArgumentException(statement.errorDescription(e), e).fireErrorEvent(statement.position)
-            }
-            throw e
-        } catch (e: NotImplementedError) {
-            throw RuntimeException(statement.errorDescription(e), e).fireErrorEvent(statement.position)
-        } catch (e: RuntimeException) {
-            throw RuntimeException(statement.errorDescription(e), e).fireErrorEvent(statement.position)
         } catch (t: Throwable) {
-            throw RuntimeException(statement.errorDescription(t), t).fireErrorEvent(statement.position)
+            throw statementError(statement, t)
         } finally {
             if (statement.muteAnnotations.isNotEmpty()) {
                 executeMutes(
@@ -742,6 +729,38 @@ open class InternalInterpreter(
             }
         }
     }
+
+    /** What a failure of [statement] is reported as: control flow passes through, errors get the statement position. */
+    internal fun statementError(
+        statement: Statement,
+        t: Throwable,
+    ): Throwable =
+        when (t) {
+            is ControlFlowException -> t
+            is InterpreterProgramStatusErrorException -> {
+                // If statement information are unknown, inject them here
+                if (t.statement == null) t.statement = statement
+                if (t.position == null) t.position = statement.position
+                t
+            }
+            is IllegalArgumentException ->
+                if (!t.toString().contains(statement.position.line())) {
+                    IllegalArgumentException(statement.errorDescription(t), t).fireErrorEvent(statement.position)
+                } else {
+                    t
+                }
+            else -> RuntimeException(statement.errorDescription(t), t).fireErrorEvent(statement.position)
+        }
+
+    /**
+     * Whether the native runtime may run statements: only when nothing has to observe each statement (logging,
+     * statement callbacks, copy blocks, profiling).
+     */
+    internal fun nativeRuntimeAllowed(): Boolean =
+        !loggingContext.logsEnabled &&
+            !configuration.options.mustInvokeOnStatementCallback() &&
+            !configuration.options.mustCreateCopyBlocks() &&
+            FeatureFlag.NativeRuntimeFlag.isOn()
 
     private fun Throwable.fireErrorEvent(position: Position?): Throwable {
         val errorEvent =

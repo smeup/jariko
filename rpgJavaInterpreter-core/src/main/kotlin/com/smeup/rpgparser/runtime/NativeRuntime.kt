@@ -1,0 +1,849 @@
+/*
+ * Copyright 2019 Sme.UP S.p.A.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.smeup.rpgparser.runtime
+
+import com.smeup.rpgparser.execution.MainExecutionContext
+import com.smeup.rpgparser.interpreter.AbstractDataDefinition
+import com.smeup.rpgparser.interpreter.ControlFlowException
+import com.smeup.rpgparser.interpreter.DecimalValue
+import com.smeup.rpgparser.interpreter.FieldDefinition
+import com.smeup.rpgparser.interpreter.ISymbolTable
+import com.smeup.rpgparser.interpreter.IntValue
+import com.smeup.rpgparser.interpreter.InternalInterpreter
+import com.smeup.rpgparser.interpreter.IterException
+import com.smeup.rpgparser.interpreter.JarikoTrace
+import com.smeup.rpgparser.interpreter.JarikoTraceKind
+import com.smeup.rpgparser.interpreter.LeaveException
+import com.smeup.rpgparser.interpreter.LeaveSrException
+import com.smeup.rpgparser.interpreter.NumberType
+import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.interpreter.traceBlock
+import com.smeup.rpgparser.parsing.ast.AddStmt
+import com.smeup.rpgparser.parsing.ast.AssignmentOperator
+import com.smeup.rpgparser.parsing.ast.CabStmt
+import com.smeup.rpgparser.parsing.ast.CatStmt
+import com.smeup.rpgparser.parsing.ast.CheckStmt
+import com.smeup.rpgparser.parsing.ast.CheckrStmt
+import com.smeup.rpgparser.parsing.ast.CompStmt
+import com.smeup.rpgparser.parsing.ast.CompilationUnit
+import com.smeup.rpgparser.parsing.ast.DOUxxStmt
+import com.smeup.rpgparser.parsing.ast.DOWxxStmt
+import com.smeup.rpgparser.parsing.ast.DataRefExpr
+import com.smeup.rpgparser.parsing.ast.DifferentThanExpr
+import com.smeup.rpgparser.parsing.ast.DisplayStmt
+import com.smeup.rpgparser.parsing.ast.DivStmt
+import com.smeup.rpgparser.parsing.ast.DoStmt
+import com.smeup.rpgparser.parsing.ast.DouStmt
+import com.smeup.rpgparser.parsing.ast.DowStmt
+import com.smeup.rpgparser.parsing.ast.EqualityExpr
+import com.smeup.rpgparser.parsing.ast.EvalRStmt
+import com.smeup.rpgparser.parsing.ast.EvalStmt
+import com.smeup.rpgparser.parsing.ast.ExecuteSubroutine
+import com.smeup.rpgparser.parsing.ast.Expression
+import com.smeup.rpgparser.parsing.ast.ForStmt
+import com.smeup.rpgparser.parsing.ast.FunctionCall
+import com.smeup.rpgparser.parsing.ast.GotoStmt
+import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
+import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
+import com.smeup.rpgparser.parsing.ast.IfStmt
+import com.smeup.rpgparser.parsing.ast.IntLiteral
+import com.smeup.rpgparser.parsing.ast.IterStmt
+import com.smeup.rpgparser.parsing.ast.LeaveStmt
+import com.smeup.rpgparser.parsing.ast.LessEqualThanExpr
+import com.smeup.rpgparser.parsing.ast.LessThanExpr
+import com.smeup.rpgparser.parsing.ast.LogicalAndExpr
+import com.smeup.rpgparser.parsing.ast.LogicalOrExpr
+import com.smeup.rpgparser.parsing.ast.LookupStmt
+import com.smeup.rpgparser.parsing.ast.MainBody
+import com.smeup.rpgparser.parsing.ast.MinusExpr
+import com.smeup.rpgparser.parsing.ast.MockStatement
+import com.smeup.rpgparser.parsing.ast.MoveAStmt
+import com.smeup.rpgparser.parsing.ast.MoveLStmt
+import com.smeup.rpgparser.parsing.ast.MoveStmt
+import com.smeup.rpgparser.parsing.ast.MultExpr
+import com.smeup.rpgparser.parsing.ast.MultStmt
+import com.smeup.rpgparser.parsing.ast.MvrStmt
+import com.smeup.rpgparser.parsing.ast.NegationExpr
+import com.smeup.rpgparser.parsing.ast.NotExpr
+import com.smeup.rpgparser.parsing.ast.PlusExpr
+import com.smeup.rpgparser.parsing.ast.ScanStmt
+import com.smeup.rpgparser.parsing.ast.SelectStmt
+import com.smeup.rpgparser.parsing.ast.SetStmt
+import com.smeup.rpgparser.parsing.ast.Statement
+import com.smeup.rpgparser.parsing.ast.SubDurStmt
+import com.smeup.rpgparser.parsing.ast.SubStmt
+import com.smeup.rpgparser.parsing.ast.SubstStmt
+import com.smeup.rpgparser.parsing.ast.TagStmt
+import com.smeup.rpgparser.parsing.ast.TimeStmt
+import com.smeup.rpgparser.parsing.ast.XFootStmt
+import com.smeup.rpgparser.parsing.ast.XlateStmt
+import com.smeup.rpgparser.parsing.ast.ZAddStmt
+import com.smeup.rpgparser.parsing.ast.ZSubStmt
+import com.smeup.rpgparser.parsing.ast.explode
+import com.strumenta.kolasu.model.Node
+import com.strumenta.kolasu.model.ancestor
+import com.strumenta.kolasu.model.collectByType
+import java.math.BigDecimal
+import kotlin.time.Duration.Companion.nanoseconds
+
+/*
+ * Prototype of a runtime that keeps variables as native JVM values instead of RPG-shaped Value objects.
+ *
+ * Scope of the prototype: standalone numeric variables without decimals (up to 18 digits) live in a long array;
+ * integer arithmetic, comparisons, EVAL, IF, SELECT, DO, DOW, DOU, LEAVE, ITER and EXSR run on them directly.
+ * Every other statement runs on the existing interpreter: the native values are written back to the symbol table
+ * before it and read again after it. The symbol table stays the source of truth at the boundaries, so callbacks,
+ * parameters and memory slices see the same values as before.
+ *
+ * Fidelity rules, from the existing interpreter:
+ * - integer arithmetic fails with ArithmeticException on long overflow (IntValue goes through longValueExact);
+ * - an assignment does not check the digits of the target (coerce gives an integer back as it is);
+ * - a variable holds an IntValue or a DecimalValue with scale 0 depending on what was assigned to it: the kind is
+ *   tracked and written back the same way.
+ */
+
+/** Signals a statement gives back to its enclosing statements. */
+private const val NORMAL = 0
+private const val LEAVE = 1
+private const val ITER = 2
+
+/** The native values of a program activation while its main body runs, with the interpreter running it. */
+internal class Frame(
+    size: Int,
+    val interpreter: InternalInterpreter,
+    val sync: Sync,
+) {
+    val longs = LongArray(size)
+
+    /** True when the variable holds what the old runtime keeps as a DecimalValue (scale 0). */
+    val decimal = BooleanArray(size)
+
+    /** True when the native value has not been written to the symbol table yet. */
+    val dirty = BooleanArray(size)
+}
+
+/** An integer expression evaluated on native values. */
+internal abstract class LongExpr {
+    abstract fun eval(f: Frame): Long
+
+    /** Whether the old runtime would give a DecimalValue for this expression. */
+    abstract fun isDecimal(f: Frame): Boolean
+}
+
+internal abstract class BoolExpr {
+    abstract fun eval(f: Frame): Boolean
+}
+
+internal abstract class NativeStmt {
+    abstract fun exec(f: Frame): Int
+}
+
+/** Compiled native form of a program, or null when the program cannot run natively. */
+internal class NativeProgram(
+    private val slots: Array<AbstractDataDefinition>,
+    private val main: Array<NativeStmt>,
+) {
+    fun run(interpreter: InternalInterpreter) {
+        val sync = Sync(interpreter, slots)
+        val frame = Frame(slots.size, interpreter, sync)
+        sync.load(frame)
+        try {
+            execBlock(main, frame)
+        } finally {
+            sync.flush(frame)
+        }
+    }
+}
+
+/** Copies values between the symbol table and the native frame. */
+internal class Sync(
+    private val interpreter: InternalInterpreter,
+    private val slots: Array<AbstractDataDefinition>,
+) {
+    fun load(f: Frame) {
+        val symbolTable = interpreter.getGlobalSymbolTable()
+        for (i in slots.indices) loadSlot(f, symbolTable, i)
+    }
+
+    fun flush(f: Frame) {
+        val symbolTable = interpreter.getGlobalSymbolTable()
+        for (i in slots.indices) flushSlot(f, symbolTable, i)
+    }
+
+    /** Reads again only [only]; the slots must have been flushed first. */
+    fun load(
+        f: Frame,
+        only: IntArray,
+    ) {
+        if (only.isEmpty()) return
+        val symbolTable = interpreter.getGlobalSymbolTable()
+        for (i in only) loadSlot(f, symbolTable, i)
+    }
+
+    fun flush(
+        f: Frame,
+        only: IntArray,
+    ) {
+        if (only.isEmpty()) return
+        val symbolTable = interpreter.getGlobalSymbolTable()
+        for (i in only) flushSlot(f, symbolTable, i)
+    }
+
+    private fun loadSlot(
+        f: Frame,
+        symbolTable: ISymbolTable,
+        i: Int,
+    ) {
+        val value = symbolTable[slots[i]]
+        f.longs[i] = toLong(value)
+        f.decimal[i] = value is DecimalValue
+        f.dirty[i] = false
+    }
+
+    private fun flushSlot(
+        f: Frame,
+        symbolTable: ISymbolTable,
+        i: Int,
+    ) {
+        if (f.dirty[i]) {
+            symbolTable[slots[i]] = if (f.decimal[i]) DecimalValue(BigDecimal.valueOf(f.longs[i])) else IntValue(f.longs[i])
+            f.dirty[i] = false
+        }
+    }
+
+    private fun toLong(value: Value): Long =
+        when (value) {
+            is IntValue -> value.value
+            is DecimalValue -> value.value.longValueExact()
+            else -> value.asInt().value
+        }
+}
+
+private fun execBlock(
+    stmts: Array<NativeStmt>,
+    f: Frame,
+): Int {
+    for (s in stmts) {
+        // As the old runtime: a thread interrupt stops the program before its next statement
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        val signal = s.exec(f)
+        if (signal != NORMAL) return signal
+    }
+    return NORMAL
+}
+
+/** Compiles programs to their native form. */
+internal object NativeCompiler {
+    /** The native form of [cu], compiled once and kept on it; null when [cu] cannot run natively. */
+    fun programFor(
+        cu: CompilationUnit,
+        interpreter: InternalInterpreter,
+    ): NativeProgram? {
+        val cached = cu.nativeProgram
+        if (cached != null) return cached as? NativeProgram
+        // A variable that a delegated statement in a loop or subroutine names costs a synchronization at every run of
+        // that statement: it stays on the old runtime. Excluding it can turn other statements into delegated ones, so repeat until nothing changes.
+        val excluded = HashSet<AbstractDataDefinition>()
+        var compilation: Compilation
+        do {
+            compilation = Compilation(interpreter, excluded)
+            compilation.compileProgram(cu)
+        } while (excluded.addAll(compilation.namedByDelegated()))
+        val compiled = compilation.program
+        cu.nativeProgram = compiled ?: NOT_NATIVE
+        return compiled
+    }
+
+    private val NOT_NATIVE = Any()
+}
+
+private class Compilation(
+    private val interpreter: InternalInterpreter,
+    private val excluded: Set<AbstractDataDefinition>,
+) {
+    var program: NativeProgram? = null
+        private set
+
+    private val slots = LinkedHashMap<AbstractDataDefinition, Int>()
+
+    // Compiled once, also when called from several places or from itself
+    private val subroutines = LinkedHashMap<com.smeup.rpgparser.parsing.ast.Subroutine, SubroutineBody>()
+    private val delegated = mutableListOf<DelegatedStmt>()
+
+    /** Delegated statements that can run many times: in a loop or a subroutine. */
+    private val repeatedDelegated = mutableListOf<DelegatedStmt>()
+
+    /** How many loop or subroutine bodies the statement being compiled is in. */
+    private var repeatDepth = 0
+
+    private inline fun <T> repeated(compile: () -> T): T {
+        repeatDepth++
+        try {
+            return compile()
+        } finally {
+            repeatDepth--
+        }
+    }
+
+    /** The native variables that delegated statements name. */
+    fun namedByDelegated(): Set<AbstractDataDefinition> =
+        repeatedDelegated.flatMapTo(HashSet()) { d ->
+            d.named
+                ?.filter {
+                    it in slots
+                }.orEmpty()
+        }
+
+    fun compileProgram(cu: CompilationUnit) {
+        program = compile(cu)
+    }
+
+    private fun compile(cu: CompilationUnit): NativeProgram? {
+        // GOTO, TAG and CABxx jump across statements: the native runtime keeps its own structure, so it leaves them
+        // to the old one
+        val all = cu.main.stmts.explode(preserveCompositeStatement = true) + cu.subroutines.flatMap { it.stmts.explode(true) }
+        if (all.any { it is GotoStmt || it is TagStmt || it is CabStmt }) return null
+        val main = compileBlock(cu.main.stmts)
+        // Nothing runs natively: the old runtime does it all, without the cost of the synchronizations
+        if (slots.isEmpty()) return null
+        for (d in delegated) d.resolve(slots)
+        return NativeProgram(slots.keys.toTypedArray(), main)
+    }
+
+    private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = stmts.map { compileStmt(it) }.toTypedArray()
+
+    private fun compileStmt(stmt: Statement): NativeStmt {
+        val native = if (canRunNatively(stmt)) compileNativeOrUndo(stmt) else null
+        return native?.let { Wrapped(stmt, it) } ?: DelegatedStmt(stmt, namedData(stmt)).also {
+            delegated += it
+            if (repeatDepth > 0) repeatedDelegated += it
+        }
+    }
+
+    /**
+     * The data [stmt] can read or write, when it reaches data only by naming it (null when it may reach any data:
+     * calls, subroutines, procedures, files, SQL and any statement not in [TRANSPARENT]).
+     */
+    private fun namedData(stmt: Statement): Set<AbstractDataDefinition>? {
+        val named = HashSet<AbstractDataDefinition>()
+        for (node in stmt.collectByType(Node::class.java)) {
+            when (node) {
+                is FunctionCall -> return null
+                is Statement -> if (node::class !in TRANSPARENT) return null
+                is DataRefExpr -> named += node.variable.referred ?: return null
+            }
+        }
+        return named
+    }
+
+    /** Statements with conditioning indicators, mute or profiling annotations, or mock behaviour stay on the old runtime. */
+    private fun canRunNatively(stmt: Statement) =
+        stmt.indicatorCondition == null &&
+            stmt.continuedIndicators.isEmpty() &&
+            stmt.muteAnnotations.isEmpty() &&
+            stmt.profilingAnnotations.isEmpty() &&
+            stmt !is MockStatement
+
+    /**
+     * The native form of [stmt]; when there is none, it forgets what compiling it registered (variables and the
+     * statements in it), so that a statement left to the old runtime adds no native variables or synchronizations.
+     */
+    private fun compileNativeOrUndo(stmt: Statement): NativeStmt? {
+        val slotCount = slots.size
+        val delegatedCount = delegated.size
+        val repeatedCount = repeatedDelegated.size
+        val subroutineCount = subroutines.size
+        val native = compileNative(stmt)
+        if (native == null) {
+            // A subroutine compiled here may use the slots removed below: it is compiled again when needed
+            if (subroutines.size > subroutineCount) {
+                subroutines.keys
+                    .toList()
+                    .drop(subroutineCount)
+                    .forEach { subroutines.remove(it) }
+            }
+            // Slots are numbered in order: the ones added here are the last ones
+            if (slots.size > slotCount) {
+                slots.keys
+                    .toList()
+                    .drop(slotCount)
+                    .forEach { slots.remove(it) }
+            }
+            while (delegated.size > delegatedCount) delegated.removeAt(delegated.size - 1)
+            while (repeatedDelegated.size > repeatedCount) repeatedDelegated.removeAt(repeatedDelegated.size - 1)
+        }
+        return native
+    }
+
+    private fun compileNative(stmt: Statement): NativeStmt? =
+        when (stmt) {
+            is EvalStmt -> compileEval(stmt)
+            is IfStmt -> compileIf(stmt)
+            is SelectStmt -> compileSelect(stmt)
+            is DoStmt -> compileDo(stmt)
+            is DowStmt -> compileBool(stmt.endExpression)?.let { cond -> traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) })) }
+            is DouStmt -> compileBool(stmt.endExpression)?.let { cond -> traced(stmt, Dou(cond, repeated { compileBlock(stmt.body) })) }
+            is LeaveStmt -> Signal(LEAVE)
+            is IterStmt -> Signal(ITER)
+            is ExecuteSubroutine -> compileExsr(stmt)
+            else -> null
+        }
+
+    private fun traced(
+        stmt: Statement,
+        body: NativeStmt,
+    ): NativeStmt = Traced(JarikoTrace(JarikoTraceKind.CompositeStatement, stmt.loggableEntityName), body)
+
+    private fun compileEval(stmt: EvalStmt): NativeStmt? {
+        if (stmt.flags.halfAdjust || stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
+        val target = (stmt.target as? DataRefExpr)?.let { slotOf(it) } ?: return null
+        val value = compileLong(stmt.expression) ?: return null
+        val targetExpr = VarExpr(target)
+        val result =
+            when (stmt.operator) {
+                AssignmentOperator.NORMAL_ASSIGNMENT -> value
+                AssignmentOperator.PLUS_ASSIGNMENT -> AddExpr(targetExpr, value)
+                AssignmentOperator.MINUS_ASSIGNMENT -> SubExpr(targetExpr, value)
+                AssignmentOperator.MULT_ASSIGNMENT -> MulExpr(targetExpr, value)
+                else -> return null
+            }
+        return Assign(target, result)
+    }
+
+    private fun compileIf(stmt: IfStmt): NativeStmt? {
+        val conditions = mutableListOf(compileBool(stmt.condition) ?: return null)
+        val bodies = mutableListOf(compileBlock(stmt.thenBody))
+        for (clause in stmt.elseIfClauses) {
+            conditions += compileBool(clause.condition) ?: return null
+            bodies += compileBlock(clause.body)
+        }
+        val otherwise = stmt.elseClause?.let { compileBlock(it.body) }
+        return traced(stmt, Branches(conditions.toTypedArray(), bodies.toTypedArray(), otherwise))
+    }
+
+    private fun compileSelect(stmt: SelectStmt): NativeStmt? {
+        val conditions = stmt.cases.map { compileBool(it.condition) ?: return null }
+        val bodies = stmt.cases.map { compileBlock(it.body) }
+        val otherwise = stmt.other?.let { compileBlock(it.body) }
+        return traced(stmt, Branches(conditions.toTypedArray(), bodies.toTypedArray(), otherwise))
+    }
+
+    private fun compileDo(stmt: DoStmt): NativeStmt? {
+        val end = compileLong(stmt.endLimit) ?: return null
+        val start = compileLong(stmt.startLimit) ?: return null
+        val body = repeated { compileBlock(stmt.body) }
+        if (stmt.index == null) return traced(stmt, DoCount(start, end, body))
+        val index = (stmt.index as? DataRefExpr)?.let { slotOf(it) } ?: return null
+        return traced(stmt, DoIndex(index, start, end, body))
+    }
+
+    private fun compileExsr(stmt: ExecuteSubroutine): NativeStmt? {
+        val subroutine = stmt.subroutine.referred ?: return null
+        val body =
+            subroutines[subroutine] ?: SubroutineBody().also {
+                // Registered before compiling, so a subroutine that runs itself finds its body
+                subroutines[subroutine] = it
+                it.stmts = repeated { compileBlock(subroutine.stmts) }
+            }
+        return Exsr(stmt.subroutine, body, JarikoTrace(JarikoTraceKind.ExecuteSubroutine, stmt.subroutine.name))
+    }
+
+    private fun compileLong(expr: Expression): LongExpr? =
+        when (expr) {
+            is IntLiteral -> ConstExpr(expr.value)
+            is DataRefExpr -> slotOf(expr)?.let { VarExpr(it) }
+            is PlusExpr -> binary(expr.left, expr.right) { l, r -> AddExpr(l, r) }
+            is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
+            is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr(l, r) }
+            is NegationExpr -> compileLong(expr.value1)?.let { NegExpr(it) }
+            else -> null
+        }
+
+    private inline fun binary(
+        left: Expression,
+        right: Expression,
+        build: (LongExpr, LongExpr) -> LongExpr,
+    ): LongExpr? {
+        val l = compileLong(left) ?: return null
+        val r = compileLong(right) ?: return null
+        return build(l, r)
+    }
+
+    private fun compileBool(expr: Expression): BoolExpr? =
+        when (expr) {
+            is EqualityExpr -> compare(expr.left, expr.right) { c -> c == 0 }
+            is DifferentThanExpr -> compare(expr.left, expr.right) { c -> c != 0 }
+            is LessThanExpr -> compare(expr.left, expr.right) { c -> c < 0 }
+            is LessEqualThanExpr -> compare(expr.left, expr.right) { c -> c <= 0 }
+            is GreaterThanExpr -> compare(expr.left, expr.right) { c -> c > 0 }
+            is GreaterEqualThanExpr -> compare(expr.left, expr.right) { c -> c >= 0 }
+            is LogicalAndExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> AndExpr(l, r) } }
+            is LogicalOrExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> OrExpr(l, r) } }
+            is NotExpr -> compileBool(expr.base)?.let { NotBoolExpr(it) }
+            else -> null
+        }
+
+    private fun compare(
+        left: Expression,
+        right: Expression,
+        test: (Int) -> Boolean,
+    ): BoolExpr? {
+        val l = compileLong(left) ?: return null
+        val r = compileLong(right) ?: return null
+        return CompareExpr(l, r, test)
+    }
+
+    /** The slot of a standalone variable without decimals that fits a long; null for any other data. */
+    private fun slotOf(ref: DataRefExpr): Int? {
+        val data = ref.variable.referred ?: return null
+        val type = data.type as? NumberType ?: return null
+        // A constant stays on the old runtime, which refuses assignments to it
+        if (data in excluded || data is FieldDefinition || data.const || type.decimalDigits != 0 || type.numberOfDigits > 18) return null
+        if (data !in interpreter.getGlobalSymbolTable()) return null
+        return slots.getOrPut(data) { slots.size }
+    }
+}
+
+// Expressions
+
+private class ConstExpr(
+    val value: Long,
+) : LongExpr() {
+    override fun eval(f: Frame) = value
+
+    override fun isDecimal(f: Frame) = false
+}
+
+private class VarExpr(
+    val slot: Int,
+) : LongExpr() {
+    override fun eval(f: Frame) = f.longs[slot]
+
+    override fun isDecimal(f: Frame) = f.decimal[slot]
+}
+
+private class AddExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+) : LongExpr() {
+    override fun eval(f: Frame) = Math.addExact(l.eval(f), r.eval(f))
+
+    override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+}
+
+private class SubExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+) : LongExpr() {
+    override fun eval(f: Frame) = Math.subtractExact(l.eval(f), r.eval(f))
+
+    override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+}
+
+private class MulExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+) : LongExpr() {
+    override fun eval(f: Frame) = Math.multiplyExact(l.eval(f), r.eval(f))
+
+    override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+}
+
+/** The old runtime negates through asDecimal: the result is always a DecimalValue. */
+private class NegExpr(
+    val e: LongExpr,
+) : LongExpr() {
+    override fun eval(f: Frame) = Math.negateExact(e.eval(f))
+
+    override fun isDecimal(f: Frame) = true
+}
+
+private class CompareExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+    val test: (Int) -> Boolean,
+) : BoolExpr() {
+    override fun eval(f: Frame) = test(l.eval(f).compareTo(r.eval(f)))
+}
+
+private class AndExpr(
+    val l: BoolExpr,
+    val r: BoolExpr,
+) : BoolExpr() {
+    override fun eval(f: Frame) = l.eval(f) && r.eval(f)
+}
+
+private class OrExpr(
+    val l: BoolExpr,
+    val r: BoolExpr,
+) : BoolExpr() {
+    override fun eval(f: Frame) = l.eval(f) || r.eval(f)
+}
+
+private class NotBoolExpr(
+    val e: BoolExpr,
+) : BoolExpr() {
+    override fun eval(f: Frame) = !e.eval(f)
+}
+
+// Statements
+
+/** A native statement with the error handling the old runtime gives every statement. */
+private class Wrapped(
+    val stmt: Statement,
+    val native: NativeStmt,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int =
+        try {
+            native.exec(f)
+        } catch (t: Throwable) {
+            throw f.interpreter.statementError(stmt, t)
+        }
+}
+
+/** Statements that reach data only through the DataRefExpr in them (and indicators, which never are native). */
+private val TRANSPARENT =
+    setOf(
+        EvalStmt::class,
+        EvalRStmt::class,
+        SubDurStmt::class,
+        MoveStmt::class,
+        MoveAStmt::class,
+        MoveLStmt::class,
+        IfStmt::class,
+        SelectStmt::class,
+        SetStmt::class,
+        CompStmt::class,
+        ZAddStmt::class,
+        ZSubStmt::class,
+        AddStmt::class,
+        SubStmt::class,
+        MultStmt::class,
+        DivStmt::class,
+        MvrStmt::class,
+        TimeStmt::class,
+        DisplayStmt::class,
+        DoStmt::class,
+        DowStmt::class,
+        DouStmt::class,
+        DOWxxStmt::class,
+        DOUxxStmt::class,
+        ForStmt::class,
+        LeaveStmt::class,
+        IterStmt::class,
+        CatStmt::class,
+        ScanStmt::class,
+        XFootStmt::class,
+        SubstStmt::class,
+        XlateStmt::class,
+        CheckStmt::class,
+        CheckrStmt::class,
+        LookupStmt::class,
+    )
+
+/**
+ * A statement the native runtime does not support: it runs on the old one, with the values synchronized. When the
+ * data it reaches is known only those native values are synchronized, else all of them.
+ */
+private class DelegatedStmt(
+    val stmt: Statement,
+    val named: Set<AbstractDataDefinition>?,
+) : NativeStmt() {
+    private val single = listOf(stmt)
+
+    /** The slots to synchronize, null for all of them. */
+    private var touched: IntArray? = null
+
+    fun resolve(slots: Map<AbstractDataDefinition, Int>) {
+        touched = named?.mapNotNull { slots[it] }?.toIntArray()
+    }
+
+    override fun exec(f: Frame): Int {
+        val touched = touched
+        if (touched == null) f.sync.flush(f) else f.sync.flush(f, touched)
+        val signal =
+            try {
+                f.interpreter.execute(single)
+                NORMAL
+            } catch (e: LeaveException) {
+                LEAVE
+            } catch (e: IterException) {
+                ITER
+            } catch (e: ControlFlowException) {
+                // LEAVESR and the like: the statement may have changed variables before it
+                if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
+                throw e
+            }
+        if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
+        return signal
+    }
+}
+
+private class Traced(
+    val trace: JarikoTrace,
+    val body: NativeStmt,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int =
+        f.interpreter
+            .getConfiguration()
+            .jarikoCallback
+            .traceBlock(trace) { body.exec(f) }
+}
+
+private class Signal(
+    val signal: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame) = signal
+}
+
+private class Assign(
+    val slot: Int,
+    val value: LongExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        // The kind first: the value may overwrite a variable the expression reads
+        val decimal = value.isDecimal(f)
+        f.longs[slot] = value.eval(f)
+        f.decimal[slot] = decimal
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/** IF/ELSEIF/ELSE and SELECT/WHEN/OTHER: the body of the first true condition, else the otherwise body. */
+private class Branches(
+    val conditions: Array<BoolExpr>,
+    val bodies: Array<Array<NativeStmt>>,
+    val otherwise: Array<NativeStmt>?,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        for (i in conditions.indices) {
+            if (conditions[i].eval(f)) return execBlock(bodies[i], f)
+        }
+        return otherwise?.let { execBlock(it, f) } ?: NORMAL
+    }
+}
+
+/** DO without an index: runs the body while a counter from start reaches the end limit, evaluated at every pass. */
+private class DoCount(
+    val start: LongExpr,
+    val end: LongExpr,
+    val body: Array<NativeStmt>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        var counter = start.eval(f)
+        while (counter <= end.eval(f)) {
+            if (execBlock(body, f) == LEAVE) break
+            counter++
+        }
+        return NORMAL
+    }
+}
+
+/** DO with an index: the index starts at start and grows by 1 after every pass, while it reaches the end limit. */
+private class DoIndex(
+    val index: Int,
+    val start: LongExpr,
+    val end: LongExpr,
+    val body: Array<NativeStmt>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.decimal[index] = start.isDecimal(f)
+        f.longs[index] = start.eval(f)
+        f.dirty[index] = true
+        while (f.longs[index] <= end.eval(f)) {
+            if (execBlock(body, f) == LEAVE) break
+            f.longs[index] = Math.addExact(f.longs[index], 1L)
+            f.dirty[index] = true
+        }
+        return NORMAL
+    }
+}
+
+private class Dow(
+    val condition: BoolExpr,
+    val body: Array<NativeStmt>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        while (condition.eval(f)) {
+            if (execBlock(body, f) == LEAVE) break
+        }
+        return NORMAL
+    }
+}
+
+private class Dou(
+    val condition: BoolExpr,
+    val body: Array<NativeStmt>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        do {
+            if (execBlock(body, f) == LEAVE) break
+        } while (!condition.eval(f))
+        return NORMAL
+    }
+}
+
+/** The compiled statements of a subroutine, set once compiled. */
+private class SubroutineBody {
+    lateinit var stmts: Array<NativeStmt>
+}
+
+/**
+ * EXSR: the same subroutine stack, trace, LEAVESR handling and analytics as the old runtime. As there, a LEAVE or
+ * ITER reached in the subroutine is not stopped by it: it goes to the loop around the EXSR.
+ */
+private class Exsr(
+    val subroutine: com.strumenta.kolasu.model.ReferenceByName<com.smeup.rpgparser.parsing.ast.Subroutine>,
+    val body: SubroutineBody,
+    val trace: JarikoTrace,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int =
+        f.interpreter.getConfiguration().jarikoCallback.traceBlock(trace) {
+            val start = System.nanoTime()
+            MainExecutionContext.getSubroutineStack().push(subroutine)
+            try {
+                execBlock(body.stmts, f)
+            } catch (e: LeaveSrException) {
+                // LEAVESR ends the subroutine
+                NORMAL
+            } finally {
+                MainExecutionContext.getSubroutineStack().pop()
+                MainExecutionContext.getAnalyticsLoggingContext()?.recordSubroutine(
+                    subroutine.name,
+                    (System.nanoTime() - start).nanoseconds,
+                )
+            }
+        }
+}
+
+/** Entry point of the native runtime for the interpreter. */
+object NativeRuntime {
+    /** Runs [main] natively when possible; false when the old runtime has to run it. */
+    fun executeMain(
+        interpreter: InternalInterpreter,
+        main: MainBody,
+    ): Boolean {
+        // The cheap checks first: the flag is off by default
+        if (!interpreter.nativeRuntimeAllowed()) return false
+        val cu = main.ancestor(CompilationUnit::class.java) ?: return false
+        if (main !== cu.main) return false
+        val program = NativeCompiler.programFor(cu, interpreter) ?: return false
+        program.run(interpreter)
+        return true
+    }
+}
