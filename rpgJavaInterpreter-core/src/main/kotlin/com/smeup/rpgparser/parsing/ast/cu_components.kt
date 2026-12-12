@@ -93,6 +93,14 @@ data class CompilationUnit(
     @kotlinx.serialization.Transient
     internal var nativeProgram: Any? = null
 
+    /**
+     * The initial value of each of [allDataDefinitions] that is the same at every run, by position, recorded at the
+     * first run (see com.smeup.rpgparser.interpreter.InternalInterpreter): null for the others.
+     */
+    @kotlinx.serialization.Transient
+    @Volatile
+    internal var initialValuesTemplate: Array<com.smeup.rpgparser.interpreter.InitialValue?>? = null
+
     val minTimeOut by lazy {
         timeouts.minByOrNull { it.timeout }?.timeout
     }

@@ -52,6 +52,12 @@ val ALL_PREDEFINED_INDEXES = IndicatorType.Predefined.range
 
 private const val PREV_STMT_EXEC_LINE_ATTRIBUTE = "com.smeup.rpgparser.interpreter.prevStmtExecLine"
 
+/** The initial value of a data definition that is the same at every run, with the type it was computed for. */
+internal class InitialValue(
+    val type: Type,
+    val value: Value,
+)
+
 open class InternalInterpreter(
     private val systemInterface: SystemInterface,
     private val localizationContext: LocalizationContext = LocalizationContext(),
@@ -237,7 +243,35 @@ open class InternalInterpreter(
             // Assigning initial values received from outside and consider INZ clauses
             if (needsReinitialization) {
                 beforeInitialization()
-                compilationUnit.allDataDefinitions.forEach {
+                // Logging must see every assignment: the template, which skips them, is only used when it is off
+                val symbolTable = globalSymbolTable as? SymbolTable
+                val template =
+                    if (symbolTable == null || loggingContext.logsEnabled || MainExecutionContext.isLoggingEnabled) {
+                        null
+                    } else {
+                        compilationUnit.initialValuesTemplate
+                    }
+                val recording =
+                    if (compilationUnit.initialValuesTemplate == null && compilationUnit.compileTimeArrays.isEmpty()) {
+                        arrayOfNulls<InitialValue>(compilationUnit.allDataDefinitions.size)
+                    } else {
+                        null
+                    }
+                // The passed values are looked up by name once, instead of once per data definition: the template is
+                // not used for them. A comparison ignoring case can only send more definitions to the full path
+                val passedNames =
+                    if (template == null || initialValues.isEmpty()) emptyList() else initialValues.keys.map { it.uppercase() }
+                compilationUnit.allDataDefinitions.forEachIndexed { position, it ->
+                    if (template != null) {
+                        val initial = template[position]
+                        // The type is compared because %LEN can change it, together with the INZ value, at run time
+                        if (initial != null && initial.type === it.type && (passedNames.isEmpty() || it.upperCaseName !in passedNames)) {
+                            val value = initial.value.independentCopy()!!
+                            symbolTable!!.putInitial(it, value)
+                            if (it is DataDefinition) it.defaultValue = value.copy()
+                            return@forEachIndexed
+                        }
+                    }
                     var value: Value? = null
                     when (it) {
                         is DataDefinition -> {
@@ -346,8 +380,17 @@ open class InternalInterpreter(
                             }
                         }
                         executeMutes(it.muteAnnotations, compilationUnit, "(data definition)")
+                        if (recording != null && hasConstantInitialValue(it, compilationUnit, initialValues)) {
+                            try {
+                                val initial = globalSymbolTable[it].independentCopy()
+                                if (initial != null) recording[position] = InitialValue(it.type, initial)
+                            } catch (exc: IllegalArgumentException) {
+                                // Not readable back: it keeps being initialized as above
+                            }
+                        }
                     }
                 }
+                if (recording != null) compilationUnit.initialValuesTemplate = recording
             } else {
                 initialValues.forEach { iv ->
                     val def = compilationUnit.allDataDefinitions.find { it.name.equals(iv.key, ignoreCase = true) }!!
@@ -470,6 +513,52 @@ open class InternalInterpreter(
             compilationUnit.entryPlistResultNameByFactor1[this.name.uppercase()]
         return resultName
     }
+
+    /**
+     * True if [data] gets the same initial value at every run: it is not static, not a parameter, not a
+     * compile-time array, has no MUTE annotation, and its INZ values (its own and its fields') are literals.
+     */
+    private fun hasConstantInitialValue(
+        data: AbstractDataDefinition,
+        compilationUnit: CompilationUnit,
+        initialValues: Map<String, Value>,
+    ): Boolean {
+        if (data.static || data.basedOn != null || data.muteAnnotations.isNotEmpty() || initialValues[data.name] != null) return false
+        return when (data) {
+            is DataDefinition ->
+                !data.isCompileTimeArray() &&
+                    !data.isInPlist(compilationUnit) &&
+                    data.initializationValue.isLiteral() &&
+                    data.fields.all { it.initializationValue.isLiteral() }
+            is InStatementDataDefinition -> data.parent !is PlistParam
+            else -> false
+        }
+    }
+
+    private fun Expression?.isLiteral() =
+        this == null ||
+            this is IntLiteral ||
+            this is RealLiteral ||
+            this is StringLiteral ||
+            this is BlanksRefExpr ||
+            this is ZeroExpr ||
+            this is HiValExpr ||
+            this is LowValExpr
+
+    /**
+     * A copy that shares nothing mutable with this value (a [StringValue] can be changed in place, and its
+     * [Value.copy] returns it as it is), or null if this kind of value has no such copy.
+     */
+    private fun Value.independentCopy(): Value? =
+        when (this) {
+            is StringValue -> StringValue(value, varying)
+            is IntValue, is DecimalValue, is BooleanValue -> this
+            // The copy of a data structure value loses its external length: it is used only when it is equal
+            is DataStructValue -> copy().takeIf { it == this }
+            is ConcreteArrayValue ->
+                ConcreteArrayValue(MutableList(elements.size) { elements[it].independentCopy() ?: return null }, elementType)
+            else -> null
+        }
 
     /**
      * Checks if the current `AbstractDataDefinition` instance is present in the parameter list (PList)

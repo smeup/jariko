@@ -140,6 +140,25 @@ class SymbolTable : ISymbolTable {
         }
     }
 
+    /**
+     * Stores the initial value of [data], which is not static, without the checks of [set]: the caller guarantees
+     * that [value] already has the form [set] would store.
+     */
+    internal fun putInitial(
+        data: AbstractDataDefinition,
+        value: Value,
+    ) {
+        val table = if (data.scope.visibility == Visibility.Program) programSymbolTable as SymbolTable else this
+        val previous = table.values.put(data, value)
+        if (previous == null) {
+            if (data.name in table.names) {
+                table.values.remove(data)
+                throw IllegalArgumentException(table.conflictMessage(data))
+            }
+            table.names[data.upperCaseName] = data
+        }
+    }
+
     private fun conflictMessage(data: AbstractDataDefinition) =
         "This data definition would conflict with an existing data definition with the same name. " +
             "This data definition: $data. Existing data definition: ${this[data.name]}"

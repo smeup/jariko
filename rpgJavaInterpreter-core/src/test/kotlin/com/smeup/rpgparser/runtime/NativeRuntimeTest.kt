@@ -84,6 +84,14 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** The local variables of a procedure get their initial values again at every call, after changes in place. */
+    @Test
+    fun procedureInitialValuesAtEveryCall() =
+        assertSameOutput(
+            "runtime/NATIVE07",
+            listOf("ABCDEFGHIJ|AAA|HELLO|7|0", "1", "ABCDEFGHIJ|AAA|HELLO|7|0", "2"),
+        )
+
     /** DIV with and without (H), MVR, CLEAR, %REM and %DIV. */
     @Test
     fun divisionAndClear() =
