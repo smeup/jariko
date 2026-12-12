@@ -73,7 +73,7 @@ internal fun DecimalValue.formatAs(
         }
 
     fun italianDecimalFormatWithNoThousandsSeparator(type: NumberType) =
-        cachedDecimalFormat(
+        plainDecimalFormat(decValue, type.decimalDigits, ',') ?: cachedDecimalFormat(
             buildString {
                 append("#")
                 append(decimalsFormatString(type))
@@ -82,7 +82,7 @@ internal fun DecimalValue.formatAs(
         ).format(decValue.abs())
 
     fun usDecimalFormatWithNoThousandsSeparator(type: NumberType) =
-        cachedDecimalFormat(
+        plainDecimalFormat(decValue, type.decimalDigits, '.') ?: cachedDecimalFormat(
             buildString {
                 append("#")
                 append(decimalsFormatString(type))
@@ -116,7 +116,7 @@ internal fun DecimalValue.formatAs(
                 }
             }
             DOT -> {
-                cachedDecimalFormat(
+                plainDecimalFormat(decValue, type.decimalDigits, '.') ?: cachedDecimalFormat(
                     buildString {
                         append("#")
                         append(decimalsFormatString(type))
@@ -760,6 +760,38 @@ private val decimalFormats =
  * A [DecimalFormat] for [pattern] and [symbols], built once per thread: building one parses the pattern, which cost
  * more than the formatting itself when %EDITC runs in a loop. The instance is shared: callers must only format with it.
  */
+private val POWERS_OF_TEN =
+    LongArray(19).also { p ->
+        p[0] = 1
+        for (i in 1 until p.size) p[i] = p[i - 1] * 10
+    }
+
+/**
+ * What `DecimalFormat("#.00…")` (no thousands separator, [decimals] zeros after the separator) gives for the absolute
+ * value of [value], built without DecimalFormat: the integer part (none when it is 0 and there are decimals), the
+ * separator and the decimals. Null when the value has not exactly [decimals] decimals or more than 18 digits, because
+ * then DecimalFormat rounds, and the caller uses it.
+ */
+internal fun plainDecimalFormat(
+    value: BigDecimal,
+    decimals: Int,
+    separator: Char,
+): String? {
+    if (value.scale() != decimals || decimals > 18 || value.precision() > 18) return null
+    val unscaled = value.unscaledValue().toLong()
+    val digits = if (unscaled < 0) -unscaled else unscaled
+    if (decimals == 0) return digits.toString()
+    val power = POWERS_OF_TEN[decimals]
+    val integerPart = digits / power
+    val decimalPart = (digits % power).toString()
+    return buildString(20 + decimals) {
+        if (integerPart != 0L) append(integerPart)
+        append(separator)
+        for (i in decimalPart.length until decimals) append('0')
+        append(decimalPart)
+    }
+}
+
 private fun cachedDecimalFormat(
     pattern: String,
     symbols: DecimalFormatSymbols,
