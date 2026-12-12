@@ -54,7 +54,15 @@ class ClientApiContractTest {
             "class" -> null
             "field" -> if (fieldIn(owner, parts[2])) null else "field not found"
             "method" -> checkMethod(owner, parts[2], parts[3])
-            "implements" -> checkImplemented(owner, parts.getOrElse(2) { "" }.split(",").filter { it.isNotEmpty() }.toSet())
+            "implements" ->
+                checkImplemented(
+                    owner,
+                    parts
+                        .getOrElse(2) { "" }
+                        .split(",")
+                        .filter { it.isNotEmpty() }
+                        .toSet(),
+                )
             else -> "unknown entry kind"
         }
     }
@@ -129,7 +137,8 @@ class ClientApiContractTest {
         generateSequence(type) { it.superclass }.any { c -> c.declaredFields.any { it.name == name } } ||
             type.interfaces.any { i -> i.fields.any { it.name == name } }
 
-    private fun descriptorOf(method: Method) = method.parameterTypes.joinToString("", "(", ")") { descriptorOf(it) } + descriptorOf(method.returnType)
+    private fun descriptorOf(method: Method) =
+        method.parameterTypes.joinToString("", "(", ")") { descriptorOf(it) } + descriptorOf(method.returnType)
 
     private fun descriptorOf(constructor: Constructor<*>) = constructor.parameterTypes.joinToString("", "(", ")V") { descriptorOf(it) }
 
