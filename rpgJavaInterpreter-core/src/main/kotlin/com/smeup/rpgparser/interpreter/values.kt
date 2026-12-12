@@ -250,6 +250,11 @@ data class StringValue(
     ): Int {
         require(charset != null)
         if (this == other) return 0
+        // The same result without encoding both strings at every comparison, when each character is one byte
+        singleByteCodes(charset)?.let { codes ->
+            val result = compareByCodes(this.value, other.value, codes)
+            if (result != SURROGATE_FOUND) return if (descend) -result else result
+        }
         val bs1 = this.value.toByteArray(charset)
         val bs2 = other.value.toByteArray(charset)
 
@@ -766,7 +771,8 @@ abstract class ArrayValue : Value {
     abstract fun getElement(index: Int): Value
 
     fun elements(): List<Value> {
-        val elements = LinkedList<Value>()
+        // Read by index (LOOKUP, comparisons): an ArrayList, not a LinkedList that walks to every element
+        val elements = ArrayList<Value>(arrayLength())
         for (i in 0 until (arrayLength())) {
             elements.add(getElement(i + 1))
         }
@@ -1876,3 +1882,63 @@ internal fun String.padWithBlanks(length: Int): String {
 }
 
 private val BLANKS = " ".repeat(1024)
+
+/** [compareByCodes] meets a surrogate character, which a single-byte charset encodes with its pair as one byte. */
+private const val SURROGATE_FOUND = Int.MIN_VALUE
+
+/** For each character, its byte in a charset that encodes every character as one byte, as an unsigned value. */
+private val singleByteCodeTables = java.util.concurrent.ConcurrentHashMap<Charset, java.util.Optional<IntArray>>()
+
+/** The last charset asked for, with its byte codes: a comparison does not hash the charset every time. */
+private class CharsetCodes(
+    val charset: Charset,
+    val codes: IntArray?,
+)
+
+@Volatile
+private var lastCharsetCodes: CharsetCodes? = null
+
+/** The byte codes of [charset] by character, or null when the charset is not single-byte. */
+private fun singleByteCodes(charset: Charset): IntArray? {
+    val last = lastCharsetCodes
+    if (last != null && last.charset === charset) return last.codes
+    val codes = singleByteCodeTable(charset)
+    lastCharsetCodes = CharsetCodes(charset, codes)
+    return codes
+}
+
+private fun singleByteCodeTable(charset: Charset): IntArray? =
+    singleByteCodeTables
+        .computeIfAbsent(charset) {
+            val chars = StringBuilder(0x10000)
+            for (c in 0 until 0x10000) if (!Character.isSurrogate(c.toChar())) chars.append(c.toChar())
+            val text = chars.toString()
+            // Encoded as String.toByteArray encodes it, unmappable characters included
+            val bytes = text.toByteArray(it)
+            if (bytes.size != text.length) {
+                java.util.Optional.empty()
+            } else {
+                val codes = IntArray(0x10000)
+                for (i in text.indices) codes[text[i].code] = bytes[i].toInt() and 0xFF
+                java.util.Optional.of(codes)
+            }
+        }.orElse(null)
+
+/**
+ * The comparison of the two strings encoded with a single-byte charset and read back as ISO-8859-1, as
+ * [StringValue.compare] does, from the byte code of each character; [SURROGATE_FOUND] when a string holds a surrogate.
+ */
+private fun compareByCodes(
+    a: String,
+    b: String,
+    codes: IntArray,
+): Int {
+    for (i in a.indices) if (Character.isSurrogate(a[i])) return SURROGATE_FOUND
+    for (i in b.indices) if (Character.isSurrogate(b[i])) return SURROGATE_FOUND
+    val n = minOf(a.length, b.length)
+    for (i in 0 until n) {
+        val d = codes[a[i].code] - codes[b[i].code]
+        if (d != 0) return d
+    }
+    return a.length - b.length
+}
