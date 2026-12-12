@@ -407,6 +407,9 @@ private class Compilation(
     /** How many loop or subroutine bodies the statement being compiled is in. */
     private var repeatDepth = 0
 
+    /** Loops compiled natively: without any, nothing runs often enough to repay the synchronizations. */
+    private var nativeLoops = 0
+
     private inline fun <T> repeated(compile: () -> T): T {
         repeatDepth++
         try {
@@ -437,6 +440,9 @@ private class Compilation(
         val main = compileBlock(cu.main.stmts)
         // Nothing runs natively: the old runtime does it all, without the cost of the synchronizations
         if (slots.isEmpty()) return null
+        // A procedure without a native loop runs each statement once per call: the frame and the synchronizations of
+        // every call cost more than the native statements save
+        if (cu.procedureName != null && nativeLoops == 0) return null
         for (d in delegated) d.resolve(slots)
         val data = slots.keys.toTypedArray()
         return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main)
@@ -486,8 +492,11 @@ private class Compilation(
         val delegatedCount = delegated.size
         val repeatedCount = repeatedDelegated.size
         val subroutineCount = subroutines.size
+        val loopCount = nativeLoops
         val native = compileNative(stmt)
+        if (native != null && (stmt is DoStmt || stmt is DowStmt || stmt is DouStmt || stmt is ForStmt)) nativeLoops++
         if (native == null) {
+            nativeLoops = loopCount
             // A subroutine compiled here may use the slots removed below: it is compiled again when needed
             if (subroutines.size > subroutineCount) {
                 subroutines.keys
