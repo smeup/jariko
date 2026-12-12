@@ -30,6 +30,8 @@ import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.LeaveException
 import com.smeup.rpgparser.interpreter.LeaveSrException
 import com.smeup.rpgparser.interpreter.NumberType
+import com.smeup.rpgparser.interpreter.StringType
+import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.parsing.ast.AddStmt
@@ -90,6 +92,7 @@ import com.smeup.rpgparser.parsing.ast.ScanStmt
 import com.smeup.rpgparser.parsing.ast.SelectStmt
 import com.smeup.rpgparser.parsing.ast.SetStmt
 import com.smeup.rpgparser.parsing.ast.Statement
+import com.smeup.rpgparser.parsing.ast.StringLiteral
 import com.smeup.rpgparser.parsing.ast.SubDurStmt
 import com.smeup.rpgparser.parsing.ast.SubStmt
 import com.smeup.rpgparser.parsing.ast.SubstStmt
@@ -146,6 +149,17 @@ internal class Frame(
 
     /** True when the native value has not been written to the symbol table yet. */
     val dirty = BooleanArray(size)
+
+    /** The characters of the fixed-length string variables (null for numeric ones), padded to their length. */
+    val chars = arrayOfNulls<CharArray>(size)
+
+    private var scratch = CharArray(0)
+
+    /** A work buffer of at least [size] characters, for a string built from values that it may overwrite. */
+    fun scratch(size: Int): CharArray {
+        if (scratch.size < size) scratch = CharArray(size)
+        return scratch
+    }
 }
 
 /** A numeric expression evaluated on native values: a long scaled by [scale] decimal digits. */
@@ -254,6 +268,10 @@ internal class Sync(
     ) {
         val value = symbolTable[slots[i]]
         val scale = slotScales[i]
+        if (scale < 0) {
+            loadString(f, i, value)
+            return
+        }
         when (value) {
             is IntValue -> {
                 f.longs[i] = rescale(value.value, 0, scale)
@@ -276,6 +294,21 @@ internal class Sync(
         f.dirty[i] = false
     }
 
+    /** A fixed-length string, padded with blanks or truncated to the length of its variable. */
+    private fun loadString(
+        f: Frame,
+        i: Int,
+        value: Value,
+    ) {
+        val length = (slots[i].type as StringType).length
+        val target = f.chars[i] ?: CharArray(length).also { f.chars[i] = it }
+        val text = (value as? StringValue)?.value ?: value.asString().value
+        val n = minOf(length, text.length)
+        text.toCharArray(target, 0, 0, n)
+        if (n < length) target.fill(' ', n, length)
+        f.dirty[i] = false
+    }
+
     private fun flushSlot(
         f: Frame,
         symbolTable: ISymbolTable,
@@ -283,7 +316,9 @@ internal class Sync(
     ) {
         if (f.dirty[i]) {
             symbolTable[slots[i]] =
-                if (f.decimal[i]) {
+                if (slotScales[i] < 0) {
+                    StringValue(String(f.chars[i]!!), false)
+                } else if (f.decimal[i]) {
                     DecimalValue(BigDecimal.valueOf(f.longs[i], slotScales[i]))
                 } else {
                     IntValue(rescale(f.longs[i], slotScales[i], 0))
@@ -481,6 +516,7 @@ private class Compilation(
             is ZAddStmt -> if (zaddLegacy) null else compileFixed(stmt.target, stmt.expression, null) { v, _ -> v }
             is MultStmt -> compileMult(stmt)
             is DivStmt -> compileDiv(stmt)
+            is CatStmt -> compileCat(stmt)
             is ClearStmt -> (stmt.value as? DataRefExpr)?.let { slotOf(it) }?.let { Clear(it) }
             else -> null
         }
@@ -707,7 +743,39 @@ private class Compilation(
         return slots.getOrPut(data) { slots.size }
     }
 
-    private fun scaleOf(data: AbstractDataDefinition) = (data.type as NumberType).decimalDigits
+    /** The decimal digits of a numeric variable; -1 marks a string one. */
+    private fun scaleOf(data: AbstractDataDefinition) = (data.type as? NumberType)?.decimalDigits ?: -1
+
+    /** The slot of a fixed-length string variable the native runtime can hold, as [slotOf] for numbers. */
+    private fun stringSlotOf(ref: DataRefExpr): Int? {
+        val data = ref.variable.referred ?: return null
+        val type = data.type as? StringType ?: return null
+        if (type.varying || data in excluded || data is FieldDefinition || data.const) return null
+        if (data !in interpreter.getGlobalSymbolTable()) return null
+        return slots.getOrPut(data) { slots.size }
+    }
+
+    /** A string variable or literal, as a source of characters. */
+    private fun charsOf(expr: Expression): CharSource? =
+        when (expr) {
+            is StringLiteral -> LiteralChars(expr.value.toCharArray())
+            is DataRefExpr -> stringSlotOf(expr)?.let { VarChars(it) }
+            else -> null
+        }
+
+    /** CAT, as the old runtime runs it (factor 1 keeps its trailing blanks unless a number of blanks is given). */
+    private fun compileCat(stmt: CatStmt): NativeStmt? {
+        val target = (stmt.target as? DataRefExpr)?.let { stringSlotOf(it) } ?: return null
+        val left = stmt.left?.let { charsOf(it) ?: return null }
+        val right = charsOf(stmt.right) ?: return null
+        val blanks =
+            when (val b = stmt.blanksInBetween) {
+                null -> -1
+                is IntLiteral -> b.value.takeIf { it in 0..Int.MAX_VALUE }?.toInt() ?: return null
+                else -> return null
+            }
+        return NativeCat(left, right, target, blanks, stmt.operationExtender != null)
+    }
 
     private fun slotScale(slot: Int) = scaleOf(slots.keys.elementAt(slot))
 
@@ -1180,6 +1248,67 @@ private class Assign(
         f.longs[slot] = value.valueAt(f, targetScale)
         f.decimal[slot] = decimal || targetScale > 0
         f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/** Characters a string statement reads. */
+private abstract class CharSource {
+    abstract fun get(f: Frame): CharArray
+}
+
+private class LiteralChars(
+    val value: CharArray,
+) : CharSource() {
+    override fun get(f: Frame) = value
+}
+
+private class VarChars(
+    val slot: Int,
+) : CharSource() {
+    override fun get(f: Frame) = f.chars[slot]!!
+}
+
+/**
+ * CAT: factor 1 (the target when there is none) and factor 2, with factor 1 trimmed and that many blanks in between
+ * when a number of blanks is given. The result keeps the length of the target: cut, or completed by the rest of the
+ * target (by blanks with CAT(P)).
+ */
+private class NativeCat(
+    val left: CharSource?,
+    val right: CharSource,
+    val target: Int,
+    val blanks: Int,
+    val pad: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val t = f.chars[target]!!
+        val length = t.size
+        val a = left?.get(f) ?: t
+        val b = right.get(f)
+        var from = 0
+        var to = a.size
+        if (blanks >= 0) {
+            while (from < to && a[from].isWhitespace()) from++
+            while (to > from && a[to - 1].isWhitespace()) to--
+        }
+        val gap = if (blanks >= 0) blanks else 0
+        val total = (to - from).toLong() + gap + b.size
+        // Built apart, then copied: the factors may be the target itself
+        val out = f.scratch(length)
+        var n = 0
+        var k = from
+        while (n < length && k < to) out[n++] = a[k++]
+        var g = 0
+        while (n < length && g < gap) {
+            out[n++] = ' '
+            g++
+        }
+        k = 0
+        while (n < length && k < b.size) out[n++] = b[k++]
+        System.arraycopy(out, 0, t, 0, n)
+        if (pad && total < length) t.fill(' ', n, length)
+        f.dirty[target] = true
         return NORMAL
     }
 }

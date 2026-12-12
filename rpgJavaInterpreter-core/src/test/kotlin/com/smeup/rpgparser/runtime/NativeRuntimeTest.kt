@@ -56,6 +56,20 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("1", "7", "3", "6", "42", "20-", "22", "13", "24", "0", "5"),
         )
 
+    /** CAT with and without factor 1, blanks and (P), on fixed-length strings. */
+    @Test
+    fun cat() =
+        assertSameOutput(
+            "runtime/NATIVE05",
+            listOf(
+                "[HELLO WORLD!XXXXXXXX]",
+                "[HELLO WORLD!        ]",
+                "[HELLO WORLD!        ]",
+                "[HELLOWOR]",
+                "[ABABABHE]",
+            ),
+        )
+
     /** DIV with and without (H), MVR, CLEAR, %REM and %DIV. */
     @Test
     fun divisionAndClear() =
