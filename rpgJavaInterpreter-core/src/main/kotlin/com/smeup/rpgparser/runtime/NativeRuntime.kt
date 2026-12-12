@@ -318,14 +318,16 @@ internal object NativeCompiler {
         val cached = cu.nativeProgram as? CompiledProgram
         if (cached != null && cached.zaddLegacy == zaddLegacy) return cached.program
         // A variable that a delegated statement in a loop or subroutine names costs a synchronization at every run of
-        // that statement: it stays on the old runtime. Excluding it can turn other statements into delegated ones, so
-        // repeat until nothing changes.
-        val excluded = HashSet<AbstractDataDefinition>()
-        var compilation: Compilation
-        do {
+        // that statement: it stays on the old runtime. Only the statements that cannot run natively whatever their
+        // variables exclude them: the statements delegated because of an excluded variable synchronize the others they
+        // name, rather than excluding them in turn (which can leave nothing native).
+        var compilation = Compilation(interpreter, emptySet(), zaddLegacy)
+        compilation.compileProgram(cu)
+        val excluded = compilation.namedByDelegated()
+        if (excluded.isNotEmpty()) {
             compilation = Compilation(interpreter, excluded, zaddLegacy)
             compilation.compileProgram(cu)
-        } while (excluded.addAll(compilation.namedByDelegated()))
+        }
         val compiled = compilation.program
         cu.nativeProgram = CompiledProgram(zaddLegacy, compiled)
         return compiled
