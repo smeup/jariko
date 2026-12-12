@@ -19,6 +19,9 @@ package com.smeup.rpgparser.interpreter
 import com.smeup.rpgparser.execution.MainExecutionContext
 import java.math.BigDecimal
 
+/** The attribute key of the static symbol table of each procedure name: built once, it is needed at every call. */
+private val staticSymbolTableKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
 interface ISymbolTable {
     var parentSymbolTable: ISymbolTable?
 
@@ -47,7 +50,7 @@ interface ISymbolTable {
      */
     fun getStaticSymbolTable(procedureName: String): ISymbolTable =
         MainExecutionContext.getAttributes().computeIfAbsent(
-            "ISymbolTable.staticSymbolTable.${procedureName.uppercase()}",
+            staticSymbolTableKeys.computeIfAbsent(procedureName) { "ISymbolTable.staticSymbolTable.${it.uppercase()}" },
         ) {
             SymbolTable()
         } as SymbolTable
