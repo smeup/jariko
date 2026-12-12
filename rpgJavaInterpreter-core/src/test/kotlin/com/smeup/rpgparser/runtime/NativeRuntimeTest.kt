@@ -47,4 +47,12 @@ open class NativeRuntimeTest : AbstractTest() {
     /** Native and delegated statements on the same variables, LEAVESR from a delegated statement included. */
     @Test
     fun mixedNativeAndDelegatedStatements() = assertSameOutput("runtime/NATIVE01", listOf("25", "3", "15", "63"))
+
+    /** ADD, SUB, Z-ADD, Z-SUB, MULT (losing the high-order digits) and FOR loops on integers. */
+    @Test
+    fun fixedArithmeticAndFor() =
+        assertSameOutput(
+            "runtime/NATIVE02",
+            listOf("1", "7", "3", "6", "42", "20-", "22", "13", "24", "0", "5"),
+        )
 }

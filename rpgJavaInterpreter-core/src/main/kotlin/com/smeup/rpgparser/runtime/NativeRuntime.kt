@@ -33,6 +33,7 @@ import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.parsing.ast.AddStmt
+import com.smeup.rpgparser.parsing.ast.AssignmentExpr
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator
 import com.smeup.rpgparser.parsing.ast.CabStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
@@ -253,27 +254,36 @@ internal object NativeCompiler {
         cu: CompilationUnit,
         interpreter: InternalInterpreter,
     ): NativeProgram? {
-        val cached = cu.nativeProgram
-        if (cached != null) return cached as? NativeProgram
+        // Z-ADD compiles differently with ZAddLegacyFlag, which a run can change: the cache keeps the setting it used
+        val zaddLegacy = interpreter.getSystemInterface().getFeaturesFactory().isZAddLegacyEnabled()
+        val cached = cu.nativeProgram as? CompiledProgram
+        if (cached != null && cached.zaddLegacy == zaddLegacy) return cached.program
         // A variable that a delegated statement in a loop or subroutine names costs a synchronization at every run of
-        // that statement: it stays on the old runtime. Excluding it can turn other statements into delegated ones, so repeat until nothing changes.
+        // that statement: it stays on the old runtime. Excluding it can turn other statements into delegated ones, so
+        // repeat until nothing changes.
         val excluded = HashSet<AbstractDataDefinition>()
         var compilation: Compilation
         do {
-            compilation = Compilation(interpreter, excluded)
+            compilation = Compilation(interpreter, excluded, zaddLegacy)
             compilation.compileProgram(cu)
         } while (excluded.addAll(compilation.namedByDelegated()))
         val compiled = compilation.program
-        cu.nativeProgram = compiled ?: NOT_NATIVE
+        cu.nativeProgram = CompiledProgram(zaddLegacy, compiled)
         return compiled
     }
 
-    private val NOT_NATIVE = Any()
+    /** What a compilation unit keeps: the native program, null when it cannot run natively. */
+    private class CompiledProgram(
+        val zaddLegacy: Boolean,
+        val program: NativeProgram?,
+    )
 }
 
 private class Compilation(
     private val interpreter: InternalInterpreter,
     private val excluded: Set<AbstractDataDefinition>,
+    /** Z-ADD truncates to the target digits (ZAddLegacyFlag): it stays on the old runtime. */
+    private val zaddLegacy: Boolean,
 ) {
     var program: NativeProgram? = null
         private set
@@ -400,6 +410,12 @@ private class Compilation(
             is LeaveStmt -> Signal(LEAVE)
             is IterStmt -> Signal(ITER)
             is ExecuteSubroutine -> compileExsr(stmt)
+            is ForStmt -> compileFor(stmt)
+            is AddStmt -> compileFixed(stmt.result, stmt.addend1, stmt.right) { l, r -> WrapAddExpr(l, r!!) }
+            is SubStmt -> compileFixed(stmt.result, stmt.minuend, stmt.right) { l, r -> WrapSubExpr(l, r!!) }
+            is ZSubStmt -> compileFixed(stmt.target, stmt.expression, null) { v, _ -> WrapNegExpr(v) }
+            is ZAddStmt -> if (zaddLegacy) null else compileFixed(stmt.target, stmt.expression, null) { v, _ -> v }
+            is MultStmt -> compileMult(stmt)
             else -> null
         }
 
@@ -449,6 +465,43 @@ private class Compilation(
         if (stmt.index == null) return traced(stmt, DoCount(start, end, body))
         val index = (stmt.index as? DataRefExpr)?.let { slotOf(it) } ?: return null
         return traced(stmt, DoIndex(index, start, end, body))
+    }
+
+    /**
+     * ADD, SUB, Z-ADD and Z-SUB: the old runtime computes them on longs that wrap on overflow (where EVAL fails) and
+     * assigns the result without checking the digits of the target.
+     */
+    private inline fun compileFixed(
+        target: Expression,
+        left: Expression,
+        right: Expression?,
+        build: (LongExpr, LongExpr?) -> LongExpr,
+    ): NativeStmt? {
+        val slot = (target as? DataRefExpr)?.let { slotOf(it) } ?: return null
+        val l = compileLong(left) ?: return null
+        val r = right?.let { compileLong(it) ?: return null }
+        return Assign(slot, build(l, r))
+    }
+
+    /** MULT: the product loses the digits that do not fit the target, and is always a DecimalValue. */
+    private fun compileMult(stmt: MultStmt): NativeStmt? {
+        val target = stmt.target as? DataRefExpr ?: return null
+        val slot = slotOf(target) ?: return null
+        val entireDigits = (target.variable.referred!!.type as NumberType).entireDigits
+        val l = compileLong(stmt.left) ?: return null
+        val r = compileLong(stmt.right) ?: return null
+        return Assign(slot, TruncatedMulExpr(l, r, entireDigits))
+    }
+
+    /** FOR: assigns the start, runs while the index has not passed the end (evaluated at every pass), then steps. */
+    private fun compileFor(stmt: ForStmt): NativeStmt? {
+        val init = stmt.init as? AssignmentExpr ?: return null
+        val index = (init.target as? DataRefExpr)?.let { slotOf(it) } ?: return null
+        val start = compileLong(init.value) ?: return null
+        val end = compileLong(stmt.endValue) ?: return null
+        val step = compileLong(stmt.byValue) ?: return null
+        val body = repeated { compileBlock(stmt.body) }
+        return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body))
     }
 
     private fun compileExsr(stmt: ExecuteSubroutine): NativeStmt? {
@@ -562,6 +615,66 @@ private class MulExpr(
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
 }
+
+/** ADD of the fixed-format opcodes: longs that wrap on overflow, a DecimalValue if an operand is one. */
+private class WrapAddExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+) : LongExpr() {
+    override fun eval(f: Frame) = l.eval(f) + r.eval(f)
+
+    override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+}
+
+private class WrapSubExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+) : LongExpr() {
+    override fun eval(f: Frame) = l.eval(f) - r.eval(f)
+
+    override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+}
+
+/** Z-SUB: negate keeps the kind of the value, unlike the unary minus of expressions. */
+private class WrapNegExpr(
+    val e: LongExpr,
+) : LongExpr() {
+    override fun eval(f: Frame) = -e.eval(f)
+
+    override fun isDecimal(f: Frame) = e.isDecimal(f)
+}
+
+/** MULT: the exact product without the digits beyond [entireDigits], keeping the sign; always a DecimalValue. */
+private class TruncatedMulExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+    entireDigits: Int,
+) : LongExpr() {
+    private val modulus = TEN_POWERS[entireDigits]
+
+    override fun eval(f: Frame): Long {
+        val a = l.eval(f)
+        val b = r.eval(f)
+        val high = Math.multiplyHigh(a, b)
+        val low = a * b
+        // The product fits a long when the high half only repeats the sign of the low half
+        if ((high == 0L && low >= 0) || (high == -1L && low < 0)) return low % modulus
+        return java.math.BigInteger
+            .valueOf(a)
+            .multiply(java.math.BigInteger.valueOf(b))
+            .rem(java.math.BigInteger.valueOf(modulus))
+            .toLong()
+    }
+
+    override fun isDecimal(f: Frame) = true
+}
+
+/** 10^0 to 10^18. */
+private val TEN_POWERS =
+    LongArray(19).also { p ->
+        p[0] = 1
+        for (i in 1 until p.size) p[i] = p[i - 1] * 10
+    }
 
 /** The old runtime negates through asDecimal: the result is always a DecimalValue. */
 private class NegExpr(
@@ -768,6 +881,29 @@ private class DoIndex(
         while (f.longs[index] <= end.eval(f)) {
             if (execBlock(body, f) == LEAVE) break
             f.longs[index] = Math.addExact(f.longs[index], 1L)
+            f.dirty[index] = true
+        }
+        return NORMAL
+    }
+}
+
+/** FOR: the index is compared with the end, evaluated at every pass; ITER goes on with the next step. */
+private class ForLoop(
+    val index: Int,
+    val start: LongExpr,
+    val end: LongExpr,
+    val step: LongExpr,
+    val downward: Boolean,
+    val body: Array<NativeStmt>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.decimal[index] = start.isDecimal(f)
+        f.longs[index] = start.eval(f)
+        f.dirty[index] = true
+        val by = if (downward) -step.eval(f) else step.eval(f)
+        while (if (downward) f.longs[index] >= end.eval(f) else f.longs[index] <= end.eval(f)) {
+            if (execBlock(body, f) == LEAVE) break
+            f.longs[index] = Math.addExact(f.longs[index], by)
             f.dirty[index] = true
         }
         return NORMAL
