@@ -775,12 +775,7 @@ fun encodeToZoned(
     scale: Int,
 ): String {
     // get just the digits from BigDecimal, "normalize" away sign, decimal place etc.
-    val inChars =
-        inValue
-            .abs()
-            .movePointRight(scale)
-            .toBigInteger()
-            .toString()
+    val inChars = absoluteDigits(inValue, scale)
     // one buffer, already left padded with '0' to the number of digits (a longer value is not truncated)
     val out = CharArray(maxOf(inChars.length, digits)) { '0' }
     inChars.toCharArray(out, out.size - inChars.length)
@@ -789,6 +784,43 @@ fun encodeToZoned(
         out[out.size - 1] = out[out.size - 1] + (0x0049 - 0x030)
     }
     return String(out)
+}
+
+private val POWERS_OF_TEN =
+    LongArray(19).also { p ->
+        p[0] = 1
+        for (i in 1 until p.size) p[i] = p[i - 1] * 10
+    }
+
+/**
+ * The digits of `inValue.abs().movePointRight(scale).toBigInteger()`, the value without sign and decimal point,
+ * truncated. Computed on longs when the value fits in one, because the BigInteger form is slow.
+ */
+private fun absoluteDigits(
+    inValue: BigDecimal,
+    scale: Int,
+): String {
+    if (inValue.precision() <= 18) {
+        val unscaled = inValue.unscaledValue().toLong()
+        val shift = scale - inValue.scale()
+        val digits: Long? =
+            when {
+                shift == 0 -> unscaled
+                shift in 1..18 -> {
+                    val max = Long.MAX_VALUE / POWERS_OF_TEN[shift]
+                    if (unscaled in -max..max) unscaled * POWERS_OF_TEN[shift] else null
+                }
+                shift in -18..-1 -> unscaled / POWERS_OF_TEN[-shift]
+                shift < -18 -> 0L
+                else -> null
+            }
+        if (digits != null) return (if (digits < 0) -digits else digits).toString()
+    }
+    return inValue
+        .abs()
+        .movePointRight(scale)
+        .toBigInteger()
+        .toString()
 }
 
 fun decodeFromZoned(
@@ -827,13 +859,7 @@ fun encodeToPacked(
     scale: Int,
 ): String {
     // get just the digits from BigDecimal, "normalize" away sign, decimal place etc.
-    val inChars =
-        inValue
-            .abs()
-            .movePointRight(scale)
-            .toBigInteger()
-            .toString()
-            .toCharArray()
+    val inChars = absoluteDigits(inValue, scale).toCharArray()
     val buffer = IntArray(inChars.size / 2 + 1)
 
     // read the sign
@@ -864,12 +890,7 @@ fun encodeToPacked(
         buffer[offset] = (firstNibble + 0x000D)
     }
 
-    var s = ""
-    buffer.forEach { byte ->
-        s += byte.toChar()
-    }
-
-    return s
+    return String(CharArray(buffer.size) { buffer[it].toChar() })
 }
 
 fun decodeFromPacked(
