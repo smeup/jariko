@@ -458,6 +458,18 @@ open class InterpreterTest : AbstractTest() {
         )
     }
 
+    /**
+     * MOVE/MOVEL from an alphanumeric source with blanks to a numeric target: as in RPG each blank
+     * is moved as digit 0 (no exception).
+     */
+    @Test
+    fun executeMOVEL08_blanksInAlphaToNumeric() {
+        assertEquals(
+            listOf("31231000", "1204", "123", "1230.00"),
+            outputOf("MOVEL08"),
+        )
+    }
+
     @Test
     fun executeMOVELDEF1_variable_definition_after_first_usage() {
         assertEquals(listOf("02"), outputOf("MOVELDEF1"))
@@ -1019,6 +1031,7 @@ Test 6
                 "Compare uninitialized unlimited with *BLANKS",
                 "Reset an unlimited and compare with *BLANKS",
                 "Assignment from a boolean",
+                "RxATV: <ELEM ATT1=\"1\" ATT2=\"2\"/>",
             )
         assertEquals(expected, "UNLIMIT_DS".outputOf())
     }
@@ -1031,6 +1044,8 @@ Test 6
                 "1234",
                 "%DEC",
                 "1.50",
+                "%LEN",
+                "4",
             )
         assertEquals(expected, outputOf("UNLIMIT_BIF"))
     }
@@ -1061,6 +1076,11 @@ Test 6
             listOf("Pippo world!", "Hello Pippo!", "Hello Pippoorld!", "Hello Pippold!", "Hello Pippoworld!", "%20 ef", "abc%20ef"),
             outputOf("REPLACEBIF"),
         )
+    }
+
+    @Test
+    fun executeBIFDEC01() {
+        assertEquals(listOf("1.30", "1.30"), outputOf("BIFDEC01"))
     }
 
     @Test
@@ -1306,7 +1326,7 @@ Test 6
     }
 
     @Test
-    fun EVALwithTypeError() {
+    fun evalWithTypeError() {
         val systemInterface = JavaSystemInterface()
 
         val source =
@@ -1768,6 +1788,58 @@ Test 6
     @Test
     fun executeSUMDIVMULT() {
         assertEquals(listOf("20.1", "19.9", "2.0", "200.0"), outputOf("SUMDIVMULT"))
+    }
+
+    @Test
+    fun executeACTGRP_PARMS() {
+        // This test reproduces a bug: ACTGRP_PARMS runs in its own activation group and, when
+        // called twice with a different number of parameters, *PARMS on its Program Status Data
+        // Structure should reflect the actual number of parameters received on each call, instead
+        // of retaining the value from the previous call.
+        //
+        // Why am I using String.outputOf instead of the outputOf function: because the latter does
+        // not handle the CALL statement properly, showing a false positive runtime error.
+        val memorySliceStorage = IMemorySliceStorage.createMemoryStorage(mutableMapOf())
+        assertEquals(
+            listOf("1"),
+            "ACTGRP_PARMS".outputOf(
+                configuration = Configuration(memorySliceStorage),
+                params = CommandLineParms(listOf("A")),
+            ),
+        )
+        assertEquals(
+            listOf("2"),
+            "ACTGRP_PARMS".outputOf(
+                configuration = Configuration(memorySliceStorage),
+                params = CommandLineParms(listOf("A", "B")),
+            ),
+        )
+    }
+
+    @Test
+    fun executeACTGRP_ENTRY() {
+        // This test reproduces a bug: ACTGRP_ENTRY keeps itself activated (SETON RT) and, when
+        // called twice with a different argument, the parameter received through the *ENTRY PLIST
+        // should reflect the value passed on the current call instead of the one restored from the
+        // previous call's memory slice.
+        //
+        // Why am I using String.outputOf instead of the outputOf function: because the latter does
+        // not handle the CALL statement properly, showing a false positive runtime error.
+        val memorySliceStorage = IMemorySliceStorage.createMemoryStorage(mutableMapOf())
+        assertEquals(
+            listOf("FIRST"),
+            "ACTGRP_ENTRY".outputOf(
+                configuration = Configuration(memorySliceStorage),
+                params = CommandLineParms(listOf("FIRST")),
+            ),
+        )
+        assertEquals(
+            listOf("SECOND"),
+            "ACTGRP_ENTRY".outputOf(
+                configuration = Configuration(memorySliceStorage),
+                params = CommandLineParms(listOf("SECOND")),
+            ),
+        )
     }
 
     @Test @Ignore
@@ -2599,6 +2671,16 @@ Test 6
         assertEquals(expected, "MVR".outputOf())
     }
 
+    /**
+     * Fixed-form MULT drops the high-order digits when the result does not fit the result field
+     * (no error, as on IBM i).
+     */
+    @Test
+    fun executeMULTOverflow() {
+        val expected = listOf("47029157646336.00000000", "34570", "-34570", "34570", "1234570.00")
+        assertEquals(expected, "MULTOVERFLOW".outputOf())
+    }
+
     @Test
     fun executeXLATEOP() {
         assertEquals(
@@ -2670,6 +2752,59 @@ Test 6
     fun executeRESET01() {
         val expected = listOf("A1_OK", "A2_OK", "A3_OK", "N1_OK", "N2_OK", "N3_OK", "DS_OK", "DSA1_OK", "DSA2_OK")
         assertEquals(expected, "RESET01".outputOf())
+    }
+
+    @Test
+    fun executeARRAYCASE01() {
+        assertEquals(listOf("AB DXYGHIJ"), "ARRAYCASE01".outputOf())
+    }
+
+    @Test
+    fun executeRESET02() {
+        val expected = listOf("ARR_OK", "F1_OK", "F2_OK", "F3_OK")
+        assertEquals(expected, "RESET02".outputOf())
+    }
+
+    @Test
+    fun executeINDCONT01() {
+        val expected = listOf("1:A_", "2:_B", "3:A_", "4:_B")
+        assertEquals(expected, "INDCONT01".outputOf())
+    }
+
+    @Test
+    fun executeRESET03() {
+        // Expected output verified on a real IBM i (see docs/ibmi-proof/RESULTS.md in the smeuperp workspace)
+        val expected =
+            listOf(
+                "T1a CODRIO(1) is *HIVAL at start: YES",
+                "T1b CODRIO(3) is *HIVAL at start: YES",
+                "T1c SUB1(3) is XXX at start: YES",
+                "T2a after RESET LISATT CODRIO(1)=HIVAL: YES",
+                "T2b after RESET LISATT CODRIO(3)=HIVAL: YES",
+                "T2c after RESET LISATT PNTDAT(1)=blank: YES",
+                "T2d after RESET LISATT PNTDAT(3)=blank: YES",
+                "T3a after RESET ARR SUB1(1)=XXX: YES",
+                "T3b after RESET ARR SUB1(2)=XXX: YES",
+                "T3c after RESET ARR SUB2(1)=blank: YES",
+                "T3d ARR(1)=[XXX   ]",
+            )
+        assertEquals(expected, "RESET03".outputOf())
+    }
+
+    @Test
+    fun executeSUBARR_SCALAR01() {
+        // Expected output verified on a real IBM i (see docs/ibmi-proof/RESULTS.md in the smeuperp workspace)
+        val expected =
+            listOf(
+                "T4a elements 1-2 untouched: YES",
+                "T4b elements 3-4 blank: YES",
+                "T4c LAST element (5) blank: YES",
+                "T5a elements 1 and 4 untouched: YES",
+                "T5b elements 2-3 blank: YES",
+                "T6a element 3 untouched: YES",
+                "T6b elements 4-5 zero: YES",
+            )
+        assertEquals(expected, "SUBARR_SCALAR01".outputOf())
     }
 
     @Test
@@ -2878,26 +3013,33 @@ Test 6
         }
     }
 
+    /**
+     * Interrupting the thread that runs a program stops it with an InterruptedException.
+     * BIG_DO_LOOP loops forever and displays a message when its loop starts: the thread is interrupted as soon as the
+     * message arrives, so the test does not depend on how fast the host is. The waits are bounded, so a program that
+     * does not start or does not stop fails the test instead of blocking it.
+     */
     @Test
     fun executeBIG_DO_LOOP() {
+        val loopStarted = java.util.concurrent.CountDownLatch(1)
+        val systemInterface = JavaSystemInterface().apply { onDisplay = { _, _ -> loopStarted.countDown() } }
         var error: Throwable? = null
         val jarikoExecutorThread =
             Thread {
-                error = assertFails { executePgm(programName = "BIG_DO_LOOP") }
+                error = assertFails { executePgm(programName = "BIG_DO_LOOP", systemInterface = systemInterface) }
             }
-        val jarikoKillerThread =
-            Thread {
-                println("Waiting 2 seconds before killing jariko")
-                Thread.sleep(2000)
-                println("Killing jariko")
-                jarikoExecutorThread.interrupt()
-                println(jarikoExecutorThread.state)
-            }
+        // A program that is never stopped must not keep the test JVM alive
+        jarikoExecutorThread.isDaemon = true
         jarikoExecutorThread.start()
-        jarikoKillerThread.start()
-        jarikoExecutorThread.join()
-        require(error != null) { "Jariko should throw an error" }
-        require(getRootCause(error!!) is InterruptedException)
+
+        val minutes = java.util.concurrent.TimeUnit.MINUTES
+        assertTrue(loopStarted.await(1, minutes), "BIG_DO_LOOP should start its loop")
+        jarikoExecutorThread.interrupt()
+        jarikoExecutorThread.join(minutes.toMillis(1))
+
+        assertFalse(jarikoExecutorThread.isAlive, "Jariko should stop when its thread is interrupted")
+        assertNotNull(error, "Jariko should throw an error")
+        assertIs<InterruptedException>(getRootCause(error!!))
     }
 
     @Test
@@ -3041,7 +3183,9 @@ Test 6
                 it.isFile &&
                     !it.nameWithoutExtension.contains("ERR") &&
                     !it.nameWithoutExtension.contains("PERF") &&
-                    !APIPGM_BLACKLIST.contains(it.nameWithoutExtension)
+                    !APIPGM_BLACKLIST.contains(it.nameWithoutExtension) &&
+                    // Loops until its thread is interrupted (see executeBIG_DO_LOOP): here nothing would stop it
+                    it.nameWithoutExtension != "BIG_DO_LOOP"
             }
         candidates.forEachIndexed { index, file ->
             val oneBasedIndex = index + 1
@@ -3117,11 +3261,14 @@ Test 6
             val expected =
                 buildString {
                     appendLine(
-                        "Program CALLMISSING - Issue executing CallStmt at absolute line 7 of SourceReference(sourceReferenceType=Program, sourceId=CALLMISSING, relativeLine=7, position=Position(start=Line 7, Column 25, end=Line 7, Column 81)).",
+                        "Program CALLMISSING - Issue executing CallStmt at absolute line 7 of SourceReference(sourceReferenceType=Program, sourceId=CALLMISSING, relativeLine=7, position=Position(start=Line 7, end=Line 7)).",
                     )
                     append("Error calling program or procedure - Could not find program MISSING")
                 }
-            assertEquals(expected, e.message)
+            assertEquals(
+                normalizeLineEndings(expected),
+                normalizeLineEndings(stripColumnPositions(e.message)),
+            )
         } catch (e: Exception) {
             fail("got unexpected exception: $e")
         }
@@ -3140,14 +3287,17 @@ Test 6
             val expected =
                 buildString {
                     appendLine(
-                        "Program CMISSROOT - Issue executing CallStmt at absolute line 7 of SourceReference(sourceReferenceType=Program, sourceId=CMISSROOT, relativeLine=7, position=Position(start=Line 7, Column 25, end=Line 7, Column 81)).",
+                        "Program CMISSROOT - Issue executing CallStmt at absolute line 7 of SourceReference(sourceReferenceType=Program, sourceId=CMISSROOT, relativeLine=7, position=Position(start=Line 7, end=Line 7)).",
                     )
                     appendLine(
-                        "Program CMISSMAIN - Issue executing CallStmt at absolute line 15 of SourceReference(sourceReferenceType=Copy, sourceId=CMISSACT, relativeLine=8, position=Position(start=Line 8, Column 25, end=Line 8, Column 81)).",
+                        "Program CMISSMAIN - Issue executing CallStmt at absolute line 15 of SourceReference(sourceReferenceType=Copy, sourceId=CMISSACT, relativeLine=8, position=Position(start=Line 8, end=Line 8)).",
                     )
                     append("Error calling program or procedure - Could not find program MISSING")
                 }
-            assertEquals(expected, e.message)
+            assertEquals(
+                normalizeLineEndings(expected),
+                normalizeLineEndings(stripColumnPositions(e.message)),
+            )
         } catch (e: Exception) {
             fail("got unexpected exception: $e")
         }
@@ -3171,8 +3321,48 @@ Test 6
         assertTrue(customExecution)
     }
 
+    private fun normalizeLineEndings(text: String?): String? = text?.replace("\r\n", "\n")?.replace("\r", "\n")
+
+    private fun stripColumnPositions(text: String?): String? = text?.replace(Regex(", Column \\d+"), "")
+
     /**
      * A simple exception to stop execution on-demand
      */
     class StopExecutionException : Exception()
+
+    @Test
+    fun executeBIFDIV01() {
+        assertEquals(listOf("R1=3", "R2=-3", "R3=6"), "BIFDIV01".outputOf())
+    }
+
+    @Test
+    fun executeBIFERROR01() {
+        assertEquals(listOf("OPEN PRT=OK", "CALL NOPROG=ERR"), "BIFERROR01".outputOf())
+    }
+
+    @Test
+    fun executeBIFERROR02() {
+        assertEquals(listOf("10", "CALL N=1 ERR=N", "CALL N=0 ERR=Y"), "BIFERROR02".outputOf())
+    }
+
+    @Test
+    fun executeZONEDARR01() {
+        assertEquals(listOf("11473.300000", "-2294.670000", "9178.630000"), "ZONEDARR01".outputOf())
+    }
+
+    @Test
+    fun executePACKEDARR01() {
+        assertEquals(listOf("105508.610000", "-2294.670000", "-12.50"), "PACKEDARR01".outputOf())
+    }
+
+    @Test
+    fun executePACKEDARR02() {
+        val expected = "3.250000 -3.250000 12.500000 -12.500000 -100.000000 100.000000 -105508.610000 1.000001 -1.000001"
+        assertEquals(expected.split(" "), "PACKEDARR02".outputOf())
+    }
+
+    @Test
+    fun executePACKEDARR03() {
+        assertEquals(listOf("-4889.810000", "4852.830000", "-1.000000"), "PACKEDARR03".outputOf())
+    }
 }

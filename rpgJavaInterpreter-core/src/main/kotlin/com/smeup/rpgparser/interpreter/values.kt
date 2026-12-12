@@ -24,14 +24,25 @@ import com.smeup.rpgparser.parsing.parsetreetoast.toInt
 import com.smeup.rpgparser.utils.asInt
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import kotlinx.serialization.Contextual
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.element
+import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.encoding.decodeStructure
+import kotlinx.serialization.encoding.encodeStructure
 import java.math.BigDecimal
 import java.nio.charset.Charset
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.*
+import java.util.Date
+import java.util.LinkedList
 
 const val PAD_CHAR = ' '
 const val PAD_STRING = PAD_CHAR.toString()
@@ -106,7 +117,7 @@ interface AbstractStringValue : Value {
     fun isBlank(): Boolean = getWrappedString().isBlank()
 }
 
-@Serializable
+@Serializable(with = StringValueSerializer::class)
 data class StringValue(
     var value: String,
     var varying: Boolean = false,
@@ -150,7 +161,7 @@ data class StringValue(
         }
 
     fun pad(size: Int) {
-        value += " ".repeat(size - value.length)
+        value = value.padWithBlanks(size)
     }
 
     fun rightAdjusted(size: Int): StringValue {
@@ -268,6 +279,50 @@ data class StringValue(
     override fun getWrappedString() = value
 }
 
+/**
+ * Serializes a [StringValue] without its trailing blanks, plus its length when some were dropped.
+ * Fixed-length fields and array elements are mostly blanks, and they were most of a saved program state.
+ * Values serialized without `length` are read as they are.
+ */
+object StringValueSerializer : KSerializer<StringValue> {
+    override val descriptor: SerialDescriptor =
+        buildClassSerialDescriptor("com.smeup.rpgparser.interpreter.StringValue") {
+            element<String>("value")
+            element<Boolean>("varying", isOptional = true)
+            element<Int>("length", isOptional = true)
+        }
+
+    override fun serialize(
+        encoder: Encoder,
+        value: StringValue,
+    ) {
+        encoder.encodeStructure(descriptor) {
+            val trimmed = value.value.trimEnd(' ')
+            encodeStringElement(descriptor, 0, trimmed)
+            if (value.varying) encodeBooleanElement(descriptor, 1, true)
+            if (trimmed.length != value.value.length) encodeIntElement(descriptor, 2, value.value.length)
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): StringValue =
+        decoder.decodeStructure(descriptor) {
+            var value: String? = null
+            var varying = false
+            var length: Int? = null
+            while (true) {
+                when (val index = decodeElementIndex(descriptor)) {
+                    0 -> value = decodeStringElement(descriptor, 0)
+                    1 -> varying = decodeBooleanElement(descriptor, 1)
+                    2 -> length = decodeIntElement(descriptor, 2)
+                    CompositeDecoder.DECODE_DONE -> break
+                    else -> throw SerializationException("Unexpected element index $index")
+                }
+            }
+            val content = value ?: throw SerializationException("Missing 'value'")
+            StringValue(if (length != null) content.padEnd(length) else content, varying)
+        }
+}
+
 @Serializable
 data class UnlimitedStringValue(
     var value: String,
@@ -293,13 +348,21 @@ data class UnlimitedStringValue(
 data class IntValue(
     val value: Long,
 ) : NumberValue() {
-    val digits: Int by lazy {
-        // Maybe not the most efficient way but the simplest. Should be called very rarely anyway.
-        val length = value.toString().length
-        if (value < 0) length - 1 else length
-    }
+    // IntValue is created for almost every numeric result: `by lazy` would allocate two delegates and two
+    // lambdas per instance, so `digits` is computed on demand and `bigDecimal` is cached in a plain field.
+    val digits: Int
+        get() {
+            // Maybe not the most efficient way but the simplest. Should be called very rarely anyway.
+            val length = value.toString().length
+            return if (value < 0) length - 1 else length
+        }
 
-    override val bigDecimal: BigDecimal by lazy { BigDecimal(value) }
+    // Benign race: BigDecimal is immutable, so two threads at worst build two equal instances
+    @kotlinx.serialization.Transient
+    private var bigDecimalCache: BigDecimal? = null
+
+    override val bigDecimal: BigDecimal
+        get() = bigDecimalCache ?: BigDecimal(value).also { bigDecimalCache = it }
 
     override fun negate(): NumberValue = IntValue(-value)
 
@@ -450,6 +513,9 @@ data class PointerValue(
     operator fun times(other: IntValue) = PointerValue(address * other.value)
 }
 
+// Compiled once: DecimalValue.render runs at every decimal-to-string conversion while interpreting.
+private val LEADING_ZEROS_PATTERN = Regex("^(-)?0+")
+
 @Serializable
 data class DecimalValue(
     @Contextual val value: BigDecimal,
@@ -489,7 +555,7 @@ data class DecimalValue(
         // zeros followed by decimal point has not be rendered
         return value.toPlainString().let {
             if ((it.startsWith("0") || it.startsWith("-0")) && it.indexOf('.') != -1) {
-                it.replace(Regex("^(-)?0+"), "$1")
+                it.replace(LEADING_ZEROS_PATTERN, "$1")
             } else {
                 it
             }
@@ -993,6 +1059,7 @@ object ZeroValue : Value {
     override operator fun compareTo(other: Value): Int =
         when (other) {
             is ZeroValue -> 0
+            is IntValue -> 0.compareTo(other.value)
             is DecimalValue -> other.getZero().compareTo(other.asDecimal().value)
             else -> super.compareTo(other)
         }
@@ -1060,8 +1127,8 @@ object JulValue : Value {
 
 /**
  * The container should always be a DS value
+ * TODO: Serializable decorator is deactivated. See `ProjectedArrayValue to Json` test for reason.
  */
-// @Serializable TODO: See `ProjectedArrayValue to Json` test for reason.
 class ProjectedArrayValue(
     val container: DataStructValue,
     val field: FieldDefinition,
@@ -1102,10 +1169,16 @@ class ProjectedArrayValue(
         require(value.assignableTo((field.type as ArrayType).element)) { "Assigning to field $field incompatible value $value" }
         val startIndex = (this.startOffset + this.step * (index - 1))
         val endIndex = (startIndex + this.field.elementSize())
+        val elementType = this.field.type.element
         val coercedValue: StringValue =
-            coerce(value, this.field.type.element).let {
-                when (it) {
-                    is DecimalValue -> it.asStringWithoutComma()
+            coerce(value, elementType).let {
+                when {
+                    // A zoned or packed element must be stored encoded (zoned: leading zeros, sign in the last digit;
+                    // packed: BCD, size/2+1 bytes): the plain digits would not be readable back (XFOOT, reading the whole
+                    // array...) and could be longer than the element (packed 20,6 is 11 bytes, its digits 20).
+                    elementType is NumberType && elementType.isZonedOrPacked() ->
+                        elementType.toDataStructureValue(it)
+                    it is DecimalValue -> it.asStringWithoutComma()
                     else -> it.asString()
                 }
             }
@@ -1145,7 +1218,7 @@ class ProjectedArrayValue(
      * ### Behavior:
      * - **DecimalValue**:
      *   - If the element type is not `RpgType.PACKED`, each decimal is converted to its zoned representation using `encodeToZoned()`.
-     *   - If the type *is* `PACKED`, only the decimal point (dot) is removed using `asStringWithoutComma()`.
+     *   - If the type *is* `PACKED`, it is encoded as packed and fitted to the element size (`toDataStructureValue`).
      * - **IntValue**:
      *   - Each integer value is converted to zoned decimal format using `encodeToZoned()`.
      * - **Other types**:
@@ -1161,7 +1234,8 @@ class ProjectedArrayValue(
             is DecimalValue -> {
                 /*
                  * More important: a decimal value as Packed has own format and business logic.
-                 * So, in this case is removed only the dot.
+                 * So, in this case it is encoded as packed, fitted to the element size: the plain digits would have
+                 * no fixed width (the elements would shift) and would not be what setElement stores.
                  */
                 result =
                     if ((this.elementType as NumberType).rpgType != RpgType.PACKED.rpgType) {
@@ -1173,7 +1247,7 @@ class ProjectedArrayValue(
                             ),
                         )
                     } else {
-                        result.asStringWithoutComma()
+                        (this.elementType as NumberType).toDataStructureValue(result)
                     }
 
                 for (i in 1 until arrayLength()) {
@@ -1189,7 +1263,7 @@ class ProjectedArrayValue(
                                 ),
                             )
                         } else {
-                            element.asStringWithoutComma()
+                            (this.elementType as NumberType).toDataStructureValue(element)
                         }
                     result = result.concatenate(itemResult)
                 }
@@ -1401,6 +1475,15 @@ data class DataStructValue(
         if (field.type is UnlimitedStringType) {
             unlimitedStringField[field.name] = value
         } else {
+            if (value is ArrayValue && field.declaredArrayInLine != null && field.stepSize != field.elementSize()) {
+                // The elements of an array overlaying a DIM field are not contiguous in the DS (as in the IBM i):
+                // each element lives at the beginning of the corresponding element of the overlaid field
+                val projectedArray = ProjectedArrayValue.forData(this, field)
+                for (i in 1..minOf(projectedArray.arrayLength(), value.arrayLength())) {
+                    projectedArray.setElement(i, value.getElement(i))
+                }
+                return
+            }
             val v = field.toDataStructureValue(value)
             val startIndex = field.startOffset
             val endIndex = field.startOffset + field.size
@@ -1771,3 +1854,25 @@ internal fun List<FieldType>.toFieldDefinitions(): List<FieldDefinition> {
         }
     return definitions
 }
+
+private fun NumberType.isZonedOrPacked() = rpgType == RpgType.ZONED.rpgType || rpgType == RpgType.PACKED.rpgType || rpgType == ""
+
+/**
+ * This string followed by blanks up to [length] characters; unchanged when it is already that long.
+ * Same result as `padEnd(length, ' ')`, which appends the blanks one at a time: fixed-length RPG fields of thousands
+ * of characters are padded at every assignment.
+ */
+internal fun String.padWithBlanks(length: Int): String {
+    if (this.length >= length) return this
+    // A StringBuilder keeps one byte per character for Latin-1 text, where a CharArray takes two and is then copied
+    val builder = StringBuilder(length).append(this)
+    var missing = length - this.length
+    while (missing > 0) {
+        val chunk = minOf(missing, BLANKS.length)
+        builder.append(BLANKS, 0, chunk)
+        missing -= chunk
+    }
+    return builder.toString()
+}
+
+private val BLANKS = " ".repeat(1024)

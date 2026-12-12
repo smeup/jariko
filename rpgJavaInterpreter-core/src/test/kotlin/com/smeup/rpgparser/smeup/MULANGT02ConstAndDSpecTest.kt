@@ -1,6 +1,5 @@
 package com.smeup.rpgparser.smeup
 
-import com.smeup.rpgparser.db.utilities.DBServer
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
 import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DataStructureType
@@ -11,24 +10,6 @@ import org.junit.Test
 import kotlin.test.*
 
 open class MULANGT02ConstAndDSpecTest : MULANGTTest() {
-    @BeforeTest
-    override fun setUp() {
-        if (!DBServer.isRunning()) {
-            DBServer.startDB()
-        }
-
-        super.setUp()
-    }
-
-    @AfterTest()
-    override fun tearDown() {
-        /*
-         * This causes `connection exception: connection failure: java.net.SocketException: Pipe interrotta (Write failed)`
-         *  during `./gradle check`
-         */
-//        DBServer.stopDB()
-    }
-
     /**
      * /COPY recognized in CTDATA
      * @see #268
@@ -1056,5 +1037,14 @@ open class MULANGT02ConstAndDSpecTest : MULANGTTest() {
     fun executeMUDRNRAPU001124() {
         val expected = listOf("5.2", "52", "7", ".7")
         assertEquals(expected, "smeup/MUDRNRAPU001124".outputOf())
+    }
+
+    /**
+     * INZ(*HIVAL) and INZ(*LOVAL) on VARYING strings must fill only the declared length (no 2 bytes length prefix).
+     */
+    @Test
+    fun executeMUDRNRAPU01106() {
+        val expected = listOf("10", "10")
+        assertEquals(expected, "smeup/MUDRNRAPU01106".outputOf(configuration = smeupConfig))
     }
 }

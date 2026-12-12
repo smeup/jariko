@@ -156,7 +156,9 @@ abstract class Statement(
     }
 
     var indicatorCondition: IndicatorCondition? = null
-    var continuedIndicators: HashMap<IndicatorKey, ContinuedIndicator> = HashMap<IndicatorKey, ContinuedIndicator>()
+
+    // Kept in source order: AND/OR relations between indicators depend on it
+    var continuedIndicators: MutableList<ContinuedIndicator> = mutableListOf()
 
     @Throws(
         ControlFlowException::class,
@@ -170,7 +172,12 @@ abstract class Statement(
 /**
  * For statements with this interface there isn't execution but will be called the callback `onMockStatement`.
  */
-interface MockStatement
+interface MockStatement {
+    /**
+     * @return false if, in the current execution, the statement is really executed, so the callback must not be called.
+     */
+    fun isMock(): Boolean = true
+}
 
 interface CompositeStatement {
     val body: List<Statement>
@@ -243,8 +250,7 @@ data class ExecuteSubroutine(
         get() = "EXSR"
 
     override fun execute(interpreter: InterpreterCore) {
-        val programName = interpreter.getInterpretationContext().currentProgramName
-        val logSource = { LogSourceData(programName, subroutine.referred!!.position.line()) }
+        val logSource = { LogSourceData.fromNode(subroutine.referred!!) }
 
         interpreter.renderLog { LazyLogEntry.produceSubroutineStart(logSource, subroutine.referred!!) }
 
@@ -422,7 +428,7 @@ data class SelectStmt(
         val nextOperationAt = totalCasesStatementsCount + otherBody.size
         switchStmt.nextOperationOffset = nextOperationAt
 
-        /**
+        /*
          * Each branch last instruction must point to the end of the SWITCH statement
          * after unwrapping we need to update the offset of each 'last' statement
          */
@@ -751,6 +757,9 @@ abstract class AbstractReadEqualStmt(
         eqIndicator?.let { interpreter.getIndicators()[it] = result.indicatorEQ.asValue() }
 
         interpreter.fillDataFrom(dbFile, result.record)
+        dbFile.infdsDataDefinition?.let { infdsDs ->
+            interpreter.writeInfdsRrn(infdsDs, result.rrn)
+        }
     }
 
     abstract fun read(
@@ -777,6 +786,9 @@ abstract class AbstractReadStmt(
         eqIndicator?.let { interpreter.getIndicators()[it] = result.indicatorEQ.asValue() }
 
         interpreter.fillDataFrom(dbFile, result.record)
+        dbFile.infdsDataDefinition?.let { infdsDs ->
+            interpreter.writeInfdsRrn(infdsDs, result.rrn)
+        }
     }
 
     abstract fun readOp(dbFile: DBFile): Result
@@ -990,6 +1002,9 @@ data class SetllStmt(
     override val searchArg: Expression,
     override val name: String,
     override val position: Position?,
+    // EQ indicator (columns 75-76): on when a record with a key equal to the search argument exists.
+    // The probe query (DBFile.equal()) runs only when the indicator is specified.
+    val eqIndicator: IndicatorKey? = null,
 ) : AbstractSetStmt(
         searchArg = searchArg,
         name = name,
@@ -997,6 +1012,24 @@ data class SetllStmt(
     ) {
     override val loggableEntityName: String
         get() = "SETLL"
+
+    override fun execute(interpreter: InterpreterCore) {
+        super.execute(interpreter)
+        eqIndicator?.let {
+            interpreter.getIndicators()[it] = equalOrFalseIfTableIsMissing(interpreter.dbFile(name, this)).asValue()
+        }
+    }
+
+    // The probe is the first access to the table that the statement makes. A file that the program redirects with
+    // OVRDBF (not supported) to a work table that does not exist would make the whole statement fail, while before
+    // the EQ indicator was handled the statement did nothing. Only a "table not found" is tolerated here (the
+    // indicator is then off, as for a key that is not there); any other database error is raised as before.
+    private fun equalOrFalseIfTableIsMissing(dbFile: DBFile): Boolean =
+        try {
+            dbFile.equal()
+        } catch (e: Exception) {
+            if (e.isTableNotFound()) false else throw e
+        }
 
     override fun set(
         dbFile: DBFile,
@@ -1121,10 +1154,17 @@ data class CallStmt(
     val params: List<PlistParam>,
     val errorIndicator: IndicatorKey? = null,
     override val position: Position? = null,
+    val operationExtender: String? = null,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "CALL"
+
+    init {
+        require(operationExtender.isNullOrErrorExtender()) {
+            "Operation extender not supported"
+        }
+    }
 
     override fun dataDefinition(): List<InStatementDataDefinition> =
         params.mapNotNull {
@@ -1144,21 +1184,20 @@ data class CallStmt(
         val start = System.nanoTime()
         try {
             val program: Program?
+            if (operationExtender != null) interpreter.getStatus().lastError.set(false)
             try {
                 program = interpreter.getSystemInterface().findProgram(programToCall)
                 if (errorIndicator != null) {
                     interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
                 }
             } catch (e: Exception) {
-                errorIndicator ?: throw buildProgramNotFoundException(programToCall)
-                interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                if (errorIndicator == null && operationExtender == null) throw buildProgramNotFoundException(programToCall)
+                if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                if (operationExtender != null) interpreter.getStatus().lastError.set(true)
                 return
             }
 
             program ?: throw buildProgramNotFoundException(programToCall)
-            if (program is RpgProgram) {
-                MainExecutionContext.getProgramStack().push(program)
-            }
 
             // Ignore exceeding params
             val targetProgramParams = program.params()
@@ -1211,6 +1250,16 @@ data class CallStmt(
                         targetProgramParams[index].name to coerce(interpreter[resultName], targetProgramParams[index].type)
                     }.toMap(LinkedHashMap())
 
+            // Pushed only now, right before the callee actually runs: everything above this point (resolving the
+            // program, binding its PARM literals into the caller's own variables) still executes as the caller, so
+            // pushing earlier would make the callee appear as the active program - e.g. in MainExecutionContext-stack
+            // -driven logging (see LogSourceData.fromNode) - for statements that are still logically the caller's.
+            // RpgProgram.execute() requires the stack's top to be this program by the time it runs (see its own
+            // doc comment), which this still satisfies.
+            if (program is RpgProgram) {
+                MainExecutionContext.getProgramStack().push(program)
+            }
+
             val paramValuesAtTheEnd =
                 try {
                     interpreter.getSystemInterface().registerProgramExecutionStart(program, params)
@@ -1226,10 +1275,18 @@ data class CallStmt(
                             }
                         }
                 } catch (e: Exception) {
+                    if (program is RpgProgram && program.isInitialized) {
+                        MainExecutionContext
+                            .getMemorySliceMgr()
+                            ?.remove(MemorySliceId(program.activationGroup.assignedName, programToCall))
+                    }
+
                     // TODO Catch a more specific exception?
-                    if (errorIndicator == null) {
+                    if (errorIndicator == null && operationExtender == null) {
                         if (program is RpgProgram) {
                             MainExecutionContext.getProgramStack().pop()
+                            com.smeup.rpgparser.interpreter.sql.SqlManager
+                                .programEnded(program.name)
                         }
                         throw e
                     }
@@ -1241,7 +1298,8 @@ data class CallStmt(
                         throw e
                     }
 
-                    interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                    if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                    if (operationExtender != null) interpreter.getStatus().lastError.set(true)
 
                     // If event is not in jariko runtime error stack it means the error originated externally
                     // In this case we need to report it first.
@@ -1269,6 +1327,8 @@ data class CallStmt(
 
             if (program is RpgProgram) {
                 MainExecutionContext.getProgramStack().pop()
+                com.smeup.rpgparser.interpreter.sql.SqlManager
+                    .programEnded(program.name)
             }
         } catch (e: Exception) {
             throw e
@@ -1573,8 +1633,8 @@ data class IfStmt(
          * after unwrapping we need to update the offset of each 'last' statement
          */
 
-        // Update last pointer in then body
         if (thenBody.isNotEmpty()) {
+            // Update last pointer in then body
             val offsetOfLastStatement = thenBody.size
             val lastStatementMustRedirectTo = nextOperationAt - offsetOfLastStatement
             thenBody.last().nextOperationOffset = lastStatementMustRedirectTo
@@ -3248,6 +3308,34 @@ fun OccurableDataStructValue.pos(
     }
 }
 
+/** The only extender accepted by the operations that support it is E (error handling, sets %ERROR). */
+private fun String?.isNullOrErrorExtender(): Boolean {
+    if (this == null) return true
+    val extender = this.uppercase().filter { it != '(' && it != ')' && !it.isWhitespace() }
+    return extender == "E"
+}
+
+/**
+ * Runs [block]. With the (E) extender, resets %ERROR before and sets it if [block] throws,
+ * without propagating the exception. Without the extender the behavior is unchanged.
+ */
+private fun executeCatchingError(
+    interpreter: InterpreterCore,
+    operationExtender: String?,
+    block: () -> Unit,
+) {
+    if (operationExtender == null) {
+        block()
+        return
+    }
+    interpreter.getStatus().lastError.set(false)
+    try {
+        block()
+    } catch (e: Exception) {
+        interpreter.getStatus().lastError.set(true)
+    }
+}
+
 @Serializable
 data class OpenStmt(
     val name: String = "", // Factor 2
@@ -3259,7 +3347,7 @@ data class OpenStmt(
         get() = "OPEN"
 
     init {
-        require(operationExtender == null) {
+        require(operationExtender.isNullOrErrorExtender()) {
             "Operation extender not supported"
         }
     }
@@ -3269,16 +3357,17 @@ data class OpenStmt(
         val cu = getContainingCompilationUnit()
         val isPrinter = cu?.fileDefinitions?.any { it.fileType == FileType.PRINTER && it.name.equals(name, ignoreCase = true) } ?: false
         if (isPrinter) {
-            val programName = MainExecutionContext.getExecutionProgramName()
-            val provider = { LogSourceData(programName, position?.line() ?: "") }
+            val provider = { LogSourceData.fromNode(this) }
             val entry = LazyLogEntry.produceInformational(provider, "MOCKOPEN", name)
             val rendered = entry.renderScoped()
             System.err.println(rendered)
             return
         }
 
-        val dbFile = interpreter.dbFile(name, this)
-        dbFile.open = true
+        executeCatchingError(interpreter, operationExtender) {
+            val dbFile = interpreter.dbFile(name, this)
+            dbFile.open = true
+        }
     }
 }
 
@@ -3293,14 +3382,16 @@ data class CloseStmt(
         get() = "CLOSE"
 
     init {
-        require(operationExtender == null) {
+        require(operationExtender.isNullOrErrorExtender()) {
             "Operation extender not supported"
         }
     }
 
     override fun execute(interpreter: InterpreterCore) {
-        val dbFile = interpreter.dbFile(name, this)
-        dbFile.open = false
+        executeCatchingError(interpreter, operationExtender) {
+            val dbFile = interpreter.dbFile(name, this)
+            dbFile.closeFile()
+        }
     }
 }
 
@@ -3383,6 +3474,19 @@ data class ResetStmt(
 
             is InStatementDataDefinition -> {
                 interpreter.assign(dataDefinition, dataDefinition.type.blank())
+            }
+
+            // Subfield of a data structure (also an array one): restored to its INZ value or, if missing, to the blank value.
+            // As in the IBM i, the initial value of a subfield includes the INZ values of the subfields overlaying it
+            is FieldDefinition -> {
+                val initialValue = dataDefinition.initializationValue
+                interpreter.assign(
+                    dataDefinition,
+                    if (initialValue != null) interpreter.eval(initialValue) else dataDefinition.type.blank(),
+                )
+                dataDefinition.container.fields
+                    .filter { it.initializationValue != null && it.isOverlayingOn(dataDefinition) }
+                    .forEach { interpreter.assign(it, interpreter.eval(it.initializationValue!!)) }
             }
 
             else -> this.error("Data definition $name is not a valid instance of DataDefinition")
@@ -3536,42 +3640,83 @@ data class DeallocStmt(
 @Serializable
 data class ExecSqlStmt(
     override val position: Position? = null,
+    /**
+     * Text of the embedded SQL statement, without `C/EXEC SQL` / `C/END-EXEC` and with the continuation lines joined by a blank.
+     */
+    val sql: String = "",
 ) : Statement(position),
     StatementThatCanDefineData,
     MockStatement {
     override val loggableEntityName: String
         get() = "SQL - EXEC SQL"
 
+    private fun sqlManager(): com.smeup.rpgparser.interpreter.sql.SqlManager? =
+        if (FeatureFlag.EmbeddedSqlFlag.isOn()) {
+            com.smeup.rpgparser.interpreter.sql.SqlManager
+                .current()
+        } else {
+            null
+        }
+
+    override fun isMock() = sqlManager() == null
+
     override fun execute(interpreter: InterpreterCore) {
-        val dataDefinition = interpreter.getGlobalSymbolTable().dataDefinitionByName("SQLCOD")
-        interpreter.getGlobalSymbolTable().set(dataDefinition!!, IntValue(100))
+        val manager = sqlManager()
+        if (manager == null) {
+            executeMock(interpreter)
+        } else {
+            val vars =
+                com.smeup.rpgparser.interpreter.sql
+                    .InterpreterHostVariables(interpreter)
+            val program = MainExecutionContext.getProgramStack().lastOrNull()
+            val outcome =
+                manager.execute(sql, vars, program?.name ?: "") { cursorName ->
+                    com.smeup.rpgparser.interpreter.sql
+                        .findCursorDeclaration(program, cursorName)
+                }
+            vars.publish(outcome)
+        }
     }
 
-    override fun dataDefinition(): List<InStatementDataDefinition> {
-        val sqlCodDefinition =
+    /**
+     * Without embedded SQL support (flag off or no Reload configuration) the statement does nothing but telling
+     * the program that there is no data.
+     */
+    private fun executeMock(interpreter: InterpreterCore) {
+        // DECLARE is not executable: it leaves SQLCODE as it is
+        if (com.smeup.rpgparser.interpreter.sql
+                .classify(sql) == com.smeup.rpgparser.interpreter.sql.SqlKind.DECLARE
+        ) {
+            return
+        }
+        com.smeup.rpgparser.interpreter.sql
+            .InterpreterHostVariables(interpreter)
+            .publish(com.smeup.rpgparser.interpreter.sql.SqlOutcome.NO_DATA)
+    }
+
+    override fun dataDefinition(): List<InStatementDataDefinition> =
+        listOf(
             InStatementDataDefinition(
                 name = "SQLCOD",
-                type =
-                    NumberType(
-                        entireDigits = 5,
-                        decimalDigits = 0,
-                        rpgType = RpgType.PACKED,
-                    ),
+                type = NumberType(entireDigits = 5, decimalDigits = 0, rpgType = RpgType.PACKED),
                 position = position,
-            )
-
-        val sqlErmDefinition =
+            ),
             InStatementDataDefinition(
                 name = "SQLERM",
-                type =
-                    CharacterType(
-                        nChars = 70,
-                    ),
+                type = CharacterType(nChars = 70),
                 position = position,
-            )
-
-        return listOf(sqlCodDefinition, sqlErmDefinition)
-    }
+            ),
+            InStatementDataDefinition(
+                name = "SQLCODE",
+                type = NumberType(entireDigits = 9, decimalDigits = 0, rpgType = RpgType.PACKED),
+                position = position,
+            ),
+            InStatementDataDefinition(
+                name = "SQLSTATE",
+                type = CharacterType(nChars = 5),
+                position = position,
+            ),
+        )
 }
 
 @Serializable

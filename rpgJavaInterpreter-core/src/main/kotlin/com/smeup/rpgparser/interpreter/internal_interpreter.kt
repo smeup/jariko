@@ -107,10 +107,8 @@ open class InternalInterpreter(
             "${value.render()} cannot be assigned to ${data.name} of type ${data.type}"
         }
 
-        val programName = getInterpretationContext().currentProgramName
-
         renderLog {
-            val logSource = { LogSourceData(programName, data.startLine()) }
+            val logSource = { LogSourceData.fromNode(data) }
             val previous =
                 if (data in globalSymbolTable) {
                     globalSymbolTable[data]
@@ -187,16 +185,27 @@ open class InternalInterpreter(
             }
             else -> {
                 renderLog {
-                    val logSource = { LogSourceData(programName, data.startLine()) }
+                    val logSource = { LogSourceData.fromNode(data) }
                     LazyLogEntry.produceAssignment(logSource, data, value)
                 }
                 // deny reassignment if data is a constant
-                globalSymbolTable.set(data, coerce(value, data.type))?.let {
+                globalSymbolTable.set(data, coerceForStore(value, data.type))?.let {
                     if (data.const) error("${data.name} is a const and cannot be assigned")
                 }
             }
         }
     }
+
+    /**
+     * [coerce] of a value before storing it. An assignment has already coerced it: an integer coerced to a number
+     * type without decimal digits is given back as it is (see [coerce]), so it is not coerced a second time. Every
+     * other value is coerced again, because a second coercion can change it (an integer coerced to a decimal type
+     * gets its decimal digits only then) or must copy it (a string value can be changed in place).
+     */
+    private fun coerceForStore(
+        value: Value,
+        type: Type,
+    ): Value = if (value is IntValue && type is NumberType && type.decimalDigits == 0) value else coerce(value, type)
 
     private fun initialize(
         compilationUnit: CompilationUnit,
@@ -205,8 +214,13 @@ open class InternalInterpreter(
     ) {
         val callback = configuration.jarikoCallback
         val initTrace = JarikoTrace(JarikoTraceKind.SymbolTable, "INIT")
-        val programName = getInterpretationContext().currentProgramName
-        val logSourceProducer = { LogSourceData(programName = programName, line = compilationUnit.startLine()) }
+        val logSourceProducer = { LogSourceData.fromNode(compilationUnit) }
+
+        // Captured once, before globalSymbolTable is possibly populated below, so the LOAD block further down
+        // can reuse the same decision: a program re-entered with reinitialization == false and a non-empty
+        // table already holds authoritative in-memory state, so reloading from storage would overwrite it with
+        // stale data (nothing can have been persisted mid-request, since store() only runs once at request end).
+        val needsReinitialization = reinitialization || globalSymbolTable.isEmpty()
 
         callback.traceBlock(initTrace) {
             val start = System.nanoTime()
@@ -216,25 +230,24 @@ open class InternalInterpreter(
 
             // TODO verify if these values should be reinitialised or not
             compilationUnit.fileDefinitions.filter { it.fileType == FileType.DB }.forEach {
-                status.dbFileMap.add(it)
+                status.dbFileMap.add(it, compilationUnit)
             }
 
             var index = 0
             // Assigning initial values received from outside and consider INZ clauses
-            // symboltable goes empty when program exits in LR mode so, it is always needed reinitialize, in these
-            // circumstances is correct reinitialization
-            if (reinitialization || globalSymbolTable.isEmpty()) {
+            if (needsReinitialization) {
                 beforeInitialization()
                 compilationUnit.allDataDefinitions.forEach {
                     var value: Value? = null
                     when (it) {
                         is DataDefinition -> {
+                            // A single lookup in the case-insensitive map: this runs for every data definition at
+                            // every call of a program or procedure
+                            val passedValue = initialValues[it.name]
                             value =
                                 when {
-                                    it.name in initialValues -> {
-                                        val initialValue =
-                                            initialValues[it.name]
-                                                ?: throw RuntimeException("Initial values for ${it.name} not found")
+                                    passedValue != null -> {
+                                        val initialValue = passedValue
                                         if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
                                             require(initialValue.assignableTo(it.type)) {
                                                 "Initial value for ${it.name} is not compatible. Passed $initialValue, type: ${it.type}"
@@ -265,8 +278,7 @@ open class InternalInterpreter(
 
                                     else -> blankValue(it)
                                 }
-                            if (it.name !in initialValues) {
-                                blankValue(it)
+                            if (passedValue == null) {
                                 it.fields.forEach { field ->
                                     if (field.initializationValue != null) {
                                         val fieldValue = coerce(eval(field.initializationValue), field.type)
@@ -309,9 +321,10 @@ open class InternalInterpreter(
                                 }
                         }
                     }
-                    // Fix issue on CTDATA
-                    val ctdata = compilationUnit.compileTimeArray(it.name)
-                    if (ctdata.name == it.name) {
+                    // Fix issue on CTDATA (without compile-time arrays the lookup can never match: skip it)
+                    val ctdata =
+                        if (compilationUnit.compileTimeArrays.isEmpty()) null else compilationUnit.compileTimeArray(it.name)
+                    if (ctdata != null && ctdata.name == it.name) {
                         value =
                             toArrayValue(
                                 compilationUnit.compileTimeArray(it.name),
@@ -356,12 +369,20 @@ open class InternalInterpreter(
             }
         }
 
+        // The memory slice is always (re-)associated with this request's MemorySliceMgr, whether or not the
+        // physical storage load runs - association is what makes doSomethingAfterExecution find the slice
+        // again and mark it persist-worthy for the batched store() at the end of the request. Only the
+        // physical load+overwrite (load = needsReinitialization) is skipped when the table already holds
+        // this program's authoritative in-memory state (re-entered within the same request, not cleared).
         val loadTrace = JarikoTrace(JarikoTraceKind.SymbolTable, "LOAD")
         callback.traceBlock(loadTrace) {
             renderLog { LazyLogEntry.produceInformational(logSourceProducer, "SYMTBLLOAD", "START") }
             renderLog { LazyLogEntry.produceStatement(logSourceProducer, "SYMTBLLOAD", "START") }
 
-            val loadElapsed = measureNanoTime { afterInitialization(initialValues = initialValues) }.nanoseconds
+            val loadElapsed =
+                measureNanoTime {
+                    afterInitialization(initialValues = initialValues, load = needsReinitialization)
+                }.nanoseconds
 
             renderLog { LazyLogEntry.produceInformational(logSourceProducer, "SYMTBLLOAD", "END") }
             renderLog { LazyLogEntry.produceStatement(logSourceProducer, "SYMTBLLOAD", "END") }
@@ -374,6 +395,63 @@ open class InternalInterpreter(
                 )
             }
         }
+
+        // *PARMS must always reflect the current invocation's parameter list, whether or not the LOAD
+        // step above physically reloaded this call (e.g. it may carry a stale count from the previous call
+        // otherwise).
+        refreshParmsKeywordFields(compilationUnit)
+
+        // *ENTRY PLIST parameters must likewise reflect the current invocation's arguments: the LOAD
+        // step above may have restored them from the previous call within the same activation group.
+        refreshEntryPlistParams(compilationUnit, initialValues)
+    }
+
+    /**
+     * Re-evaluates DS fields initialized with the `*PARMS` keyword, overriding any stale value
+     * that activation-group memory-slice restoration may have just applied to them.
+     */
+    private fun refreshParmsKeywordFields(compilationUnit: CompilationUnit) {
+        compilationUnit.parmsKeywordFields.forEach { (ds, field) ->
+            val fieldValue = coerce(eval(field.initializationValue as ParmsExpr), field.type)
+            when (val value = get(ds.name)) {
+                is DataStructValue -> value.set(field, fieldValue)
+                is OccurableDataStructValue -> value.initializeField(field, fieldValue)
+                else -> Unit
+            }
+        }
+    }
+
+    /**
+     * Re-applies the current invocation's argument values to the data definitions listed in the
+     * program's `*ENTRY` PLIST, overriding any stale value that activation-group memory-slice
+     * restoration ([afterInitialization]) may have just applied to them.
+     *
+     * Counterpart of [refreshParmsKeywordFields]: the assignment of `initialValues` to `*ENTRY`
+     * PLIST parameters in [initialize] only runs on a full reinitialization, so when the program
+     * is re-entered within the same request the parameters would otherwise keep the previous
+     * call's values. Parameters absent from the current call are intentionally left untouched
+     * (an unpassed `*ENTRY` parameter retains its value).
+     */
+    private fun refreshEntryPlistParams(
+        compilationUnit: CompilationUnit,
+        initialValues: Map<String, Value>,
+    ) {
+        if (compilationUnit.entryPlist == null) return
+        compilationUnit.allDataDefinitions
+            .filter { it.isInPlist(compilationUnit) }
+            .forEach { dataDefinition ->
+                val value =
+                    when {
+                        dataDefinition.name in initialValues -> initialValues[dataDefinition.name]
+                        else -> {
+                            val resultName = dataDefinition.getResultNameByFactor1(compilationUnit)
+                            if (resultName != null) initialValues[resultName] else null
+                        }
+                    }
+                if (value != null && value !is NullValue) {
+                    set(dataDefinition, coerce(value, dataDefinition.type))
+                }
+            }
     }
 
     /**
@@ -389,16 +467,7 @@ open class InternalInterpreter(
      */
     private fun AbstractDataDefinition.getResultNameByFactor1(compilationUnit: CompilationUnit): String? {
         val resultName =
-            compilationUnit.entryPlist
-                ?.params
-                ?.filter { plistParam -> plistParam.factor1 is DataRefExpr }
-                ?.firstOrNull { plistParamFiltered ->
-                    (plistParamFiltered.factor1 as DataRefExpr).variable.name.equals(
-                        this.name,
-                        true,
-                    )
-                }?.result
-                ?.name
+            compilationUnit.entryPlistResultNameByFactor1[this.name.uppercase()]
         return resultName
     }
 
@@ -414,10 +483,7 @@ open class InternalInterpreter(
      * @return `true` if the `AbstractDataDefinition` is present in the PList, otherwise `false`
      */
     private fun AbstractDataDefinition.isInPlist(compilationUnit: CompilationUnit) =
-        compilationUnit.entryPlist
-            ?.params
-            ?.filter { plistParam -> plistParam.factor1 is DataRefExpr }
-            ?.any { plistParamFiltered -> (plistParamFiltered.factor1 as DataRefExpr).variable.name.equals(this.name, true) } == true
+        compilationUnit.entryPlistResultNameByFactor1.let { it.isNotEmpty() && it.containsKey(this.name.uppercase()) }
 
     private fun toArrayValue(
         compileTimeArray: CompileTimeArray,
@@ -454,8 +520,14 @@ open class InternalInterpreter(
     }
 
     private fun configureLogHandlers() {
-        val logHandlers = systemInterface.getAllLogHandlers()
-        loggingContext.logHandlers = logHandlers
+        // The handlers are stateless and already built once per execution context: rebuilding them at every
+        // program/function call (configureLog + log4j channel setup) is pure overhead on the hot path.
+        loggingContext.logHandlers =
+            if (MainExecutionContext.isCreated()) {
+                MainExecutionContext.logHandlers
+            } else {
+                systemInterface.getAllLogHandlers()
+            }
     }
 
     /**
@@ -620,14 +692,13 @@ open class InternalInterpreter(
     }
 
     private fun executeWithMute(statement: Statement) {
-        val programName = getInterpretationContext().currentProgramName
         renderLog {
-            val logSource = { LogSourceData(programName, statement.position.line()) }
+            val logSource = { LogSourceData.fromNode(statement) }
             LazyLogEntry.produceLine(logSource)
         }
 
         try {
-            if (statement.isStatementExecutable(getMapOfORs(statement.solveIndicatorValues()))) {
+            if (statement.isExecutable()) {
                 statement.position?.let { fireCopyObservingCallback(it.start.line) }
                 if (configuration.options.mustInvokeOnStatementCallback()) {
                     statement.position?.relative()?.let {
@@ -636,7 +707,7 @@ open class InternalInterpreter(
                 }
 
                 if (statement is MockStatement) {
-                    configuration.jarikoCallback.onMockStatement(statement)
+                    if (statement.isMock()) configuration.jarikoCallback.onMockStatement(statement)
                     execute(statement)
                 } else {
                     execute(statement)
@@ -687,10 +758,11 @@ open class InternalInterpreter(
         }"
 
     private fun fireCopyObservingCallback(currentStatementLine: Int) {
-        if (!MainExecutionContext
+        // Called for every statement: test the option first, the program stack is behind a ThreadLocal
+        if (configuration.options.mustCreateCopyBlocks() &&
+            !MainExecutionContext
                 .getProgramStack()
-                .empty() &&
-            configuration.options.mustCreateCopyBlocks()
+                .empty()
         ) {
             val copyBlocks =
                 MainExecutionContext
@@ -721,7 +793,6 @@ open class InternalInterpreter(
         compilationUnit: CompilationUnit,
         line: String,
     ) {
-        val programName = getInterpretationContext().currentProgramName
         muteAnnotations.forEach {
             it.resolveAndValidate(compilationUnit)
             when (it) {
@@ -744,7 +815,7 @@ open class InternalInterpreter(
                     }
 
                     renderLog {
-                        val logSource = { LogSourceData(programName, it.startLine()) }
+                        val logSource = { LogSourceData.fromNode(it) }
                         LazyLogEntry.produceMute(it, logSource, value)
                     }
 
@@ -781,7 +852,7 @@ open class InternalInterpreter(
                 is MuteFailAnnotation -> {
                     val message = it.message.evalWith(expressionEvaluation)
                     renderLog {
-                        val logSource = { LogSourceData(programName, it.startLine()) }
+                        val logSource = { LogSourceData.fromNode(it) }
                         LazyLogEntry.produceMute(it, logSource, message)
                     }
                     systemInterface.addExecutedAnnotation(
@@ -804,67 +875,42 @@ open class InternalInterpreter(
         return if (negate) !indicator else indicator
     }
 
-    data class SolvedIndicatorCondition(
-        val key: Int,
-        val value: Boolean,
-        val operator: String,
-    )
-
-    private fun Statement.solveIndicatorValues(): List<SolvedIndicatorCondition> =
-        this.continuedIndicators.map { (indicatorKey, continuedIndicator) ->
-            val indicator = status.indicator(indicatorKey).value
-            val condition: Boolean = if (continuedIndicator.negate) !indicator else indicator
-            val solvedIndicatorCondition = SolvedIndicatorCondition(indicatorKey, condition, continuedIndicator.level)
-            solvedIndicatorCondition
-        }
-
-    private fun getMapOfORs(indicatorValues: List<SolvedIndicatorCondition>): ArrayList<ArrayList<Boolean>> {
-        val mapOfORs = ArrayList<ArrayList<Boolean>>()
-        val reversed = indicatorValues.reversed()
-        var previousOperator = ""
-        var loops = 0
-        var idxOfMapOfANDs = 0
-        reversed.forEach { solvedIndicator ->
-            if (loops == 0) {
-                mapOfORs.add(ArrayList<Boolean>())
-                mapOfORs[idxOfMapOfANDs].add(solvedIndicator.value)
-            } else {
-                if (previousOperator == "AND") {
-                    mapOfORs[idxOfMapOfANDs].add(solvedIndicator.value)
-                } else {
-                    mapOfORs.add(ArrayList<Boolean>())
-                    idxOfMapOfANDs++
-                    mapOfORs[idxOfMapOfANDs].add(solvedIndicator.value)
-                }
-            }
-            previousOperator = solvedIndicator.operator
-            loops++
-        }
-        return mapOfORs
-    }
-
     private fun Statement.shouldBeExecuted(): Boolean = this.indicatorCondition.shouldExecuteStatement()
 
-    private fun Statement.isStatementExecutable(mapOfORs: ArrayList<ArrayList<Boolean>>): Boolean {
-        var isExecutable = false
-        // True if at least one of "mapOfANDs" relations contains only true values
-        // loop through "mapOfORs" relations
-        for (mapOfANDs in mapOfORs) {
-            // loop through map of "AND" relations
-            for (b in mapOfANDs) {
-                if (!b) {
-                    isExecutable = false
-                    break
-                }
-                isExecutable = true
+    /**
+     * Whether the conditioning indicators of this statement let it run: the continued indicators (AND/OR lines)
+     * when there are any, the indicator condition otherwise.
+     */
+    private fun Statement.isExecutable(): Boolean =
+        if (this.continuedIndicators.isEmpty()) {
+            this.shouldBeExecuted()
+        } else {
+            this.continuedIndicatorsAllowExecution()
+        }
+
+    /**
+     * Evaluated without allocations: this runs for every execution of the statement.
+     * Read from the last indicator to the first, the indicators form groups: an indicator joins the group of the one
+     * read before it when that one has level AND, and starts a new group otherwise. The statement runs when all the
+     * conditions of at least one group are true.
+     */
+    private fun Statement.continuedIndicatorsAllowExecution(): Boolean {
+        val indicators = this.continuedIndicators
+        var groupIsTrue = true
+        var groupIsOpen = false
+        for (i in indicators.size - 1 downTo 0) {
+            val continuedIndicator = indicators[i]
+            val indicator = status.indicator(continuedIndicator.key).value
+            val condition = if (continuedIndicator.negate) !indicator else indicator
+            groupIsTrue = groupIsTrue && condition
+            groupIsOpen = true
+            if (continuedIndicator.level != "AND") {
+                if (groupIsTrue) return true
+                groupIsTrue = true
+                groupIsOpen = false
             }
-            if (isExecutable) break
         }
-        // Empty mapOfORs means no leftIndicator
-        if (mapOfORs.isEmpty()) {
-            isExecutable = this.shouldBeExecuted()
-        }
-        return isExecutable
+        return groupIsOpen && groupIsTrue
     }
 
     override fun optimizedIntExpression(expression: Expression): () -> Long =
@@ -916,6 +962,24 @@ open class InternalInterpreter(
         }
     }
 
+    override fun writeInfdsRrn(
+        infdsDataDefinition: DataDefinition,
+        rrn: Long?,
+    ) {
+        rrn ?: return
+        val rrnField =
+            infdsDataDefinition.fields.firstOrNull {
+                it.explicitStartOffset == INFDS_RRN_START_OFFSET && it.explicitEndOffset == INFDS_RRN_END_OFFSET
+            } ?: return
+        // IntValue, not StringValue: assign()'s coerce() step treats a StringValue target for a
+        // NumberType as already-encoded storage bytes (the fillDataFrom convention for raw DB
+        // column text), not decimal text - passing "1" that way mis-decodes into a wrong binary
+        // value. IntValue coerces straight through, and DataStructValue.set() (via
+        // FieldDefinition.toDataStructureValue) then encodes it correctly for the field's type
+        // (binary(4) here, but this works for whatever numeric type the subfield actually has).
+        assign(rrnField, IntValue(rrn))
+    }
+
     override fun dbFile(
         name: String,
         statement: Statement,
@@ -958,9 +1022,8 @@ open class InternalInterpreter(
         val value = this[dataDefinition]
         if (value is NumberValue) {
             val newValue = value.increment(amount)
-            val programName = this.getInterpretationContext().currentProgramName
             renderLog {
-                val logSource = { LogSourceData(programName, dataDefinition.startLine()) }
+                val logSource = { LogSourceData.fromNode(dataDefinition) }
                 LazyLogEntry.produceData(logSource, dataDefinition, newValue, value)
             }
             set(data = dataDefinition, value = newValue)
@@ -987,8 +1050,7 @@ open class InternalInterpreter(
                 else -> expression.evalWith(expressionEvaluation)
             }
 
-        val programName = this.getInterpretationContext().currentProgramName
-        val sourceProvider = { LogSourceData(programName, expression.startLine()) }
+        val sourceProvider = { LogSourceData.fromNode(expression) }
         renderLog { LazyLogEntry.produceExpression(sourceProvider, expression, value) }
 
         return value
@@ -1062,8 +1124,7 @@ open class InternalInterpreter(
                 val index = indexValue.asInt().value.toInt()
 
                 renderLog {
-                    val logSource =
-                        { LogSourceData(getInterpretationContext().currentProgramName, target.array.startLine()) }
+                    val logSource = { LogSourceData.fromNode(target.array) }
                     LazyLogEntry.produceAssignmentOfElement(logSource, target.array, index, value)
                 }
 
@@ -1086,22 +1147,27 @@ open class InternalInterpreter(
                 return assign(target.string as AssignableExpression, newValue)
             }
             is SubarrExpr -> {
-                require(value is ArrayValue)
-                // replace portion of array with another array
+                // replace portion of array with another array or with a scalar value (e.g. *BLANKS, *ZEROS),
+                // which is assigned to every element of the portion
                 val start: Int = eval(target.start).asInt().value.toInt()
                 val numberOfElement: Int? =
                     if (target.numberOfElements != null) eval(target.numberOfElements).asInt().value.toInt() else null
                 val array: ArrayValue = eval(target.array).asArray().copy()
-                val to: Int =
-                    if (numberOfElement == null) {
-                        array.arrayLength()
-                    } else {
-                        (start) + numberOfElement
-                    } - 1
+                // without the number of elements the portion goes up to the last element
+                val to: Int = if (numberOfElement == null) array.arrayLength() else start + numberOfElement - 1
                 // replace elements
+                val elementType = target.type().asArray().element
                 var j = 1
                 for (i in start..to) {
-                    array.setElement(i, coerce(value.getElement(j), target.type().asArray().element))
+                    val element =
+                        when {
+                            value is ArrayValue -> value.getElement(j)
+                            // coerce() leaves *ZEROS as it is, so we build the zero of the element type here
+                            value is ZeroValue && elementType is NumberType -> DecimalValue.ZERO
+                            value is ZeroValue && elementType is StringType -> StringValue("0".repeat(elementType.length))
+                            else -> value
+                        }
+                    array.setElement(i, coerce(element, elementType))
                     j++
                 }
                 return assign(target.array as AssignableExpression, array)
@@ -1240,9 +1306,13 @@ open class InternalInterpreter(
 
     /**
      * This function is called after the initialization of the interpreter.
+     * @param load whether to also perform the physical storage load, see [MemorySliceMgr.associate].
      * */
-    open fun afterInitialization(initialValues: Map<String, Value>) {
-        globalSymbolTable.restoreFromMemorySlice(getMemorySliceId(), getMemorySliceMgr(), initialValues)
+    open fun afterInitialization(
+        initialValues: Map<String, Value>,
+        load: Boolean = true,
+    ) {
+        globalSymbolTable.restoreFromMemorySlice(getMemorySliceId(), getMemorySliceMgr(), initialValues, load)
     }
 
     private fun isExitingInRTMode(): Boolean {
@@ -1259,6 +1329,14 @@ open class InternalInterpreter(
         ) ?: exitRT
     }
 
+    /**
+     * Called when the program exits without keeping its state: puts its files back to what the next activation expects.
+     * Procedures don't own the files (they share the ones of the program that called them), so they override it.
+     */
+    protected open fun releaseFiles() {
+        status.dbFileMap.resetForNewActivation()
+    }
+
     // I had to introduce this function, which will be called from external, because symbol table cleaning before exits
     // could make failing RpgProgram.execute.
     // The failure depends on whether that the initialvalues are searched in symboltable
@@ -1269,6 +1347,8 @@ open class InternalInterpreter(
         }
         if (!exitingRT) {
             globalSymbolTable.clear()
+            // files are closed at exit: the next activation of this program finds them at their first record
+            releaseFiles()
             // if I exit in LR have to mark inzsrExecuted to false
             status.inzsrExecuted.set(false)
         }
@@ -1295,14 +1375,13 @@ open class InternalInterpreter(
      * Execute a statement keeping track of its state for observability purposes
      */
     private inline fun execute(statement: Statement) {
-        val programName = this.getInterpretationContext().currentProgramName
         val callback = configuration.jarikoCallback
         val trace = toTracePoint(statement)
 
         val internalExecute = {
             val sourceProducer =
                 if (loggingContext.logsEnabled) {
-                    { LogSourceData(programName, statement.position.line()) }
+                    { LogSourceData.fromNode(statement) }
                 } else {
                     null
                 }
@@ -1311,8 +1390,15 @@ open class InternalInterpreter(
             val attachAfterProfilingAnnotations = statement.getProfilingAnnotations(ProfilingAnnotationAttachStrategy.AttachToPrevious)
 
             executeProfiling(attachBeforeProfilingAnnotations)
-            val executionTime = measureNanoTime { statement.execute(this) }.nanoseconds
-            sourceProducer?.let { loggingContext.closeLoggingScope(statement, programName, sourceProducer, executionTime) }
+            if (sourceProducer != null) {
+                // Only the logging needs the program name: a procedure builds it at every request
+                val programName = this.getInterpretationContext().currentProgramName
+                val executionTime = measureNanoTime { statement.execute(this) }.nanoseconds
+                loggingContext.closeLoggingScope(statement, programName, sourceProducer, executionTime)
+            } else {
+                // Nobody will read the elapsed time: avoid reading the clock twice for every statement
+                statement.execute(this)
+            }
             executeProfiling(attachAfterProfilingAnnotations)
         }
 
@@ -1324,7 +1410,9 @@ open class InternalInterpreter(
      */
     private fun Statement.errorDescription(throwable: Throwable): String {
         val source = this.position!!.relative().second
-        return "Program ${getInterpretationContext().currentProgramName} - Issue executing ${this.javaClass.simpleName} at absolute line ${this.position!!.start.line} of $source.\n${throwable.message}"
+        return "Program ${getInterpretationContext().currentProgramName} - " +
+            "Issue executing ${this.javaClass.simpleName} at absolute line ${this.position!!.start.line} " +
+            "of $source.\n${throwable.message}"
     }
 
     private fun CompilationUnit.getRelevantDataAreas(): Map<String, String> {

@@ -78,6 +78,13 @@ abstract class AbstractDataDefinition(
         },
 ) : Node(position),
     Named {
+    // Name used as key of the symbol tables: computed once instead of at every assignment
+    @Transient
+    private var upperCaseNameCache: String? = null
+
+    internal val upperCaseName: String
+        get() = upperCaseNameCache ?: name.uppercase().also { upperCaseNameCache = it }
+
     fun numberOfElements() = type.numberOfElements()
 
     open fun elementSize() = type.elementSize()
@@ -191,6 +198,14 @@ data class FileDefinition(
     }
 
     var internalFormatName: String? = null
+        set(value) {
+            field = value?.uppercase(Locale.getDefault())
+        }
+
+    /** Name of the DS declared via this F-spec's `INFDS(dsName)` keyword, or null when not
+     *  declared. Resolved to an actual [DataDefinition] once, at [DBFileMap.add] time - see
+     *  [EnrichedDBFile.infdsDataDefinition]. */
+    var infdsName: String? = null
         set(value) {
             field = value?.uppercase(Locale.getDefault())
         }
@@ -453,6 +468,12 @@ data class FieldDefinition(
         }
 
     fun isCompileTimeArray() = type is ArrayType && type.compileTimeArray()
+
+    /**
+     * True if this field overlays [other], directly or through other overlaying fields
+     */
+    fun isOverlayingOn(other: FieldDefinition): Boolean =
+        generateSequence(overlayingOn as? FieldDefinition) { it.overlayingOn as? FieldDefinition }.any { it.name == other.name }
 
     fun toDataStructureValue(value: Value) = type.toDataStructureValue(value)
 
@@ -760,27 +781,14 @@ fun encodeToZoned(
             .movePointRight(scale)
             .toBigInteger()
             .toString()
-            .toCharArray()
-    val buffer = IntArray(inChars.size)
-
-    // read the sign
-    val sign = inValue.signum()
-
-    inChars.forEachIndexed { index, char ->
-        val digit = char.code
-        buffer[index] = digit
+    // one buffer, already left padded with '0' to the number of digits (a longer value is not truncated)
+    val out = CharArray(maxOf(inChars.length, digits)) { '0' }
+    inChars.toCharArray(out, out.size - inChars.length)
+    // the sign of a negative value is in the last digit
+    if (inValue.signum() < 0) {
+        out[out.size - 1] = out[out.size - 1] + (0x0049 - 0x030)
     }
-    if (sign < 0) {
-        buffer[inChars.size - 1] = (buffer[inChars.size - 1] - 0x030) + 0x0049
-    }
-
-    var s = ""
-    buffer.forEach { byte ->
-        s += byte.toChar()
-    }
-
-    s = s.padStart(digits, '0')
-    return s
+    return String(out)
 }
 
 fun decodeFromZoned(

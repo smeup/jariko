@@ -40,7 +40,7 @@ internal fun DecimalValue.formatAs(
     fun standardDecimalFormat(
         type: NumberType,
         locale: Locale,
-    ) = DecimalFormat(decimalPattern(type), DecimalFormatSymbolsRepository.getSymbols(locale)).format(decValue.abs())
+    ) = cachedDecimalFormat(decimalPattern(type), DecimalFormatSymbolsRepository.getSymbols(locale)).format(decValue.abs())
 
     fun getStandardFormat(): String =
         when (decedit) {
@@ -73,7 +73,7 @@ internal fun DecimalValue.formatAs(
         }
 
     fun italianDecimalFormatWithNoThousandsSeparator(type: NumberType) =
-        DecimalFormat(
+        cachedDecimalFormat(
             buildString {
                 append("#")
                 append(decimalsFormatString(type))
@@ -82,7 +82,7 @@ internal fun DecimalValue.formatAs(
         ).format(decValue.abs())
 
     fun usDecimalFormatWithNoThousandsSeparator(type: NumberType) =
-        DecimalFormat(
+        cachedDecimalFormat(
             buildString {
                 append("#")
                 append(decimalsFormatString(type))
@@ -116,7 +116,7 @@ internal fun DecimalValue.formatAs(
                 }
             }
             DOT -> {
-                DecimalFormat(
+                cachedDecimalFormat(
                     buildString {
                         append("#")
                         append(decimalsFormatString(type))
@@ -741,13 +741,33 @@ object DecimalFormatSymbolsRepository {
     val italianSymbols = DecimalFormatSymbols(Locale.ITALY)
     val usSymbols = DecimalFormatSymbols(Locale.US)
 
+    // Built once per locale: the formats cached by cachedDecimalFormat are keyed by the identity of their symbols
+    private val otherSymbols = java.util.concurrent.ConcurrentHashMap<Locale, DecimalFormatSymbols>()
+
     fun getSymbols(locale: Locale): DecimalFormatSymbols =
         when (locale) {
             Locale.ITALY -> italianSymbols
             Locale.US -> usSymbols
-            else -> DecimalFormatSymbols(locale)
+            else -> otherSymbols.computeIfAbsent(locale) { DecimalFormatSymbols(it) }
         }
 }
+
+// DecimalFormat is not thread safe: each thread keeps its own instances, by symbols and pattern
+private val decimalFormats =
+    ThreadLocal.withInitial { java.util.IdentityHashMap<DecimalFormatSymbols, HashMap<String, DecimalFormat>>() }
+
+/**
+ * A [DecimalFormat] for [pattern] and [symbols], built once per thread: building one parses the pattern, which cost
+ * more than the formatting itself when %EDITC runs in a loop. The instance is shared: callers must only format with it.
+ */
+private fun cachedDecimalFormat(
+    pattern: String,
+    symbols: DecimalFormatSymbols,
+): DecimalFormat =
+    decimalFormats
+        .get()
+        .getOrPut(symbols) { HashMap() }
+        .getOrPut(pattern) { DecimalFormat(pattern, symbols) }
 
 private fun decimalPattern(type: NumberType) =
     buildString {

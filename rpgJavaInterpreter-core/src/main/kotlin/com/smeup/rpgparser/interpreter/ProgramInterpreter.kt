@@ -41,6 +41,8 @@ class ProgramInterpreter(
             MainExecutionContext.getProgramStack().push(rpgProgram)
             rpgProgram.execute(systemInterface = systemInterface, params = initialValues)
             MainExecutionContext.getProgramStack().pop()
+            com.smeup.rpgparser.interpreter.sql.SqlManager
+                .programEnded(rpgProgram.name)
             if (MainExecutionContext.getProgramStack().isEmpty()) {
                 rpgProgram.intepreterCore.onInterpretationEnd()
             }

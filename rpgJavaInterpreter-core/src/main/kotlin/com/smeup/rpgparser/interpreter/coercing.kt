@@ -86,9 +86,9 @@ private fun coerceString(
                 // If not varying, cannot be empty but must be sized ad type.length
                 else ->
                     if (value.value.isEmpty()) {
-                        StringValue(" ".repeat(type.length), false)
+                        StringValue("".padWithBlanks(type.length), false)
                     } else {
-                        StringValue(value.value.padEnd(type.size, ' '), false)
+                        StringValue(value.value.padWithBlanks(type.size), false)
                     }
             }
 
@@ -147,6 +147,8 @@ private fun coerceString(
                                 IntValue(withoutPadding.toLong())
                             } else {
                                 // A Packed could end with a char. Consider MUDRNRAPU00115.
+                                // Trim only the blank padding: the last byte of a packed with an odd number of digits can be a
+                                // whitespace character (0x0D, 0x1D, 0x1F: digit 0/1 + sign nibble) that must not be removed.
                                 val packedValue = decodeFromPacked(withoutPadding, type.numberOfDigits, type.decimalDigits)
                                 IntValue(packedValue.longValueExact())
                             }
@@ -159,8 +161,13 @@ private fun coerceString(
                 if (!value.isBlank()) {
                     when {
                         type.rpgType == RpgType.ZONED.rpgType -> {
-                            val decimalValue = decodeFromZoned(value.value.trim(), type.numberOfDigits, type.decimalDigits)
-                            DecimalValue(decimalValue)
+                            val zoned = value.value.trim()
+                            if (zoned.contains('.') && zoned.isNumber()) {
+                                // A DB number already expressed with the decimal point (e.g. 1028731.329200000), not a zoned encoding
+                                DecimalValue(zoned.toBigDecimal())
+                            } else {
+                                DecimalValue(decodeFromZoned(zoned, type.numberOfDigits, type.decimalDigits))
+                            }
                         }
                         else -> {
                             /*
@@ -192,7 +199,9 @@ private fun coerceString(
                                 DecimalValue(numberWithDot.toBigDecimal())
                             } else {
                                 // A Packed could end with a char. Consider MUDRNRAPU00115.
-                                val packedValue = decodeFromPacked(value.value.trimEnd(), type.numberOfDigits, type.decimalDigits)
+                                // Trim only the blank padding: the last byte of a packed with an odd number of digits can be a
+                                // whitespace character (0x0D, 0x1D, 0x1F: digit 0/1 + sign nibble) that must not be removed.
+                                val packedValue = decodeFromPacked(value.value.trimEnd(' '), type.numberOfDigits, type.decimalDigits)
                                 DecimalValue(packedValue)
                             }
                         }
@@ -514,9 +523,9 @@ private fun computeLowValue(type: NumberType): Value {
     TODO("Type '${type.rpgType}' with ${type.entireDigits} digit is not valid")
 }
 
-private fun computeHiValue(type: StringType): Value = StringValue(hiValueString(type.size))
+private fun computeHiValue(type: StringType): Value = StringValue(hiValueString(type.length))
 
-private fun computeLowValue(type: StringType): Value = StringValue(lowValueString(type.size))
+private fun computeLowValue(type: StringType): Value = StringValue(lowValueString(type.length))
 
 // TODO
 private fun hiValueString(size: Int) = "\uFFFF".repeat(size)

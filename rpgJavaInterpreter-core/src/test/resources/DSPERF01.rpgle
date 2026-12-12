@@ -1,4 +1,9 @@
      ** DS performance comparision
+      * Run by DSPerformanceTest.executeDSPERF01: it times the same loop
+      * on a fixed-size DS (DSA) and on an unlimited-string DS (DSB) and
+      * DSPLYs PERFORMANCE RATIO = DSA time / DSB time, which the test
+      * expects above 10. RPG notes: D = declarations, C = code,
+      * EXSR/BEGSR = subroutine call/definition, DSPLY = displayed output.
 
      ** D spec definitions ****************************************
      D COUNT           S              4  0
@@ -49,7 +54,7 @@
      C                   EVAL      START = %TIMESTAMP
      C                   EXSR      DSALOOP
      C                   EVAL      END = %TIMESTAMP
-     C                   EVAL      DSADUR = %DIFF(END: START: *MSECONDS)/1000
+     C                   EVAL      DSADUR = %DIFF(END: START: *MSECONDS)
      C                   EVAL      MSG = 'DSALOOP DURATION: ' + %CHAR(DSADUR)
      C     MSG           DSPLY
      **************************************************************
@@ -60,12 +65,14 @@
      C                   EVAL      START = %TIMESTAMP
      C                   EXSR      DSBLOOP
      C                   EVAL      END = %TIMESTAMP
-     C                   EVAL      DSBDUR = %DIFF(END: START: *MSECONDS)/1000
+     C                   EVAL      DSBDUR = %DIFF(END: START: *MSECONDS)
      C                   EVAL      MSG = 'DSBLOOP DURATION: ' + %CHAR(DSBDUR)
      C     MSG           DSPLY
      **************************************************************
 
      ** PERFORMANCE RATIO
+      * The durations are in microseconds (*MSECONDS): measured in
+      * milliseconds, a fast DSBLOOP took 0 and the division failed.
      C                   EVAL      PERFRATIO=DSADUR/DSBDUR
      C                   EVAL      MSG='PERFORMANCE RATIO: ' + %CHAR(PERFRATIO)
      C     MSG           DSPLY

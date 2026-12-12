@@ -164,6 +164,14 @@ enum class FeatureFlag(
      * Default off
      */
     ZAddLegacyFlag(on = false),
+
+    /**
+     * If "on" the embedded SQL (`EXEC SQL`) is executed through the connections of the Reload configuration
+     * (see `Configuration.reloadConfig`). If "off", or if there is no Reload configuration, `EXEC SQL` is a mock
+     * statement which sets SQLCOD to 100.
+     * Default on
+     */
+    EmbeddedSqlFlag(on = true),
     ;
 
     fun getPropertyName() = "jariko.features.$name"
@@ -179,7 +187,12 @@ enum class FeatureFlag(
                 .jarikoCallback.featureFlagIsOn
                 .invoke(this)
         val property = System.getProperty(getPropertyName(), isOn.toString())
-        return property.lowercase().matches(Regex("1|on|true"))
+        return property.lowercase().matches(ON_PATTERN)
+    }
+
+    private companion object {
+        // Compiled once: isOn runs while interpreting.
+        val ON_PATTERN = Regex("1|on|true")
     }
 }
 
