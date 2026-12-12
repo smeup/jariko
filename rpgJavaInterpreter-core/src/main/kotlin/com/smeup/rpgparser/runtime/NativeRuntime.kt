@@ -297,9 +297,10 @@ private fun execBlock(
     stmts: Array<NativeStmt>,
     f: Frame,
 ): Int {
+    // A thread interrupt stops the program, as in the old runtime: checked once per block, so once per loop pass,
+    // rather than before every statement
+    if (Thread.currentThread().isInterrupted) throw InterruptedException()
     for (s in stmts) {
-        // As the old runtime: a thread interrupt stops the program before its next statement
-        if (Thread.currentThread().isInterrupted) throw InterruptedException()
         val signal = s.exec(f)
         if (signal != NORMAL) return signal
     }
@@ -527,7 +528,7 @@ private class Compilation(
                 AssignmentOperator.MULT_ASSIGNMENT -> MulExpr.of(targetExpr, value) ?: return null
                 else -> return null
             }
-        return Assign(target, result, targetScale)
+        return assign(target, result, targetScale)
     }
 
     private fun compileIf(stmt: IfStmt): NativeStmt? {
@@ -570,7 +571,7 @@ private class Compilation(
         val slot = (target as? DataRefExpr)?.let { slotOf(it) } ?: return null
         val l = compileLong(left) ?: return null
         val r = right?.let { compileLong(it) ?: return null }
-        return Assign(slot, build(l, r), slotScale(slot))
+        return assign(slot, build(l, r), slotScale(slot))
     }
 
     /**
@@ -584,7 +585,7 @@ private class Compilation(
         val l = compileLong(stmt.left) ?: return null
         val r = compileLong(stmt.right) ?: return null
         if (l.scale + r.scale > 18) return null
-        return Assign(slot, TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust), type.decimalDigits)
+        return assign(slot, TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust), type.decimalDigits)
     }
 
     /**
@@ -1134,6 +1135,34 @@ private class Signal(
     val signal: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame) = signal
+}
+
+/** An assignment: a plain copy when the value is a variable with the decimals of the target. */
+private fun assign(
+    slot: Int,
+    value: LongExpr,
+    targetScale: Int,
+): NativeStmt =
+    if (value is VarExpr &&
+        value.scale == targetScale
+    ) {
+        CopyVar(slot, value.slot, targetScale > 0)
+    } else {
+        Assign(slot, value, targetScale)
+    }
+
+/** `X = Y` with the same decimals: the value and its kind are copied (a decimal target always holds a DecimalValue). */
+private class CopyVar(
+    val slot: Int,
+    val source: Int,
+    val decimalTarget: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.decimal[slot] = decimalTarget || f.decimal[source]
+        f.longs[slot] = f.longs[source]
+        f.dirty[slot] = true
+        return NORMAL
+    }
 }
 
 /**
