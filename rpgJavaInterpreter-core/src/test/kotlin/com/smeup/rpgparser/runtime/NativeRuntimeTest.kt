@@ -55,4 +55,29 @@ open class NativeRuntimeTest : AbstractTest() {
             "runtime/NATIVE02",
             listOf("1", "7", "3", "6", "42", "20-", "22", "13", "24", "0", "5"),
         )
+
+    /** Decimal arithmetic, truncation, division with and without (H), MULT, ADD, SUB and BigDecimal fallbacks. */
+    @Test
+    fun decimals() = assertSameOutput("runtime/NATIVE03", EXPECTED_NATIVE03)
+
+    private companion object {
+        val EXPECTED_NATIVE03 =
+            listOf(
+                "10.75",
+                "32.25",
+                "1.791",
+                "1.792",
+                "11",
+                "10-",
+                "13.75",
+                "4.4800",
+                "1",
+                "15.813",
+                "9400.500",
+                "9400.125",
+                "999999999912345.00",
+                "1.00",
+                "5.00",
+            )
+    }
 }

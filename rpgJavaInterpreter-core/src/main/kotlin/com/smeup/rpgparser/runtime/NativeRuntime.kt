@@ -46,6 +46,7 @@ import com.smeup.rpgparser.parsing.ast.DOWxxStmt
 import com.smeup.rpgparser.parsing.ast.DataRefExpr
 import com.smeup.rpgparser.parsing.ast.DifferentThanExpr
 import com.smeup.rpgparser.parsing.ast.DisplayStmt
+import com.smeup.rpgparser.parsing.ast.DivExpr
 import com.smeup.rpgparser.parsing.ast.DivStmt
 import com.smeup.rpgparser.parsing.ast.DoStmt
 import com.smeup.rpgparser.parsing.ast.DouStmt
@@ -81,6 +82,7 @@ import com.smeup.rpgparser.parsing.ast.MvrStmt
 import com.smeup.rpgparser.parsing.ast.NegationExpr
 import com.smeup.rpgparser.parsing.ast.NotExpr
 import com.smeup.rpgparser.parsing.ast.PlusExpr
+import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.ScanStmt
 import com.smeup.rpgparser.parsing.ast.SelectStmt
 import com.smeup.rpgparser.parsing.ast.SetStmt
@@ -99,13 +101,15 @@ import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
 import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.time.Duration.Companion.nanoseconds
 
 /*
  * Prototype of a runtime that keeps variables as native JVM values instead of RPG-shaped Value objects.
  *
- * Scope of the prototype: standalone numeric variables without decimals (up to 18 digits) live in a long array;
- * integer arithmetic, comparisons, EVAL, IF, SELECT, DO, DOW, DOU, LEAVE, ITER and EXSR run on them directly.
+ * Scope: standalone numeric variables of up to 18 digits live in a long array, scaled by their decimal digits;
+ * arithmetic, comparisons, EVAL, IF, SELECT, DO, DOW, DOU, FOR, LEAVE, ITER, EXSR and the fixed-format arithmetic
+ * opcodes run on them directly.
  * Every other statement runs on the existing interpreter: the native values are written back to the symbol table
  * before it and read again after it. The symbol table stays the source of truth at the boundaries, so callbacks,
  * parameters and memory slices see the same values as before.
@@ -113,8 +117,11 @@ import kotlin.time.Duration.Companion.nanoseconds
  * Fidelity rules, from the existing interpreter:
  * - integer arithmetic fails with ArithmeticException on long overflow (IntValue goes through longValueExact);
  * - an assignment does not check the digits of the target (coerce gives an integer back as it is);
- * - a variable holds an IntValue or a DecimalValue with scale 0 depending on what was assigned to it: the kind is
- *   tracked and written back the same way.
+ * - an integer variable holds an IntValue or a DecimalValue depending on what was assigned to it: the kind is
+ *   tracked and written back the same way; a decimal variable always holds a DecimalValue with the scale of its type,
+ *   because the interpreter coerces every value it stores (DecimalValue equality depends on the scale);
+ * - decimal arithmetic is exact (BigDecimal): when a long overflows, the expression is evaluated again on BigDecimal,
+ *   the reference path, which fails only where the old runtime fails.
  */
 
 /** Signals a statement gives back to its enclosing statements. */
@@ -130,20 +137,49 @@ internal class Frame(
 ) {
     val longs = LongArray(size)
 
-    /** True when the variable holds what the old runtime keeps as a DecimalValue (scale 0). */
+    /** True when the variable holds what the old runtime keeps as a DecimalValue. */
     val decimal = BooleanArray(size)
 
     /** True when the native value has not been written to the symbol table yet. */
     val dirty = BooleanArray(size)
 }
 
-/** An integer expression evaluated on native values. */
-internal abstract class LongExpr {
+/** A numeric expression evaluated on native values: a long scaled by [scale] decimal digits. */
+internal abstract class LongExpr(
+    val scale: Int,
+) {
+    /** The value times 10^[scale]; ArithmeticException when a long overflows. */
     abstract fun eval(f: Frame): Long
 
     /** Whether the old runtime would give a DecimalValue for this expression. */
     abstract fun isDecimal(f: Frame): Boolean
+
+    /** The value the old runtime computes, failing only where it fails: the path taken when a long overflows. */
+    abstract fun big(f: Frame): BigDecimal
+
+    /** The value scaled by [target] decimal digits, truncated toward zero as assignments do. */
+    fun valueAt(
+        f: Frame,
+        target: Int,
+    ): Long =
+        try {
+            rescale(eval(f), scale, target)
+        } catch (e: ArithmeticException) {
+            big(f).setScale(target, RoundingMode.DOWN).unscaledValue().longValueExact()
+        }
 }
+
+/** [v] scaled by [from] decimal digits, scaled by [to] instead: truncated toward zero when [to] is smaller. */
+private fun rescale(
+    v: Long,
+    from: Int,
+    to: Int,
+): Long =
+    when {
+        to == from -> v
+        to > from -> Math.multiplyExact(v, TEN_POWERS[to - from])
+        else -> v / TEN_POWERS[from - to]
+    }
 
 internal abstract class BoolExpr {
     abstract fun eval(f: Frame): Boolean
@@ -156,10 +192,11 @@ internal abstract class NativeStmt {
 /** Compiled native form of a program, or null when the program cannot run natively. */
 internal class NativeProgram(
     private val slots: Array<AbstractDataDefinition>,
+    private val slotScales: IntArray,
     private val main: Array<NativeStmt>,
 ) {
     fun run(interpreter: InternalInterpreter) {
-        val sync = Sync(interpreter, slots)
+        val sync = Sync(interpreter, slots, slotScales)
         val frame = Frame(slots.size, interpreter, sync)
         sync.load(frame)
         try {
@@ -174,6 +211,8 @@ internal class NativeProgram(
 internal class Sync(
     private val interpreter: InternalInterpreter,
     private val slots: Array<AbstractDataDefinition>,
+    /** The decimal digits of each variable: the scale of its long. */
+    private val slotScales: IntArray,
 ) {
     fun load(f: Frame) {
         val symbolTable = interpreter.getGlobalSymbolTable()
@@ -210,8 +249,26 @@ internal class Sync(
         i: Int,
     ) {
         val value = symbolTable[slots[i]]
-        f.longs[i] = toLong(value)
-        f.decimal[i] = value is DecimalValue
+        val scale = slotScales[i]
+        when (value) {
+            is IntValue -> {
+                f.longs[i] = rescale(value.value, 0, scale)
+                f.decimal[i] = false
+            }
+            is DecimalValue -> {
+                // Truncated toward zero as the interpreter coerces it, should it have more decimals than its type
+                f.longs[i] =
+                    value.value
+                        .setScale(scale, RoundingMode.DOWN)
+                        .unscaledValue()
+                        .longValueExact()
+                f.decimal[i] = true
+            }
+            else -> {
+                f.longs[i] = rescale(value.asInt().value, 0, scale)
+                f.decimal[i] = false
+            }
+        }
         f.dirty[i] = false
     }
 
@@ -221,17 +278,15 @@ internal class Sync(
         i: Int,
     ) {
         if (f.dirty[i]) {
-            symbolTable[slots[i]] = if (f.decimal[i]) DecimalValue(BigDecimal.valueOf(f.longs[i])) else IntValue(f.longs[i])
+            symbolTable[slots[i]] =
+                if (f.decimal[i]) {
+                    DecimalValue(BigDecimal.valueOf(f.longs[i], slotScales[i]))
+                } else {
+                    IntValue(rescale(f.longs[i], slotScales[i], 0))
+                }
             f.dirty[i] = false
         }
     }
-
-    private fun toLong(value: Value): Long =
-        when (value) {
-            is IntValue -> value.value
-            is DecimalValue -> value.value.longValueExact()
-            else -> value.asInt().value
-        }
 }
 
 private fun execBlock(
@@ -331,7 +386,8 @@ private class Compilation(
         // Nothing runs natively: the old runtime does it all, without the cost of the synchronizations
         if (slots.isEmpty()) return null
         for (d in delegated) d.resolve(slots)
-        return NativeProgram(slots.keys.toTypedArray(), main)
+        val data = slots.keys.toTypedArray()
+        return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main)
     }
 
     private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = stmts.map { compileStmt(it) }.toTypedArray()
@@ -424,20 +480,45 @@ private class Compilation(
         body: NativeStmt,
     ): NativeStmt = Traced(JarikoTrace(JarikoTraceKind.CompositeStatement, stmt.loggableEntityName), body)
 
+    /**
+     * EVAL. As in the old runtime: EVAL(H) only changes a division that is the whole expression, `X = X + n` and
+     * `X += n` (n an integer literal) increment X keeping the scale of its value, the rest is coerced to the target.
+     */
     private fun compileEval(stmt: EvalStmt): NativeStmt? {
-        if (stmt.flags.halfAdjust || stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
-        val target = (stmt.target as? DataRefExpr)?.let { slotOf(it) } ?: return null
-        val value = compileLong(stmt.expression) ?: return null
-        val targetExpr = VarExpr(target)
+        if (stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
+        val targetRef = stmt.target as? DataRefExpr ?: return null
+        val target = slotOf(targetRef) ?: return null
+        val targetScale = slotScale(target)
+        val expression = stmt.expression
+        val increment =
+            when {
+                stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT &&
+                    expression is PlusExpr &&
+                    expression.left.render() == targetRef.render() &&
+                    expression.right is IntLiteral ->
+                    (expression.right as IntLiteral).value
+                stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT && expression is IntLiteral -> expression.value
+                else -> null
+            }
+        if (increment != null) return Increment(target, increment, targetScale)
+        val value =
+            if (stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT && expression is DivExpr) {
+                val l = compileLong(expression.left) ?: return null
+                val r = compileLong(expression.right) ?: return null
+                EvalDivExpr(l, r, targetScale, stmt.flags.halfAdjust, expression.position)
+            } else {
+                compileLong(expression) ?: return null
+            }
+        val targetExpr = VarExpr(target, targetScale)
         val result =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> value
                 AssignmentOperator.PLUS_ASSIGNMENT -> AddExpr(targetExpr, value)
                 AssignmentOperator.MINUS_ASSIGNMENT -> SubExpr(targetExpr, value)
-                AssignmentOperator.MULT_ASSIGNMENT -> MulExpr(targetExpr, value)
+                AssignmentOperator.MULT_ASSIGNMENT -> MulExpr.of(targetExpr, value) ?: return null
                 else -> return null
             }
-        return Assign(target, result)
+        return Assign(target, result, targetScale)
     }
 
     private fun compileIf(stmt: IfStmt): NativeStmt? {
@@ -459,11 +540,11 @@ private class Compilation(
     }
 
     private fun compileDo(stmt: DoStmt): NativeStmt? {
-        val end = compileLong(stmt.endLimit) ?: return null
-        val start = compileLong(stmt.startLimit) ?: return null
+        val end = compileInt(stmt.endLimit) ?: return null
+        val start = compileInt(stmt.startLimit) ?: return null
         val body = repeated { compileBlock(stmt.body) }
         if (stmt.index == null) return traced(stmt, DoCount(start, end, body))
-        val index = (stmt.index as? DataRefExpr)?.let { slotOf(it) } ?: return null
+        val index = (stmt.index as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
         return traced(stmt, DoIndex(index, start, end, body))
     }
 
@@ -480,26 +561,30 @@ private class Compilation(
         val slot = (target as? DataRefExpr)?.let { slotOf(it) } ?: return null
         val l = compileLong(left) ?: return null
         val r = right?.let { compileLong(it) ?: return null }
-        return Assign(slot, build(l, r))
+        return Assign(slot, build(l, r), slotScale(slot))
     }
 
-    /** MULT: the product loses the digits that do not fit the target, and is always a DecimalValue. */
+    /**
+     * MULT: the product, rounded half up with (H) and else truncated to the decimals of the target, loses the digits
+     * that do not fit the target; it is always a DecimalValue.
+     */
     private fun compileMult(stmt: MultStmt): NativeStmt? {
         val target = stmt.target as? DataRefExpr ?: return null
         val slot = slotOf(target) ?: return null
-        val entireDigits = (target.variable.referred!!.type as NumberType).entireDigits
+        val type = target.variable.referred!!.type as NumberType
         val l = compileLong(stmt.left) ?: return null
         val r = compileLong(stmt.right) ?: return null
-        return Assign(slot, TruncatedMulExpr(l, r, entireDigits))
+        if (l.scale + r.scale > 18) return null
+        return Assign(slot, TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust), type.decimalDigits)
     }
 
     /** FOR: assigns the start, runs while the index has not passed the end (evaluated at every pass), then steps. */
     private fun compileFor(stmt: ForStmt): NativeStmt? {
         val init = stmt.init as? AssignmentExpr ?: return null
-        val index = (init.target as? DataRefExpr)?.let { slotOf(it) } ?: return null
-        val start = compileLong(init.value) ?: return null
-        val end = compileLong(stmt.endValue) ?: return null
-        val step = compileLong(stmt.byValue) ?: return null
+        val index = (init.target as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
+        val start = compileInt(init.value) ?: return null
+        val end = compileInt(stmt.endValue) ?: return null
+        val step = compileInt(stmt.byValue) ?: return null
         val body = repeated { compileBlock(stmt.body) }
         return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body))
     }
@@ -517,19 +602,29 @@ private class Compilation(
 
     private fun compileLong(expr: Expression): LongExpr? =
         when (expr) {
-            is IntLiteral -> ConstExpr(expr.value)
-            is DataRefExpr -> slotOf(expr)?.let { VarExpr(it) }
+            is IntLiteral -> ConstExpr(expr.value, 0, decimal = false)
+            is RealLiteral -> realConstant(expr.value)
+            is DataRefExpr -> slotOf(expr)?.let { VarExpr(it, slotScale(it)) }
             is PlusExpr -> binary(expr.left, expr.right) { l, r -> AddExpr(l, r) }
             is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
-            is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr(l, r) }
+            is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr.of(l, r) }
             is NegationExpr -> compileLong(expr.value1)?.let { NegExpr(it) }
             else -> null
         }
 
+    /** A decimal literal whose scaled value fits a long (a DecimalValue for the old runtime). */
+    private fun realConstant(value: BigDecimal): LongExpr? {
+        val v = if (value.scale() < 0) value.setScale(0) else value
+        if (v.scale() > 18) return null
+        val unscaled = v.unscaledValue()
+        if (unscaled.bitLength() > 63) return null
+        return ConstExpr(unscaled.toLong(), v.scale(), decimal = true)
+    }
+
     private inline fun binary(
         left: Expression,
         right: Expression,
-        build: (LongExpr, LongExpr) -> LongExpr,
+        build: (LongExpr, LongExpr) -> LongExpr?,
     ): LongExpr? {
         val l = compileLong(left) ?: return null
         val r = compileLong(right) ?: return null
@@ -560,113 +655,256 @@ private class Compilation(
         return CompareExpr(l, r, test)
     }
 
-    /** The slot of a standalone variable without decimals that fits a long; null for any other data. */
+    /** The slot of a standalone numeric variable whose scaled value fits a long; null for any other data. */
     private fun slotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
         val type = data.type as? NumberType ?: return null
         // A constant stays on the old runtime, which refuses assignments to it
-        if (data in excluded || data is FieldDefinition || data.const || type.decimalDigits != 0 || type.numberOfDigits > 18) return null
+        if (data in excluded || data is FieldDefinition || data.const || type.numberOfDigits > 18) return null
         if (data !in interpreter.getGlobalSymbolTable()) return null
         return slots.getOrPut(data) { slots.size }
     }
+
+    private fun scaleOf(data: AbstractDataDefinition) = (data.type as NumberType).decimalDigits
+
+    private fun slotScale(slot: Int) = scaleOf(slots.keys.elementAt(slot))
+
+    /** The slot of an integer variable (no decimals), as loop indexes need. */
+    private fun intSlotOf(ref: DataRefExpr): Int? = slotOf(ref)?.takeIf { slotScale(it) == 0 }
+
+    /** An expression without decimals, as loop limits need. */
+    private fun compileInt(expr: Expression): LongExpr? = compileLong(expr)?.takeIf { it.scale == 0 }
 }
 
 // Expressions
 
+/** True when the old runtime computes on IntValue: both operands are integers (long arithmetic). */
+private fun integers(
+    l: LongExpr,
+    r: LongExpr,
+    f: Frame,
+) = !l.isDecimal(f) && !r.isDecimal(f)
+
 private class ConstExpr(
     val value: Long,
-) : LongExpr() {
+    scale: Int,
+    val decimal: Boolean,
+) : LongExpr(scale) {
     override fun eval(f: Frame) = value
 
-    override fun isDecimal(f: Frame) = false
+    override fun isDecimal(f: Frame) = decimal
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(value, scale)
 }
 
 private class VarExpr(
     val slot: Int,
-) : LongExpr() {
+    scale: Int,
+) : LongExpr(scale) {
     override fun eval(f: Frame) = f.longs[slot]
 
     override fun isDecimal(f: Frame) = f.decimal[slot]
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(f.longs[slot], scale)
 }
 
+/** EVAL addition: IntValue + IntValue fails on long overflow, any DecimalValue makes it exact. */
 private class AddExpr(
     val l: LongExpr,
     val r: LongExpr,
-) : LongExpr() {
-    override fun eval(f: Frame) = Math.addExact(l.eval(f), r.eval(f))
+) : LongExpr(maxOf(l.scale, r.scale)) {
+    override fun eval(f: Frame) = Math.addExact(rescale(l.eval(f), l.scale, scale), rescale(r.eval(f), r.scale, scale))
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+
+    override fun big(f: Frame): BigDecimal =
+        if (integers(l, r, f)) {
+            BigDecimal.valueOf(Math.addExact(l.big(f).longValueExact(), r.big(f).longValueExact()))
+        } else {
+            l.big(f).add(r.big(f))
+        }
 }
 
 private class SubExpr(
     val l: LongExpr,
     val r: LongExpr,
-) : LongExpr() {
-    override fun eval(f: Frame) = Math.subtractExact(l.eval(f), r.eval(f))
+) : LongExpr(maxOf(l.scale, r.scale)) {
+    override fun eval(f: Frame) = Math.subtractExact(rescale(l.eval(f), l.scale, scale), rescale(r.eval(f), r.scale, scale))
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+
+    override fun big(f: Frame): BigDecimal =
+        if (integers(l, r, f)) {
+            BigDecimal.valueOf(Math.subtractExact(l.big(f).longValueExact(), r.big(f).longValueExact()))
+        } else {
+            l.big(f).subtract(r.big(f))
+        }
 }
 
-private class MulExpr(
+private class MulExpr private constructor(
     val l: LongExpr,
     val r: LongExpr,
-) : LongExpr() {
+) : LongExpr(l.scale + r.scale) {
     override fun eval(f: Frame) = Math.multiplyExact(l.eval(f), r.eval(f))
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+
+    override fun big(f: Frame): BigDecimal =
+        if (integers(l, r, f)) {
+            BigDecimal.valueOf(Math.multiplyExact(l.big(f).longValueExact(), r.big(f).longValueExact()))
+        } else {
+            l.big(f).multiply(r.big(f))
+        }
+
+    companion object {
+        /** The product, null when its scale does not fit a long. */
+        fun of(
+            l: LongExpr,
+            r: LongExpr,
+        ): LongExpr? = if (l.scale + r.scale > 18) null else MulExpr(l, r)
+    }
 }
 
-/** ADD of the fixed-format opcodes: longs that wrap on overflow, a DecimalValue if an operand is one. */
+/**
+ * A division that is the whole expression of an EVAL: computed to the decimals of the target, rounded half up with
+ * EVAL(H) and else truncated; always a DecimalValue.
+ */
+private class EvalDivExpr(
+    val l: LongExpr,
+    val r: LongExpr,
+    scale: Int,
+    val halfUp: Boolean,
+    val position: com.strumenta.kolasu.model.Position?,
+) : LongExpr(scale) {
+    override fun eval(f: Frame): Long {
+        val a = l.eval(f)
+        val b = r.eval(f)
+        // By zero: the reference path raises the error of the old runtime
+        if (b == 0L) throw ArithmeticException()
+        // a / 10^la divided by b / 10^lb, scaled by 10^scale: a * 10^(lb + scale - la) / b
+        val e = r.scale + scale - l.scale
+        val n = if (e >= 0) Math.multiplyExact(a, TEN_POWERS[e]) else a
+        val d = if (e >= 0) b else Math.multiplyExact(b, TEN_POWERS[-e])
+        val q = n / d
+        if (!halfUp) return q
+        val rem = n % d
+        // Half up: away from zero when the remainder is at least half the divisor
+        return if (Math.abs(rem) >= Math.abs(d) - Math.abs(rem)) q + (if ((n < 0) == (d < 0)) 1 else -1) else q
+    }
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal {
+        val a = l.big(f)
+        val b = r.big(f)
+        if (b.signum() == 0) {
+            throw com.smeup.rpgparser.interpreter.ProgramStatusCode.DIVIDE_BY_ZERO.toThrowable(
+                additionalInformation = "v1: ${valueOf(l, a, f)}, v2: ${valueOf(r, b, f)}",
+                position = position,
+            )
+        }
+        return a.divide(b, scale, if (halfUp) RoundingMode.HALF_UP else RoundingMode.DOWN)
+    }
+
+    /** The operand as the old runtime holds it, for the error message. */
+    private fun valueOf(
+        e: LongExpr,
+        v: BigDecimal,
+        f: Frame,
+    ): Value = if (e.isDecimal(f)) DecimalValue(v) else IntValue(v.longValueExact())
+}
+
+/** ADD of the fixed-format opcodes: IntValue + IntValue wraps on long overflow, any DecimalValue makes it exact. */
 private class WrapAddExpr(
     val l: LongExpr,
     val r: LongExpr,
-) : LongExpr() {
-    override fun eval(f: Frame) = l.eval(f) + r.eval(f)
+) : LongExpr(maxOf(l.scale, r.scale)) {
+    override fun eval(f: Frame) =
+        if (scale == 0 && integers(l, r, f)) {
+            l.eval(f) + r.eval(f)
+        } else {
+            Math.addExact(rescale(l.eval(f), l.scale, scale), rescale(r.eval(f), r.scale, scale))
+        }
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+
+    override fun big(f: Frame): BigDecimal =
+        if (integers(l, r, f)) {
+            BigDecimal.valueOf(l.big(f).longValueExact() + r.big(f).longValueExact())
+        } else {
+            l.big(f).add(r.big(f))
+        }
 }
 
 private class WrapSubExpr(
     val l: LongExpr,
     val r: LongExpr,
-) : LongExpr() {
-    override fun eval(f: Frame) = l.eval(f) - r.eval(f)
+) : LongExpr(maxOf(l.scale, r.scale)) {
+    override fun eval(f: Frame) =
+        if (scale == 0 && integers(l, r, f)) {
+            l.eval(f) - r.eval(f)
+        } else {
+            Math.subtractExact(rescale(l.eval(f), l.scale, scale), rescale(r.eval(f), r.scale, scale))
+        }
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
+
+    override fun big(f: Frame): BigDecimal =
+        if (integers(l, r, f)) {
+            BigDecimal.valueOf(l.big(f).longValueExact() - r.big(f).longValueExact())
+        } else {
+            l.big(f).subtract(r.big(f))
+        }
 }
 
 /** Z-SUB: negate keeps the kind of the value, unlike the unary minus of expressions. */
 private class WrapNegExpr(
     val e: LongExpr,
-) : LongExpr() {
-    override fun eval(f: Frame) = -e.eval(f)
+) : LongExpr(e.scale) {
+    override fun eval(f: Frame) = if (e.isDecimal(f)) Math.negateExact(e.eval(f)) else -e.eval(f)
 
     override fun isDecimal(f: Frame) = e.isDecimal(f)
+
+    override fun big(f: Frame): BigDecimal = if (e.isDecimal(f)) e.big(f).negate() else BigDecimal.valueOf(-e.big(f).longValueExact())
 }
 
-/** MULT: the exact product without the digits beyond [entireDigits], keeping the sign; always a DecimalValue. */
+/**
+ * MULT: the exact product, rounded to [targetScale] decimals (half up or truncated), without the digits beyond
+ * [entireDigits], keeping the sign; always a DecimalValue.
+ */
 private class TruncatedMulExpr(
     val l: LongExpr,
     val r: LongExpr,
-    entireDigits: Int,
-) : LongExpr() {
-    private val modulus = TEN_POWERS[entireDigits]
+    val entireDigits: Int,
+    targetScale: Int,
+    val halfUp: Boolean,
+) : LongExpr(targetScale) {
+    private val modulus = TEN_POWERS[entireDigits + targetScale]
 
     override fun eval(f: Frame): Long {
-        val a = l.eval(f)
-        val b = r.eval(f)
-        val high = Math.multiplyHigh(a, b)
-        val low = a * b
-        // The product fits a long when the high half only repeats the sign of the low half
-        if ((high == 0L && low >= 0) || (high == -1L && low < 0)) return low % modulus
-        return java.math.BigInteger
-            .valueOf(a)
-            .multiply(java.math.BigInteger.valueOf(b))
-            .rem(java.math.BigInteger.valueOf(modulus))
-            .toLong()
+        val product = Math.multiplyExact(l.eval(f), r.eval(f))
+        val productScale = l.scale + r.scale
+        val rounded =
+            if (productScale <= scale) {
+                rescale(product, productScale, scale)
+            } else {
+                val divisor = TEN_POWERS[productScale - scale]
+                val q = product / divisor
+                val rem = product % divisor
+                if (halfUp && Math.abs(rem) >= divisor - Math.abs(rem)) q + (if (product < 0) -1 else 1) else q
+            }
+        return rounded % modulus
     }
 
     override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal =
+        l
+            .big(f)
+            .multiply(r.big(f))
+            .setScale(scale, if (halfUp) RoundingMode.HALF_UP else RoundingMode.DOWN)
+            .remainder(BigDecimal.TEN.pow(entireDigits))
+            .setScale(scale)
 }
 
 /** 10^0 to 10^18. */
@@ -679,18 +917,31 @@ private val TEN_POWERS =
 /** The old runtime negates through asDecimal: the result is always a DecimalValue. */
 private class NegExpr(
     val e: LongExpr,
-) : LongExpr() {
+) : LongExpr(e.scale) {
     override fun eval(f: Frame) = Math.negateExact(e.eval(f))
 
     override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = e.big(f).negate()
 }
 
+/** A numeric comparison, as the old runtime compares numbers: by value, whatever the scales. */
 private class CompareExpr(
     val l: LongExpr,
     val r: LongExpr,
     val test: (Int) -> Boolean,
 ) : BoolExpr() {
-    override fun eval(f: Frame) = test(l.eval(f).compareTo(r.eval(f)))
+    private val scale = maxOf(l.scale, r.scale)
+
+    override fun eval(f: Frame): Boolean {
+        val c =
+            try {
+                rescale(l.eval(f), l.scale, scale).compareTo(rescale(r.eval(f), r.scale, scale))
+            } catch (e: ArithmeticException) {
+                l.big(f).compareTo(r.big(f))
+            }
+        return test(c)
+    }
 }
 
 private class AndExpr(
@@ -823,15 +1074,35 @@ private class Signal(
     override fun exec(f: Frame) = signal
 }
 
+/**
+ * An assignment, coerced as the old runtime coerces it: truncated toward zero to the decimals of the target. An
+ * IntValue stays one in an integer variable; anything in a decimal variable is a DecimalValue.
+ */
 private class Assign(
     val slot: Int,
     val value: LongExpr,
+    val targetScale: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         // The kind first: the value may overwrite a variable the expression reads
         val decimal = value.isDecimal(f)
-        f.longs[slot] = value.eval(f)
-        f.decimal[slot] = decimal
+        f.longs[slot] = value.valueAt(f, targetScale)
+        f.decimal[slot] = decimal || targetScale > 0
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/** `X = X + n` and `X += n`: the old runtime increments the value, which keeps its kind. */
+private class Increment(
+    val slot: Int,
+    amount: Long,
+    targetScale: Int,
+) : NativeStmt() {
+    private val scaledAmount = rescale(amount, 0, targetScale)
+
+    override fun exec(f: Frame): Int {
+        f.longs[slot] = Math.addExact(f.longs[slot], scaledAmount)
         f.dirty[slot] = true
         return NORMAL
     }
