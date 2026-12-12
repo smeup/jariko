@@ -70,6 +70,20 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** OCCUR and EVAL to the fields of a data structure with occurrences, out-of-range OCCUR with its indicator. */
+    @Test
+    fun dataStructureFields() =
+        assertSameOutput(
+            "runtime/NATIVE06",
+            listOf(
+                "[10 1.50   1       ]",
+                "[20 3.00   2       ]",
+                "[30 4.50   3       ]",
+                "ERROR",
+                "30",
+            ),
+        )
+
     /** DIV with and without (H), MVR, CLEAR, %REM and %DIV. */
     @Test
     fun divisionAndClear() =

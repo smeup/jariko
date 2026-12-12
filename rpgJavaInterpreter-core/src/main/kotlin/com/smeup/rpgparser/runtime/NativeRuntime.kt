@@ -18,7 +18,9 @@ package com.smeup.rpgparser.runtime
 
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
+import com.smeup.rpgparser.interpreter.ArrayType
 import com.smeup.rpgparser.interpreter.ControlFlowException
+import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
 import com.smeup.rpgparser.interpreter.ISymbolTable
@@ -30,10 +32,15 @@ import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.LeaveException
 import com.smeup.rpgparser.interpreter.LeaveSrException
 import com.smeup.rpgparser.interpreter.NumberType
+import com.smeup.rpgparser.interpreter.OccurableDataStructValue
+import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
+import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.traceBlock
+import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.parsing.ast.AddStmt
 import com.smeup.rpgparser.parsing.ast.AssignmentExpr
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator
@@ -55,6 +62,7 @@ import com.smeup.rpgparser.parsing.ast.DivStmt
 import com.smeup.rpgparser.parsing.ast.DoStmt
 import com.smeup.rpgparser.parsing.ast.DouStmt
 import com.smeup.rpgparser.parsing.ast.DowStmt
+import com.smeup.rpgparser.parsing.ast.EditcExpr
 import com.smeup.rpgparser.parsing.ast.EqualityExpr
 import com.smeup.rpgparser.parsing.ast.EvalRStmt
 import com.smeup.rpgparser.parsing.ast.EvalStmt
@@ -85,6 +93,7 @@ import com.smeup.rpgparser.parsing.ast.MultStmt
 import com.smeup.rpgparser.parsing.ast.MvrStmt
 import com.smeup.rpgparser.parsing.ast.NegationExpr
 import com.smeup.rpgparser.parsing.ast.NotExpr
+import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
@@ -103,6 +112,7 @@ import com.smeup.rpgparser.parsing.ast.XlateStmt
 import com.smeup.rpgparser.parsing.ast.ZAddStmt
 import com.smeup.rpgparser.parsing.ast.ZSubStmt
 import com.smeup.rpgparser.parsing.ast.explode
+import com.smeup.rpgparser.parsing.ast.pos
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
@@ -436,8 +446,8 @@ private class Compilation(
 
     private fun compileStmt(stmt: Statement): NativeStmt {
         val native = if (canRunNatively(stmt)) compileNativeOrUndo(stmt) else null
-        // NativeDiv reports its own errors: its fallback must not be reported twice
-        return native?.let { if (it is NativeDiv) it else Wrapped(stmt, it) } ?: DelegatedStmt(stmt, namedData(stmt)).also {
+        // Statements with a fallback to the old runtime report their own errors: the fallback must not be reported twice
+        return native?.let { if (it is ReportsOwnErrors) it else Wrapped(stmt, it) } ?: DelegatedStmt(stmt, namedData(stmt)).also {
             delegated += it
             if (repeatDepth > 0) repeatedDelegated += it
         }
@@ -517,6 +527,7 @@ private class Compilation(
             is MultStmt -> compileMult(stmt)
             is DivStmt -> compileDiv(stmt)
             is CatStmt -> compileCat(stmt)
+            is OccurStmt -> compileOccur(stmt)
             is ClearStmt -> (stmt.value as? DataRefExpr)?.let { slotOf(it) }?.let { Clear(it) }
             else -> null
         }
@@ -533,6 +544,8 @@ private class Compilation(
     private fun compileEval(stmt: EvalStmt): NativeStmt? {
         if (stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
         val targetRef = stmt.target as? DataRefExpr ?: return null
+        val field = targetRef.variable.referred as? FieldDefinition
+        if (field != null) return compileFieldEval(stmt, field)
         val target = slotOf(targetRef) ?: return null
         val targetScale = slotScale(target)
         val expression = stmt.expression
@@ -652,6 +665,50 @@ private class Compilation(
             if (restSlot < 0) null else (mvr!!.target as DataRefExpr).variable.referred!!.type as NumberType,
             DelegatedStmt(stmt, null),
         )
+    }
+
+    /**
+     * EVAL to a field of a data structure, which stays in the old storage: the value is computed natively and assigned
+     * as the old runtime assigns it (coerced to the field, then written into the data structure).
+     */
+    private fun compileFieldEval(
+        stmt: EvalStmt,
+        field: FieldDefinition,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.flags.halfAdjust) return null
+        if (!isPlainField(field)) return null
+        val expression = stmt.expression
+        val value: ValueExpr =
+            when {
+                expression is EditcExpr -> {
+                    val format = (expression.format as? StringLiteral)?.value ?: return null
+                    val operand = expression.value
+                    // Formatted with the type and the scale the old runtime gives the operand: a variable or an integer
+                    if (operand !is DataRefExpr && operand !is IntLiteral) return null
+                    val type = operand.type() as? NumberType ?: return null
+                    EditcValue(compileLong(operand) ?: return null, format, type)
+                }
+                field.type is NumberType -> NumberValueExpr(compileLong(expression) ?: return null)
+                else -> return null
+            }
+        return FieldAssign(field, value)
+    }
+
+    /** A field of a global data structure that is neither an array nor an unlimited string. */
+    private fun isPlainField(field: FieldDefinition): Boolean {
+        if (field.declaredArrayInLine != null || field.type is ArrayType || field.type is UnlimitedStringType) return false
+        if (field.type !is NumberType && field.type !is StringType) return false
+        val container = field.parent as? DataDefinition ?: return false
+        return container in interpreter.getGlobalSymbolTable()
+    }
+
+    /** OCCUR with an occurrence and no result field: it moves the current occurrence of the data structure. */
+    private fun compileOccur(stmt: OccurStmt): NativeStmt? {
+        if (stmt.result != null || stmt.operationExtender != null) return null
+        val occurrence = compileInt(stmt.occurenceValue ?: return null) ?: return null
+        val data = interpreter.dataDefinitionByName(stmt.dataStructure) as? DataDefinition ?: return null
+        if (data.type !is OccurableDataStructureType || data !in interpreter.getGlobalSymbolTable()) return null
+        return NativeOccur(stmt, data, occurrence, DelegatedStmt(stmt, null))
     }
 
     /** FOR: assigns the start, runs while the index has not passed the end (evaluated at every pass), then steps. */
@@ -1313,6 +1370,80 @@ private class NativeCat(
     }
 }
 
+/** A native statement with a fallback to the old runtime: it reports its own errors (see [Wrapped]). */
+private interface ReportsOwnErrors {
+    val stmt: Statement
+}
+
+/** A value computed natively for an assignment to the old storage. */
+private abstract class ValueExpr {
+    abstract fun value(f: Frame): Value
+}
+
+/** A numeric expression as the old runtime would give it: an IntValue or a DecimalValue. */
+private class NumberValueExpr(
+    val e: LongExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value =
+        try {
+            val v = e.eval(f)
+            if (e.isDecimal(f)) DecimalValue(BigDecimal.valueOf(v, e.scale)) else IntValue(rescale(v, e.scale, 0))
+        } catch (x: ArithmeticException) {
+            val big = e.big(f)
+            if (e.isDecimal(f)) DecimalValue(big) else IntValue(big.longValueExact())
+        }
+}
+
+/** %EDITC of a number, formatted by the function of the old runtime. */
+private class EditcValue(
+    e: LongExpr,
+    val format: String,
+    val type: NumberType,
+) : ValueExpr() {
+    private val number = NumberValueExpr(e)
+
+    override fun value(f: Frame): Value =
+        number
+            .value(f)
+            .asDecimal()
+            .formatAs(format, type, f.interpreter.getLocalizationContext().decedit)
+}
+
+/** An assignment to a data structure field, through the interpreter as the old runtime does it. */
+private class FieldAssign(
+    val field: FieldDefinition,
+    val value: ValueExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.assign(field, value.value(f))
+        return NORMAL
+    }
+}
+
+/**
+ * OCCUR: the occurrence of the data structure becomes the value, as in the old runtime (with the error indicator, if
+ * any, set when it is out of range); a value that is not an Int runs on the old runtime, which reports the error.
+ */
+private class NativeOccur(
+    override val stmt: OccurStmt,
+    val data: DataDefinition,
+    val occurrence: LongExpr,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    override fun exec(f: Frame): Int {
+        val ds = f.interpreter.getGlobalSymbolTable()[data] as? OccurableDataStructValue ?: return fallback.exec(f)
+        try {
+            val v = occurrence.eval(f)
+            if (v < Int.MIN_VALUE || v > Int.MAX_VALUE) return fallback.exec(f)
+            ds.pos(v.toInt(), f.interpreter, stmt.errorIndicator)
+        } catch (t: Throwable) {
+            throw f.interpreter.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+}
+
 /** CLEAR of a number: the old runtime stores zero as a DecimalValue, whatever the decimals of the variable. */
 private class Clear(
     val slot: Int,
@@ -1331,7 +1462,7 @@ private class Clear(
  * divisor, is assigned first, truncated to the decimals of its own target. Both are DecimalValues.
  */
 private class NativeDiv(
-    val stmt: DivStmt,
+    override val stmt: DivStmt,
     val dividend: LongExpr,
     val divisor: LongExpr,
     val slot: Int,
@@ -1341,7 +1472,8 @@ private class NativeDiv(
     val restType: NumberType?,
     /** The statement on the old runtime, for a result too long for its target: it reports the error. */
     val fallback: DelegatedStmt,
-) : NativeStmt() {
+) : NativeStmt(),
+    ReportsOwnErrors {
     override fun exec(f: Frame): Int {
         val rest: BigDecimal?
         val result: BigDecimal
