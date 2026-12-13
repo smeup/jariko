@@ -426,6 +426,10 @@ open class NativeRuntimeTest : AbstractTest() {
         }
     }
 
+    /** %LEN of fixed and varying strings and of numbers, %SIZE of strings, numbers, an array and a data structure. */
+    @Test
+    fun lenAndSize() = assertSameOutput("runtime/NATIVE53", List(2) { listOf("-7-0-2-5", "-4-5-7-11-4-5-12-6") }.flatten())
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

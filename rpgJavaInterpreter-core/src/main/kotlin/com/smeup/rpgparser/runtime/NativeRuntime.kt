@@ -161,6 +161,7 @@ import com.smeup.rpgparser.parsing.ast.ScanExpr
 import com.smeup.rpgparser.parsing.ast.ScanStmt
 import com.smeup.rpgparser.parsing.ast.SelectStmt
 import com.smeup.rpgparser.parsing.ast.SetStmt
+import com.smeup.rpgparser.parsing.ast.SizeExpr
 import com.smeup.rpgparser.parsing.ast.SortAStmt
 import com.smeup.rpgparser.parsing.ast.Statement
 import com.smeup.rpgparser.parsing.ast.StringLiteral
@@ -1888,6 +1889,8 @@ private class Compilation(
                     )
                 }
             is IntExpr -> compileIntOf(expr)
+            is SizeExpr -> compileSize(expr)
+            is LenExpr -> compileLen(expr)
             is DecNumericExpr -> compileDecOfString(expr) ?: compileDecOfNumber(expr)
             is ExpExpr -> compilePower(expr)
             // A result holds any value its procedure returns; one that does not fit a long fails with
@@ -2120,6 +2123,33 @@ private class Compilation(
         return slotFor(data)
     }
 
+    /**
+     * %SIZE of a variable: the size of its type, fixed while the program runs, except for a string that `%LEN(X) = n`
+     * resizes (one of [excluded]).
+     */
+    private fun compileSize(expr: SizeExpr): LongExpr? {
+        val data = (expr.value as? DataRefExpr)?.variable?.referred ?: return null
+        if (data.type is StringType && data in excluded) return null
+        return ConstExpr(data.type.size.toLong(), 0, decimal = false)
+    }
+
+    /**
+     * %LEN of a variable, as the old runtime gives it: for a number the size of its type; for a string the native
+     * runtime holds, its declared length or, when varying, its current one.
+     */
+    private fun compileLen(expr: LenExpr): LongExpr? {
+        val ref = expr.value as? DataRefExpr ?: return null
+        val data = ref.variable.referred ?: return null
+        return when (val type = data.type) {
+            is NumberType -> ConstExpr(type.size.toLong(), 0, decimal = false)
+            is StringType -> {
+                val slot = anyStringSlotOf(ref) ?: return null
+                if (type.varying) VaryingLength(slot) else ConstExpr(type.length.toLong(), 0, decimal = false)
+            }
+            else -> null
+        }
+    }
+
     /** EVAL of a string variable: the value coerced to the variable, as the old runtime assigns it. */
     private fun compileStringEval(
         stmt: EvalStmt,
@@ -2305,6 +2335,17 @@ private fun integers(
     r: LongExpr,
     f: Frame,
 ) = !l.isDecimal(f) && !r.isDecimal(f)
+
+/** The current length of the varying string in [slot]: an integer. */
+private class VaryingLength(
+    val slot: Int,
+) : LongExpr(0) {
+    override fun eval(f: Frame) = f.lens[slot].toLong()
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
 
 private class ConstExpr(
     val value: Long,
