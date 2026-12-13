@@ -349,6 +349,18 @@ open class NativeRuntimeTest : AbstractTest() {
     fun indicatorsAndControlFlow() =
         assertSameOutput("runtime/NATIVE41", listOf("10-30", "5 8 3 4 2", "ABXX", "3"))
 
+    /** SCAN with length and start, CHECK and CHECKR with start, a varying string, nothing found, %FOUND. */
+    @Test
+    fun scanAndCheck() =
+        assertSameOutput(
+            "runtime/NATIVE42",
+            listOf("2:FE", "5:FE", "2:FE", "0:--", "0:--", "7:F-", "8:F-", "0:--", "4:F-", "0:--", "6:F-", "3:F-", "1:F-"),
+        )
+
+    /** LOOKUP whose index variable is too small for the index found: the same error on both runtimes. */
+    @Test
+    fun lookupIndexTooLarge() = assertSameError("runtime/NATIVE43")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

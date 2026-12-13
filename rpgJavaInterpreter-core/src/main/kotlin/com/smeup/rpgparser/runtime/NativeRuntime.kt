@@ -1235,8 +1235,61 @@ private class Compilation(
             is DOUxxStmt -> compileDouxx(stmt)
             is CaseStmt -> compileCase(stmt)
             is LeaveSrStmt -> LeaveSr
+            is ScanStmt -> compileScanStmt(stmt)
+            is CheckStmt -> compileCheck(stmt, stmt.comparatorString, stmt.baseString, stmt.startPosition, stmt.wrongCharPosition, false)
+            is CheckrStmt -> compileCheck(stmt, stmt.comparatorString, stmt.baseString, stmt.startPosition, stmt.wrongCharPosition, true)
             else -> null
         }
+
+    /** A numeric variable that gets a position found (see [PositionTarget]); null when it is not a native one. */
+    private fun positionTargetOf(ref: DataRefExpr): PositionTarget? {
+        val data = ref.variable.referred ?: return null
+        val type = data.type as? NumberType ?: return null
+        val slot = slotOf(ref) ?: return null
+        return PositionTarget(slot, data, type.entireDigits)
+    }
+
+    /**
+     * A start or a length of SCAN, CHECK or CHECKR: the old runtime reads it as the text of its value, parsed as an
+     * integer, which is sure only for an integer literal; null otherwise.
+     */
+    private fun literalPosition(expr: Expression?): Int? = ((expr as? IntLiteral)?.value)?.takeIf { it in 0..Int.MAX_VALUE }?.toInt()
+
+    /**
+     * SCAN of a string in a string (see [NativeScan]), with literal length and start, into nothing or a numeric
+     * variable: an array of positions stays with the old runtime.
+     */
+    private fun compileScanStmt(stmt: ScanStmt): NativeStmt? {
+        val length = stmt.leftLengthExpression?.let { literalPosition(it) ?: return null }
+        val start = stmt.startPosition?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
+        val target = stmt.target?.let { (it as? DataRefExpr)?.let { ref -> positionTargetOf(ref) } ?: return null }
+        val needle = compileStr(stmt.left) ?: return null
+        val source = compileStr(stmt.right) ?: return null
+        if (needle.mayFallback || source.mayFallback) return null
+        return NativeScan(stmt, needle, length, source, start, target, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * CHECK ([reverse] false) or CHECKR of a string against a set of characters (see [NativeCheck]), with a literal
+     * start, into nothing or a numeric variable.
+     */
+    private fun compileCheck(
+        stmt: Statement,
+        comparator: Expression,
+        base: Expression,
+        startPosition: Expression?,
+        position: AssignableExpression?,
+        reverse: Boolean,
+    ): NativeStmt? {
+        val start = startPosition?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
+        val target = position?.let { (it as? DataRefExpr)?.let { ref -> positionTargetOf(ref) } ?: return null }
+        val chars = compileStr(comparator) ?: return null
+        val value = compileStr(base) ?: return null
+        if (chars.mayFallback || value.mayFallback) return null
+        // A variable is completed with blanks to its size, which for a varying one counts its two bytes of length
+        val padTo = (base as? DataRefExpr)?.size() ?: 0
+        return NativeCheck(stmt, chars, value, padTo, start, target, reverse, DelegatedStmt(stmt, null))
+    }
 
     /** SETON and SETOFF: each indicator set in the map the old runtime keeps; *IN(x) stays with it. */
     private fun compileSet(stmt: SetStmt): NativeStmt? {
@@ -1762,11 +1815,11 @@ private class Compilation(
         if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
         val value = compileStr(stmt.left) ?: return null
         if (value.mayFallback) return null
-        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, null, -1, interpreter.getLocalizationContext().charset, null)
+        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, null, null, interpreter.getLocalizationContext().charset, null)
         val index = compileInt(right.index) ?: return null
         // The index variable gets the index found (see lookUp): a native one is written here
-        val indexSlot = (right.index as? DataRefExpr)?.let { slotOf(it) ?: return null } ?: -1
-        return NativeLookup(stmt, data, value, index, indexSlot, interpreter.getLocalizationContext().charset, DelegatedStmt(stmt, null))
+        val indexTarget = (right.index as? DataRefExpr)?.let { positionTargetOf(it) ?: return null }
+        return NativeLookup(stmt, data, value, index, indexTarget, interpreter.getLocalizationContext().charset, DelegatedStmt(stmt, null))
     }
 
     /**
@@ -2429,8 +2482,8 @@ private class NativeLookup(
     val value: StrExpr,
     /** The one-based starting index, null for the first element. */
     val index: LongExpr?,
-    /** The slot of the index variable, -1 when it is not a native variable. */
-    val indexSlot: Int,
+    /** The index variable, null when the index is not a variable. */
+    val indexTarget: PositionTarget?,
     val charset: java.nio.charset.Charset,
     val fallback: DelegatedStmt?,
 ) : NativeStmt(),
@@ -2471,7 +2524,7 @@ private class NativeLookup(
             if (foundLo >= 0) t else n,
             if (foundEq >= 0) t else n,
         )
-        if (indexSlot >= 0) {
+        if (indexTarget != null) {
             val position =
                 when {
                     foundEq >= 0 -> foundEq + 1
@@ -2479,11 +2532,11 @@ private class NativeLookup(
                     foundLo >= 0 -> foundLo + 1
                     else -> 1
                 }
-            // As the old runtime assigns an IntValue to the variable (coerce gives a DecimalValue for decimals)
-            val scale = f.sync.scaleOf(indexSlot)
-            f.longs[indexSlot] = rescale(position.toLong(), 0, scale)
-            f.decimal[indexSlot] = scale > 0
-            f.dirty[indexSlot] = true
+            try {
+                indexTarget.store(f, position.toLong())
+            } catch (t: Throwable) {
+                throw f.statementError(stmt, t)
+            }
         }
         f.interpreter.getStatus().lastFound.set(found)
         return NORMAL
@@ -2553,6 +2606,152 @@ private class NativeLookup(
             return compareChars(text, f.viewArray, from, to, charset)
         }
         return compare(element, StringValue(String(f.viewArray, from, to - from)), charset)
+    }
+}
+
+/**
+ * A numeric variable that gets a position, as the old runtime assigns an IntValue: coerce gives a DecimalValue when
+ * the variable has decimals, and a position with more digits than its integer part fails in set, before anything is
+ * changed: [store] lets the old runtime raise that error.
+ */
+private class PositionTarget(
+    val slot: Int,
+    val data: AbstractDataDefinition,
+    val entireDigits: Int,
+) {
+    fun store(
+        f: Frame,
+        position: Long,
+    ) {
+        if (digitsOf(position) > entireDigits) f.interpreter.assign(data, IntValue(position))
+        val scale = f.sync.scaleOf(slot)
+        f.longs[slot] = rescale(position, 0, scale)
+        f.decimal[slot] = scale > 0
+        f.dirty[slot] = true
+    }
+}
+
+/**
+ * SCAN as the old runtime runs it: %FOUND off, the searched value cut to the length, looked for in the source from the
+ * start; EQ and %FOUND on, and the position of the first occurrence in the target, when there is one, else 0 and the
+ * indicators off. A start beyond the source, where substring fails, and an empty searched value, which the old
+ * runtime looks for endlessly, run on the old runtime.
+ */
+private class NativeScan(
+    override val stmt: ScanStmt,
+    val needle: StrExpr,
+    val length: Int?,
+    val source: StrExpr,
+    val start: Int,
+    val target: PositionTarget?,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    override fun exec(f: Frame): Int {
+        val position: Int
+        try {
+            needle.eval(f)
+            // The searched value stays valid while the source is computed: no expression writes variables or its buffer
+            val needleArray = f.viewArray
+            val needleFrom = f.viewFrom
+            val needleSize = if (length == null) f.viewTo - needleFrom else minOf(length, f.viewTo - needleFrom)
+            source.eval(f)
+            val sourceSize = f.viewTo - f.viewFrom
+            if (needleSize == 0 || start - 1 > sourceSize) return fallback.exec(f)
+            position = indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1) + 1
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        val status = f.interpreter.getStatus()
+        status.lastFound.set(false)
+        val found = position > 0
+        f.interpreter.setIndicators(stmt, BooleanValue.FALSE, BooleanValue.FALSE, if (found) BooleanValue.TRUE else BooleanValue.FALSE)
+        try {
+            target?.store(f, position.toLong())
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        if (found) status.lastFound.set(true)
+        return NORMAL
+    }
+}
+
+/**
+ * CHECK and CHECKR as the old runtime runs them: %FOUND off and the target 0, then the first character, from the
+ * start forward (CHECK) or from the start back to the first (CHECKR), that is not in the set: its position in the
+ * target and %FOUND on. A variable is completed with blanks to [padTo]. A start beyond the string, where substring
+ * fails, runs on the old runtime.
+ */
+private class NativeCheck(
+    override val stmt: Statement,
+    val chars: StrExpr,
+    val value: StrExpr,
+    val padTo: Int,
+    val start: Int,
+    val target: PositionTarget?,
+    val reverse: Boolean,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    private var set = CharArray(16)
+
+    override fun exec(f: Frame): Int {
+        val position: Int
+        try {
+            chars.eval(f)
+            val setSize = f.viewTo - f.viewFrom
+            if (set.size < setSize) set = CharArray(setSize)
+            System.arraycopy(f.viewArray, f.viewFrom, set, 0, setSize)
+            value.eval(f)
+            val array = f.viewArray
+            val from = f.viewFrom
+            val size = maxOf(f.viewTo - from, padTo)
+            // CHECK reads from the start (substring(start - 1)), CHECKR the first start characters (substring(0, start))
+            if (if (reverse) start > size else start - 1 > size) return fallback.exec(f)
+            val valueSize = f.viewTo - from
+            position = if (reverse) findOutside(array, from, valueSize, setSize, start - 1, -1, -1) else findOutside(array, from, valueSize, setSize, start - 1, size, 1)
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        val status = f.interpreter.getStatus()
+        status.lastFound.set(false)
+        try {
+            target?.store(f, 0)
+            if (position > 0) {
+                target?.store(f, position.toLong())
+                status.lastFound.set(true)
+            }
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+
+    /** The one-based position of the first character from [first] to [end] (excluded) by [step] not in the set, else 0. */
+    private fun findOutside(
+        array: CharArray,
+        from: Int,
+        valueSize: Int,
+        setSize: Int,
+        first: Int,
+        end: Int,
+        step: Int,
+    ): Int {
+        var i = first
+        while (i != end) {
+            // Beyond the value, the blanks it is completed with
+            val c = if (i < valueSize) array[from + i] else ' '
+            var inSet = false
+            for (k in 0 until setSize) {
+                if (set[k] == c) {
+                    inSet = true
+                    break
+                }
+            }
+            if (!inSet) return i + 1
+            i += step
+        }
+        return 0
     }
 }
 
