@@ -41,12 +41,14 @@ import com.smeup.rpgparser.interpreter.JarikoTrace
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.LeaveException
 import com.smeup.rpgparser.interpreter.LeaveSrException
+import com.smeup.rpgparser.interpreter.NullValue
 import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.OccurableDataStructValue
 import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringType
+import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
@@ -365,15 +367,20 @@ internal class NativeProgram(
     private val bigSlots = BooleanArray(slots.size) { isBig(slots[it]) }
     private val hasBigSlots = bigSlots.any { it }
 
-    fun run(interpreter: InternalInterpreter) {
+    /**
+     * Runs the program; false, before running anything, when a variable it holds has no value (a parameter not
+     * passed): the old runtime reports the error where the program reads it.
+     */
+    fun run(interpreter: InternalInterpreter): Boolean {
         val sync = Sync(interpreter, slots, slotScales, bigSlots, synced)
         val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots, procedureCount)
-        sync.load(frame)
+        if (!sync.loadFirst(frame)) return false
         try {
             execBlock(main, frame)
         } finally {
             sync.flush(frame)
         }
+        return true
     }
 }
 
@@ -388,6 +395,23 @@ internal class Sync(
     /** The slots that have a variable in the symbol table (see [NativeProgram.synced]). */
     private val synced: BooleanArray,
 ) {
+    /**
+     * [load] at the start of the program; false, and the frame is not to be used, when a variable has no value in the
+     * symbol table (see InterpreterStatus.getVar).
+     */
+    fun loadFirst(f: Frame): Boolean {
+        val symbolTable = interpreter.getGlobalSymbolTable()
+        for (i in slots.indices) {
+            if (!synced[i]) continue
+            val data = slots[i]
+            if (data.static && data !in symbolTable.getStaticSymbolTable(data.scope.reference!!)) continue
+            val value = symbolTable[data]
+            if (value is NullValue) return false
+            loadValue(f, i, value)
+        }
+        return true
+    }
+
     fun load(f: Frame) {
         val symbolTable = interpreter.getGlobalSymbolTable()
         for (i in slots.indices) if (synced[i]) loadSlot(f, symbolTable, i)
@@ -1551,12 +1575,18 @@ private class Compilation(
 
     private fun compileBool(expr: Expression): BoolExpr? =
         when (expr) {
-            is EqualityExpr -> compare(expr.left, expr.right) { c -> c == 0 }
-            is DifferentThanExpr -> compare(expr.left, expr.right) { c -> c != 0 }
-            is LessThanExpr -> compare(expr.left, expr.right) { c -> c < 0 }
-            is LessEqualThanExpr -> compare(expr.left, expr.right) { c -> c <= 0 }
-            is GreaterThanExpr -> compare(expr.left, expr.right) { c -> c > 0 }
-            is GreaterEqualThanExpr -> compare(expr.left, expr.right) { c -> c >= 0 }
+            is EqualityExpr ->
+                compare(expr.left, expr.right) { c -> c == 0 } ?: compareStrings(expr.left, expr.right, STR_EQ)
+            is DifferentThanExpr ->
+                compare(expr.left, expr.right) { c -> c != 0 } ?: compareStrings(expr.left, expr.right, STR_NE)
+            is LessThanExpr ->
+                compare(expr.left, expr.right) { c -> c < 0 } ?: compareStrings(expr.left, expr.right, STR_LT)
+            is LessEqualThanExpr ->
+                compare(expr.left, expr.right) { c -> c <= 0 } ?: compareStrings(expr.left, expr.right, STR_LE)
+            is GreaterThanExpr ->
+                compare(expr.left, expr.right) { c -> c > 0 } ?: compareStrings(expr.left, expr.right, STR_GT)
+            is GreaterEqualThanExpr ->
+                compare(expr.left, expr.right) { c -> c >= 0 } ?: compareStrings(expr.left, expr.right, STR_GE)
             is LogicalAndExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> AndExpr(l, r) } }
             is LogicalOrExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> OrExpr(l, r) } }
             is NotExpr -> compileBool(expr.base)?.let { NotBoolExpr(it) }
@@ -1585,6 +1615,20 @@ private class Compilation(
             val r = compileLong(right) ?: return@withBig null
             CompareExpr(l, r, test)
         }
+
+    /** A comparison of two string expressions (see [StrCompareExpr]); null when one is not a string computed here. */
+    private fun compareStrings(
+        left: Expression,
+        right: Expression,
+        operator: Int,
+    ): BoolExpr? {
+        val l = compileStr(left) ?: return null
+        val r = compileStr(right) ?: return null
+        // A condition has no old path to hand itself to
+        if (l.mayFallback || r.mayFallback) return null
+        val buffer = if (l.stable) -1 else bufferCount++
+        return StrCompareExpr(l, r, operator, interpreter.getLocalizationContext().charset, buffer)
+    }
 
     /**
      * The slot of a standalone numeric variable whose scaled value fits a long; null for any other data. A variable of
@@ -2122,6 +2166,83 @@ private class OrExpr(
 }
 
 /** A LogicalCondition, evaluated as the old runtime evaluates it (comparisons have no side effects). */
+private const val STR_EQ = 0
+private const val STR_NE = 1
+private const val STR_LT = 2
+private const val STR_LE = 3
+private const val STR_GT = 4
+private const val STR_GE = 5
+
+/**
+ * A comparison of strings, as the old runtime makes it on their values. = and <> compare them without trailing
+ * whitespace (areEquals); <, <= and > compare them as they are, in the order of the bytes of [charset] (compare),
+ * equal only when they are the same characters; >= is > or = (isGreaterThan or areEquals, as the old runtime does).
+ */
+private class StrCompareExpr(
+    val left: StrExpr,
+    val right: StrExpr,
+    val operator: Int,
+    val charset: java.nio.charset.Charset,
+    /** The buffer the left value is copied to before the right one is computed; -1 when it is stable. */
+    val buffer: Int,
+) : BoolExpr() {
+    override fun eval(f: Frame): Boolean {
+        left.eval(f)
+        var a = f.viewArray
+        var aFrom = f.viewFrom
+        var aTo = f.viewTo
+        if (buffer >= 0) {
+            val size = aTo - aFrom
+            val copy = f.buffer(buffer, size, 0)
+            System.arraycopy(a, aFrom, copy, 0, size)
+            a = copy
+            aFrom = 0
+            aTo = size
+        }
+        right.eval(f)
+        val b = f.viewArray
+        val bFrom = f.viewFrom
+        val bTo = f.viewTo
+        return when (operator) {
+            STR_EQ -> trimmedEquals(a, aFrom, aTo, b, bFrom, bTo)
+            STR_NE -> !trimmedEquals(a, aFrom, aTo, b, bFrom, bTo)
+            STR_LT -> ordered(a, aFrom, aTo, b, bFrom, bTo) < 0
+            STR_LE -> ordered(a, aFrom, aTo, b, bFrom, bTo) <= 0
+            STR_GT -> ordered(a, aFrom, aTo, b, bFrom, bTo) > 0
+            else -> ordered(a, aFrom, aTo, b, bFrom, bTo) > 0 || trimmedEquals(a, aFrom, aTo, b, bFrom, bTo)
+        }
+    }
+
+    /** As stringComparison: 0 for the same characters, else the sign of StringValue.compare. */
+    private fun ordered(
+        a: CharArray,
+        aFrom: Int,
+        aTo: Int,
+        b: CharArray,
+        bFrom: Int,
+        bTo: Int,
+    ): Int {
+        if (java.util.Arrays.equals(a, aFrom, aTo, b, bFrom, bTo)) return 0
+        return compareChars(a, aFrom, aTo, b, bFrom, bTo, charset)
+    }
+}
+
+/** Whether the two ranges are the same characters once their trailing whitespace is removed (trimEnd). */
+private fun trimmedEquals(
+    a: CharArray,
+    aFrom: Int,
+    aTo: Int,
+    b: CharArray,
+    bFrom: Int,
+    bTo: Int,
+): Boolean {
+    var aEnd = aTo
+    while (aEnd > aFrom && a[aEnd - 1].isWhitespace()) aEnd--
+    var bEnd = bTo
+    while (bEnd > bFrom && b[bEnd - 1].isWhitespace()) bEnd--
+    return java.util.Arrays.equals(a, aFrom, aEnd, b, bFrom, bEnd)
+}
+
 private class LogicalConditionExpr(
     val condition: BoolExpr,
     val ands: Array<BoolExpr>,
@@ -2599,6 +2720,13 @@ internal abstract class StrExpr {
      */
     open val mayFallback: Boolean
         get() = false
+
+    /**
+     * Whether the value [eval] publishes stays as it is while another expression is evaluated: a view on a literal
+     * or on a variable, which expressions do not write.
+     */
+    open val stable: Boolean
+        get() = false
 }
 
 /** The old runtime runs this statement: it fails there, or the native runtime does not model the case. */
@@ -2607,6 +2735,8 @@ private object NativeFallback : RuntimeException(null, null, false, false)
 private class StrLiteral(
     val value: CharArray,
 ) : StrExpr() {
+    override val stable get() = true
+
     override fun eval(f: Frame) = f.view(value, 0, value.size, value.size, false)
 }
 
@@ -2614,6 +2744,8 @@ private class StrLiteral(
 private class StrFixedVar(
     val slot: Int,
 ) : StrExpr() {
+    override val stable get() = true
+
     override fun eval(f: Frame) {
         val chars = f.chars[slot]!!
         f.view(chars, 0, chars.size, f.blankFrom[slot], f.varyingValue[slot])
@@ -2624,6 +2756,8 @@ private class StrFixedVar(
 private class StrVaryingVar(
     val slot: Int,
 ) : StrExpr() {
+    override val stable get() = true
+
     override fun eval(f: Frame) {
         val length = f.lens[slot]
         f.view(f.chars[slot]!!, 0, length, length, f.varyingValue[slot])
@@ -4022,7 +4156,6 @@ object NativeRuntime {
         val cu = main.ancestor(CompilationUnit::class.java) ?: return false
         if (main !== cu.main) return false
         val program = NativeCompiler.programFor(cu, interpreter) ?: return false
-        program.run(interpreter)
-        return true
+        return program.run(interpreter)
     }
 }

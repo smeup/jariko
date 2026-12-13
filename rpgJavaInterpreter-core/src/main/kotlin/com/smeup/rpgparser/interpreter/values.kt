@@ -1886,6 +1886,52 @@ private val BLANKS = " ".repeat(1024)
 /** [compareByCodes] meets a surrogate character, which a single-byte charset encodes with its pair as one byte. */
 private const val SURROGATE_FOUND = Int.MIN_VALUE
 
+/**
+ * [StringValue.compare] of characters [aFrom, aTo) of [a] and [bFrom, bTo) of [b], without making strings of them when
+ * [charset] encodes each character as one byte: only its sign is the same.
+ */
+internal fun compareChars(
+    a: CharArray,
+    aFrom: Int,
+    aTo: Int,
+    b: CharArray,
+    bFrom: Int,
+    bTo: Int,
+    charset: Charset,
+): Int {
+    val codes = singleByteCodes(charset)
+    if (codes != null) {
+        val aLength = aTo - aFrom
+        val bLength = bTo - bFrom
+        val n = minOf(aLength, bLength)
+        var surrogate = false
+        for (i in 0 until n) {
+            val ca = a[aFrom + i]
+            val cb = b[bFrom + i]
+            if (ca != cb) {
+                if (Character.isSurrogate(ca) || Character.isSurrogate(cb)) {
+                    surrogate = true
+                    break
+                }
+                val d = codes[ca.code] - codes[cb.code]
+                if (d != 0) return d
+            }
+        }
+        if (!surrogate) {
+            val longer = if (aLength > n) a else b
+            val from = if (aLength > n) aFrom else bFrom
+            for (i in n until maxOf(aLength, bLength)) {
+                if (Character.isSurrogate(longer[from + i])) {
+                    surrogate = true
+                    break
+                }
+            }
+            if (!surrogate) return aLength - bLength
+        }
+    }
+    return StringValue(String(a, aFrom, aTo - aFrom)).compare(StringValue(String(b, bFrom, bTo - bFrom)), charset)
+}
+
 /** For each character, its byte in a charset that encodes every character as one byte, as an unsigned value. */
 private val singleByteCodeTables = java.util.concurrent.ConcurrentHashMap<Charset, java.util.Optional<IntArray>>()
 

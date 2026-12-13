@@ -264,6 +264,38 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("[AB        ]", "[ABCDEFGHIJ]", "XY|", "N1N2N3", "ababab."),
         )
 
+    /**
+     * Conditions on strings: trailing blanks ignored by = and <> only, the EBCDIC order of <, <= and >, in IF, DOW,
+     * WHEN and fixed-format IFxx.
+     */
+    @Test
+    fun stringConditions() =
+        assertSameOutput(
+            "runtime/NATIVE32",
+            listOf("YNYNYNYYYYYY", "4 XXXX", "YN", "LOWER A"),
+        )
+
+    /**
+     * A parameter not passed (run as executePgm runs it, without parameters: it has no value), then read: the same
+     * error on both runtimes.
+     */
+    @Test
+    fun parameterNotPassed() {
+        fun run(on: Boolean) =
+            assertFails {
+                val configuration = Configuration()
+                val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+                configuration.jarikoCallback.featureFlagIsOn = { flag ->
+                    if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+                }
+                executePgm("runtime/NATIVE33", configuration = configuration)
+            }
+        val old = run(on = false)
+        val native = run(on = true)
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
