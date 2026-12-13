@@ -1313,15 +1313,6 @@ class ExpressionEvaluation(
         return offsetIndex.asValue()
     }
 
-    private fun cleanNumericString(s: String): String {
-        val result = s.moveEndingString("-")
-        return when {
-            result.contains(".") -> result.substringBefore(".")
-            result.contains(",") -> result.substringBefore(",")
-            else -> result
-        }
-    }
-
     private fun sum(
         left: ArrayValue,
         right: ArrayValue,
@@ -1374,5 +1365,15 @@ class ExpressionEvaluation(
                 )
             } as MutableList<Value>
         return ConcreteArrayValue(listValue, left.elementType)
+    }
+}
+
+/** The integer part of a number written in [s], as %INT reads it: a trailing minus moved first, decimals dropped. */
+internal fun cleanNumericString(s: String): String {
+    val result = s.moveEndingString("-")
+    return when {
+        result.contains(".") -> result.substringBefore(".")
+        result.contains(",") -> result.substringBefore(",")
+        else -> result
     }
 }

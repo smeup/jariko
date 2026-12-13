@@ -197,6 +197,29 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(old.cause?.message, native.cause?.message)
     }
 
+    /** A procedure like P_RND of PERFPROC01: %SUBST, %INT of a string, %REM, a counter of the program; %ELEM. */
+    @Test
+    fun procedureLikePerfProc() = assertSameOutput("runtime/NATIVE21", listOf("ADCBADCBAD", "11", "42 -12 3 9", "7 -7"))
+
+    /** %INT of an integer: refused with the same error on both runtimes. */
+    @Test
+    fun intOfInteger() = assertSameError("runtime/NATIVE22")
+
+    /** Reading an array element out of range: the same error on both runtimes. */
+    @Test
+    fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
+
+    /** %SUBST from position 0: the same error on both runtimes. */
+    @Test
+    fun substOutOfRange() = assertSameError("runtime/NATIVE20")
+
+    private fun assertSameError(programName: String) {
+        val old = assertFails { outputWithNativeRuntime(programName, on = false) }
+        val native = assertFails { outputWithNativeRuntime(programName, on = true) }
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
+
     /** An argument with more digits than its parameter: the same error on both runtimes. */
     @Test
     fun argumentTooLong() {

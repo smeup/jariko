@@ -50,6 +50,7 @@ import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.blank
+import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.stringRepresentation
@@ -93,6 +94,7 @@ import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
 import com.smeup.rpgparser.parsing.ast.IfStmt
 import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import com.smeup.rpgparser.parsing.ast.IndicatorType
+import com.smeup.rpgparser.parsing.ast.IntExpr
 import com.smeup.rpgparser.parsing.ast.IntLiteral
 import com.smeup.rpgparser.parsing.ast.IterStmt
 import com.smeup.rpgparser.parsing.ast.LeaveStmt
@@ -113,6 +115,7 @@ import com.smeup.rpgparser.parsing.ast.MultStmt
 import com.smeup.rpgparser.parsing.ast.MvrStmt
 import com.smeup.rpgparser.parsing.ast.NegationExpr
 import com.smeup.rpgparser.parsing.ast.NotExpr
+import com.smeup.rpgparser.parsing.ast.NumberOfElementsExpr
 import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
@@ -142,6 +145,7 @@ import com.smeup.rpgparser.parsing.ast.pos
 import com.smeup.rpgparser.parsing.ast.toIndicatorKey
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
+import com.smeup.rpgparser.utils.asLong
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
@@ -866,7 +870,9 @@ private class Compilation(
             cu.procedureName != null &&
                 parameters.all { it.paramPassedBy == ParamPassedBy.Value && it.type is NumberType } &&
                 cu.allDataDefinitions.none { it.static } &&
-                cu.main.stmts.lastOrNull().let { it is ReturnStmt && it.expression != null } &&
+                cu.main.stmts
+                    .lastOrNull()
+                    .let { it is ReturnStmt && it.expression != null } &&
                 returns.all { it.expression != null }
         if (!supported) {
             procedures[cu] = null
@@ -923,7 +929,19 @@ private class Compilation(
                 // Any other INZ is evaluated at every call by the old runtime
                 else -> throw NotNative
             }
-        return com.smeup.rpgparser.interpreter.coerce(value, data.type)
+        return com.smeup.rpgparser.interpreter
+            .coerce(value, data.type)
+    }
+
+    /** %INT of a string (fixed-length, not varying: the old runtime reads its whole value) or of a number. */
+    private fun compileIntOf(expr: IntExpr): LongExpr? {
+        val type = runCatching { expr.value.type() }.getOrNull()
+        if (type is StringType) {
+            if (type.varying) return null
+            return compileStr(expr.value)?.let { IntOfString(it) }
+        }
+        if (type !is NumberType) return null
+        return withBig { compileLong(expr.value) }?.let { IntOfNumber(it) }
     }
 
     /** RETURN of a native procedure: all of them give values with the same decimals. */
@@ -1287,14 +1305,18 @@ private class Compilation(
             is RemExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = true) }
             is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
             is ScanExpr -> compileScan(expr)
-            is FunctionCall ->
-                callResults[expr]?.let {
-                    when {
-                        !isBigSlot(it) -> VarExpr(it, slotScale(it))
-                        allowBig -> BigVarExpr(it, slotScale(it))
-                        else -> null
-                    }
+            is NumberOfElementsExpr ->
+                (runCatching { expr.value.type() }.getOrNull() as? ArrayType)?.let {
+                    ConstExpr(
+                        it.numberOfElements().toLong(),
+                        0,
+                        decimal = false,
+                    )
                 }
+            is IntExpr -> compileIntOf(expr)
+            // A result holds any value its procedure returns; one that does not fit a long fails with
+            // ArithmeticException where the statement has no path beyond a long, as the old runtime fails on such values
+            is FunctionCall -> callResults[expr]?.let { BigVarExpr(it, slotScale(it)) }
             else -> null
         }
 
@@ -1491,7 +1513,7 @@ private class Compilation(
         val element = (data.type as? ArrayType)?.element as? StringType ?: return null
         if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
         val index = compileInt(expr.index) ?: return null
-        return StrOfValue(ArrayElementExpr(data, index), null, bufferCount++)
+        return StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++)
     }
 
     /** %CHAR of a numeric variable or an integer, without format: the representation the old runtime gives it. */
@@ -2336,7 +2358,8 @@ private class StrTrim(
 
 /**
  * %SUBST, as the old runtime computes it: the string completed with blanks up to the end of the substring; with no
- * length (or 0) the rest of the string, a single blank past its end. A start below 1 or a negative length fails there.
+ * length (or 0) the rest of the string, a single blank past its end. A start below 1 or a negative length fails as
+ * there: the old computation runs, and raises its own exception.
  */
 private class StrSubst(
     val string: StrExpr,
@@ -2344,28 +2367,31 @@ private class StrSubst(
     val length: LongExpr?,
     val buffer: Int,
 ) : StrExpr() {
-    override val mayFallback get() = true
+    override val mayFallback get() = string.mayFallback
 
     override fun eval(f: Frame) {
         // In the order of the old runtime, converted to Int as it converts them
-        val length =
-            try {
-                length?.eval(f)?.toInt() ?: 0
-            } catch (e: ArithmeticException) {
-                throw NativeFallback
-            }
-        val start =
-            try {
-                start.eval(f).toInt() - 1
-            } catch (e: ArithmeticException) {
-                throw NativeFallback
-            }
+        val length = length?.let { intOf(it, f) } ?: 0
+        val start = intOf(start, f) - 1
         string.eval(f)
         val array = f.viewArray
         val from = f.viewFrom
         val size = f.viewTo - from
         val trail = f.viewTrail
-        if (start < 0 || length < 0) throw NativeFallback
+        if (start < 0 || length < 0 || start.toLong() + length + 1 > Int.MAX_VALUE) {
+            val text = String(array, from, size)
+            val result =
+                if (length == 0) {
+                    text.padEnd(start + 1).substring(start)
+                } else {
+                    text.padEnd(start + length + 1).substring(start, start + length)
+                }
+            // Only reached when the old runtime does not fail either
+            val out = f.buffer(buffer, result.length, 0)
+            result.toCharArray(out, 0, 0, result.length)
+            f.view(out, 0, result.length, result.length, false)
+            return
+        }
         if (length == 0) {
             if (start >= size) {
                 f.view(ONE_BLANK, 0, 1, 0, false)
@@ -2374,7 +2400,6 @@ private class StrSubst(
             }
             return
         }
-        if (start.toLong() + length + 1 > Int.MAX_VALUE) throw NativeFallback
         val end = start + length
         if (end <= size) {
             f.view(array, from + start, from + end, minOf(maxOf(trail, from + start), from + end), false)
@@ -2651,25 +2676,21 @@ private abstract class ValueExpr {
 }
 
 /**
- * The element of [data], an array in the old runtime, at [index]. An index the old runtime would reject, or one that
- * does not fit an int, hands the statement to the old runtime ([NativeFallback]), which reports the error.
+ * The element of [data], an array in the old runtime, at [index]: read as the old runtime reads it (the array, then the
+ * index converted to an Int), which raises its own errors for an index out of range.
  */
 private class ArrayElementExpr(
     val data: AbstractDataDefinition,
     val index: LongExpr,
+    val access: ArrayAccessExpr,
 ) : ValueExpr() {
-    override val mayFallback get() = true
-
     override fun value(f: Frame): Value {
-        val array = f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue ?: throw NativeFallback
-        val i =
-            try {
-                index.eval(f)
-            } catch (e: ArithmeticException) {
-                throw NativeFallback
-            }
-        if (i < 1 || i > array.arrayLength()) throw NativeFallback
-        return array.getElement(i.toInt())
+        val array =
+            f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue
+                ?: throw IllegalStateException(
+                    "Array access to something that does not look like an array: ${access.render()} (${access.position})",
+                )
+        return array.getElement(intOf(index, f))
     }
 }
 
@@ -3243,11 +3264,68 @@ private class CallStep(
                 val function =
                     system.findFunction(interpreter.getGlobalSymbolTable(), name)
                         ?: throw RuntimeException("Function $name cannot be found (${call.position.line()})")
-                FunctionWrapper(function = function, functionName = name, functionNode = call).execute(system, values, interpreter.getStatus())
+                FunctionWrapper(
+                    function = function,
+                    functionName = name,
+                    functionNode = call,
+                ).execute(system, values, interpreter.getStatus())
             }
         f.sync.load(f)
         f.sync.loadValue(f, result, value)
     }
+}
+
+/** [e] as an Int, as the old runtime converts a number (asInt, then toInt): an integer part beyond a long wraps. */
+private fun intOf(
+    e: LongExpr,
+    f: Frame,
+): Int =
+    try {
+        rescale(e.eval(f), e.scale, 0).toInt()
+    } catch (x: ArithmeticException) {
+        e.big(f).toLong().toInt()
+    }
+
+/** %INT of a string, read as the old runtime reads it: its errors are the old ones. */
+private class IntOfString(
+    val value: StrExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        value.eval(f)
+        return cleanNumericString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)).asLong()
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/**
+ * %INT of a number: a decimal value truncated toward zero (its integer part wraps beyond a long, as there); the old
+ * runtime refuses an integer value.
+ */
+private class IntOfNumber(
+    val value: LongExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long =
+        try {
+            val v = value.eval(f)
+            if (!value.isDecimal(
+                    f,
+                )
+            ) {
+                throw UnsupportedOperationException("I do not know how to handle ${IntValue(rescale(v, value.scale, 0))} with %INT")
+            }
+            rescale(v, value.scale, 0)
+        } catch (e: ArithmeticException) {
+            val big = value.big(f)
+            if (!value.isDecimal(f)) throw UnsupportedOperationException("I do not know how to handle ${IntValue(big.toLong())} with %INT")
+            big.toLong()
+        }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
 /** The value of a numeric slot, as the old runtime holds it. */
