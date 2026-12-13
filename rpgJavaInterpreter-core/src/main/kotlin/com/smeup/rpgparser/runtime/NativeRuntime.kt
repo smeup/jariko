@@ -1414,11 +1414,28 @@ private class Compilation(
     private fun compileEvalR(stmt: EvalRStmt): NativeStmt? {
         val ref = stmt.target as? DataRefExpr ?: return null
         val type = ref.variable.referred?.type as? StringType ?: return null
-        if (type.varying) return null
-        val slot = stringSlotOf(ref) ?: return null
+        if (type.varying || !isStringTarget(ref)) return null
         val value = compileStr(stmt.expression) ?: return null
         if (value.mayFallback) return null
-        return StrAssign(stmt, slot, false, RightAdjusted(value, type.size), DelegatedStmt(stmt, null))
+        return stringTarget(stmt, ref, RightAdjusted(value, type.size))
+    }
+
+    /** Whether [ref] is a string variable the native runtime holds or a string field of a data structure. */
+    private fun isStringTarget(ref: DataRefExpr) = anyStringSlotOf(ref) != null || fieldOf(ref)?.type is StringType
+
+    /**
+     * The assignment of [value] to [ref] (see [isStringTarget]) a statement that computes a fixed-length string makes:
+     * to the slot of a variable (see [StrAssign]), or as the old runtime assigns it to a field (see [StrToField]).
+     */
+    private fun stringTarget(
+        stmt: Statement,
+        ref: DataRefExpr,
+        value: StrExpr,
+    ): NativeStmt {
+        val slot = anyStringSlotOf(ref)
+        val fallback = DelegatedStmt(stmt, null)
+        if (slot != null) return StrAssign(stmt, slot, (ref.variable.referred!!.type as StringType).varying, value, fallback)
+        return StrToField(stmt, ref, value, fallback)
     }
 
     /** TESTN of a string variable (see [Testn]). */
@@ -1432,14 +1449,13 @@ private class Compilation(
     /** XLATE into a string variable, with a literal start (see [XlateValue]). */
     private fun compileXlate(stmt: XlateStmt): NativeStmt? {
         val ref = stmt.target as? DataRefExpr ?: return null
-        val slot = anyStringSlotOf(ref) ?: return null
+        if (!isStringTarget(ref)) return null
         val start = stmt.startPosition?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
         val from = compileStr(stmt.from) ?: return null
         val to = compileStr(stmt.to) ?: return null
         val string = compileStr(stmt.string) ?: return null
         if (from.mayFallback || to.mayFallback || string.mayFallback) return null
-        val type = ref.variable.referred!!.type as StringType
-        return StrAssign(stmt, slot, type.varying, XlateValue(from, to, string, start), DelegatedStmt(stmt, null))
+        return stringTarget(stmt, ref, XlateValue(from, to, string, start))
     }
 
     /** %CHECK with a literal start, or none (see [CheckOf]). */
@@ -1476,14 +1492,13 @@ private class Compilation(
     /** SUBST into a string variable, with literal start and length (see [SubstValue]). */
     private fun compileSubstStmt(stmt: SubstStmt): NativeStmt? {
         val ref = stmt.target as? DataRefExpr ?: return null
-        val slot = anyStringSlotOf(ref) ?: return null
+        if (!isStringTarget(ref)) return null
         val start = stmt.startPosition?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
         val length = stmt.length?.let { literalPosition(it) ?: return null }
         val value = compileStr(stmt.value) ?: return null
         if (value.mayFallback) return null
         val current = if (stmt.operationExtender == null) compileStr(ref) ?: return null else null
-        val type = ref.variable.referred!!.type as StringType
-        return StrAssign(stmt, slot, type.varying, SubstValue(value, start, length, current), DelegatedStmt(stmt, null))
+        return stringTarget(stmt, ref, SubstValue(value, start, length, current))
     }
 
     /** A numeric variable that gets a position found (see [PositionTarget]); null when it is not a native one. */
@@ -4422,6 +4437,33 @@ private class StrConcat(
         out = f.buffer(buffer, total, leftSize)
         System.arraycopy(f.viewArray, f.viewFrom, out, leftSize, rightSize)
         f.view(out, 0, total, leftSize + (maxOf(f.viewTrail, f.viewFrom) - f.viewFrom), false)
+    }
+}
+
+/**
+ * A statement that computes a fixed-length string (EVALR, XLATE, SUBST) into a field of a data structure: the value,
+ * then the assignment the old runtime makes. A value the native runtime does not model hands the statement to the old
+ * runtime before anything changes.
+ */
+private class StrToField(
+    override val stmt: Statement,
+    val target: DataRefExpr,
+    val value: StrExpr,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    override fun canFallBack() = value.mayFallback
+
+    override fun exec(f: Frame): Int {
+        try {
+            value.eval(f)
+            f.interpreter.assign(target, StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), false))
+        } catch (e: NativeFallback) {
+            return fallback.exec(f)
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
     }
 }
 

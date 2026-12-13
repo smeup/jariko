@@ -470,6 +470,18 @@ open class NativeRuntimeTest : AbstractTest() {
             },
         )
 
+    /** EVALR, XLATE and SUBST, with and without (P), into a field of a data structure. */
+    @Test
+    fun stringStatementsIntoFields() =
+        assertSameOutput(
+            "runtime/NATIVE59",
+            List(2) { listOf("[    ABzz]", "[AABBcczz]", "[abbBcczz]", "[abb   zz]") }.flatten(),
+        )
+
+    /** SUBST beyond the value into a field: handed to the old runtime, the same error on both runtimes. */
+    @Test
+    fun substBeyondValueIntoField() = assertSameError("runtime/NATIVE60")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
