@@ -63,4 +63,27 @@ class StringValueCompareTest {
             }
         }
     }
+
+    /**
+     * Strings with a common prefix, where the comparison skips equal characters: surrogate pairs and lone surrogates
+     * in the prefix, at the first difference and in the tail of the longer string.
+     */
+    @Test
+    fun sameResultAsEncodingWithCommonPrefix() {
+        val random = Random(7)
+        val pieces = listOf("A", "b", " ", "é", "€", "😀", "\uD83D", "\uDE00", "中")
+        fun piece() = pieces[random.nextInt(pieces.size)]
+        for (charset in listOf(Charset.forName("IBM037"), Charsets.ISO_8859_1, Charsets.UTF_8)) {
+            repeat(20_000) {
+                val prefix = buildString { repeat(random.nextInt(0, 4)) { append(piece()) } }
+                val a = prefix + buildString { repeat(random.nextInt(0, 3)) { append(piece()) } }
+                val b = prefix + buildString { repeat(random.nextInt(0, 3)) { append(piece()) } }
+                assertEquals(
+                    byEncoding(a, b, charset, false),
+                    StringValue(a).compare(StringValue(b), charset),
+                    "'$a' vs '$b' in $charset",
+                )
+            }
+        }
+    }
 }

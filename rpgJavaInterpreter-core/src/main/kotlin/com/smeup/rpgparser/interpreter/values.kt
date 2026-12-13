@@ -1933,12 +1933,20 @@ private fun compareByCodes(
     b: String,
     codes: IntArray,
 ): Int {
-    for (i in a.indices) if (Character.isSurrogate(a[i])) return SURROGATE_FOUND
-    for (i in b.indices) if (Character.isSurrogate(b[i])) return SURROGATE_FOUND
+    // One pass. Equal characters have equal codes, also when they are surrogates: the encoded prefixes are then equal
+    // and as long, so the first different character gives the result. A surrogate that differs, or one in the tail of
+    // the longer string (it changes the encoded length), needs the encoding
     val n = minOf(a.length, b.length)
     for (i in 0 until n) {
-        val d = codes[a[i].code] - codes[b[i].code]
-        if (d != 0) return d
+        val ca = a[i]
+        val cb = b[i]
+        if (ca != cb) {
+            if (Character.isSurrogate(ca) || Character.isSurrogate(cb)) return SURROGATE_FOUND
+            val d = codes[ca.code] - codes[cb.code]
+            if (d != 0) return d
+        }
     }
+    val longer = if (a.length > n) a else b
+    for (i in n until longer.length) if (Character.isSurrogate(longer[i])) return SURROGATE_FOUND
     return a.length - b.length
 }
