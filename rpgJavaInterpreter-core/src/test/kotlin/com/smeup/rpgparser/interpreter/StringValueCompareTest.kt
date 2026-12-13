@@ -72,6 +72,7 @@ class StringValueCompareTest {
     fun sameResultAsEncodingWithCommonPrefix() {
         val random = Random(7)
         val pieces = listOf("A", "b", " ", "é", "€", "😀", "\uD83D", "\uDE00", "中")
+
         fun piece() = pieces[random.nextInt(pieces.size)]
         for (charset in listOf(Charset.forName("IBM037"), Charsets.ISO_8859_1, Charsets.UTF_8)) {
             repeat(20_000) {

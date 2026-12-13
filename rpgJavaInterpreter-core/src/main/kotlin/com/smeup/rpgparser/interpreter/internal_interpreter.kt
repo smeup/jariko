@@ -87,7 +87,7 @@ open class InternalInterpreter(
         this._interpretationContext = interpretationContext
     }
 
-    private val status = InterpreterStatus(globalSymbolTable, HashMap<IndicatorKey, BooleanValue>(), mapOf())
+    private val status = InterpreterStatus(globalSymbolTable, IndicatorMap(), mapOf())
 
     override fun getStatus(): InterpreterStatus = status
 

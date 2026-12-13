@@ -19,11 +19,13 @@ package com.smeup.rpgparser.runtime
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
 import com.smeup.rpgparser.interpreter.ArrayType
+import com.smeup.rpgparser.interpreter.BooleanValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
 import com.smeup.rpgparser.interpreter.ISymbolTable
+import com.smeup.rpgparser.interpreter.IndicatorMap
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InternalInterpreter
 import com.smeup.rpgparser.interpreter.IterException
@@ -74,6 +76,7 @@ import com.smeup.rpgparser.parsing.ast.GotoStmt
 import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
 import com.smeup.rpgparser.parsing.ast.IfStmt
+import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import com.smeup.rpgparser.parsing.ast.IntLiteral
 import com.smeup.rpgparser.parsing.ast.IterStmt
 import com.smeup.rpgparser.parsing.ast.LeaveStmt
@@ -453,10 +456,13 @@ private class Compilation(
     private fun compileStmt(stmt: Statement): NativeStmt {
         val native = if (canRunNatively(stmt)) compileNativeOrUndo(stmt) else null
         // Statements with a fallback to the old runtime report their own errors: the fallback must not be reported twice
-        return native?.let { if (it is ReportsOwnErrors) it else Wrapped(stmt, it) } ?: DelegatedStmt(stmt, namedData(stmt)).also {
-            delegated += it
-            if (repeatDepth > 0) repeatedDelegated += it
-        }
+        return native
+            ?.let { if (it is ReportsOwnErrors) it else Wrapped(stmt, it) }
+            ?.let { if (stmt.indicatorCondition != null) Conditioned(stmt, it) else it }
+            ?: DelegatedStmt(stmt, namedData(stmt)).also {
+                delegated += it
+                if (repeatDepth > 0) repeatedDelegated += it
+            }
     }
 
     /**
@@ -475,11 +481,12 @@ private class Compilation(
         return named
     }
 
-    /** Statements with conditioning indicators, mute or profiling annotations, or mock behaviour stay on the old runtime. */
+    /**
+     * Statements with mute or profiling annotations, or mock behaviour, stay on the old runtime. Conditioning
+     * indicators are checked by [Conditioned], since the indicators always live in the old runtime.
+     */
     private fun canRunNatively(stmt: Statement) =
-        stmt.indicatorCondition == null &&
-            stmt.continuedIndicators.isEmpty() &&
-            stmt.muteAnnotations.isEmpty() &&
+        stmt.muteAnnotations.isEmpty() &&
             stmt.profilingAnnotations.isEmpty() &&
             stmt !is MockStatement
 
@@ -1174,6 +1181,56 @@ private class Wrapped(
         } catch (t: Throwable) {
             throw f.interpreter.statementError(stmt, t)
         }
+}
+
+/**
+ * A statement with conditioning indicators (and AND/OR lines): it runs only when they allow it. The indicators are
+ * never native: they are read from the old runtime, whose map may be replaced (a procedure shares its caller's).
+ * The check is the one of InternalInterpreter.isExecutable, on arrays built once: read from the last indicator to
+ * the first, an indicator joins the group of the one read before it when that one has level AND, and starts a new
+ * group otherwise; the statement runs when all the conditions of at least one group are true. A single indicator
+ * condition is a group of one.
+ */
+private class Conditioned(
+    stmt: Statement,
+    val native: NativeStmt,
+) : NativeStmt() {
+    private val keys: IntArray
+    private val negate: BooleanArray
+    private val and: BooleanArray
+
+    init {
+        val continued = stmt.continuedIndicators
+        if (continued.isEmpty()) {
+            val condition = stmt.indicatorCondition!!
+            keys = intArrayOf(condition.key)
+            negate = booleanArrayOf(condition.negate)
+            and = booleanArrayOf(false)
+        } else {
+            keys = IntArray(continued.size) { continued[it].key }
+            negate = BooleanArray(continued.size) { continued[it].negate }
+            and = BooleanArray(continued.size) { continued[it].level == "AND" }
+        }
+    }
+
+    override fun exec(f: Frame): Int = if (allowed(f.interpreter.getStatus().indicators)) native.exec(f) else NORMAL
+
+    private fun allowed(indicators: HashMap<IndicatorKey, BooleanValue>): Boolean {
+        var groupIsTrue = true
+        var groupIsOpen = false
+        for (i in keys.size - 1 downTo 0) {
+            val key = keys[i]
+            val value = if (indicators is IndicatorMap) indicators.valueOf(key) else indicators[key] ?: BooleanValue.FALSE
+            groupIsTrue = groupIsTrue && value.value != negate[i]
+            groupIsOpen = true
+            if (!and[i]) {
+                if (groupIsTrue) return true
+                groupIsTrue = true
+                groupIsOpen = false
+            }
+        }
+        return groupIsOpen && groupIsTrue
+    }
 }
 
 /** Statements that reach data only through the DataRefExpr in them (and indicators, which never are native). */
