@@ -170,7 +170,14 @@ The native runtime reproduces what the old runtime does, including behaviours th
 
 ### Results so far
 
-Measured on one machine, on 2026-12-13:
+Measured on 2026-12-13 on this machine:
+
+| | |
+|---|---|
+| Computer | Apple M4 Pro, 12 cores, 24 GB of memory, on AC power |
+| Operating system | macOS 26.7.1 |
+| Java | Amazon Corretto 21.0.8 (OpenJDK 21) |
+| Build | Gradle 9.7.1, Kotlin 2.4.0; the test JVM has a 2 GB heap (`maxHeapSize` of `testPerformance`) |
 
 | | `develop` | Old runtime on the branch | Native runtime |
 |---|---|---|---|
@@ -181,6 +188,26 @@ Measured on one machine, on 2026-12-13:
 
 No performance test that passes on `develop` fails with the native runtime. The old runtime on the branch is faster
 than `develop` because the branch also optimizes it.
+
+How to read these numbers:
+
+- **They depend on the machine.** The M4 Pro is a fast processor. On a slower machine, a CI runner or a laptop on
+  battery, every duration is longer, for both runtimes.
+- **Compare the runtimes on the same machine.** The ratio between the old and the native runtime is more stable
+  across machines than the durations themselves, but it is not guaranteed to be the same either.
+- **Passed and failed depend on the machine.** Many performance tests fail when a program takes longer than its
+  `MU* TIMEOUT`, a fixed number of milliseconds measured on the clock. On a slower machine fewer tests pass, on both
+  runtimes, and a test close to its limit can pass or fail from one run to the next (MUTE10_52 did: 1.17 s on the
+  old runtime and 1.34 s on the native one in the full suite, but 1.94 s and 1.97 s, both passing, when run alone
+  three times each).
+- **The suite results are single runs.** Each of the 211 tests ran once per column, with a cold JVM: the first
+  executions include JIT compilation. A difference of about 5% or less between two runs is noise.
+- **The benchmark is more precise.** `ProcedureCallBenchmark` runs PERFPROC01 5 times to warm up the JVM, then
+  measures 10 executions and reports the median CPU time of its thread, which does not count the time the
+  thread waits. Three benchmark runs each gave a median of 10.7 ms.
+
+To know what to expect on another machine, run the same commands there (see Verification) on `develop` and on the
+branch, with the flag on and off.
 
 ## What is left
 
