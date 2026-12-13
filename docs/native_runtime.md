@@ -39,7 +39,58 @@ internally.
 2. **Prototype** (done): numbers, arithmetic, `EVAL`, `IF` and loops on native values, measured against `develop`.
 3. **Migration behind the flag** (in progress): more statements, built-in functions and data run natively; every
    test program runs on both runtimes.
-4. **Switch-over**: the native runtime becomes the default and the old runtime is deleted.
+4. **Switch-over**: the native runtime becomes the default, with the old runtime kept as the way back; the old
+   runtime is deleted only after the native one has proved itself in production. See
+   [Switch-over and rollback](#switch-over-and-rollback).
+
+## Switch-over and rollback
+
+The switch-over changes a default; it does not remove the way back. Going back to the old runtime must take one
+setting, without a rebuild, a new release or a code change in the client.
+
+### Phases
+
+1. **Default on, old runtime kept.** One commit changes `NativeRuntimeFlag(on = false)` to `on = true` in
+   `interpreter/IFeaturesFactory.kt` and nothing else, so that reverting it is trivial. It goes out in a release of
+   its own, whose notes say how to go back (below).
+2. **Observation.** kokos-sdk-java-rpgle and jardis run with the native runtime on, in test and then in
+   production. The old runtime stays whole and tested: the CI runs the full test suite with the flag on and off,
+   so that the way back works as well as on the day of the switch.
+3. **Deletion of the old runtime**, only when all of these hold:
+   - several releases have gone by without anyone needing to go back;
+   - no statement is delegated any more (see [Fallback](#fallback)): until then the native runtime needs the old one
+     anyway;
+   - the clients' own test suites pass (`scripts/check-clients.sh`).
+
+   The deletion is a release of its own. From then on the way back is the previous jariko version.
+
+### How to go back to the old runtime
+
+From the quickest to the broadest:
+
+| Scope | How | Takes effect |
+|---|---|---|
+| A JVM | `-Djariko.features.NativeRuntimeFlag=false` | at the next program start: the property is read every time a program starts and wins over the callback |
+| A JVM, while it runs | `System.setProperty("jariko.features.NativeRuntimeFlag", "false")` | at the next program call, no restart |
+| Chosen by the client (an environment, a user, a request) | `JarikoCallback.featureFlagIsOn` returning false for `NativeRuntimeFlag` | at the next program call; applies only when the system property is not set |
+| One program (to do before phase 1) | a list of programs that always run on the old runtime, for example `-Djariko.nativeRuntime.exclude=PGM1,PGM2` | at the next call of those programs, the others stay native |
+| Everyone | revert the default commit and release, or go back to the previous jariko version | at the next release |
+
+Some runs already use the old runtime by themselves: with logging on, with statement callbacks (jardis' debugger)
+or with copy blocks and profiling (see `nativeRuntimeAllowed` in `internal_interpreter.kt`).
+
+Going back is safe between two calls: the native runtime writes its variables back to the symbol table when a
+program ends (see [Synchronization](#synchronization-with-the-symbol-table)), so what a program leaves behind,
+including memory slices, is the same on both runtimes. `MemorySliceContractTest` checks the memory slices.
+
+### When a program behaves differently
+
+1. Run it again with `NativeRuntimeFlag=false`: if the old runtime gives the expected result, the difference is in
+   the native runtime.
+2. Switch that program back (per-program list, or the flag for the whole JVM) so that work goes on.
+3. Reproduce the difference in a test program under `src/test/resources/runtime/` and add it to
+   `NativeRuntimeTest` (`assertSameOutput` or `assertSameError`): it must fail before the fix.
+4. Fix it, make sure the full suite passes with the flag on and off, release, and remove the program from the list.
 
 ## Architecture
 
@@ -214,8 +265,8 @@ branch, with the flag on and off.
 Before the switch-over, every statement the old runtime runs must run natively, or the native runtime must be able to
 host it without the old one. Next steps:
 
-- calls of procedures in `DOW`, `FOR` and `ELSEIF` conditions;
-- a faster path for calls when the configuration has callbacks (as jardis has);
 - the statements and data still delegated: data structures as a whole, files, SQL, `CALL` of programs, the remaining
   opcodes and built-in functions;
-- then the switch-over: make the flag on by default, run the clients against it, and delete the old runtime.
+- before the switch-over: the per-program list of programs that stay on the old runtime, and a CI job that runs the
+  full suite with the flag on and off;
+- then the switch-over, in the phases of [Switch-over and rollback](#switch-over-and-rollback).
