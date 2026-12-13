@@ -47,6 +47,7 @@ import com.smeup.rpgparser.interpreter.LeaveException
 import com.smeup.rpgparser.interpreter.LeaveSrException
 import com.smeup.rpgparser.interpreter.NullValue
 import com.smeup.rpgparser.interpreter.NumberType
+import com.smeup.rpgparser.interpreter.NumberValue
 import com.smeup.rpgparser.interpreter.OccurableDataStructValue
 import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.ParamPassedBy
@@ -1859,6 +1860,24 @@ private class Compilation(
         return EditcValue(compileLong(operand) ?: return null, format, type)
     }
 
+    /** The field [ref] names, when it is a plain field (see [isPlainField]) read in the main program. */
+    private fun fieldOf(ref: DataRefExpr): FieldDefinition? {
+        if (scope != null) return null
+        val field = ref.variable.referred as? FieldDefinition ?: return null
+        return field.takeIf { isPlainField(it) }
+    }
+
+    /**
+     * A numeric field, read from the data structure as the old runtime reads it (see [FieldNumber]); one of more than
+     * 18 digits only where [allowBig] is set, as for variables.
+     */
+    private fun compileFieldNumber(ref: DataRefExpr): LongExpr? {
+        val field = fieldOf(ref) ?: return null
+        val type = field.type as? NumberType ?: return null
+        if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
+        return FieldNumber(field, type.decimalDigits)
+    }
+
     /** A field of a global data structure that is neither an array nor an unlimited string. */
     private fun isPlainField(field: FieldDefinition): Boolean {
         if (field.declaredArrayInLine != null || field.type is ArrayType || field.type is UnlimitedStringType) return false
@@ -1906,7 +1925,9 @@ private class Compilation(
         when (expr) {
             is IntLiteral -> ConstExpr(expr.value, 0, decimal = false)
             is RealLiteral -> realConstant(expr.value)
-            is DataRefExpr -> slotOf(expr)?.let { if (isBigSlot(it)) BigVarExpr(it, slotScale(it)) else VarExpr(it, slotScale(it)) }
+            is DataRefExpr ->
+                slotOf(expr)?.let { if (isBigSlot(it)) BigVarExpr(it, slotScale(it)) else VarExpr(it, slotScale(it)) }
+                    ?: compileFieldNumber(expr)
             is PlusExpr -> binary(expr.left, expr.right) { l, r -> AddExpr(l, r) }
             is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
             is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr.of(l, r) }
@@ -2274,7 +2295,7 @@ private class Compilation(
             is DataRefExpr ->
                 anyStringSlotOf(expr)?.let { slot ->
                     if ((expr.variable.referred!!.type as StringType).varying) StrVaryingVar(slot) else StrFixedVar(slot)
-                }
+                } ?: fieldOf(expr)?.takeIf { it.type is StringType }?.let { StrField(it, bufferCount++) }
             is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
                 if (expr.charactersToTrim !=
@@ -4707,6 +4728,43 @@ private class StringFieldAssign(
             }
         storage.value.replace(start, start + length, fitted)
         return NORMAL
+    }
+}
+
+/**
+ * A numeric field of a data structure, read as the old runtime reads a variable (the field decoded from the data
+ * structure, coerced to its type, a void value refused): an IntValue or a DecimalValue, which the stored bytes decide
+ * (a blank zoned integer gives a DecimalValue), so it is read again for each question asked about it. A value with
+ * more decimals than the field, or beyond a long, goes the BigDecimal path.
+ */
+private class FieldNumber(
+    val field: FieldDefinition,
+    scale: Int,
+) : LongExpr(scale) {
+    private fun read(f: Frame) = oldValueOf(f, field) as NumberValue
+
+    override fun eval(f: Frame): Long =
+        when (val v = read(f)) {
+            is IntValue -> rescale(v.value, 0, scale)
+            else -> v.bigDecimal.movePointRight(scale).longValueExact()
+        }
+
+    override fun isDecimal(f: Frame) = read(f) is DecimalValue
+
+    override fun big(f: Frame): BigDecimal = read(f).bigDecimal
+}
+
+/** A string field of a data structure, read as the old runtime reads a variable: its characters, varying or not. */
+private class StrField(
+    val field: FieldDefinition,
+    val buffer: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val v = oldValueOf(f, field) as StringValue
+        val text = v.value
+        val out = f.buffer(buffer, text.length, 0)
+        text.toCharArray(out, 0, 0, text.length)
+        f.view(out, 0, text.length, text.length, v.varying)
     }
 }
 
