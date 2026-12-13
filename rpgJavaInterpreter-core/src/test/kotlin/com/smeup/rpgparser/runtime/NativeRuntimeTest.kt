@@ -376,6 +376,11 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun substBeyondValue() = assertSameError("runtime/NATIVE45")
 
+    /** EVALR shorter and longer, TESTN of numbers, blanks and letters, DIV with MVR, BITON and BITOFF. */
+    @Test
+    fun evalrTestnMvrAndBits() =
+        assertSameOutput("runtime/NATIVE46", listOf("[    AB]", "[CDEFGH]", "NN-BL--", "3 2 ."))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

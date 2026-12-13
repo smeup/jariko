@@ -69,6 +69,8 @@ import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
 import com.smeup.rpgparser.parsing.ast.AssignableExpression
 import com.smeup.rpgparser.parsing.ast.AssignmentExpr
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator
+import com.smeup.rpgparser.parsing.ast.BitOffStmt
+import com.smeup.rpgparser.parsing.ast.BitOnStmt
 import com.smeup.rpgparser.parsing.ast.CabStmt
 import com.smeup.rpgparser.parsing.ast.CaseStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
@@ -148,6 +150,7 @@ import com.smeup.rpgparser.parsing.ast.SubStmt
 import com.smeup.rpgparser.parsing.ast.SubstExpr
 import com.smeup.rpgparser.parsing.ast.SubstStmt
 import com.smeup.rpgparser.parsing.ast.TagStmt
+import com.smeup.rpgparser.parsing.ast.TestnStmt
 import com.smeup.rpgparser.parsing.ast.TimeStmt
 import com.smeup.rpgparser.parsing.ast.TrimExpr
 import com.smeup.rpgparser.parsing.ast.TrimlExpr
@@ -1139,7 +1142,7 @@ private class Compilation(
     private fun canRunNatively(stmt: Statement) =
         stmt.muteAnnotations.isEmpty() &&
             stmt.profilingAnnotations.isEmpty() &&
-            stmt !is MockStatement
+            (stmt !is MockStatement || stmt is BitOnStmt || stmt is BitOffStmt)
 
     /**
      * The native form of [stmt]; when there is none, it forgets what compiling it registered (variables and the
@@ -1240,8 +1243,32 @@ private class Compilation(
             is CheckrStmt -> compileCheck(stmt, stmt.comparatorString, stmt.baseString, stmt.startPosition, stmt.wrongCharPosition, true)
             is XlateStmt -> compileXlate(stmt)
             is SubstStmt -> compileSubstStmt(stmt)
+            // The remainder is assigned by the DIV before it: MVR itself does nothing
+            is MvrStmt -> Nop
+            is BitOnStmt, is BitOffStmt -> MockCall(stmt as MockStatement)
+            is EvalRStmt -> compileEvalR(stmt)
+            is TestnStmt -> compileTestn(stmt)
             else -> null
         }
+
+    /** EVALR of a string into a fixed-length string variable (see [RightAdjusted]); a varying one stays with the old runtime. */
+    private fun compileEvalR(stmt: EvalRStmt): NativeStmt? {
+        val ref = stmt.target as? DataRefExpr ?: return null
+        val type = ref.variable.referred?.type as? StringType ?: return null
+        if (type.varying) return null
+        val slot = stringSlotOf(ref) ?: return null
+        val value = compileStr(stmt.expression) ?: return null
+        if (value.mayFallback) return null
+        return StrAssign(stmt, slot, false, RightAdjusted(value, type.size), DelegatedStmt(stmt, null))
+    }
+
+    /** TESTN of a string variable (see [Testn]). */
+    private fun compileTestn(stmt: TestnStmt): NativeStmt? {
+        val ref = stmt.expression as? DataRefExpr ?: return null
+        if (ref.variable.referred?.type !is StringType) return null
+        val value = compileStr(ref) ?: return null
+        return Testn(stmt, value)
+    }
 
     /** XLATE into a string variable, with a literal start (see [XlateValue]). */
     private fun compileXlate(stmt: XlateStmt): NativeStmt? {
@@ -2876,6 +2903,86 @@ private class SubstValue(
         if (currentSize > cut) System.arraycopy(f.viewArray, f.viewFrom, out, 0, currentSize)
         System.arraycopy(cutArray, cutFrom, out, 0, cut)
         f.view(out, 0, total, total, false)
+    }
+}
+
+/** A statement that does nothing. */
+private object Nop : NativeStmt() {
+    override fun exec(f: Frame) = NORMAL
+}
+
+/** BITON and BITOFF, which the old runtime does not run: it calls onMockStatement, as the old runtime does. */
+private class MockCall(
+    val stmt: MockStatement,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        if (stmt.isMock()) f.interpreter.getConfiguration().jarikoCallback.onMockStatement(stmt)
+        return NORMAL
+    }
+}
+
+/** The value of EVALR (rightAdjusted): the last [size] characters, or the value after blanks up to [size]. */
+private class RightAdjusted(
+    val value: StrExpr,
+    val size: Int,
+) : StrExpr() {
+    private val out = CharArray(size)
+
+    override fun eval(f: Frame) {
+        value.eval(f)
+        val n = f.viewTo - f.viewFrom
+        if (n >= size) {
+            System.arraycopy(f.viewArray, f.viewTo - size, out, 0, size)
+        } else {
+            out.fill(' ', 0, size - n)
+            System.arraycopy(f.viewArray, f.viewFrom, out, size - n, n)
+        }
+        f.view(out, 0, size, size, false)
+    }
+}
+
+/**
+ * TESTN as the old runtime runs it: HI when the whole value matches -?[0-9]+(\.[0-9]+)?, else EQ when it is only
+ * whitespace (Kotlin's trim), else LO when it starts with a blank, else no indicator; the indicators of the
+ * statement are all set.
+ */
+private class Testn(
+    val stmt: TestnStmt,
+    val value: StrExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        value.eval(f)
+        val a = f.viewArray
+        val from = f.viewFrom
+        val to = f.viewTo
+        val t = BooleanValue.TRUE
+        val n = BooleanValue.FALSE
+        when {
+            isNumber(a, from, to) -> f.interpreter.setIndicators(stmt, t, n, n)
+            (from until to).all { a[it].isWhitespace() } -> f.interpreter.setIndicators(stmt, n, n, t)
+            a[from] == ' ' -> f.interpreter.setIndicators(stmt, n, t, n)
+            else -> f.interpreter.setIndicators(stmt, n, n, n)
+        }
+        return NORMAL
+    }
+
+    /** Whether characters [from, to) match -?[0-9]+(\.[0-9]+)? as a whole. */
+    private fun isNumber(
+        a: CharArray,
+        from: Int,
+        to: Int,
+    ): Boolean {
+        var i = from
+        if (i < to && a[i] == '-') i++
+        val digits = i
+        while (i < to && a[i] in '0'..'9') i++
+        if (i == digits) return false
+        if (i == to) return true
+        if (a[i] != '.') return false
+        i++
+        val decimals = i
+        while (i < to && a[i] in '0'..'9') i++
+        return i > decimals && i == to
     }
 }
 
