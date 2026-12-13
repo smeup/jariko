@@ -411,6 +411,21 @@ open class NativeRuntimeTest : AbstractTest() {
     fun monitor() =
         assertSameOutput("runtime/NATIVE51", List(2) { listOf("DIV 7", "BAD", "OUTER", "OK 1") }.flatten())
 
+    /** IN and OUT of a data area through the callbacks, and IN of a variable that is no data area. */
+    @Test
+    fun dataAreas() {
+        for (on in listOf(false, true)) {
+            val written = mutableListOf<String>()
+            val output =
+                outputWithNativeRuntime("runtime/NATIVE52", on) {
+                    it.jarikoCallback.readDataArea = { name, _ -> "R:$name" }
+                    it.jarikoCallback.writeDataArea = { name, value -> written += "$name=$value" }
+                }
+            assertEquals(List(2) { listOf("R:AREA1", "1") }.flatten(), output, "native runtime $on")
+            assertEquals(List(2) { "AREA1=CHANGED   " }, written, "native runtime $on")
+        }
+    }
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

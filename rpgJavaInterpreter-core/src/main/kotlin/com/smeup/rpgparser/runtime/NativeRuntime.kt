@@ -58,6 +58,7 @@ import com.smeup.rpgparser.interpreter.TimeStampValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.areEquals
+import com.smeup.rpgparser.interpreter.asValue
 import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.compare
@@ -116,6 +117,7 @@ import com.smeup.rpgparser.parsing.ast.GotoStmt
 import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
 import com.smeup.rpgparser.parsing.ast.IfStmt
+import com.smeup.rpgparser.parsing.ast.InStmt
 import com.smeup.rpgparser.parsing.ast.IndicatorExpr
 import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import com.smeup.rpgparser.parsing.ast.IndicatorType
@@ -148,6 +150,7 @@ import com.smeup.rpgparser.parsing.ast.NumberOfElementsExpr
 import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.OffRefExpr
 import com.smeup.rpgparser.parsing.ast.OnRefExpr
+import com.smeup.rpgparser.parsing.ast.OutStmt
 import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
@@ -1275,6 +1278,8 @@ private class Compilation(
             is DisplayStmt -> compileDisplay(stmt)
             is TimeStmt -> compileTime(stmt)
             is MonitorStmt -> compileMonitor(stmt)
+            is InStmt -> compileDataArea(stmt.dataReference) { data, slot -> NativeIn(stmt, data, slot) }
+            is OutStmt -> compileDataArea(stmt.dataReference) { data, slot -> NativeOut(stmt, slot) }
             is SubDurStmt -> compileSubDur(stmt)
             else -> null
         }
@@ -1289,6 +1294,19 @@ private class Compilation(
         val codes = stmt.onErrorClauses.map { it.codes }.toTypedArray()
         val clauses = stmt.onErrorClauses.map { compileBlock(it.body) }.toTypedArray()
         return traced(stmt, Monitor(body, codes, clauses))
+    }
+
+    /**
+     * IN or OUT of a data area of the main program: [build] gets its variable, as the old runtime finds it by name,
+     * and the slot of the variable (-1 when only the old runtime holds it).
+     */
+    private fun compileDataArea(
+        name: String,
+        build: (AbstractDataDefinition, Int) -> NativeStmt,
+    ): NativeStmt? {
+        if (scope != null) return null
+        val data = interpreter.getGlobalSymbolTable().dataDefinitionByName(name) ?: return null
+        return build(data, if (data is DataDefinition) slotIfAny(data) else -1)
     }
 
     /** TIME into a variable of the main program (see [NativeTime]). */
@@ -3160,6 +3178,56 @@ private class Monitor(
             }
             throw e
         }
+    }
+}
+
+/**
+ * IN: the value the readDataArea callback gives for the data area, assigned to its variable as the old runtime
+ * assigns it; nothing when it gives none. An error turns on the LO indicator, when there is one.
+ */
+private class NativeIn(
+    val stmt: InStmt,
+    val data: AbstractDataDefinition,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val callback = MainExecutionContext.getConfiguration().jarikoCallback
+        try {
+            val dataArea =
+                f.interpreter.getStatus().getDataArea(stmt.dataReference)
+                    ?: throw Error("Data area for definition ${stmt.dataReference} not found")
+            callback.readDataArea(dataArea, stmt.isLocking)?.let { assignThroughOld(f, data, slot, it.asValue()) }
+        } catch (e: Throwable) {
+            val errorIndicator = stmt.rightIndicators.lo ?: throw e
+            f.interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+        }
+        return NORMAL
+    }
+}
+
+/**
+ * OUT: the value of the variable of the data area, as a string, given to the writeDataArea callback; the native
+ * value is written to the old runtime first. An error turns on the LO indicator, when there is one.
+ */
+private class NativeOut(
+    val stmt: OutStmt,
+    slot: Int,
+) : NativeStmt() {
+    private val slots = if (slot >= 0) intArrayOf(slot) else IntArray(0)
+
+    override fun exec(f: Frame): Int {
+        val callback = MainExecutionContext.getConfiguration().jarikoCallback
+        try {
+            val dataArea =
+                f.interpreter.getStatus().getDataArea(stmt.dataReference)
+                    ?: throw Error("Data area for definition ${stmt.dataReference} not found")
+            f.sync.flush(f, slots)
+            callback.writeDataArea(dataArea, f.interpreter[stmt.dataReference].asString().value)
+        } catch (e: Throwable) {
+            val errorIndicator = stmt.rightIndicators.lo ?: throw e
+            f.interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+        }
+        return NORMAL
     }
 }
 
