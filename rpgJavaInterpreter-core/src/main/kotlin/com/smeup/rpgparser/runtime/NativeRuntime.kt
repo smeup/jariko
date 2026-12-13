@@ -103,6 +103,7 @@ import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
+import com.smeup.rpgparser.parsing.ast.ScanExpr
 import com.smeup.rpgparser.parsing.ast.ScanStmt
 import com.smeup.rpgparser.parsing.ast.SelectStmt
 import com.smeup.rpgparser.parsing.ast.SetStmt
@@ -830,10 +831,13 @@ private class Compilation(
     }
 
     /**
-     * DIV, with the MVR that may follow it: computed as the old runtime computes them, on BigDecimal; a result too
-     * long for its target goes to the old runtime, which reports the error.
+     * DIV, with the MVR that may follow it: computed as the old runtime computes them, on BigDecimal (see
+     * [NativeDiv]), so big variables are included; a result too long for its target goes to the old runtime, which
+     * reports the error.
      */
-    private fun compileDiv(stmt: DivStmt): NativeStmt? {
+    private fun compileDiv(stmt: DivStmt): NativeStmt? = withBig { compileDivWithBig(stmt) }
+
+    private fun compileDivWithBig(stmt: DivStmt): NativeStmt? {
         val target = stmt.target as? DataRefExpr ?: return null
         val slot = slotOf(target) ?: return null
         val dividend = compileLong(stmt.dividend) ?: return null
@@ -940,8 +944,23 @@ private class Compilation(
             is NegationExpr -> compileLong(expr.value1)?.let { NegExpr(it) }
             is RemExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = true) }
             is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
+            is ScanExpr -> compileScan(expr)
             else -> null
         }
+
+    /**
+     * %SCAN without length (with a length, cutting the source can fail in the old runtime, which a numeric expression
+     * cannot leave to it): the position of the first occurrence, 0 when there is none.
+     */
+    private fun compileScan(expr: ScanExpr): LongExpr? {
+        if (expr.length != null) return null
+        val start = expr.start?.let { compileInt(it) ?: return null }
+        val value = compileStr(expr.value) ?: return null
+        val source = compileStr(expr.source) ?: return null
+        // A numeric expression cannot hand its statement to the old runtime
+        if (value.mayFallback || source.mayFallback) return null
+        return ScanLongExpr(value, source, start)
+    }
 
     /** A decimal literal whose scaled value fits a long (a DecimalValue for the old runtime). */
     private fun realConstant(value: BigDecimal): LongExpr? {
@@ -1626,6 +1645,26 @@ private const val COSTLY_STRING_LENGTH = 1024
 /** Whether copying [data] between the symbol table and the frame costs more than a native statement saves. */
 private fun isCostlyToSync(data: AbstractDataDefinition) = (data.type as? StringType)?.let { it.length > COSTLY_STRING_LENGTH } ?: false
 
+/**
+ * A decimal [value] already scaled to the decimals of [slot]: in its long, or in [Frame.bigs] when it does not fit
+ * (only a big variable can hold such a value).
+ */
+private fun storeDecimal(
+    f: Frame,
+    slot: Int,
+    value: BigDecimal,
+) {
+    val unscaled = value.unscaledValue()
+    if (unscaled.bitLength() < 64) {
+        f.longs[slot] = unscaled.toLong()
+        if (f.bigs.isNotEmpty()) f.bigs[slot] = null
+    } else {
+        f.bigs[slot] = value
+    }
+    f.decimal[slot] = true
+    f.dirty[slot] = true
+}
+
 /** Whether [data] is a number of more than 18 digits, whose scaled value may not fit a long. */
 private fun isBig(data: AbstractDataDefinition) = (data.type as? NumberType)?.let { it.numberOfDigits > LONG_DIGITS } ?: false
 
@@ -1801,6 +1840,13 @@ private class NativeCat(
  */
 internal abstract class StrExpr {
     abstract fun eval(f: Frame)
+
+    /**
+     * Whether [eval] may raise [NativeFallback]: only a statement that can hand itself to the old runtime before
+     * changing anything (see [StrAssign]) may use such an expression.
+     */
+    open val mayFallback: Boolean
+        get() = false
 }
 
 /** The old runtime runs this statement: it fails there, or the native runtime does not model the case. */
@@ -1838,6 +1884,8 @@ private class StrTrim(
     val left: Boolean,
     val right: Boolean,
 ) : StrExpr() {
+    override val mayFallback get() = value.mayFallback
+
     override fun eval(f: Frame) {
         value.eval(f)
         val array = f.viewArray
@@ -1865,6 +1913,8 @@ private class StrSubst(
     val length: LongExpr?,
     val buffer: Int,
 ) : StrExpr() {
+    override val mayFallback get() = true
+
     override fun eval(f: Frame) {
         // In the order of the old runtime, converted to Int as it converts them
         val length =
@@ -1910,6 +1960,66 @@ private class StrSubst(
 
 private val ONE_BLANK = charArrayOf(' ')
 
+/**
+ * %SCAN without length, as the old runtime computes it: String.indexOf of the searched value (trailing blanks of a
+ * fixed-length variable included) in the source from the start (minus 1 when positive), plus 1; 0 when not found.
+ */
+private class ScanLongExpr(
+    val value: StrExpr,
+    val source: StrExpr,
+    val start: LongExpr?,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long = scan(f, start?.eval(f))
+
+    override fun isDecimal(f: Frame) = false
+
+    // The start is an integer the old runtime reads with asInt: its long
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(scan(f, start?.big(f)?.toLong()))
+
+    private fun scan(
+        f: Frame,
+        startValue: Long?,
+    ): Long {
+        var from = startValue?.toInt() ?: 0
+        if (from > 0) from -= 1
+        value.eval(f)
+        // The searched value stays valid while the source is computed: no expression writes variables or its buffer
+        val needle = f.viewArray
+        val needleFrom = f.viewFrom
+        val needleSize = f.viewTo - needleFrom
+        source.eval(f)
+        val found = indexOf(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom, needle, needleFrom, needleSize, from)
+        return if (found == -1) 0 else found.toLong() + 1
+    }
+}
+
+/** String.indexOf(needle, fromIndex) on character ranges, with its results for a start out of range or an empty needle. */
+private fun indexOf(
+    hay: CharArray,
+    hayFrom: Int,
+    haySize: Int,
+    needle: CharArray,
+    needleFrom: Int,
+    needleSize: Int,
+    fromIndex: Int,
+): Int {
+    val from = maxOf(fromIndex, 0)
+    if (from >= haySize) return if (needleSize == 0) haySize else -1
+    if (needleSize == 0) return from
+    val first = needle[needleFrom]
+    val last = haySize - needleSize
+    var i = from
+    while (i <= last) {
+        if (hay[hayFrom + i] == first) {
+            var k = 1
+            while (k < needleSize && hay[hayFrom + i + k] == needle[needleFrom + k]) k++
+            if (k == needleSize) return i
+        }
+        i++
+    }
+    return -1
+}
+
 /** A number as text: %EDITC (formatted by [value]) or %CHAR (the representation of the value, with [format]). */
 private class StrOfValue(
     val value: ValueExpr,
@@ -1931,6 +2041,8 @@ private class StrConcat(
     val right: StrExpr,
     val buffer: Int,
 ) : StrExpr() {
+    override val mayFallback get() = left.mayFallback || right.mayFallback
+
     override fun eval(f: Frame) {
         left.eval(f)
         var leftTo = f.viewTo
@@ -2116,14 +2228,8 @@ private class NativeDiv(
         ) {
             return fallback.exec(f)
         }
-        if (rest != null) {
-            f.longs[restSlot] = rest.unscaledValue().longValueExact()
-            f.decimal[restSlot] = true
-            f.dirty[restSlot] = true
-        }
-        f.longs[slot] = result.unscaledValue().longValueExact()
-        f.decimal[slot] = true
-        f.dirty[slot] = true
+        if (rest != null) storeDecimal(f, restSlot, rest)
+        storeDecimal(f, slot, result)
         return NORMAL
     }
 }

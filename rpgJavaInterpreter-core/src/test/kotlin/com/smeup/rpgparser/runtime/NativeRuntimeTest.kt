@@ -157,6 +157,29 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** DIV and MVR on numbers of more than 18 digits; %SCAN with and without start, in a condition, on %SUBST. */
+    @Test
+    fun bigDivisionAndScan() =
+        assertSameOutput(
+            "runtime/NATIVE11",
+            listOf(
+                "3560.091412",
+                "3560.091412",
+                ".00",
+                "9999999999999990.00",
+                "3",
+                "6",
+                "0",
+                "5",
+                "2",
+                "0",
+                "1",
+                "5",
+                "FOUND",
+                "2",
+            ),
+        )
+
     /** Decimal arithmetic, truncation, division with and without (H), MULT, ADD, SUB and BigDecimal fallbacks. */
     @Test
     fun decimals() = assertSameOutput("runtime/NATIVE03", EXPECTED_NATIVE03)
