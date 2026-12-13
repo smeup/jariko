@@ -54,6 +54,8 @@ import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
+import com.smeup.rpgparser.interpreter.persistStaticData
+import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.type
@@ -198,6 +200,9 @@ internal class Frame(
 
     /** How many calls of each native procedure are running: a call of a running one saves its locals first. */
     val depths = IntArray(procedureCount)
+
+    /** Whether the STATIC data of each native procedure has been prepared and read (see NativeProcedure.prepareStatics). */
+    val staticsReady = BooleanArray(procedureCount)
 
     /** The program the errors of the statements name: the procedure running natively, if any (see CallStep). */
     var programName: String? = null
@@ -411,7 +416,12 @@ internal class Sync(
         f: Frame,
         symbolTable: ISymbolTable,
         i: Int,
-    ) = loadValue(f, i, symbolTable[slots[i]])
+    ) {
+        val data = slots[i]
+        // STATIC data is stored at the first call of its procedure: until then its slot is not read
+        if (data.static && data !in symbolTable.getStaticSymbolTable(data.scope.reference!!)) return
+        loadValue(f, i, symbolTable[data])
+    }
 
     /** The decimals of slot [i]; -1 for a string. */
     fun scaleOf(i: Int) = slotScales[i]
@@ -648,7 +658,9 @@ private class Compilation(
     private fun reachable(data: AbstractDataDefinition): Boolean {
         val scope = scope
         if (scope != null && data in scope.locals) {
-            frameOnly += data
+            // A STATIC one keeps its storage in the static symbol table of the procedure: synchronized as a variable
+            // of the program, never saved nor set again by a call
+            if (data.static) scope.statics += data else frameOnly += data
             return true
         }
         return data in interpreter.getGlobalSymbolTable()
@@ -879,7 +891,10 @@ private class Compilation(
         val supported =
             cu.procedureName != null &&
                 parameters.all { it.paramPassedBy == ParamPassedBy.Value && it.type is NumberType } &&
-                cu.allDataDefinitions.none { it.static } &&
+                cu.allDataDefinitions.filter { it.static }.all {
+                    it is DataDefinition &&
+                        it.type.let { t -> t is NumberType || t is StringType || t is BooleanType }
+                } &&
                 cu.main.stmts
                     .lastOrNull()
                     .let { it is ReturnStmt && it.expression != null } &&
@@ -911,9 +926,12 @@ private class Compilation(
             procedure.body = compileBlock(cu.main.stmts)
             if (procedure.returnScale < 0) throw NotNative
             procedure.parameterSlots = IntArray(parameters.size) { index -> slots[parameters[index]] ?: -1 }
-            val locals = procedureScope.locals.filter { it in slots }
+            val locals = procedureScope.locals.filter { it in slots && !it.static }
             procedure.localData = locals + procedureScope.temps
             procedure.initialValues = locals.filter { it !in parameters }.map { it to initialValue(it) }
+            procedure.staticData = procedureScope.statics.toList()
+            // FunctionInterpreter gives every STATIC data its initial value, used or not
+            procedure.staticInitialValues = cu.allDataDefinitions.filter { it.static }.associateWith { initialValue(it) }
         } catch (e: NotNative) {
             undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount)
             nativeLoops = loopCount
@@ -3195,6 +3213,9 @@ private class ProcedureScope(
 ) {
     /** The slots of its calls (arguments and results) and its return value: saved with its locals. */
     val temps = mutableListOf<AbstractDataDefinition>()
+
+    /** Its STATIC data that has a slot. */
+    val statics = LinkedHashSet<AbstractDataDefinition>()
 }
 
 /**
@@ -3222,6 +3243,10 @@ private class NativeProcedure(
     lateinit var parameterSlots: IntArray
     lateinit var localData: List<AbstractDataDefinition>
     lateinit var initialValues: List<Pair<AbstractDataDefinition, Value>>
+    lateinit var staticData: List<AbstractDataDefinition>
+    lateinit var staticInitialValues: Map<AbstractDataDefinition, Value>
+    private lateinit var staticSlots: IntArray
+    private val procedureName = function.compilationUnit.procedureName!!
 
     /** Its index in [Frame.depths]. */
     var index = -1
@@ -3236,9 +3261,29 @@ private class NativeProcedure(
     ) {
         this.index = index
         localSlots = localData.mapNotNull { slots[it] }.toIntArray()
+        staticSlots = staticData.mapNotNull { slots[it] }.toIntArray()
         initialSlots = initialValues.map { slots.getValue(it.first) }.toIntArray()
         initial = initialValues.map { it.second }.toTypedArray()
         check(localSlots.none { synced[it] }) { "A local of $name is synchronized" }
+    }
+
+    /**
+     * Prepares the STATIC data at the first call in [f], as FunctionInterpreter does at a call (see prepareStaticData),
+     * and reads it into its slots; true when this is that first call.
+     */
+    fun prepareStatics(f: Frame): Boolean {
+        if (f.staticsReady[index]) return false
+        if (staticInitialValues.isNotEmpty()) {
+            prepareStaticData(procedureName, staticInitialValues, f.interpreter.getGlobalSymbolTable())
+            f.sync.load(f, staticSlots)
+        }
+        f.staticsReady[index] = true
+        return true
+    }
+
+    /** After the first call in a frame: the static data is to be persisted, as FunctionInterpreter marks it. */
+    fun persistStatics() {
+        if (staticInitialValues.isNotEmpty()) persistStaticData(procedureName)
     }
 
     /** Gives every local, parameters aside, its initial value. */
@@ -3321,6 +3366,7 @@ private class CallStep(
         f.depths[procedure.index] = depth + 1
         val caller = f.programName
         f.programName = procedure.programName
+        val first = procedure.prepareStatics(f)
         // The value is taken before the locals of the running call are put back: the return slot, and the result
         // slot of a call the procedure makes of itself, are among them
         val value: Long
@@ -3344,6 +3390,7 @@ private class CallStep(
             f.depths[procedure.index] = depth
             saved?.restore(f)
         }
+        if (first) procedure.persistStatics()
         f.longs[result] = value
         f.decimal[result] = decimal
         if (f.bigs.isNotEmpty()) f.bigs[result] = big

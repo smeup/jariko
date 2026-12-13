@@ -217,6 +217,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun indicatorVariables() = assertSameOutput("runtime/NATIVE25", listOf("398", "ON OFF ON", "1"))
 
+    /** STATIC data of a native procedure: kept between calls, set to its INZ once, shared with the old runtime. */
+    @Test
+    fun staticData() = assertSameOutput("runtime/NATIVE26", listOf("33", "OLD 13", "29"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
