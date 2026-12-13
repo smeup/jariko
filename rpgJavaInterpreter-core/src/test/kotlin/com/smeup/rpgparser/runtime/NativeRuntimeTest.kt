@@ -21,6 +21,7 @@ import com.smeup.rpgparser.execution.Configuration
 import com.smeup.rpgparser.interpreter.FeatureFlag
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 
 /** The native runtime must give the same results as the old one. */
 open class NativeRuntimeTest : AbstractTest() {
@@ -156,6 +157,39 @@ open class NativeRuntimeTest : AbstractTest() {
                 " ".repeat(25) + "1,234.50",
             ),
         )
+
+    /** Elements of string arrays read and written, MOVE and MOVEL with and without (P), CLEAR of an array. */
+    @Test
+    fun arrayElementsAndMoves() =
+        assertSameOutput(
+            "runtime/NATIVE12",
+            listOf(
+                "[ABCDEHI   ]",
+                "XYZ|",
+                "XYZDEFGH|",
+                "XYZ|",
+                "ABCDEXYZ|",
+                "|     XYZ|",
+                "R-THAN-8",
+                "LONGER-T",
+                "ABCDEFX|",
+                "Q       |",
+                "ABCDEF|",
+                "Q       |",
+                "CD|",
+                "MNCDEFGH",
+                "[     ]",
+            ),
+        )
+
+    /** An array index out of range fails with the same error on both runtimes. */
+    @Test
+    fun arrayIndexOutOfRange() {
+        val old = assertFails { outputWithNativeRuntime("runtime/NATIVE13", on = false) }
+        val native = assertFails { outputWithNativeRuntime("runtime/NATIVE13", on = true) }
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
 
     /** DIV and MVR on numbers of more than 18 digits; %SCAN with and without start, in a condition, on %SUBST. */
     @Test

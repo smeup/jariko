@@ -19,6 +19,7 @@ package com.smeup.rpgparser.runtime
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
 import com.smeup.rpgparser.interpreter.ArrayType
+import com.smeup.rpgparser.interpreter.ArrayValue
 import com.smeup.rpgparser.interpreter.BooleanValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
@@ -28,6 +29,7 @@ import com.smeup.rpgparser.interpreter.ISymbolTable
 import com.smeup.rpgparser.interpreter.IndicatorMap
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InternalInterpreter
+import com.smeup.rpgparser.interpreter.InterpreterConfiguration
 import com.smeup.rpgparser.interpreter.IterException
 import com.smeup.rpgparser.interpreter.JarikoTrace
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
@@ -45,6 +47,8 @@ import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.parsing.ast.AddStmt
+import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
+import com.smeup.rpgparser.parsing.ast.AssignableExpression
 import com.smeup.rpgparser.parsing.ast.AssignmentExpr
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator
 import com.smeup.rpgparser.parsing.ast.CabStmt
@@ -641,7 +645,7 @@ private class Compilation(
         for (node in stmt.collectByType(Node::class.java)) {
             when (node) {
                 is FunctionCall -> return null
-                is Statement -> if (node::class !in TRANSPARENT) return null
+                is Statement -> if (node::class !in TRANSPARENT || (node is ClearStmt && !clearsOnlyItself(node))) return null
                 is DataRefExpr -> named += node.variable.referred ?: return null
             }
         }
@@ -694,6 +698,15 @@ private class Compilation(
     private fun compileNative(stmt: Statement): NativeStmt? =
         when (stmt) {
             is EvalStmt -> compileEval(stmt)
+            is MoveLStmt ->
+                if (stmt.dataAttributes ==
+                    null
+                ) {
+                    compileMove(stmt, stmt.target, stmt.value, stmt.operationExtender, true)
+                } else {
+                    null
+                }
+            is MoveStmt -> compileMove(stmt, stmt.target, stmt.expression, stmt.operationExtender, false)
             is IfStmt -> compileIf(stmt)
             is SelectStmt -> compileSelect(stmt)
             is DoStmt -> compileDo(stmt)
@@ -726,6 +739,7 @@ private class Compilation(
      */
     private fun compileEval(stmt: EvalStmt): NativeStmt? {
         if (stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
+        (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
@@ -1062,6 +1076,34 @@ private class Compilation(
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
     }
 
+    /** MOVE ([left] false) or MOVEL of a string variable or literal into a fixed-length string variable. */
+    private fun compileMove(
+        stmt: Statement,
+        target: AssignableExpression,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) } ?: return null
+        if (value !is StringLiteral && value !is DataRefExpr) return null
+        val source = compileStr(value) ?: return null
+        return MoveString(source, slot, left, extender != null)
+    }
+
+    /** EVAL of an element of a global array of fixed-length strings (see [compileStringElement]). */
+    private fun compileStringElementEval(
+        stmt: EvalStmt,
+        target: ArrayAccessExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val data = (target.array as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val element = (data.type as? ArrayType)?.element as? StringType ?: return null
+        if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
+        val index = compileInt(target.index) ?: return null
+        val value = compileStr(stmt.expression) ?: return null
+        return StrElementAssign(stmt, data, index, element.length, value, bufferCount++, DelegatedStmt(stmt, null))
+    }
+
     /** A string expression; null when it is not one the native runtime computes. */
     private fun compileStr(expr: Expression): StrExpr? =
         when (expr) {
@@ -1100,8 +1142,21 @@ private class Compilation(
             }
             is EditcExpr -> withBig { compileEditc(expr) }?.let { StrOfValue(it, null, bufferCount++) }
             is CharExpr -> compileChar(expr)
+            is ArrayAccessExpr -> compileStringElement(expr)
             else -> null
         }
+
+    /**
+     * An element of a global array of fixed-length strings. Arrays stay in the old runtime, which alone writes them:
+     * the element is read from there.
+     */
+    private fun compileStringElement(expr: ArrayAccessExpr): StrExpr? {
+        val data = (expr.array as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val element = (data.type as? ArrayType)?.element as? StringType ?: return null
+        if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
+        val index = compileInt(expr.index) ?: return null
+        return StrOfValue(ArrayElementExpr(data, index), null, bufferCount++)
+    }
 
     /** %CHAR of a numeric variable or an integer, without format: the representation the old runtime gives it. */
     private fun compileChar(expr: CharExpr): StrExpr? {
@@ -1568,7 +1623,19 @@ private val TRANSPARENT =
         CheckStmt::class,
         CheckrStmt::class,
         LookupStmt::class,
+        // When it clears a variable or an array (see clearsOnlyItself)
+        ClearStmt::class,
     )
+
+/**
+ * Whether [stmt] clears only the variable it names: a string or a number, or an array of them. A record format or a
+ * data structure clears its fields, which the statement does not name.
+ */
+private fun clearsOnlyItself(stmt: ClearStmt): Boolean {
+    val type = (stmt.value as? DataRefExpr)?.variable?.referred?.type ?: return false
+    val scalar = (type as? ArrayType)?.element ?: type
+    return scalar is StringType || scalar is NumberType
+}
 
 /**
  * A statement the native runtime does not support: it runs on the old one, with the values synchronized. When the
@@ -2026,6 +2093,8 @@ private class StrOfValue(
     val format: String?,
     val buffer: Int,
 ) : StrExpr() {
+    override val mayFallback get() = value.mayFallback
+
     override fun eval(f: Frame) {
         val v = value.value(f)
         val text = if (v is StringValue) v.value else v.stringRepresentation(format)
@@ -2103,6 +2172,100 @@ private class StrAssign(
     }
 }
 
+/**
+ * EVAL of an element of an array of the old runtime: the value cut or completed with blanks to the length of the
+ * element, as the old runtime coerces it. An index it would reject, or its runtime checks on assignments, hand the
+ * statement to the old runtime, which reports the error; nothing is changed before.
+ */
+private class StrElementAssign(
+    override val stmt: EvalStmt,
+    val data: AbstractDataDefinition,
+    val index: LongExpr,
+    val length: Int,
+    val value: StrExpr,
+    val buffer: Int,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    override fun exec(f: Frame): Int {
+        val stored =
+            try {
+                store(f)
+            } catch (e: NativeFallback) {
+                false
+            } catch (t: Throwable) {
+                throw f.interpreter.statementError(stmt, t)
+            }
+        return if (stored) NORMAL else fallback.exec(f)
+    }
+
+    /** False when the old runtime must run the statement. */
+    private fun store(f: Frame): Boolean {
+        if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) return false
+        // As the old runtime: the value, then the array and the index
+        value.eval(f)
+        val n = minOf(f.viewTo - f.viewFrom, length)
+        val out = f.buffer(buffer, length, 0)
+        System.arraycopy(f.viewArray, f.viewFrom, out, 0, n)
+        out.fill(' ', n, length)
+        val array = f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue ?: return false
+        val i =
+            try {
+                index.eval(f)
+            } catch (e: ArithmeticException) {
+                return false
+            }
+        if (i < 1 || i > array.arrayLength()) return false
+        array.setElement(i.toInt(), StringValue(String(out, 0, length), false))
+        return true
+    }
+}
+
+/**
+ * MOVEL ([left]) or MOVE of a string into a fixed-length string variable, as the old runtime does them: the value is
+ * written from the left, or ending at the right, of the variable, cut when longer; the rest of the variable is kept,
+ * or blanked with (P) ([clear]).
+ */
+private class MoveString(
+    val value: StrExpr,
+    val slot: Int,
+    val left: Boolean,
+    val clear: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        value.eval(f)
+        val from = f.viewFrom
+        val size = f.viewTo - from
+        // Where the blanks that end the value start, counted from its start
+        val trail = minOf(maxOf(f.viewTrail - from, 0), size)
+        val target = f.chars[slot]!!
+        val length = target.size
+        val n = minOf(size, length)
+        val old = f.blankFrom[slot]
+        val blanks: Int
+        if (left) {
+            System.arraycopy(f.viewArray, from, target, 0, n)
+            if (clear && old > n) target.fill(' ', n, old)
+            blanks = if (clear || old <= n) minOf(n, trail) else old
+        } else {
+            // A longer value loses its first characters
+            val skip = size - n
+            System.arraycopy(f.viewArray, from + skip, target, length - n, n)
+            if (clear) target.fill(' ', 0, length - n)
+            blanks =
+                when {
+                    trail - skip > 0 -> length - n + (trail - skip)
+                    clear -> 0
+                    else -> minOf(old, length - n)
+                }
+        }
+        f.blankFrom[slot] = blanks
+        f.varyingValue[slot] = false
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
 /** A native statement with a fallback to the old runtime: it reports its own errors (see [Wrapped]). */
 private interface ReportsOwnErrors {
     val stmt: Statement
@@ -2111,6 +2274,33 @@ private interface ReportsOwnErrors {
 /** A value computed natively for an assignment to the old storage. */
 private abstract class ValueExpr {
     abstract fun value(f: Frame): Value
+
+    /** As [StrExpr.mayFallback]. */
+    open val mayFallback: Boolean
+        get() = false
+}
+
+/**
+ * The element of [data], an array in the old runtime, at [index]. An index the old runtime would reject, or one that
+ * does not fit an int, hands the statement to the old runtime ([NativeFallback]), which reports the error.
+ */
+private class ArrayElementExpr(
+    val data: AbstractDataDefinition,
+    val index: LongExpr,
+) : ValueExpr() {
+    override val mayFallback get() = true
+
+    override fun value(f: Frame): Value {
+        val array = f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue ?: throw NativeFallback
+        val i =
+            try {
+                index.eval(f)
+            } catch (e: ArithmeticException) {
+                throw NativeFallback
+            }
+        if (i < 1 || i > array.arrayLength()) throw NativeFallback
+        return array.getElement(i.toInt())
+    }
 }
 
 /** A numeric expression as the old runtime would give it: an IntValue or a DecimalValue. */
