@@ -454,6 +454,13 @@ open class NativeRuntimeTest : AbstractTest() {
             List(2) { listOf("[ABCDExyz]", "[X    xyz]", "[xyzZ xyz]", "[Q    xyz]", "[HI]", "[HI-HO]") }.flatten(),
         )
 
+    /** MOVE and MOVEL, with and without (P), of strings and numbers into string, zoned and packed fields. */
+    @Test
+    fun dataStructureFieldMoves() = assertSameOutput(
+            "runtime/NATIVE57",
+            List(2) { listOf("abcdXY-XYcdXY-XY-    XY-    QQ", "12789-72789-100.99", "[ 72789]") }.flatten(),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

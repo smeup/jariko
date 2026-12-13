@@ -67,6 +67,7 @@ import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
+import com.smeup.rpgparser.interpreter.moveString
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
@@ -74,6 +75,7 @@ import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.type
+import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
 import com.smeup.rpgparser.parsing.ast.AddStmt
 import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
@@ -2236,10 +2238,33 @@ private class Compilation(
             return booleanSlotOf(target as DataRefExpr)?.let { BooleanAssign(it, BooleanConst(value is OnRefExpr)) }
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
+        (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) } ?: return null
         if (value !is StringLiteral && value !is DataRefExpr) return null
         val source = compileStr(value) ?: return null
         return MoveString(source, slot, left, extender != null)
+    }
+
+    /**
+     * MOVE or MOVEL of a string or number variable or literal into a string or numeric field of a data structure (see
+     * [FieldMove]).
+     */
+    private fun compileFieldMove(
+        stmt: Statement,
+        field: FieldDefinition,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
+        val sourceType = runCatching { value.type() }.getOrNull() ?: return null
+        val source: ValueExpr =
+            when (sourceType) {
+                is StringType -> compileStr(value)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                is NumberType -> withBig { compileLong(value) }?.let { NumberValueExpr(it) }
+                else -> null
+            } ?: return null
+        return FieldMove(stmt, field, source, sourceType, left, extender != null)
     }
 
     /**
@@ -4769,6 +4794,26 @@ private class StrField(
         val out = f.buffer(buffer, text.length, 0)
         text.toCharArray(out, 0, 0, text.length)
         f.view(out, 0, text.length, text.length, v.varying)
+    }
+}
+
+/**
+ * MOVE or MOVEL into a field of a data structure, as the old runtime does it on a scalar: the source as a string (by its
+ * type), moveString over the current value of the field, assigned as the old runtime assigns it.
+ */
+private class FieldMove(
+    val stmt: Statement,
+    val field: FieldDefinition,
+    val source: ValueExpr,
+    val sourceType: com.smeup.rpgparser.interpreter.Type,
+    val left: Boolean,
+    val clear: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val valueToMove = valueToString(source.value(f), sourceType)
+        val moved = moveString(valueToMove, oldValueOf(f, field), field.type, left, clear)
+        f.interpreter.assign(field, moved)
+        return NORMAL
     }
 }
 

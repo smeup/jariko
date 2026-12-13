@@ -170,13 +170,9 @@ fun movelFactorAsScalar(
             interpreterCore.assign(target, arrayValue)
         }
         else -> {
-            val valueToApplyMove: String = valueToString(interpreterCore.eval(target), target.type())
             return interpreterCore.assign(
                 target,
-                stringToValue(
-                    movel(valueToMove, valueToApplyMove, target.type(), operationExtender != null),
-                    target.type(),
-                ),
+                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = true, clear = operationExtender != null),
             )
         }
     }
@@ -215,18 +211,36 @@ fun move(
             }
             return interpreterCore.assign(target, arrayValue)
         } else {
-            val valueToApplyMove: String = valueToString(interpreterCore.eval(target), target.type())
             return interpreterCore.assign(
                 target,
-                stringToValue(
-                    move(valueToMove, valueToApplyMove, target.type(), operationExtender != null),
-                    target.type(),
-                ),
+                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = false, clear = operationExtender != null),
             )
         }
     } else {
         return interpreterCore.assign(target, interpreterCore.eval(value))
     }
+}
+
+/**
+ * The value a MOVE ([left] false) or a MOVEL of a scalar gives a target of [targetType] that holds [current]:
+ * [valueToMove], the source as a string, written over the right (MOVE) or the left (MOVEL) of the string of the
+ * target, cleared first when [clear] (the P extender), then converted back to the target type.
+ */
+fun moveString(
+    valueToMove: String,
+    current: Value,
+    targetType: Type,
+    left: Boolean,
+    clear: Boolean,
+): Value {
+    val valueToApplyMove: String = valueToString(current, targetType)
+    val moved =
+        if (left) {
+            movel(valueToMove, valueToApplyMove, targetType, clear)
+        } else {
+            move(valueToMove, valueToApplyMove, targetType, clear)
+        }
+    return stringToValue(moved, targetType)
 }
 
 private fun getStringOfValueBaseOfTarget(
@@ -313,7 +327,7 @@ private fun dateToString(
     }
 }
 
-private fun valueToString(
+internal fun valueToString(
     value: Value,
     type: Type,
 ): String {
