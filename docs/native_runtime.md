@@ -1,0 +1,194 @@
+# Native runtime
+
+The native runtime is a new way of running RPG programs in jariko. It is being developed on the branch
+`refactor/native-runtime`, behind the feature flag `jariko.features.NativeRuntimeFlag` (off by default). This
+document explains why it exists, how it works, how it is kept faithful to the existing interpreter, and what is left
+before it can replace it.
+
+In this document, **old runtime** means the existing interpreter (`InternalInterpreter`), as it is on `develop`.
+
+## Why
+
+The old runtime walks the AST and keeps every variable in the symbol table as a `Value` object (`IntValue`,
+`DecimalValue`, `StringValue`, ...), shaped after RPG storage. Every read is a lookup, and every computation creates
+new values. Small optimizations of this model (smeup/jariko#872) and compiling statements to closures that still
+used `Value` objects did not make the MUTE performance tests fast enough: the cost is in the data model itself.
+
+The native runtime keeps the values of a program as plain JVM values instead: a number is a `long` scaled by its
+decimal digits, a string is a `char[]`. What matters is the result of the RPG program, not how jariko stores it
+internally.
+
+## Constraints
+
+- **Every test stays green**, with the flag on and off.
+- **The API used by the clients does not change.** jardis and kokos-sdk-java-rpgle use jariko as a library; every
+  class, method and field their compiled code references must keep its JVM signature (for example
+  `interpreterCore.getIndicators()`, `JarikoCallback.onEnterFunction`/`onExitFunction`,
+  `RpgFunction.compilationUnit`, `SystemInterface.findFunction`).
+- **The language semantics are kept**: data structure overlays, parameters by reference, fixed-length strings, and
+  the errors the old runtime raises.
+- **The symbol table and memory slices stay compatible**: clients build `DataStructValue` from raw strings and save
+  program state through `ValueMapSerializer`.
+
+## Plan
+
+1. **Contract tests** (done). `contract/ClientApiContractTest` checks that the API the clients use still exists
+   (the list in `contract/client-api.txt` is extracted from their bytecode by `scripts/extract-client-api.py`);
+   `contract/MemorySliceContractTest` checks what is saved in memory slices; `scripts/check-clients.sh` builds and
+   tests jardis and kokos-sdk-java-rpgle against the local jariko.
+2. **Prototype** (done): numbers, arithmetic, `EVAL`, `IF` and loops on native values, measured against `develop`.
+3. **Migration behind the flag** (in progress): more statements, built-in functions and data run natively; every
+   test program runs on both runtimes.
+4. **Switch-over**: the native runtime becomes the default and the old runtime is deleted.
+
+## Architecture
+
+The code is in `rpgJavaInterpreter-core/src/main/kotlin/com/smeup/rpgparser/runtime/NativeRuntime.kt`. The old
+runtime calls `NativeRuntime.executeMain` before running the main body of a program; it returns false when the old
+runtime has to run the program itself.
+
+### Compilation
+
+The first time a program runs, `NativeCompiler` turns its statements into a tree of small objects: `NativeStmt` for
+statements, `LongExpr` for numeric expressions, `StrExpr` for string expressions, `BoolExpr` for conditions. Each
+one already knows where its data is, so running it involves no lookup and no `Value` object. The compiled program is
+kept with its `CompilationUnit` (compiled again if `ZAddLegacyFlag` changes, since `Z-ADD` depends on it).
+
+### Slots and frame
+
+Every variable the native runtime holds gets a **slot**, an index in the arrays of a `Frame`:
+
+| Data | Held as |
+|---|---|
+| Number of up to 18 digits | `long`, scaled by its decimal digits (`12.34` with 2 decimals is `1234`), plus whether the old runtime would hold an `IntValue` or a `DecimalValue` |
+| Number of more than 18 digits | the same `long` while it fits, a `BigDecimal` when it does not |
+| Fixed-length string | `char[]` of its length, plus where its trailing blanks start |
+| Varying string | `char[]` of its maximum length, plus its current length |
+| Indicator variable (type N) | `1` or `0` in the `long` array |
+
+A string expression does not allocate its result: it publishes a view (array, start, end) on the frame, which the
+next expression or statement reads. Each frame is one activation of a program, so recursive and nested calls do not
+share their values.
+
+Data structures, arrays and files stay in the old runtime's storage: the native statements read and write them there
+(for example an element of an array, or a field of a data structure written in place in its storage).
+
+### Synchronization with the symbol table
+
+The symbol table stays the source of truth whenever something outside the native code can look at the data. At the
+start of a program the frame loads its slots from the symbol table; at the end it writes back the slots that changed.
+In between, a statement the native runtime does not support runs on the old runtime (`DelegatedStmt`): the slots it
+can reach are written to the symbol table before it, and read again after it. When the statement names its data
+(`EVAL`, `MOVE`, `LOOKUP`, ...), only those slots are synchronized; when it can reach any data (a `CALL`, a file
+operation, SQL), all of them are. Callbacks, parameters and memory slices therefore see the same values as before.
+
+### Procedures
+
+A procedure of the program runs natively when all of its statements do, with no fallback: there is no symbol table
+for it. It runs in the frame of its caller: its parameters, locals and result are slots of that frame, initialized at
+every call and saved while the procedure calls itself. STATIC data stays in the static symbol table of the procedure.
+
+A call is run before the statement that contains it, in the order of the old runtime (arguments first, from left to
+right), and the statement reads its result. That is allowed only where the order cannot be seen: the procedure must
+not reach data that the statement reads, and the call must not be under `AND` or `OR`, where the old runtime may skip
+it.
+
+A call takes the old path (`FunctionWrapper`, as the old runtime makes it) when:
+
+- the configuration has callbacks that must see the call (`onEnterFunction`, `onExitFunction`, traces);
+- `SystemInterface.findFunction` gives another function than the procedure compiled;
+- an argument does not fit its parameter (the old runtime reports the error).
+
+### Fallback
+
+The native runtime never guesses. When it cannot reproduce exactly what the old runtime does, the work goes to the
+old runtime:
+
+- **A statement it does not support** runs there, as described above.
+- **A statement whose rare case it does not model** checks for that case at run time and hands itself over before
+  changing anything (`ReportsOwnErrors`): for example an `EVAL` of an array element whose index is out of range runs
+  on the old runtime, which raises its own error.
+- **A variable** stays in the old runtime when holding it natively would cost more than it saves, or would be wrong:
+  a variable that a delegated statement inside a loop names (it would be synchronized at every iteration), and a
+  string whose length `%LEN(X) = n` changes while the program runs.
+- **A whole program** runs on the old runtime when:
+  - it uses `GOTO`, `TAG` or `CABxx`;
+  - nothing in it runs natively;
+  - a variable it holds has no value, such as a parameter that was not passed (the old runtime reports
+    "Void value for ..." where the program reads it);
+  - it is a procedure without a native loop: the cost of setting up the frame would exceed what it saves.
+
+## Fidelity rules
+
+The native runtime reproduces what the old runtime does, including behaviours that may look odd. Each one has a test
+(see Verification). The main ones:
+
+**Numbers**
+
+- Integer arithmetic fails like `longValueExact` on overflow; decimal arithmetic is exact. When a `long` overflows,
+  the expression is computed again with `BigDecimal`, which fails only where the old runtime fails.
+- An assignment does not check the digits of its target (`coerce` gives an integer back as it is).
+- An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
+  always holds a `DecimalValue` with the scale of its type.
+- `%DEC` with 0 decimals keeps the integer part of the string read as a `BigDecimal`.
+- `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
+- Numeric `MOVE` and `MOVEL` work on zero-padded digit strings; a negative value fails with the old error.
+- `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
+
+**Strings**
+
+- `=` and `<>` compare strings without their trailing blanks.
+- `<`, `<=` and `>` compare them as they are, in the byte order of the program's charset (EBCDIC by default:
+  lowercase letters, then uppercase letters, then digits). So `'AB   ' = 'AB'` is true but `'AB   ' <= 'AB'` is
+  false.
+- `>=` is true when the left value is greater, or equal without trailing blanks.
+- `+` removes the trailing blanks of a varying value on its left.
+- A string parameter passed by value is cut to the parameter, and a fixed-length one is padded with blanks.
+- A procedure returns its string value as computed, length included, without converting it to its declared type.
+
+**Data**
+
+- `AbstractDataDefinition.equals` compares names only, so same-named data of different procedures are told apart
+  by identity (`SlotMap`).
+- STATIC data is prepared and saved as `FunctionInterpreter` does.
+- The `RT` indicator is set by `RETURN`, and indicators always live in the old runtime.
+
+## Verification
+
+- **Differential tests.** `runtime/NativeRuntimeTest` runs each `runtime/NATIVExx.rpgle` program on both runtimes
+  and checks that the output is the same (or that the error is the same). Each program is commented for a reader who
+  does not know RPG.
+- **Mutation checks.** For each new native feature, its code is broken on purpose (for example the varying flag of a
+  returned string forced off): the tests must then fail. This shows that the program really runs natively and does
+  not pass through a fallback.
+- **The whole suite on both runtimes**:
+  `./gradlew :rpgJavaInterpreter-core:test -Djariko.features.NativeRuntimeFlag=true` (and `=false`).
+- **Clients**: `scripts/check-clients.sh` and the contract tests.
+- **Performance**: `./gradlew :rpgJavaInterpreter-core:testPerformance -Djariko.features.NativeRuntimeFlag=true`,
+  and `performance/ProcedureCallBenchmark`, which reports the CPU time and the memory of PERFPROC01 in
+  `build/reports/benchmark/procedure-calls.txt`.
+
+### Results so far
+
+Measured on one machine, on 2026-12-13:
+
+| | `develop` | Old runtime on the branch | Native runtime |
+|---|---|---|---|
+| Performance suite (211 tests), total duration | 224 s | 198 s | 76 s |
+| Performance tests passed | 167 | 171 | 186 |
+| PERFPROC01, CPU per run (benchmark) | — | 89.5 ms | 10.7 ms (limit 20 ms) |
+| PERFPROC01, memory allocated per run | — | 319 MB | 7.3 MB |
+
+No performance test that passes on `develop` fails with the native runtime. The old runtime on the branch is faster
+than `develop` because the branch also optimizes it.
+
+## What is left
+
+Before the switch-over, every statement the old runtime runs must run natively, or the native runtime must be able to
+host it without the old one. Next steps:
+
+- calls of procedures in `DOW`, `FOR` and `ELSEIF` conditions;
+- a faster path for calls when the configuration has callbacks (as jardis has);
+- the statements and data still delegated: data structures as a whole, files, SQL, `CALL` of programs, the remaining
+  opcodes and built-in functions;
+- then the switch-over: make the flag on by default, run the clients against it, and delete the old runtime.

@@ -167,13 +167,14 @@ import kotlin.math.pow
 import kotlin.time.Duration.Companion.nanoseconds
 
 /*
- * Prototype of a runtime that keeps variables as native JVM values instead of RPG-shaped Value objects.
+ * A runtime that keeps variables as native JVM values instead of RPG-shaped Value objects, enabled by
+ * NativeRuntimeFlag. docs/native_runtime.md explains its strategy: architecture, fallback, fidelity rules and
+ * verification.
  *
- * Scope: standalone numeric variables of up to 18 digits live in a long array, scaled by their decimal digits;
- * arithmetic, comparisons, EVAL, IF, SELECT, DO, DOW, DOU, FOR, LEAVE, ITER, EXSR and the fixed-format arithmetic
- * opcodes run on them directly.
- * Every other statement runs on the existing interpreter: the native values are written back to the symbol table
- * before it and read again after it. The symbol table stays the source of truth at the boundaries, so callbacks,
+ * Numbers live in a long array, scaled by their decimal digits (BigDecimal beyond a long), strings in char arrays,
+ * indicator variables as 1 or 0; procedures of the program run in the frame of their caller.
+ * Every statement the native runtime does not support runs on the existing interpreter: the native values are written
+ * back to the symbol table before it and read again after it. The symbol table stays the source of truth at the boundaries, so callbacks,
  * parameters and memory slices see the same values as before.
  *
  * Fidelity rules, from the existing interpreter:
