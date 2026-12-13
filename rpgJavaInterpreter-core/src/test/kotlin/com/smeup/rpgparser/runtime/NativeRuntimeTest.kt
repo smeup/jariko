@@ -221,6 +221,38 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun staticData() = assertSameOutput("runtime/NATIVE26", listOf("33", "OLD 13", "29"))
 
+    /** %DEC of a string with no decimals, MOVE and MOVEL between integer variables. */
+    @Test
+    fun decOfStringAndNumberMoves() =
+        assertSameOutput(
+            "runtime/NATIVE27",
+            listOf("30 123456", "150124102030 102030 150124 30", "942 420987 456 123", "100987"),
+        )
+
+    /** MOVE of a negative number: the same error on both runtimes. */
+    @Test
+    fun moveOfNegativeNumber() = assertSameError("runtime/NATIVE28")
+
+    /** RandNext, RandInt and RandDec of PERFPROC01, run whole by the native runtime. */
+    @Test
+    fun perfProcRandomProcedures() =
+        assertSameOutput(
+            "runtime/NATIVE29",
+            listOf(
+                "1136.48521",
+                "1 1.000000000 -2 49.00000",
+                "2 2.000000000 -8 94.00000",
+                "3 3.000000000 -18 135.00000",
+                "4 4.000000000 -32 172.00000",
+                "5 5.000000000 -50 205.00000",
+                "6 6.000000000 -72 234.00000",
+            ),
+        )
+
+    /** Procedures with data of the same names, of other types, and a variable of the program with that name too. */
+    @Test
+    fun sameNamesInProcedures() = assertSameOutput("runtime/NATIVE30", listOf("84.00000 7"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

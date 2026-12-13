@@ -75,6 +75,7 @@ import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.smeup.rpgparser.parsing.ast.DOUxxStmt
 import com.smeup.rpgparser.parsing.ast.DOWxxStmt
 import com.smeup.rpgparser.parsing.ast.DataRefExpr
+import com.smeup.rpgparser.parsing.ast.DecNumericExpr
 import com.smeup.rpgparser.parsing.ast.DifferentThanExpr
 import com.smeup.rpgparser.parsing.ast.DisplayStmt
 import com.smeup.rpgparser.parsing.ast.DivExpr
@@ -88,6 +89,7 @@ import com.smeup.rpgparser.parsing.ast.EqualityExpr
 import com.smeup.rpgparser.parsing.ast.EvalRStmt
 import com.smeup.rpgparser.parsing.ast.EvalStmt
 import com.smeup.rpgparser.parsing.ast.ExecuteSubroutine
+import com.smeup.rpgparser.parsing.ast.ExpExpr
 import com.smeup.rpgparser.parsing.ast.Expression
 import com.smeup.rpgparser.parsing.ast.ForStmt
 import com.smeup.rpgparser.parsing.ast.FunctionCall
@@ -150,6 +152,8 @@ import com.smeup.rpgparser.parsing.ast.pos
 import com.smeup.rpgparser.parsing.ast.toIndicatorKey
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
+import com.smeup.rpgparser.utils.ComparisonOperator
+import com.smeup.rpgparser.utils.asBigDecimal
 import com.smeup.rpgparser.utils.asLong
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ancestor
@@ -157,6 +161,7 @@ import com.strumenta.kolasu.model.collectByType
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
+import kotlin.math.pow
 import kotlin.time.Duration.Companion.nanoseconds
 
 /*
@@ -621,7 +626,7 @@ private class Compilation(
     var program: NativeProgram? = null
         private set
 
-    private val slots = LinkedHashMap<AbstractDataDefinition, Int>()
+    private val slots = SlotMap()
 
     // Compiled once, also when called from several places or from itself
     private val subroutines = LinkedHashMap<com.smeup.rpgparser.parsing.ast.Subroutine, SubroutineBody>()
@@ -646,7 +651,7 @@ private class Compilation(
     private var scope: ProcedureScope? = null
 
     /** The data that lives only in the frame: locals of native procedures, arguments and results of calls. */
-    private val frameOnly = HashSet<AbstractDataDefinition>()
+    private val frameOnly: MutableSet<AbstractDataDefinition> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
 
     /** The procedures compiled for native calls, by compilation unit; null for one that cannot run natively. */
     private val procedures = LinkedHashMap<CompilationUnit, NativeProcedure?>()
@@ -654,16 +659,22 @@ private class Compilation(
     /** The slot holding the result of each call of the statement being compiled (see [compileCalls]). */
     private val callResults = java.util.IdentityHashMap<FunctionCall, Int>()
 
-    /** Whether [data] can have a slot: a variable of the program, or a local of the procedure being compiled. */
-    private fun reachable(data: AbstractDataDefinition): Boolean {
+    /**
+     * The slot of [data], added when it has none yet; null when it cannot have one. A variable of the program, or a
+     * local of the procedure being compiled: a local has a slot of its own, apart from the data of the same name of the
+     * program or of other procedures (see [SlotMap]).
+     */
+    private fun slotFor(data: AbstractDataDefinition): Int? {
         val scope = scope
-        if (scope != null && data in scope.locals) {
+        val local = scope?.canonical(data)
+        if (local != null) {
             // A STATIC one keeps its storage in the static symbol table of the procedure: synchronized as a variable
             // of the program, never saved nor set again by a call
-            if (data.static) scope.statics += data else frameOnly += data
-            return true
+            if (local.static) scope.statics += local else frameOnly += local
+            return slots.put(local, local = true)
         }
-        return data in interpreter.getGlobalSymbolTable()
+        if (data !in interpreter.getGlobalSymbolTable()) return null
+        return slots.put(data, local = false)
     }
 
     /** A slot that exists only in the frame, of [type]: an argument or the result of a call. */
@@ -674,7 +685,7 @@ private class Compilation(
         val data = DataDefinition(name = name, type = type)
         frameOnly += data
         scope?.temps?.add(data)
-        return slots.getOrPut(data) { slots.size }
+        return slots.put(data, local = false)
     }
 
     private inline fun <T> withBig(compile: () -> T): T {
@@ -687,7 +698,7 @@ private class Compilation(
         }
     }
 
-    private fun isBigSlot(slot: Int) = isBig(slots.keys.elementAt(slot))
+    private fun isBigSlot(slot: Int) = isBig(slots.keys[slot])
 
     private inline fun <T> repeated(compile: () -> T): T {
         repeatDepth++
@@ -793,13 +804,23 @@ private class Compilation(
             } as? RpgFunction ?: return null
         val procedure = function.compilationUnit
         if (calls.put(name, procedure) != null) return emptySet()
+        // Its locals, which a name of the procedure means before any data of the program, live only during its call;
+        // its STATIC data lasts from call to call
+        val locals =
+            (procedure.allDataDefinitions + procedure.proceduresParamsDataDefinitions.orEmpty())
+                .filter {
+                    !it.static
+                }.mapTo(HashSet()) { it.name }
         val named = HashSet<AbstractDataDefinition>()
         for (node in procedure.collectByType(Node::class.java)) {
             when (node) {
                 is FunctionCall -> named += procedureData(node.function.name, calls) ?: return null
                 // RETURN ends the procedure, EXSR runs one of its subroutines, analysed here too
                 is Statement -> if (!isTransparent(node) && node !is ReturnStmt && node !is ExecuteSubroutine) return null
-                is DataRefExpr -> named += node.variable.referred ?: return null
+                is DataRefExpr -> {
+                    val data = node.variable.referred ?: return null
+                    if (data.name !in locals) named += data
+                }
             }
         }
         return named
@@ -828,7 +849,12 @@ private class Compilation(
         val named = HashSet<AbstractDataDefinition>()
         val globals = interpreter.getGlobalSymbolTable()
         for (call in ordered) named += procedureData(call.function.name, reached)?.filter { it in globals } ?: return null
-        val read = expressions.flatMap { it.collectByType(DataRefExpr::class.java) }
+        // A local of the procedure being compiled is its own: the procedures it calls cannot reach it
+        val read =
+            expressions.flatMap { it.collectByType(DataRefExpr::class.java) }.filter { ref ->
+                ref.variable.referred?.let { scope?.canonical(it) } ==
+                    null
+            }
         if (read.any { it.variable.referred in named }) return null
         val steps = ordered.map { compileCall(it) ?: return null }
         val native = compile() ?: return null
@@ -925,7 +951,8 @@ private class Compilation(
             if (all.any { it is GotoStmt || it is TagStmt || it is CabStmt }) throw NotNative
             procedure.body = compileBlock(cu.main.stmts)
             if (procedure.returnScale < 0) throw NotNative
-            procedure.parameterSlots = IntArray(parameters.size) { index -> slots[parameters[index]] ?: -1 }
+            procedure.parameterSlots =
+                IntArray(parameters.size) { index -> slots[procedureScope.canonical(parameters[index]) ?: parameters[index]] ?: -1 }
             val locals = procedureScope.locals.filter { it in slots && !it.static }
             procedure.localData = locals + procedureScope.temps
             procedure.initialValues = locals.filter { it !in parameters }.map { it to initialValue(it) }
@@ -970,6 +997,34 @@ private class Compilation(
         }
         if (type !is NumberType) return null
         return withBig { compileLong(expr.value) }?.let { IntOfNumber(it) }
+    }
+
+    /**
+     * %DEC of a fixed-length string with no decimals: the old runtime reads the string as a BigDecimal and keeps its
+     * integer part (toLong), whatever the digits asked for. With decimals its value keeps the decimals of the string.
+     */
+    private fun compileDecOfString(expr: DecNumericExpr): LongExpr? {
+        if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
+        val type = runCatching { expr.value.type() }.getOrNull() as? StringType ?: return null
+        if (type.varying) return null
+        return compileStr(expr.value)?.let { DecOfString(it) }
+    }
+
+    /** %DEC of a number with no decimals: the old runtime reads its plain string and keeps the integer part (toLong). */
+    private fun compileDecOfNumber(expr: DecNumericExpr): LongExpr? {
+        if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
+        if (runCatching { expr.value.type() }.getOrNull() !is NumberType) return null
+        return withBig { compileLong(expr.value) }?.let { DecOfNumber(it) }
+    }
+
+    /** `**` of integers that fit a long: the old runtime raises them as doubles (see [Power]). */
+    private fun compilePower(expr: ExpExpr): LongExpr? {
+        val base = compileLong(expr.left) ?: return null
+        val exponent = compileLong(expr.right) ?: return null
+        if (base.scale != 0 || exponent.scale != 0) return null
+        if (integerDigitsOf(expr.left).let { it == null || it > LONG_DIGITS }) return null
+        if (integerDigitsOf(expr.right).let { it == null || it > LONG_DIGITS }) return null
+        return Power(base, exponent)
     }
 
     /** RETURN of a native procedure: all of them give values with the same decimals. */
@@ -1047,12 +1102,7 @@ private class Compilation(
                 .forEach { procedures.remove(it) }
         }
         // Slots are numbered in order: the ones added here are the last ones
-        if (slots.size > slotCount) {
-            slots.keys
-                .toList()
-                .drop(slotCount)
-                .forEach { slots.remove(it) }
-        }
+        slots.truncate(slotCount)
         while (delegated.size > delegatedCount) delegated.removeAt(delegated.size - 1)
         while (repeatedDelegated.size > repeatedCount) repeatedDelegated.removeAt(repeatedDelegated.size - 1)
     }
@@ -1084,10 +1134,11 @@ private class Compilation(
             is IterStmt -> Signal(ITER)
             is ExecuteSubroutine -> compileExsr(stmt)
             is ForStmt -> compileFor(stmt)
-            is AddStmt -> compileFixed(stmt.result, stmt.addend1, stmt.right) { l, r -> WrapAddExpr(l, r!!) }
-            is SubStmt -> compileFixed(stmt.result, stmt.minuend, stmt.right) { l, r -> WrapSubExpr(l, r!!) }
-            is ZSubStmt -> compileFixed(stmt.target, stmt.expression, null) { v, _ -> WrapNegExpr(v) }
-            is ZAddStmt -> if (zaddLegacy) null else compileFixed(stmt.target, stmt.expression, null) { v, _ -> v }
+            is AddStmt -> compileFixed(stmt, stmt.result, stmt.addend1, stmt.right) { l, r -> WrapAddExpr(l, r!!) }
+            is SubStmt -> compileFixed(stmt, stmt.result, stmt.minuend, stmt.right) { l, r -> WrapSubExpr(l, r!!) }
+            is ZSubStmt -> compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> WrapNegExpr(v) }
+            is ZAddStmt -> if (zaddLegacy) null else compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> v }
+            is DOWxxStmt -> compileDowxx(stmt)
             is MultStmt -> compileMult(stmt)
             is DivStmt -> compileDiv(stmt)
             is CatStmt -> compileCat(stmt)
@@ -1106,7 +1157,14 @@ private class Compilation(
      * `X += n` (n an integer literal) increment X keeping the scale of its value, the rest is coerced to the target.
      */
     private fun compileEval(stmt: EvalStmt): NativeStmt? {
-        if (stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
+        // The old runtime reads (M) and (R) only for a division that is the whole expression, without (H), where it does
+        // not implement them: anywhere else they change nothing
+        if ((stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) &&
+            !stmt.flags.halfAdjust &&
+            stmt.expression is DivExpr
+        ) {
+            return null
+        }
         (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
@@ -1188,15 +1246,62 @@ private class Compilation(
      * assigns the result without checking the digits of the target.
      */
     private inline fun compileFixed(
+        stmt: Statement,
         target: Expression,
         left: Expression,
         right: Expression?,
         build: (LongExpr, LongExpr?) -> LongExpr,
     ): NativeStmt? {
-        val slot = (target as? DataRefExpr)?.let { slotOf(it) } ?: return null
-        val l = compileLong(left) ?: return null
-        val r = right?.let { compileLong(it) ?: return null }
-        return assign(slot, build(l, r), slotScale(slot))
+        val targetRef = target as? DataRefExpr ?: return null
+        slotOf(targetRef)?.let { slot ->
+            val l = compileLong(left)
+            val r = right?.let { compileLong(it) }
+            if (l != null && (right == null || r != null)) return assign(slot, build(l, r), slotScale(slot))
+        }
+        // A big target or operand: the value is assigned as EVAL assigns it (see BigAssign)
+        return withBig {
+            val slot = slotOf(targetRef) ?: return@withBig null
+            val l = compileLong(left) ?: return@withBig null
+            val r = right?.let { compileLong(it) ?: return@withBig null }
+            val digits = integerDigitsOf(left)?.let { d -> if (right == null) d else integerDigitsOf(right)?.let { maxOf(d, it) + 1 } }
+            BigAssign(stmt, slot, build(l, r), slotScale(slot), DelegatedStmt(stmt, null), digits != null && digits <= LONG_DIGITS)
+        }
+    }
+
+    /** The most integer digits [expr] can have, when it is a numeric variable or literal; null otherwise. */
+    private fun integerDigitsOf(expr: Expression): Int? =
+        when (expr) {
+            is DataRefExpr -> (expr.variable.referred?.type as? NumberType)?.entireDigits
+            is IntLiteral ->
+                expr.value
+                    .toString()
+                    .trimStart('-')
+                    .length
+            is RealLiteral ->
+                expr.value
+                    .toBigInteger()
+                    .abs()
+                    .toString()
+                    .length
+            else -> null
+        }
+
+    /** DOWxx with numeric factors, as a DOW of the same comparison; one with ITER stays on the old runtime. */
+    private fun compileDowxx(stmt: DOWxxStmt): NativeStmt? {
+        if (runCatching { stmt.factor1.type() }.getOrNull() !is NumberType) return null
+        if (runCatching { stmt.factor2.type() }.getOrNull() !is NumberType) return null
+        if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
+        val (l, r) = stmt.factor1 to stmt.factor2
+        val cond =
+            when (stmt.comparisonOperator) {
+                ComparisonOperator.EQ -> compare(l, r) { c -> c == 0 }
+                ComparisonOperator.NE -> compare(l, r) { c -> c != 0 }
+                ComparisonOperator.GT -> compare(l, r) { c -> c > 0 }
+                ComparisonOperator.GE -> compare(l, r) { c -> c >= 0 }
+                ComparisonOperator.LT -> compare(l, r) { c -> c < 0 }
+                ComparisonOperator.LE -> compare(l, r) { c -> c <= 0 }
+            } ?: return null
+        return traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) }))
     }
 
     /**
@@ -1205,12 +1310,24 @@ private class Compilation(
      */
     private fun compileMult(stmt: MultStmt): NativeStmt? {
         val target = stmt.target as? DataRefExpr ?: return null
-        val slot = slotOf(target) ?: return null
-        val type = target.variable.referred!!.type as NumberType
-        val l = compileLong(stmt.left) ?: return null
-        val r = compileLong(stmt.right) ?: return null
-        if (l.scale + r.scale > 18) return null
-        return assign(slot, TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust), type.decimalDigits)
+        val type = target.variable.referred?.type as? NumberType ?: return null
+        slotOf(target)?.let { slot ->
+            val l = compileLong(stmt.left)
+            val r = compileLong(stmt.right)
+            if (l != null && r != null && l.scale + r.scale <= LONG_DIGITS) {
+                return assign(slot, TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust), type.decimalDigits)
+            }
+        }
+        // A big target or factor: the product beyond a long is computed on BigDecimal (see BigAssign); a decimal
+        // target holds it, the digits of an integer one fit a long
+        return withBig {
+            val slot = slotOf(target) ?: return@withBig null
+            val l = compileLong(stmt.left) ?: return@withBig null
+            val r = compileLong(stmt.right) ?: return@withBig null
+            if (l.scale + r.scale > LONG_DIGITS) return@withBig null
+            val product = TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)
+            BigAssign(stmt, slot, product, type.decimalDigits, DelegatedStmt(stmt, null), type.entireDigits <= LONG_DIGITS)
+        }
     }
 
     /**
@@ -1243,7 +1360,29 @@ private class Compilation(
             restSlot,
             if (restSlot < 0) null else (mvr!!.target as DataRefExpr).variable.referred!!.type as NumberType,
             DelegatedStmt(stmt, null),
+            fits =
+                mvr == null && !stmt.halfAdjust && quotientFits(stmt.dividend, stmt.divisor, target.variable.referred!!.type as NumberType),
         )
+    }
+
+    /**
+     * Whether the quotient, truncated to the decimals of [type], always fits it: a literal divisor of at least 1 in
+     * absolute value never makes it larger than the dividend, whose integer digits fit the target.
+     */
+    private fun quotientFits(
+        dividend: Expression,
+        divisor: Expression,
+        type: NumberType,
+    ): Boolean {
+        val d =
+            when (divisor) {
+                is IntLiteral -> BigDecimal.valueOf(divisor.value)
+                is RealLiteral -> divisor.value
+                else -> return false
+            }
+        if (d.abs() < BigDecimal.ONE) return false
+        val digits = integerDigitsOf(dividend) ?: return false
+        return digits <= type.entireDigits
     }
 
     /**
@@ -1343,6 +1482,8 @@ private class Compilation(
                     )
                 }
             is IntExpr -> compileIntOf(expr)
+            is DecNumericExpr -> compileDecOfString(expr) ?: compileDecOfNumber(expr)
+            is ExpExpr -> compilePower(expr)
             // A result holds any value its procedure returns; one that does not fit a long fails with
             // ArithmeticException where the statement has no path beyond a long, as the old runtime fails on such values
             is FunctionCall -> callResults[expr]?.let { BigVarExpr(it, slotScale(it)) }
@@ -1430,8 +1571,7 @@ private class Compilation(
         // A constant stays on the old runtime, which refuses assignments to it
         if (data in excluded || data is FieldDefinition || data.const) return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
-        if (!reachable(data)) return null
-        return slots.getOrPut(data) { slots.size }
+        return slotFor(data)
     }
 
     /** The decimal digits of a numeric variable; -1 marks a string one. */
@@ -1446,8 +1586,7 @@ private class Compilation(
     private fun booleanSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
         if (data.type !is BooleanType || data in excluded || data is FieldDefinition || data.const) return null
-        if (!reachable(data)) return null
-        return slots.getOrPut(data) { slots.size }
+        return slotFor(data)
     }
 
     /** EVAL of an indicator variable: a condition, *ON, *OFF or another indicator variable. */
@@ -1465,16 +1604,14 @@ private class Compilation(
         val data = ref.variable.referred ?: return null
         val type = data.type as? StringType ?: return null
         if (type.varying || data in excluded || data is FieldDefinition || data.const) return null
-        if (!reachable(data)) return null
-        return slots.getOrPut(data) { slots.size }
+        return slotFor(data)
     }
 
     /** The slot of a string variable, fixed-length or varying, the native runtime can hold. */
     private fun anyStringSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
         if (data.type !is StringType || data in excluded || data is FieldDefinition || data.const) return null
-        if (!reachable(data)) return null
-        return slots.getOrPut(data) { slots.size }
+        return slotFor(data)
     }
 
     /** EVAL of a string variable: the value coerced to the variable, as the old runtime assigns it. */
@@ -1501,10 +1638,30 @@ private class Compilation(
         if ((value is OnRefExpr || value is OffRefExpr) && (target as? DataRefExpr)?.variable?.referred?.type is BooleanType) {
             return booleanSlotOf(target as DataRefExpr)?.let { BooleanAssign(it, BooleanConst(value is OnRefExpr)) }
         }
+        if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) } ?: return null
         if (value !is StringLiteral && value !is DataRefExpr) return null
         val source = compileStr(value) ?: return null
         return MoveString(source, slot, left, extender != null)
+    }
+
+    /**
+     * MOVE or MOVEL of an integer variable into an integer variable, at most [LONG_DIGITS] digits each: the digits of
+     * the source written over the right (MOVE) or the left (MOVEL) digits of the target, as the old runtime does on
+     * their zero-padded strings.
+     */
+    private fun compileNumberMove(
+        target: AssignableExpression,
+        value: Expression,
+        left: Boolean,
+    ): NativeStmt? {
+        val targetType = ((target as? DataRefExpr)?.variable?.referred?.type as? NumberType) ?: return null
+        val sourceType = ((value as? DataRefExpr)?.variable?.referred?.type as? NumberType) ?: return null
+        if (targetType.decimalDigits != 0 || sourceType.decimalDigits != 0) return null
+        if (targetType.numberOfDigits > LONG_DIGITS || sourceType.numberOfDigits > LONG_DIGITS) return null
+        val source = slotOf(value) ?: return null
+        val slot = slotOf(target) ?: return null
+        return NumberMove(source, sourceType.numberOfDigits, slot, targetType.numberOfDigits, left)
     }
 
     /** EVAL of an element of a global array of fixed-length strings (see [compileStringElement]). */
@@ -1623,7 +1780,7 @@ private class Compilation(
         return NativeCat(left, right, target, blanks, stmt.operationExtender != null)
     }
 
-    private fun slotScale(slot: Int) = scaleOf(slots.keys.elementAt(slot))
+    private fun slotScale(slot: Int) = scaleOf(slots.keys[slot])
 
     /** The slot of an integer variable (no decimals), as loop indexes need. */
     private fun intSlotOf(ref: DataRefExpr): Int? = slotOf(ref)?.takeIf { slotScale(it) == 0 }
@@ -1856,7 +2013,8 @@ private class TruncatedMulExpr(
     targetScale: Int,
     val halfUp: Boolean,
 ) : LongExpr(targetScale) {
-    private val modulus = TEN_POWERS[entireDigits + targetScale]
+    // No long reaches 10^19: beyond 18 digits the target loses none of them
+    private val modulus = if (entireDigits + targetScale <= LONG_DIGITS) TEN_POWERS[entireDigits + targetScale] else 0L
 
     override fun eval(f: Frame): Long {
         val product = Math.multiplyExact(l.eval(f), r.eval(f))
@@ -1870,7 +2028,7 @@ private class TruncatedMulExpr(
                 val rem = product % divisor
                 if (halfUp && Math.abs(rem) >= divisor - Math.abs(rem)) q + (if (product < 0) -1 else 1) else q
             }
-        return rounded % modulus
+        return if (modulus == 0L) rounded else rounded % modulus
     }
 
     override fun isDecimal(f: Frame) = true
@@ -2100,7 +2258,7 @@ private class DelegatedStmt(
     private var touched: IntArray? = null
 
     fun resolve(
-        slots: Map<AbstractDataDefinition, Int>,
+        slots: SlotMap,
         synced: BooleanArray,
     ) {
         touched = named?.mapNotNull { slots[it] }?.filter { synced[it] }?.toIntArray()
@@ -2185,7 +2343,7 @@ private fun storeDecimal(
 }
 
 /** 10 to the power of the index, up to 10^18. */
-private val POWERS_OF_TEN_LONG =
+private val TEN_POWERS_LONG =
     LongArray(LONG_DIGITS + 1).also { p ->
         p[0] = 1
         for (i in 1 until p.size) p[i] = p[i - 1] * 10
@@ -2222,10 +2380,12 @@ private class BigAssign(
     val value: LongExpr,
     val targetScale: Int,
     val fallback: DelegatedStmt,
+    /** Whether the value is known to have at most 18 integer digits: an integer target then holds it natively. */
+    val fitsLong: Boolean = false,
 ) : NativeStmt(),
     ReportsOwnErrors {
     // A decimal target holds any value natively
-    override fun canFallBack() = targetScale == 0
+    override fun canFallBack() = targetScale == 0 && !fitsLong
 
     override fun exec(f: Frame): Int {
         // The fallback outside the try: the old runtime reports its own errors
@@ -2294,6 +2454,41 @@ private class Assign(
         f.longs[slot] = value.valueAt(f, targetScale)
         f.decimal[slot] = decimal || targetScale > 0
         f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/** MOVE or MOVEL between integer variables (see Compilation.compileNumberMove). */
+private class NumberMove(
+    val source: Int,
+    val sourceDigits: Int,
+    val target: Int,
+    val targetDigits: Int,
+    val left: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v = f.longs[source]
+        val t = f.longs[target]
+        // The old runtime reads the source, then the target, as strings of digits: neither can be negative
+        if (v < 0 || t < 0) throw UnsupportedOperationException("MOVEL/MOVE for negative numbers not supported")
+        f.longs[target] =
+            if (left) {
+                if (sourceDigits <= targetDigits) {
+                    val kept = TEN_POWERS[targetDigits - sourceDigits]
+                    v * kept + t % kept
+                } else {
+                    v / TEN_POWERS[sourceDigits - targetDigits]
+                }
+            } else {
+                if (sourceDigits <= targetDigits) {
+                    val moved = TEN_POWERS[sourceDigits]
+                    t / moved * moved + v
+                } else {
+                    v % TEN_POWERS[targetDigits]
+                }
+            }
+        f.decimal[target] = false
+        f.dirty[target] = true
         return NORMAL
     }
 }
@@ -2903,7 +3098,7 @@ private class ZonedFieldAssign(
     val number: LongExpr,
     val generic: FieldAssign,
 ) : NativeStmt() {
-    private val limit = POWERS_OF_TEN_LONG[digits]
+    private val limit = TEN_POWERS_LONG[digits]
     private val chars = CharArray(digits)
 
     override fun exec(f: Frame): Int {
@@ -3015,8 +3210,12 @@ private class NativeDiv(
     val restType: NumberType?,
     /** The statement on the old runtime, for a result too long for its target: it reports the error. */
     val fallback: DelegatedStmt,
+    /** Whether the result is known to fit its target (see Compilation.quotientFits): then there is no fallback. */
+    val fits: Boolean = false,
 ) : NativeStmt(),
     ReportsOwnErrors {
+    override fun canFallBack() = !fits
+
     override fun exec(f: Frame): Int {
         val rest: BigDecimal?
         val result: BigDecimal
@@ -3211,11 +3410,58 @@ private class ProcedureScope(
     /** The data the procedure declares, parameters included. */
     val locals: Set<AbstractDataDefinition>,
 ) {
+    private val byName = locals.associateBy { it.name }
+
+    /** The local [data] names, as the procedure declares it: the one instance its slot is kept for; null for others. */
+    fun canonical(data: AbstractDataDefinition) = byName[data.name]
+
     /** The slots of its calls (arguments and results) and its return value: saved with its locals. */
     val temps = mutableListOf<AbstractDataDefinition>()
 
     /** Its STATIC data that has a slot. */
     val statics = LinkedHashSet<AbstractDataDefinition>()
+}
+
+/**
+ * The slots of a program and of the procedures it calls natively, numbered in order. Data definitions are equal when
+ * their names are: the variables of the program are found by name, so that every reference to one gets its slot,
+ * while the locals of procedures are found by identity (each by the instance its procedure declares), so that
+ * procedures with data of the same name, or with the name of a variable of the program, do not share a slot.
+ */
+private class SlotMap {
+    private val byName = HashMap<AbstractDataDefinition, Int>()
+    private val byIdentity = java.util.IdentityHashMap<AbstractDataDefinition, Int>()
+
+    /** The data of each slot, by number. */
+    val keys = ArrayList<AbstractDataDefinition>()
+
+    val size get() = keys.size
+
+    fun isEmpty() = keys.isEmpty()
+
+    operator fun get(data: AbstractDataDefinition): Int? = byIdentity[data] ?: byName[data]
+
+    operator fun contains(data: AbstractDataDefinition) = get(data) != null
+
+    /** The slot of [data], added when it has none; a [local] one is kept apart from data of the same name. */
+    fun put(
+        data: AbstractDataDefinition,
+        local: Boolean,
+    ): Int {
+        val map = if (local) byIdentity else byName
+        return map.getOrPut(data) {
+            keys.add(data)
+            keys.size - 1
+        }
+    }
+
+    /** Forgets the slots from [count] on. */
+    fun truncate(count: Int) {
+        while (keys.size > count) {
+            val data = keys.removeAt(keys.size - 1)
+            if (byIdentity[data] == keys.size) byIdentity.remove(data) else byName.remove(data)
+        }
+    }
 }
 
 /**
@@ -3256,13 +3502,13 @@ private class NativeProcedure(
 
     fun resolve(
         index: Int,
-        slots: Map<AbstractDataDefinition, Int>,
+        slots: SlotMap,
         synced: BooleanArray,
     ) {
         this.index = index
         localSlots = localData.mapNotNull { slots[it] }.toIntArray()
         staticSlots = staticData.mapNotNull { slots[it] }.toIntArray()
-        initialSlots = initialValues.map { slots.getValue(it.first) }.toIntArray()
+        initialSlots = initialValues.map { slots[it.first]!! }.toIntArray()
         initial = initialValues.map { it.second }.toTypedArray()
         check(localSlots.none { synced[it] }) { "A local of $name is synchronized" }
     }
@@ -3451,6 +3697,57 @@ private class IntOfString(
     override fun eval(f: Frame): Long {
         value.eval(f)
         return cleanNumericString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)).asLong()
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/** %DEC of a number with no decimals: truncated toward zero, its integer part wrapping beyond a long as toLong does. */
+private class DecOfNumber(
+    val value: LongExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long =
+        try {
+            rescale(value.eval(f), value.scale, 0)
+        } catch (e: ArithmeticException) {
+            value.big(f).toLong()
+        }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/**
+ * `**`: as the old runtime computes it, Math.pow on doubles, exactly converted to a decimal. A result with a fraction or
+ * beyond a long takes the BigDecimal path.
+ */
+private class Power(
+    val base: LongExpr,
+    val exponent: LongExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        val power = exact(f)
+        if (power.scale() > 0) throw ArithmeticException("A power with decimals")
+        return power.longValueExact()
+    }
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = exact(f)
+
+    private fun exact(f: Frame) = BigDecimal(base.eval(f).toDouble().pow(exponent.eval(f).toDouble()))
+}
+
+/** %DEC of a string with no decimals (see Compilation.compileDecOfString); a bad string fails as there. */
+private class DecOfString(
+    val value: StrExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        value.eval(f)
+        return String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).asBigDecimal()!!.toLong()
     }
 
     override fun isDecimal(f: Frame) = false
