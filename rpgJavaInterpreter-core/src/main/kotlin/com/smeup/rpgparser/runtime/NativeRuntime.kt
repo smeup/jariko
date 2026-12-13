@@ -41,6 +41,7 @@ import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.formatAs
+import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.parsing.ast.AddStmt
@@ -48,6 +49,7 @@ import com.smeup.rpgparser.parsing.ast.AssignmentExpr
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator
 import com.smeup.rpgparser.parsing.ast.CabStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
+import com.smeup.rpgparser.parsing.ast.CharExpr
 import com.smeup.rpgparser.parsing.ast.CheckStmt
 import com.smeup.rpgparser.parsing.ast.CheckrStmt
 import com.smeup.rpgparser.parsing.ast.ClearStmt
@@ -80,6 +82,7 @@ import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import com.smeup.rpgparser.parsing.ast.IntLiteral
 import com.smeup.rpgparser.parsing.ast.IterStmt
 import com.smeup.rpgparser.parsing.ast.LeaveStmt
+import com.smeup.rpgparser.parsing.ast.LenExpr
 import com.smeup.rpgparser.parsing.ast.LessEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.LessThanExpr
 import com.smeup.rpgparser.parsing.ast.LogicalAndExpr
@@ -160,8 +163,15 @@ internal class Frame(
     val interpreter: InternalInterpreter,
     val sync: Sync,
     bufferCount: Int = 0,
+    hasBigSlots: Boolean = false,
 ) {
     val longs = LongArray(size)
+
+    /**
+     * The value of a variable of more than 18 digits when it does not fit its long (null while it fits): see
+     * [BigVarExpr]. Allocated only for the programs that have such variables.
+     */
+    val bigs: Array<BigDecimal?> = if (hasBigSlots) arrayOfNulls(size) else NO_BIGS
 
     /** True when the variable holds what the old runtime keeps as a DecimalValue. */
     val decimal = BooleanArray(size)
@@ -237,6 +247,11 @@ internal class Frame(
 
 private val EMPTY_CHARS = CharArray(0)
 
+private val NO_BIGS = arrayOfNulls<BigDecimal>(0)
+
+/** The most digits whose scaled value always fits a long; a variable with more digits is a big one. */
+private const val LONG_DIGITS = 18
+
 /** A numeric expression evaluated on native values: a long scaled by [scale] decimal digits. */
 internal abstract class LongExpr(
     val scale: Int,
@@ -289,9 +304,13 @@ internal class NativeProgram(
     private val main: Array<NativeStmt>,
     private val bufferCount: Int,
 ) {
+    /** The variables of more than 18 digits, whose value may not fit a long. */
+    private val bigSlots = BooleanArray(slots.size) { isBig(slots[it]) }
+    private val hasBigSlots = bigSlots.any { it }
+
     fun run(interpreter: InternalInterpreter) {
-        val sync = Sync(interpreter, slots, slotScales)
-        val frame = Frame(slots.size, interpreter, sync, bufferCount)
+        val sync = Sync(interpreter, slots, slotScales, bigSlots)
+        val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots)
         sync.load(frame)
         try {
             execBlock(main, frame)
@@ -307,6 +326,8 @@ internal class Sync(
     private val slots: Array<AbstractDataDefinition>,
     /** The decimal digits of each variable: the scale of its long. */
     private val slotScales: IntArray,
+    /** The variables of more than 18 digits (see [Frame.bigs]). */
+    private val bigSlots: BooleanArray,
 ) {
     fun load(f: Frame) {
         val symbolTable = interpreter.getGlobalSymbolTable()
@@ -348,6 +369,10 @@ internal class Sync(
             loadString(f, i, value)
             return
         }
+        if (bigSlots[i]) {
+            loadBig(f, i, value, scale)
+            return
+        }
         when (value) {
             is IntValue -> {
                 f.longs[i] = rescale(value.value, 0, scale)
@@ -367,6 +392,31 @@ internal class Sync(
                 f.decimal[i] = false
             }
         }
+        f.dirty[i] = false
+    }
+
+    /** A variable of more than 18 digits: in its long when the value fits, in [Frame.bigs] otherwise. */
+    private fun loadBig(
+        f: Frame,
+        i: Int,
+        value: Value,
+        scale: Int,
+    ) {
+        val decimal = value is DecimalValue
+        val number =
+            when (value) {
+                is IntValue -> BigDecimal.valueOf(value.value)
+                is DecimalValue -> value.value
+                else -> BigDecimal.valueOf(value.asInt().value)
+            }.setScale(scale, RoundingMode.DOWN)
+        val unscaled = number.unscaledValue()
+        if (unscaled.bitLength() < 64) {
+            f.longs[i] = unscaled.toLong()
+            f.bigs[i] = null
+        } else {
+            f.bigs[i] = number
+        }
+        f.decimal[i] = decimal
         f.dirty[i] = false
     }
 
@@ -411,6 +461,9 @@ internal class Sync(
                     } else {
                         StringValue(String(f.chars[i]!!), false)
                     }
+                } else if (bigSlots[i] && f.bigs[i] != null) {
+                    // Only a decimal value is kept there (see BigAssign)
+                    DecimalValue(f.bigs[i]!!)
                 } else if (f.decimal[i]) {
                     DecimalValue(BigDecimal.valueOf(f.longs[i], slotScales[i]))
                 } else {
@@ -450,17 +503,32 @@ internal object NativeCompiler {
         // that statement: it stays on the old runtime. Only the statements that cannot run natively whatever their
         // variables exclude them: the statements delegated because of an excluded variable synchronize the others they
         // name, rather than excluding them in turn (which can leave nothing native).
-        var compilation = Compilation(interpreter, emptySet(), zaddLegacy)
+        // `%LEN(X) = n` changes the type of X while the program runs: X stays on the old runtime
+        val resized = resizedStrings(cu)
+        var compilation = Compilation(interpreter, resized, zaddLegacy)
         compilation.compileProgram(cu)
-        val excluded = compilation.namedByDelegated()
-        if (excluded.isNotEmpty()) {
+        val excluded = resized + compilation.namedByDelegated()
+        if (excluded.size > resized.size) {
             compilation = Compilation(interpreter, excluded, zaddLegacy)
             compilation.compileProgram(cu)
+            // A long string still named by a delegated statement in a loop would be copied out and back at every run
+            // of that statement, which costs more than leaving its native statements to the old runtime
+            val costly = compilation.namedByDelegated().filter { isCostlyToSync(it) }
+            if (costly.isNotEmpty()) {
+                compilation = Compilation(interpreter, excluded + costly, zaddLegacy)
+                compilation.compileProgram(cu)
+            }
         }
         val compiled = compilation.program
         cu.nativeProgram = CompiledProgram(zaddLegacy, compiled)
         return compiled
     }
+
+    /** The variables that some `EVAL %LEN(X) = n` of [cu] or of its procedures (not children of [cu]) resizes. */
+    private fun resizedStrings(cu: CompilationUnit): Set<AbstractDataDefinition> =
+        (listOf(cu) + cu.procedures.orEmpty())
+            .flatMap { it.collectByType(EvalStmt::class.java) }
+            .mapNotNullTo(HashSet()) { ((it.target as? LenExpr)?.value as? DataRefExpr)?.variable?.referred }
 
     /** What a compilation unit keeps: the native program, null when it cannot run natively. */
     private class CompiledProgram(
@@ -495,6 +563,21 @@ private class Compilation(
 
     /** The work buffers the string expressions use, one each (see [Frame.buffer]). */
     private var bufferCount = 0
+
+    /** Whether the expression being compiled may read big variables: its statement handles values beyond a long. */
+    private var allowBig = false
+
+    private inline fun <T> withBig(compile: () -> T): T {
+        val previous = allowBig
+        allowBig = true
+        try {
+            return compile()
+        } finally {
+            allowBig = previous
+        }
+    }
+
+    private fun isBigSlot(slot: Int) = isBig(slots.keys.elementAt(slot))
 
     private inline fun <T> repeated(compile: () -> T): T {
         repeatDepth++
@@ -646,6 +729,14 @@ private class Compilation(
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
         if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
+        return withBig { compileNumericEval(stmt, targetRef) }
+    }
+
+    /** EVAL of a numeric variable, big ones included (see [BigAssign]). */
+    private fun compileNumericEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
         val target = slotOf(targetRef) ?: return null
         val targetScale = slotScale(target)
         val expression = stmt.expression
@@ -659,7 +750,7 @@ private class Compilation(
                 stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT && expression is IntLiteral -> expression.value
                 else -> null
             }
-        if (increment != null) return Increment(target, increment, targetScale)
+        if (increment != null) return if (isBigSlot(target)) null else Increment(target, increment, targetScale)
         val value =
             if (stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT && expression is DivExpr) {
                 val l = compileLong(expression.left) ?: return null
@@ -668,7 +759,7 @@ private class Compilation(
             } else {
                 compileLong(expression) ?: return null
             }
-        val targetExpr = VarExpr(target, targetScale)
+        val targetExpr = if (isBigSlot(target)) BigVarExpr(target, targetScale) else VarExpr(target, targetScale)
         val result =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> value
@@ -677,6 +768,7 @@ private class Compilation(
                 AssignmentOperator.MULT_ASSIGNMENT -> MulExpr.of(targetExpr, value) ?: return null
                 else -> return null
             }
+        if (isBigSlot(target)) return BigAssign(stmt, target, result, targetScale, DelegatedStmt(stmt, null))
         return assign(target, result, targetScale)
     }
 
@@ -779,19 +871,23 @@ private class Compilation(
         if (!isPlainField(field)) return null
         val expression = stmt.expression
         val value: ValueExpr =
-            when {
-                expression is EditcExpr -> {
-                    val format = (expression.format as? StringLiteral)?.value ?: return null
-                    val operand = expression.value
-                    // Formatted with the type and the scale the old runtime gives the operand: a variable or an integer
-                    if (operand !is DataRefExpr && operand !is IntLiteral) return null
-                    val type = operand.type() as? NumberType ?: return null
-                    EditcValue(compileLong(operand) ?: return null, format, type)
+            withBig {
+                when {
+                    expression is EditcExpr -> compileEditc(expression)
+                    field.type is NumberType -> compileLong(expression)?.let { NumberValueExpr(it) }
+                    else -> null
                 }
-                field.type is NumberType -> NumberValueExpr(compileLong(expression) ?: return null)
-                else -> return null
-            }
+            } ?: return null
         return FieldAssign(field, value)
+    }
+
+    /** %EDITC of a variable or an integer, formatted with the type and the scale the old runtime gives it. */
+    private fun compileEditc(expression: EditcExpr): ValueExpr? {
+        val format = (expression.format as? StringLiteral)?.value ?: return null
+        val operand = expression.value
+        if (operand !is DataRefExpr && operand !is IntLiteral) return null
+        val type = operand.type() as? NumberType ?: return null
+        return EditcValue(compileLong(operand) ?: return null, format, type)
     }
 
     /** A field of a global data structure that is neither an array nor an unlimited string. */
@@ -837,7 +933,7 @@ private class Compilation(
         when (expr) {
             is IntLiteral -> ConstExpr(expr.value, 0, decimal = false)
             is RealLiteral -> realConstant(expr.value)
-            is DataRefExpr -> slotOf(expr)?.let { VarExpr(it, slotScale(it)) }
+            is DataRefExpr -> slotOf(expr)?.let { if (isBigSlot(it)) BigVarExpr(it, slotScale(it)) else VarExpr(it, slotScale(it)) }
             is PlusExpr -> binary(expr.left, expr.right) { l, r -> AddExpr(l, r) }
             is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
             is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr.of(l, r) }
@@ -893,18 +989,24 @@ private class Compilation(
         left: Expression,
         right: Expression,
         test: (Int) -> Boolean,
-    ): BoolExpr? {
-        val l = compileLong(left) ?: return null
-        val r = compileLong(right) ?: return null
-        return CompareExpr(l, r, test)
-    }
+    ): BoolExpr? =
+        withBig {
+            val l = compileLong(left) ?: return@withBig null
+            val r = compileLong(right) ?: return@withBig null
+            CompareExpr(l, r, test)
+        }
 
-    /** The slot of a standalone numeric variable whose scaled value fits a long; null for any other data. */
+    /**
+     * The slot of a standalone numeric variable whose scaled value fits a long; null for any other data. A variable of
+     * more than 18 digits (a big one, see [BigVarExpr]) only where [allowBig] is set: in the statements that handle a
+     * value that does not fit a long.
+     */
     private fun slotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
         val type = data.type as? NumberType ?: return null
         // A constant stays on the old runtime, which refuses assignments to it
-        if (data in excluded || data is FieldDefinition || data.const || type.numberOfDigits > 18) return null
+        if (data in excluded || data is FieldDefinition || data.const) return null
+        if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
         if (data !in interpreter.getGlobalSymbolTable()) return null
         return slots.getOrPut(data) { slots.size }
     }
@@ -977,8 +1079,19 @@ private class Compilation(
                 val right = compileStr(expr.right)
                 if (left == null || right == null) null else StrConcat(left, right, bufferCount++)
             }
+            is EditcExpr -> withBig { compileEditc(expr) }?.let { StrOfValue(it, null, bufferCount++) }
+            is CharExpr -> compileChar(expr)
             else -> null
         }
+
+    /** %CHAR of a numeric variable or an integer, without format: the representation the old runtime gives it. */
+    private fun compileChar(expr: CharExpr): StrExpr? {
+        val operand = expr.value
+        if (operand !is DataRefExpr && operand !is IntLiteral) return null
+        if (operand.type() !is NumberType) return null
+        val value = withBig { compileLong(operand) } ?: return null
+        return StrOfValue(NumberValueExpr(value), expr.format, bufferCount++)
+    }
 
     /** A string variable or literal, as a source of characters. */
     private fun charsOf(expr: Expression): CharSource? =
@@ -1507,6 +1620,83 @@ private fun assign(
         Assign(slot, value, targetScale)
     }
 
+/** Strings longer than this cost more to synchronize than a statement saves by running natively. */
+private const val COSTLY_STRING_LENGTH = 1024
+
+/** Whether copying [data] between the symbol table and the frame costs more than a native statement saves. */
+private fun isCostlyToSync(data: AbstractDataDefinition) = (data.type as? StringType)?.let { it.length > COSTLY_STRING_LENGTH } ?: false
+
+/** Whether [data] is a number of more than 18 digits, whose scaled value may not fit a long. */
+private fun isBig(data: AbstractDataDefinition) = (data.type as? NumberType)?.let { it.numberOfDigits > LONG_DIGITS } ?: false
+
+/**
+ * A variable of more than 18 digits: its long while the value fits, else [Frame.bigs]; then [eval] raises the
+ * ArithmeticException that sends the expression to its BigDecimal path, the one taken when a long overflows.
+ */
+private class BigVarExpr(
+    val slot: Int,
+    scale: Int,
+) : LongExpr(scale) {
+    override fun eval(f: Frame): Long {
+        if (f.bigs[slot] != null) throw ArithmeticException()
+        return f.longs[slot]
+    }
+
+    override fun isDecimal(f: Frame) = f.decimal[slot]
+
+    override fun big(f: Frame): BigDecimal = f.bigs[slot] ?: BigDecimal.valueOf(f.longs[slot], scale)
+}
+
+/**
+ * EVAL of a variable of more than 18 digits, coerced as [Assign] does; a value that does not fit a long goes to
+ * [Frame.bigs]. An integer value that does not fit (the old runtime holds integers in a long) runs on the old runtime.
+ */
+private class BigAssign(
+    override val stmt: Statement,
+    val slot: Int,
+    val value: LongExpr,
+    val targetScale: Int,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    override fun exec(f: Frame): Int {
+        // The fallback outside the try: the old runtime reports its own errors
+        val stored =
+            try {
+                store(f)
+            } catch (t: Throwable) {
+                throw f.interpreter.statementError(stmt, t)
+            }
+        return if (stored) NORMAL else fallback.exec(f)
+    }
+
+    /** False when the old runtime must run the statement. */
+    private fun store(f: Frame): Boolean {
+        // The kind first: the value may overwrite a variable the expression reads
+        val decimal = value.isDecimal(f) || targetScale > 0
+        val v =
+            try {
+                rescale(value.eval(f), value.scale, targetScale)
+            } catch (e: ArithmeticException) {
+                val number = value.big(f).setScale(targetScale, RoundingMode.DOWN)
+                val unscaled = number.unscaledValue()
+                if (unscaled.bitLength() >= 64) {
+                    if (!decimal) return false
+                    f.bigs[slot] = number
+                    f.decimal[slot] = true
+                    f.dirty[slot] = true
+                    return true
+                }
+                unscaled.toLong()
+            }
+        f.longs[slot] = v
+        f.bigs[slot] = null
+        f.decimal[slot] = decimal
+        f.dirty[slot] = true
+        return true
+    }
+}
+
 /** `X = Y` with the same decimals: the value and its kind are copied (a decimal target always holds a DecimalValue). */
 private class CopyVar(
     val slot: Int,
@@ -1719,6 +1909,21 @@ private class StrSubst(
 }
 
 private val ONE_BLANK = charArrayOf(' ')
+
+/** A number as text: %EDITC (formatted by [value]) or %CHAR (the representation of the value, with [format]). */
+private class StrOfValue(
+    val value: ValueExpr,
+    val format: String?,
+    val buffer: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val v = value.value(f)
+        val text = if (v is StringValue) v.value else v.stringRepresentation(format)
+        val out = f.buffer(buffer, text.length, 0)
+        text.toCharArray(out, 0, 0, text.length)
+        f.view(out, 0, text.length, text.length, false)
+    }
+}
 
 /** `a + b` of strings: a varying left value loses its trailing blanks first, as in the old runtime. */
 private class StrConcat(

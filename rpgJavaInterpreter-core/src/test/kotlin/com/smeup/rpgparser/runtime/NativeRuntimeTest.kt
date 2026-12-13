@@ -137,6 +137,26 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun fixedFormatConditions() = assertSameOutput("runtime/NATIVE09", listOf("3", "4", "222"))
 
+    /**
+     * Numbers of more than 18 digits: values that fit a long and values that do not, compared, grown in a loop, as
+     * text (%CHAR, %EDITC), read and changed by statements of the old runtime.
+     */
+    @Test
+    fun numbersOfMoreThan18Digits() =
+        assertSameOutput(
+            "runtime/NATIVE10",
+            listOf(
+                "4281236.64",
+                "9999999999999000000.00",
+                "GT",
+                "9999999999999370370.55",
+                "9999999999999370370.55",
+                "7.000000",
+                // %EDITC right-aligns the number in the length of N3: the leading blanks stay
+                " ".repeat(25) + "1,234.50",
+            ),
+        )
+
     /** Decimal arithmetic, truncation, division with and without (H), MULT, ADD, SUB and BigDecimal fallbacks. */
     @Test
     fun decimals() = assertSameOutput("runtime/NATIVE03", EXPECTED_NATIVE03)
