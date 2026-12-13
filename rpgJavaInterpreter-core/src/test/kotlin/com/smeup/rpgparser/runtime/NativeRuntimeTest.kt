@@ -361,6 +361,21 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun lookupIndexTooLarge() = assertSameError("runtime/NATIVE43")
 
+    /** XLATE: chained and repeated characters, start, cut target. SUBST: length, (P), shorter and varying targets. */
+    @Test
+    fun xlateAndSubst() =
+        assertSameOutput(
+            "runtime/NATIVE44",
+            listOf(
+                "[cccccc]", "[yybbcc]", "[aaBBCC]", "[aabbcc]", "[AAB]", "[AABBCC]",
+                "[bbXXXX]", "[ccXXXX]", "[cc    ]", "[abb]", "[abbc]", "[abbcZZ]",
+            ),
+        )
+
+    /** SUBST of more characters than the value has: the same error on both runtimes. */
+    @Test
+    fun substBeyondValue() = assertSameError("runtime/NATIVE45")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

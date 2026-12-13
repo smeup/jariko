@@ -1238,8 +1238,36 @@ private class Compilation(
             is ScanStmt -> compileScanStmt(stmt)
             is CheckStmt -> compileCheck(stmt, stmt.comparatorString, stmt.baseString, stmt.startPosition, stmt.wrongCharPosition, false)
             is CheckrStmt -> compileCheck(stmt, stmt.comparatorString, stmt.baseString, stmt.startPosition, stmt.wrongCharPosition, true)
+            is XlateStmt -> compileXlate(stmt)
+            is SubstStmt -> compileSubstStmt(stmt)
             else -> null
         }
+
+    /** XLATE into a string variable, with a literal start (see [XlateValue]). */
+    private fun compileXlate(stmt: XlateStmt): NativeStmt? {
+        val ref = stmt.target as? DataRefExpr ?: return null
+        val slot = anyStringSlotOf(ref) ?: return null
+        val start = stmt.startPosition?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
+        val from = compileStr(stmt.from) ?: return null
+        val to = compileStr(stmt.to) ?: return null
+        val string = compileStr(stmt.string) ?: return null
+        if (from.mayFallback || to.mayFallback || string.mayFallback) return null
+        val type = ref.variable.referred!!.type as StringType
+        return StrAssign(stmt, slot, type.varying, XlateValue(from, to, string, start), DelegatedStmt(stmt, null))
+    }
+
+    /** SUBST into a string variable, with literal start and length (see [SubstValue]). */
+    private fun compileSubstStmt(stmt: SubstStmt): NativeStmt? {
+        val ref = stmt.target as? DataRefExpr ?: return null
+        val slot = anyStringSlotOf(ref) ?: return null
+        val start = stmt.startPosition?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
+        val length = stmt.length?.let { literalPosition(it) ?: return null }
+        val value = compileStr(stmt.value) ?: return null
+        if (value.mayFallback) return null
+        val current = if (stmt.operationExtender == null) compileStr(ref) ?: return null else null
+        val type = ref.variable.referred!!.type as StringType
+        return StrAssign(stmt, slot, type.varying, SubstValue(value, start, length, current), DelegatedStmt(stmt, null))
+    }
 
     /** A numeric variable that gets a position found (see [PositionTarget]); null when it is not a native one. */
     private fun positionTargetOf(ref: DataRefExpr): PositionTarget? {
@@ -2755,6 +2783,102 @@ private class NativeCheck(
     }
 }
 
+/**
+ * The value XLATE assigns, as the old runtime computes it: the string split at start - 1 by divideAtIndex, which
+ * leaves nothing to translate when that is the last character or beyond; the characters of from paired with those
+ * of to (a character given twice keeps its first place and its last replacement); then each pair replaced in that
+ * order in the whole second part, so that a replacement can be replaced again by a later pair.
+ */
+private class XlateValue(
+    val from: StrExpr,
+    val to: StrExpr,
+    val string: StrExpr,
+    val start: Int,
+) : StrExpr() {
+    private var keys = CharArray(16)
+    private var values = CharArray(16)
+    private var out = CharArray(16)
+
+    override fun eval(f: Frame) {
+        from.eval(f)
+        val fromArray = f.viewArray
+        val fromFrom = f.viewFrom
+        val fromSize = f.viewTo - fromFrom
+        // The values of from stay valid while to and the string are computed: no expression writes variables or its buffer
+        to.eval(f)
+        val toArray = f.viewArray
+        val toFrom = f.viewFrom
+        val pairs = minOf(fromSize, f.viewTo - toFrom)
+        if (keys.size < pairs) {
+            keys = CharArray(pairs)
+            values = CharArray(pairs)
+        }
+        var n = 0
+        for (k in 0 until pairs) {
+            val key = fromArray[fromFrom + k]
+            var at = 0
+            while (at < n && keys[at] != key) at++
+            keys[at] = key
+            values[at] = toArray[toFrom + k]
+            if (at == n) n++
+        }
+        string.eval(f)
+        val size = f.viewTo - f.viewFrom
+        if (out.size < size) out = CharArray(size)
+        System.arraycopy(f.viewArray, f.viewFrom, out, 0, size)
+        val first = start - 1
+        if (first + 1 < size) {
+            for (i in first until size) {
+                var c = out[i]
+                for (k in 0 until n) if (c == keys[k]) c = values[k]
+                out[i] = c
+            }
+        }
+        f.view(out, 0, size, size, false)
+    }
+}
+
+/**
+ * The value SUBST assigns, as the old runtime computes it: the characters of the value from start, [length] of them
+ * or to its end; with (P) ([current] null) that is all, else they replace the beginning of the current value of the
+ * target, which is replaced whole when it is not longer. A start or length beyond the value, where substring fails,
+ * hands the statement to the old runtime.
+ */
+private class SubstValue(
+    val value: StrExpr,
+    val start: Int,
+    val length: Int?,
+    val current: StrExpr?,
+) : StrExpr() {
+    private var out = CharArray(16)
+
+    override val mayFallback get() = true
+
+    override fun eval(f: Frame) {
+        value.eval(f)
+        val size = f.viewTo - f.viewFrom
+        val end = if (length == null) size else start - 1 + length
+        if (start - 1 > size || end > size || end < start - 1) throw NativeFallback
+        val cut = end - (start - 1)
+        if (current == null) {
+            if (out.size < cut) out = CharArray(cut)
+            System.arraycopy(f.viewArray, f.viewFrom + start - 1, out, 0, cut)
+            f.view(out, 0, cut, cut, false)
+            return
+        }
+        val cutArray = f.viewArray
+        val cutFrom = f.viewFrom + start - 1
+        // The value stays valid while the target is read: no expression writes variables or its buffer
+        current.eval(f)
+        val currentSize = f.viewTo - f.viewFrom
+        val total = if (currentSize > cut) currentSize else cut
+        if (out.size < total) out = CharArray(total)
+        if (currentSize > cut) System.arraycopy(f.viewArray, f.viewFrom, out, 0, currentSize)
+        System.arraycopy(cutArray, cutFrom, out, 0, cut)
+        f.view(out, 0, total, total, false)
+    }
+}
+
 /** A three-way comparison of two values: negative, zero or positive. */
 private abstract class Comparison {
     abstract fun compare(f: Frame): Int
@@ -3601,7 +3725,7 @@ private class StrConcat(
  * (only where its blank tail did not reach). What the native runtime does not model runs on the old runtime.
  */
 private class StrAssign(
-    override val stmt: EvalStmt,
+    override val stmt: Statement,
     val slot: Int,
     val varying: Boolean,
     val value: StrExpr,
