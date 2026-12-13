@@ -23,6 +23,7 @@ import com.smeup.rpgparser.interpreter.ArrayType
 import com.smeup.rpgparser.interpreter.ArrayValue
 import com.smeup.rpgparser.interpreter.BooleanType
 import com.smeup.rpgparser.interpreter.BooleanValue
+import com.smeup.rpgparser.interpreter.CharacterType
 import com.smeup.rpgparser.interpreter.ConcreteArrayValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
@@ -1421,7 +1422,7 @@ private class Compilation(
     }
 
     /** Whether [ref] is a string variable the native runtime holds or a string field of a data structure. */
-    private fun isStringTarget(ref: DataRefExpr) = anyStringSlotOf(ref) != null || fieldOf(ref)?.type is StringType
+    private fun isStringTarget(ref: DataRefExpr) = anyStringSlotOf(ref) != null || fieldOf(ref)?.let { isCharacters(it.type) } == true
 
     /**
      * The assignment of [value] to [ref] (see [isStringTarget]) a statement that computes a fixed-length string makes:
@@ -1868,7 +1869,7 @@ private class Compilation(
         }
         val value =
             (expression as? EditcExpr)?.let { withBig { compileEditc(it) } }
-                ?: (type as? StringType)?.let { compileStr(expression)?.takeIf { e -> !e.mayFallback }?.let { e -> StrValueExpr(e) } }
+                ?: type.takeIf { isCharacters(it) }?.let { compileStr(expression)?.takeIf { e -> !e.mayFallback }?.let { e -> StrValueExpr(e) } }
                 ?: return null
         val generic = FieldAssign(field, value)
         return if (type is StringType && !type.varying) StringFieldAssign(ds, field.startOffset, type.length, value, generic) else generic
@@ -1901,10 +1902,17 @@ private class Compilation(
         return FieldNumber(field, type.decimalDigits)
     }
 
+    /**
+     * Whether [type] holds characters: a string, or the type of a field of a data structure declared with a length and
+     * `A` (CharacterType), which the old runtime coerces without padding or cutting, so that it is assigned by the old
+     * runtime (see [FieldAssign]), never by the fixed-length path.
+     */
+    private fun isCharacters(type: com.smeup.rpgparser.interpreter.Type) = type is StringType || type is CharacterType
+
     /** A field of a global data structure that is neither an array nor an unlimited string. */
     private fun isPlainField(field: FieldDefinition): Boolean {
         if (field.declaredArrayInLine != null || field.type is ArrayType || field.type is UnlimitedStringType) return false
-        if (field.type !is NumberType && field.type !is StringType) return false
+        if (field.type !is NumberType && !isCharacters(field.type)) return false
         val container = field.parent as? DataDefinition ?: return false
         return container in interpreter.getGlobalSymbolTable()
     }
@@ -2358,7 +2366,7 @@ private class Compilation(
             is DataRefExpr ->
                 anyStringSlotOf(expr)?.let { slot ->
                     if ((expr.variable.referred!!.type as StringType).varying) StrVaryingVar(slot) else StrFixedVar(slot)
-                } ?: fieldOf(expr)?.takeIf { it.type is StringType }?.let { StrField(it, bufferCount++) }
+                } ?: fieldOf(expr)?.takeIf { isCharacters(it.type) }?.let { StrField(it, bufferCount++) }
             is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
                 if (expr.charactersToTrim !=

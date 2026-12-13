@@ -482,6 +482,17 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun substBeyondValueIntoField() = assertSameError("runtime/NATIVE60")
 
+    /** Fields declared with a length and A (CharacterType): EVAL, reads, a condition, XLATE and MOVEL. */
+    @Test
+    fun characterFields() = assertSameOutput(
+            "runtime/NATIVE61",
+            List(2) { listOf("[XY   ][zzz]", "[zzzq ][zzz]", "EQ", "[ZZZ  ][zzz]", "[ZZZ  ][Mzz]") }.flatten(),
+        )
+
+    /** A value longer than a field declared with a length and A: the same error on both runtimes. */
+    @Test
+    fun characterFieldTooLong() = assertSameError("runtime/NATIVE62")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
