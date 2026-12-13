@@ -23,6 +23,8 @@ import com.smeup.rpgparser.interpreter.ArrayValue
 import com.smeup.rpgparser.interpreter.BooleanValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
+import com.smeup.rpgparser.interpreter.DataStructValue
+import com.smeup.rpgparser.interpreter.DecEdit
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
 import com.smeup.rpgparser.interpreter.ISymbolTable
@@ -129,6 +131,7 @@ import com.smeup.rpgparser.parsing.ast.ZSubStmt
 import com.smeup.rpgparser.parsing.ast.explode
 import com.smeup.rpgparser.parsing.ast.pos
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
+import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
@@ -888,15 +891,21 @@ private class Compilation(
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.flags.halfAdjust) return null
         if (!isPlainField(field)) return null
         val expression = stmt.expression
-        val value: ValueExpr =
-            withBig {
-                when {
-                    expression is EditcExpr -> compileEditc(expression)
-                    field.type is NumberType -> compileLong(expression)?.let { NumberValueExpr(it) }
-                    else -> null
-                }
-            } ?: return null
-        return FieldAssign(field, value)
+        val ds = field.parent as? DataDefinition ?: return null
+        val type = field.type
+        if (expression !is EditcExpr && type is NumberType) {
+            val number = withBig { compileLong(expression) } ?: return null
+            val generic = FieldAssign(field, NumberValueExpr(number))
+            val zoned =
+                type.rpgType == RpgType.ZONED.rpgType &&
+                    type.numberOfDigits <= LONG_DIGITS &&
+                    field.size == type.numberOfDigits &&
+                    number.scale == type.decimalDigits
+            return if (zoned) ZonedFieldAssign(ds, field.startOffset, type.numberOfDigits, number, generic) else generic
+        }
+        val value = (expression as? EditcExpr)?.let { withBig { compileEditc(it) } } ?: return null
+        val generic = FieldAssign(field, value)
+        return if (type is StringType && !type.varying) StringFieldAssign(ds, field.startOffset, type.length, value, generic) else generic
     }
 
     /** %EDITC of a variable or an integer, formatted with the type and the scale the old runtime gives it. */
@@ -1732,6 +1741,13 @@ private fun storeDecimal(
     f.dirty[slot] = true
 }
 
+/** 10 to the power of the index, up to 10^18. */
+private val POWERS_OF_TEN_LONG =
+    LongArray(LONG_DIGITS + 1).also { p ->
+        p[0] = 1
+        for (i in 1 until p.size) p[i] = p[i - 1] * 10
+    }
+
 /** Whether [data] is a number of more than 18 digits, whose scaled value may not fit a long. */
 private fun isBig(data: AbstractDataDefinition) = (data.type as? NumberType)?.let { it.numberOfDigits > LONG_DIGITS } ?: false
 
@@ -2325,11 +2341,111 @@ private class EditcValue(
 ) : ValueExpr() {
     private val number = NumberValueExpr(e)
 
-    override fun value(f: Frame): Value =
-        number
+    /** Z of an integer: computed on its long when the decimal format allows it (see [editZ]). */
+    private val integerZ = format == "Z" && type.decimalDigits == 0 && e.scale == 0
+
+    private val long = e
+
+    override fun value(f: Frame): Value {
+        val decedit = f.interpreter.getLocalizationContext().decedit
+        if (integerZ && (decedit == DecEdit.DOT || decedit == DecEdit.COMMA)) {
+            val v =
+                try {
+                    long.eval(f)
+                } catch (x: ArithmeticException) {
+                    Long.MIN_VALUE
+                }
+            if (v != Long.MIN_VALUE) return StringValue(editZ(v, type.entireDigits))
+        }
+        return number
             .value(f)
             .asDecimal()
-            .formatAs(format, type, f.interpreter.getLocalizationContext().decedit)
+            .formatAs(format, type, decedit)
+    }
+}
+
+/**
+ * %EDITC with Z of an integer of [digits] digits, with the DOT or COMMA decimal format, as the old runtime formats
+ * it: the digits without sign, completed with blanks on the left to [digits]; blanks for zero.
+ */
+internal fun editZ(
+    v: Long,
+    digits: Int,
+): String {
+    if (v == 0L) return " ".repeat(digits)
+    return (if (v < 0) -v else v).toString().padStart(digits)
+}
+
+/** The storage of the global data structure [ds] (of its current occurrence); null when it is not one. */
+private fun dataStructureOf(
+    f: Frame,
+    ds: DataDefinition,
+): DataStructValue? =
+    when (val value = f.interpreter.getGlobalSymbolTable()[ds]) {
+        is DataStructValue -> value
+        is OccurableDataStructValue -> value.value()
+        else -> null
+    }
+
+/**
+ * EVAL of a zoned field from a number with its decimals that fits its digits: coercion keeps such a number as it is,
+ * so the field gets the encoding the old runtime gives it (the digits, with the sign of a negative number in the
+ * last one), written in the storage of the data structure. Any other number goes through [generic].
+ */
+private class ZonedFieldAssign(
+    val ds: DataDefinition,
+    val start: Int,
+    val digits: Int,
+    val number: LongExpr,
+    val generic: FieldAssign,
+) : NativeStmt() {
+    private val limit = POWERS_OF_TEN_LONG[digits]
+    private val chars = CharArray(digits)
+
+    override fun exec(f: Frame): Int {
+        val v =
+            try {
+                number.eval(f)
+            } catch (e: ArithmeticException) {
+                return generic.exec(f)
+            }
+        if (v <= -limit || v >= limit) return generic.exec(f)
+        val storage = dataStructureOf(f, ds) ?: return generic.exec(f)
+        var rest = if (v < 0) -v else v
+        for (i in digits - 1 downTo 0) {
+            chars[i] = '0' + (rest % 10).toInt()
+            rest /= 10
+        }
+        if (v < 0) chars[digits - 1] = chars[digits - 1] + (0x0049 - 0x030)
+        storage.value.replace(start, start + digits, String(chars))
+        return NORMAL
+    }
+}
+
+/**
+ * EVAL of a fixed-length string field: a string value cut or completed with blanks to the field, as the old runtime
+ * coerces it, written in the storage of the data structure. Any other value goes through [generic].
+ */
+private class StringFieldAssign(
+    val ds: DataDefinition,
+    val start: Int,
+    val length: Int,
+    val value: ValueExpr,
+    val generic: FieldAssign,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v = value.value(f) as? StringValue ?: return generic.exec(f)
+        val storage = dataStructureOf(f, ds) ?: return generic.exec(f)
+        val text = v.value
+        val fitted =
+            when {
+                text.length == length -> text
+                text.length > length -> text.substring(0, length)
+                else -> text.padEnd(length)
+            }
+        storage.value.replace(start, start + length, fitted)
+        return NORMAL
+    }
 }
 
 /** An assignment to a data structure field, through the interpreter as the old runtime does it. */

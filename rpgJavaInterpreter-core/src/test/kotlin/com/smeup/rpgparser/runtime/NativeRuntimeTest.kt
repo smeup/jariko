@@ -158,6 +158,25 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** Zoned, packed and string fields of data structures, occurrences included; %EDITC with Z of integers. */
+    @Test
+    fun dataStructureFieldWrites() =
+        assertSameOutput(
+            "runtime/NATIVE14",
+            listOf(
+                "123 -12.34",
+                "00123000123M",
+                "99999",
+                "-99999",
+                "77.00 77",
+                "|  123 |",
+                "|123456|",
+                "|      |",
+                "|   45 |",
+                "10 20 30",
+            ),
+        )
+
     /** Elements of string arrays read and written, MOVE and MOVEL with and without (P), CLEAR of an array. */
     @Test
     fun arrayElementsAndMoves() =
