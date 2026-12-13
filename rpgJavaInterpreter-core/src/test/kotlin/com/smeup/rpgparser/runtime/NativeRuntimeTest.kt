@@ -253,6 +253,17 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun sameNamesInProcedures() = assertSameOutput("runtime/NATIVE30", listOf("84.00000 7"))
 
+    /**
+     * Procedures with string parameters, fixed-length and varying, and string values, varying ones joined, a long
+     * argument cut and a procedure calling itself.
+     */
+    @Test
+    fun stringParametersAndValues() =
+        assertSameOutput(
+            "runtime/NATIVE31",
+            listOf("[AB        ]", "[ABCDEFGHIJ]", "XY|", "N1N2N3", "ababab."),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

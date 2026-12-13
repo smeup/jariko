@@ -877,15 +877,29 @@ private class Compilation(
     private fun compileCall(call: FunctionCall): CallStep? {
         val procedure = procedureFor(call.function.name) ?: return null
         if (call.args.size != procedure.parameters.size) return null
+        // A call of a procedure being compiled, before any of its RETURN statements: the kind of its value is unknown
+        if (procedure.returnScale < 0 && !procedure.returnsString) return null
         val arguments =
             call.args.mapIndexed { index, arg ->
                 val parameter = procedure.parameters[index]
+                if (parameter.type is StringType) {
+                    // The value of the argument as it is: the call coerces it to the parameter (see CallStep)
+                    val value = compileStr(arg) ?: return null
+                    if (value.mayFallback) return null
+                    val slot = frameSlot("*ARG${slots.size}", RAW_STRING)
+                    return@mapIndexed StrStore(value, slot) to slot
+                }
                 val slot = frameSlot("*ARG${slots.size}", parameter.type)
                 val value = withBig { compileLong(arg) } ?: return null
                 if (isBigSlot(slot)) return null
                 assign(slot, value, slotScale(slot)) to slot
             }
-        val result = frameSlot("*RESULT${slots.size}", NumberType(RESULT_DIGITS - procedure.returnScale, procedure.returnScale))
+        val result =
+            if (procedure.returnsString) {
+                frameSlot("*RESULT${slots.size}", RAW_STRING)
+            } else {
+                frameSlot("*RESULT${slots.size}", NumberType(RESULT_DIGITS - procedure.returnScale, procedure.returnScale))
+            }
         callResults[call] = result
         return CallStep(
             procedure,
@@ -916,7 +930,7 @@ private class Compilation(
         val returns = cu.collectByType(ReturnStmt::class.java)
         val supported =
             cu.procedureName != null &&
-                parameters.all { it.paramPassedBy == ParamPassedBy.Value && it.type is NumberType } &&
+                parameters.all { it.paramPassedBy == ParamPassedBy.Value && (it.type is NumberType || it.type is StringType) } &&
                 cu.allDataDefinitions.filter { it.static }.all {
                     it is DataDefinition &&
                         it.type.let { t -> t is NumberType || t is StringType || t is BooleanType }
@@ -950,7 +964,7 @@ private class Compilation(
             val all = cu.main.stmts.explode(preserveCompositeStatement = true) + cu.subroutines.flatMap { it.stmts.explode(true) }
             if (all.any { it is GotoStmt || it is TagStmt || it is CabStmt }) throw NotNative
             procedure.body = compileBlock(cu.main.stmts)
-            if (procedure.returnScale < 0) throw NotNative
+            if (procedure.returnScale < 0 && !procedure.returnsString) throw NotNative
             procedure.parameterSlots =
                 IntArray(parameters.size) { index -> slots[procedureScope.canonical(parameters[index]) ?: parameters[index]] ?: -1 }
             val locals = procedureScope.locals.filter { it in slots && !it.static }
@@ -1027,13 +1041,25 @@ private class Compilation(
         return Power(base, exponent)
     }
 
-    /** RETURN of a native procedure: all of them give values with the same decimals. */
+    /**
+     * RETURN of a native procedure: all of them give numbers with the same decimals, or all of them give strings,
+     * which the old runtime returns as they are, without coercing them to the type of the procedure.
+     */
     private fun compileReturn(
         scope: ProcedureScope,
         expression: Expression,
     ): NativeStmt? {
-        val value = withBig { compileLong(expression) } ?: return null
         val procedure = scope.procedure
+        val value = withBig { compileLong(expression) }
+        if (value == null) {
+            if (procedure.returnScale >= 0) return null
+            val string = compileStr(expression) ?: return null
+            if (string.mayFallback) return null
+            procedure.returnsString = true
+            if (procedure.returnSlot < 0) procedure.returnSlot = frameSlot("*RETURN${slots.size}", RAW_STRING)
+            return StrReturn(string, procedure.returnSlot)
+        }
+        if (procedure.returnsString) return null
         if (procedure.returnScale >= 0 && procedure.returnScale != value.scale) return null
         procedure.returnScale = value.scale
         if (procedure.returnSlot < 0) {
@@ -1486,7 +1512,7 @@ private class Compilation(
             is ExpExpr -> compilePower(expr)
             // A result holds any value its procedure returns; one that does not fit a long fails with
             // ArithmeticException where the statement has no path beyond a long, as the old runtime fails on such values
-            is FunctionCall -> callResults[expr]?.let { BigVarExpr(it, slotScale(it)) }
+            is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) >= 0 }?.let { BigVarExpr(it, slotScale(it)) }
             else -> null
         }
 
@@ -1734,6 +1760,8 @@ private class Compilation(
             is EditcExpr -> withBig { compileEditc(expr) }?.let { StrOfValue(it, null, bufferCount++) }
             is CharExpr -> compileChar(expr)
             is ArrayAccessExpr -> compileStringElement(expr)
+            // The value its procedure returned, as it is
+            is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) < 0 }?.let { StrVaryingVar(it) }
             else -> null
         }
 
@@ -3482,6 +3510,9 @@ private class NativeProcedure(
     /** The decimals of the values its RETURN statements give, -1 until one is compiled. */
     var returnScale = -1
 
+    /** Whether its RETURN statements give strings, held as they are in [returnSlot] (see [storeRawString]). */
+    var returnsString = false
+
     /** The slot its RETURN statements write. */
     var returnSlot = -1
 
@@ -3561,7 +3592,15 @@ private class SavedSlots(
             f.decimal[i] = decimal[k]
             if (bigs.isNotEmpty()) f.bigs[i] = bigs[k]
             val saved = chars[k]
-            if (saved != null) System.arraycopy(saved, 0, f.chars[i]!!, 0, saved.size)
+            if (saved != null) {
+                // A slot of a string held as it is gets a larger array for a longer value (see storeRawString)
+                val current = f.chars[i]
+                if (current != null && current.size == saved.size) {
+                    System.arraycopy(saved, 0, current, 0, saved.size)
+                } else {
+                    f.chars[i] = saved
+                }
+            }
             f.lens[i] = lens[k]
             f.blankFrom[i] = blankFrom[k]
             f.varyingValue[i] = varyingValue[k]
@@ -3597,6 +3636,9 @@ private class CallStep(
 ) {
     private val name = call.function.name
 
+    /** The type of each string parameter, null for a numeric one. */
+    private val stringTypes = Array(procedure.parameters.size) { procedure.parameters[it].type as? StringType }
+
     fun run(f: Frame) {
         for (argument in arguments) argument.exec(f)
         val interpreter = f.interpreter
@@ -3609,6 +3651,8 @@ private class CallStep(
         }
         val depth = f.depths[procedure.index]
         val saved = if (depth > 0) procedure.save(f) else null
+        var string: CharArray? = null
+        var varying = false
         f.depths[procedure.index] = depth + 1
         val caller = f.programName
         f.programName = procedure.programName
@@ -3622,13 +3666,21 @@ private class CallStep(
             procedure.initialize(f)
             val parameterSlots = procedure.parameterSlots
             for (k in parameterSlots.indices) {
-                if (parameterSlots[k] >= 0) copyNumber(f, argumentSlots[k], parameterSlots[k])
+                val slot = parameterSlots[k]
+                if (slot < 0) continue
+                val type = stringTypes[k]
+                if (type == null) copyNumber(f, argumentSlots[k], slot) else copyStringArgument(f, argumentSlots[k], slot, type)
             }
             execBlock(procedure.body, f)
             val slot = procedure.returnSlot
             value = f.longs[slot]
             decimal = f.decimal[slot]
             big = if (f.bigs.isEmpty()) null else f.bigs[slot]
+            // Put back with the locals below: copied first
+            if (procedure.returnsString) {
+                varying = f.varyingValue[slot]
+                if (saved != null) string = f.chars[slot]!!.copyOf(f.lens[slot])
+            }
         } catch (t: Throwable) {
             throw f.interpreter.procedureFailure(t, procedure.programName)
         } finally {
@@ -3637,6 +3689,15 @@ private class CallStep(
             saved?.restore(f)
         }
         if (first) procedure.persistStatics()
+        if (procedure.returnsString) {
+            if (string != null) {
+                storeRawString(f, result, string, 0, string.size, varying)
+            } else {
+                val slot = procedure.returnSlot
+                storeRawString(f, result, f.chars[slot]!!, 0, f.lens[slot], varying)
+            }
+            return
+        }
         f.longs[result] = value
         f.decimal[result] = decimal
         if (f.bigs.isNotEmpty()) f.bigs[result] = big
@@ -3646,6 +3707,12 @@ private class CallStep(
     private fun argumentsFit(f: Frame): Boolean {
         val parameters = procedure.parameters
         for (k in argumentSlots.indices) {
+            val string = stringTypes[k]
+            if (string != null) {
+                // The old runtime checks the value passed, before coercing it, only with these checks on
+                if (InterpreterConfiguration.enableRuntimeChecksOnAssignement && f.lens[argumentSlots[k]] > string.length) return false
+                continue
+            }
             val digits = (parameters[k].type as NumberType).numberOfDigits
             if (digitsOf(f.longs[argumentSlots[k]]) > digits) return false
         }
@@ -3658,7 +3725,13 @@ private class CallStep(
         f.sync.flush(f)
         val values =
             call.args.mapIndexed { k, arg ->
-                val value = numberValue(f, argumentSlots[k])
+                val slot = argumentSlots[k]
+                val value =
+                    if (stringTypes[k] != null) {
+                        StringValue(String(f.chars[slot]!!, 0, f.lens[slot]), f.varyingValue[slot])
+                    } else {
+                        numberValue(f, slot)
+                    }
                 if (arg is DataRefExpr) FunctionValue(variableName = arg.variable.name, value = value) else FunctionValue(value = value)
             }
         val interpreter = f.interpreter
@@ -3675,7 +3748,94 @@ private class CallStep(
                 ).execute(system, values, interpreter.getStatus())
             }
         f.sync.load(f)
-        f.sync.loadValue(f, result, value)
+        if (procedure.returnsString) {
+            val string = value as? StringValue ?: value.asString()
+            val text = string.value
+            storeRawString(f, result, text.toCharArray(), 0, text.length, string.varying)
+        } else {
+            f.sync.loadValue(f, result, value)
+        }
+    }
+}
+
+/**
+ * The type of a slot that holds a string as an expression gives it, of any length and with its varying flag: an
+ * argument of a call, a value returned or the result of a call. It is read as a varying variable (StrVaryingVar).
+ */
+private val RAW_STRING = StringType(0, varying = true)
+
+/** Puts characters [from, to) of [array] in [slot], a [RAW_STRING] one, with the varying flag [varying]. */
+private fun storeRawString(
+    f: Frame,
+    slot: Int,
+    array: CharArray,
+    from: Int,
+    to: Int,
+    varying: Boolean,
+) {
+    val n = to - from
+    var target = f.chars[slot]
+    if (target == null || target.size < n) {
+        target = CharArray(maxOf(n, 16))
+        f.chars[slot] = target
+    }
+    System.arraycopy(array, from, target, 0, n)
+    f.lens[slot] = n
+    f.blankFrom[slot] = n
+    f.varyingValue[slot] = varying
+}
+
+/** The value of a string expression, as it is, in a [RAW_STRING] slot: an argument of a call. */
+private class StrStore(
+    val value: StrExpr,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        value.eval(f)
+        storeRawString(f, slot, f.viewArray, f.viewFrom, f.viewTo, f.viewVarying)
+        return NORMAL
+    }
+}
+
+/**
+ * A string argument, held as it is in [from], given to the parameter [to] of [type] as the old runtime coerces it:
+ * cut to the length of the parameter, a fixed-length one completed with blanks. A value cut loses its varying flag.
+ */
+private fun copyStringArgument(
+    f: Frame,
+    from: Int,
+    to: Int,
+    type: StringType,
+) {
+    val n = f.lens[from]
+    val length = type.length
+    val target = f.chars[to] ?: CharArray(length).also { f.chars[to] = it }
+    val m = minOf(n, length)
+    System.arraycopy(f.chars[from]!!, 0, target, 0, m)
+    if (type.varying) {
+        f.lens[to] = m
+        f.blankFrom[to] = m
+        f.varyingValue[to] = n <= length
+    } else {
+        if (m < length) target.fill(' ', m, length)
+        var blanks = m
+        while (blanks > 0 && target[blanks - 1] == ' ') blanks--
+        f.blankFrom[to] = blanks
+        f.varyingValue[to] = false
+    }
+    f.dirty[to] = false
+}
+
+/** RETURN of a string by a native procedure: the RT indicator on, the value as it is in the return slot. */
+private class StrReturn(
+    val value: StrExpr,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
+        value.eval(f)
+        storeRawString(f, slot, f.viewArray, f.viewFrom, f.viewTo, f.viewVarying)
+        return RETURN
     }
 }
 
