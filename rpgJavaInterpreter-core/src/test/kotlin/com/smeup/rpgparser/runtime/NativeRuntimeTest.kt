@@ -344,6 +344,11 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("[    |AB|  CD]", "[    |AB|  CD]", "[    |AB|  CD]", "1"),
         )
 
+    /** SETON and SETOFF, the DOUxx comparisons and LEAVE, CASxx with CAS, LEAVESR in a loop of a subroutine. */
+    @Test
+    fun indicatorsAndControlFlow() =
+        assertSameOutput("runtime/NATIVE41", listOf("10-30", "5 8 3 4 2", "ABXX", "3"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

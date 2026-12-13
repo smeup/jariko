@@ -70,6 +70,7 @@ import com.smeup.rpgparser.parsing.ast.AssignableExpression
 import com.smeup.rpgparser.parsing.ast.AssignmentExpr
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator
 import com.smeup.rpgparser.parsing.ast.CabStmt
+import com.smeup.rpgparser.parsing.ast.CaseStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
 import com.smeup.rpgparser.parsing.ast.CharExpr
 import com.smeup.rpgparser.parsing.ast.CheckStmt
@@ -102,11 +103,13 @@ import com.smeup.rpgparser.parsing.ast.GotoStmt
 import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
 import com.smeup.rpgparser.parsing.ast.IfStmt
+import com.smeup.rpgparser.parsing.ast.IndicatorExpr
 import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import com.smeup.rpgparser.parsing.ast.IndicatorType
 import com.smeup.rpgparser.parsing.ast.IntExpr
 import com.smeup.rpgparser.parsing.ast.IntLiteral
 import com.smeup.rpgparser.parsing.ast.IterStmt
+import com.smeup.rpgparser.parsing.ast.LeaveSrStmt
 import com.smeup.rpgparser.parsing.ast.LeaveStmt
 import com.smeup.rpgparser.parsing.ast.LenExpr
 import com.smeup.rpgparser.parsing.ast.LessEqualThanExpr
@@ -162,6 +165,7 @@ import com.smeup.rpgparser.utils.ComparisonOperator
 import com.smeup.rpgparser.utils.asBigDecimal
 import com.smeup.rpgparser.utils.asLong
 import com.strumenta.kolasu.model.Node
+import com.strumenta.kolasu.model.ReferenceByName
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
 import java.math.BigDecimal
@@ -1227,8 +1231,65 @@ private class Compilation(
             is CompStmt -> compileComp(stmt)
             is LookupStmt -> compileLookup(stmt)
             is ClearStmt -> compileClear(stmt)
+            is SetStmt -> compileSet(stmt)
+            is DOUxxStmt -> compileDouxx(stmt)
+            is CaseStmt -> compileCase(stmt)
+            is LeaveSrStmt -> LeaveSr
             else -> null
         }
+
+    /** SETON and SETOFF: each indicator set in the map the old runtime keeps; *IN(x) stays with it. */
+    private fun compileSet(stmt: SetStmt): NativeStmt? {
+        val keys = IntArray(stmt.indicators.size)
+        for ((k, indicator) in stmt.indicators.withIndex()) {
+            if (indicator !is IndicatorExpr || indicator.indexExpression != null) return null
+            keys[k] = indicator.index
+        }
+        return SetIndicators(keys, if (stmt.valueSet == SetStmt.ValueSet.ON) BooleanValue.TRUE else BooleanValue.FALSE)
+    }
+
+    /**
+     * DOUxx: the parser keeps the opposite comparison (DOUEQ is NE), and the old runtime runs the body again while it
+     * holds: [Dou] runs it until its negation holds. As for DOWxx, numbers only; and without an ITER, which the old
+     * DOUxx does not stop (it goes to the loop around it) while [Dou] would.
+     */
+    private fun compileDouxx(stmt: DOUxxStmt): NativeStmt? {
+        if (runCatching { stmt.factor1.type() }.getOrNull() !is NumberType) return null
+        if (runCatching { stmt.factor2.type() }.getOrNull() !is NumberType) return null
+        if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
+        val (l, r) = stmt.factor1 to stmt.factor2
+        val until =
+            when (stmt.comparisonOperator) {
+                ComparisonOperator.EQ -> compare(l, r) { c -> c != 0 }
+                ComparisonOperator.NE -> compare(l, r) { c -> c == 0 }
+                ComparisonOperator.GT -> compare(l, r) { c -> c <= 0 }
+                ComparisonOperator.GE -> compare(l, r) { c -> c < 0 }
+                ComparisonOperator.LT -> compare(l, r) { c -> c >= 0 }
+                ComparisonOperator.LE -> compare(l, r) { c -> c > 0 }
+            } ?: return null
+        return traced(stmt, Dou(until, repeated { compileBlock(stmt.body) }))
+    }
+
+    /**
+     * CASxx: the subroutine of the first clause whose condition holds, else the one of CASOTH. The old runtime looks
+     * the subroutine up by name, ignoring case, and runs its EXSR directly, without the trace the interpreter opens
+     * for an EXSR statement; nothing runs when there is no such subroutine.
+     */
+    private fun compileCase(stmt: CaseStmt): NativeStmt? {
+        val cu = stmt.ancestor(CompilationUnit::class.java) ?: return null
+        fun exsrOf(name: String): NativeStmt? {
+            val subroutine = cu.subroutines.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+            return compileExsr(ExecuteSubroutine(ReferenceByName(name, subroutine), subroutine.position), traced = false)
+        }
+        val conditions = arrayOfNulls<BoolExpr>(stmt.cases.size)
+        val bodies = arrayOfNulls<NativeStmt>(stmt.cases.size)
+        for ((k, case) in stmt.cases.withIndex()) {
+            conditions[k] = compileCondition(case.condition) ?: return null
+            bodies[k] = exsrOf(case.function)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return CaseSubroutines(conditions as Array<BoolExpr>, bodies, stmt.other?.let { exsrOf(it.function) })
+    }
 
     private fun traced(
         stmt: Statement,
@@ -1534,7 +1595,10 @@ private class Compilation(
         return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body))
     }
 
-    private fun compileExsr(stmt: ExecuteSubroutine): NativeStmt? {
+    private fun compileExsr(
+        stmt: ExecuteSubroutine,
+        traced: Boolean = true,
+    ): NativeStmt? {
         val subroutine = stmt.subroutine.referred ?: return null
         val body =
             subroutines[subroutine] ?: SubroutineBody().also {
@@ -1542,7 +1606,7 @@ private class Compilation(
                 subroutines[subroutine] = it
                 it.stmts = repeated { compileBlock(subroutine.stmts) }
             }
-        return Exsr(stmt.subroutine, body, JarikoTrace(JarikoTraceKind.ExecuteSubroutine, stmt.subroutine.name))
+        return Exsr(stmt.subroutine, body, if (traced) JarikoTrace(JarikoTraceKind.ExecuteSubroutine, stmt.subroutine.name) else null)
     }
 
     private fun compileLong(expr: Expression): LongExpr? =
@@ -3962,25 +4026,59 @@ private class SubroutineBody {
 private class Exsr(
     val subroutine: com.strumenta.kolasu.model.ReferenceByName<com.smeup.rpgparser.parsing.ast.Subroutine>,
     val body: SubroutineBody,
-    val trace: JarikoTrace,
+    /** The trace of an EXSR statement; null for the subroutine of a CASxx, which the old runtime runs without it. */
+    val trace: JarikoTrace?,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int =
-        f.interpreter.getConfiguration().jarikoCallback.traceBlock(trace) {
-            val start = System.nanoTime()
-            MainExecutionContext.getSubroutineStack().push(subroutine)
-            try {
-                execBlock(body.stmts, f)
-            } catch (e: LeaveSrException) {
-                // LEAVESR ends the subroutine
-                NORMAL
-            } finally {
-                MainExecutionContext.getSubroutineStack().pop()
-                MainExecutionContext.getAnalyticsLoggingContext()?.recordSubroutine(
-                    subroutine.name,
-                    (System.nanoTime() - start).nanoseconds,
-                )
-            }
+        if (trace == null) run(f) else f.interpreter.getConfiguration().jarikoCallback.traceBlock(trace) { run(f) }
+
+    private fun run(f: Frame): Int {
+        val start = System.nanoTime()
+        MainExecutionContext.getSubroutineStack().push(subroutine)
+        try {
+            return execBlock(body.stmts, f)
+        } catch (e: LeaveSrException) {
+            // LEAVESR ends the subroutine
+            return NORMAL
+        } finally {
+            MainExecutionContext.getSubroutineStack().pop()
+            MainExecutionContext.getAnalyticsLoggingContext()?.recordSubroutine(
+                subroutine.name,
+                (System.nanoTime() - start).nanoseconds,
+            )
         }
+    }
+}
+
+/** LEAVESR: the exception the old runtime throws, which the [Exsr] around it stops. */
+private object LeaveSr : NativeStmt() {
+    override fun exec(f: Frame): Int = throw LeaveSrException()
+}
+
+/** SETON and SETOFF of fixed indicators. */
+private class SetIndicators(
+    val keys: IntArray,
+    val value: BooleanValue,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val indicators = f.interpreter.getIndicators()
+        for (key in keys) indicators[key] = value
+        return NORMAL
+    }
+}
+
+/** CASxx (see compileCase): a null body is a subroutine that does not exist. */
+private class CaseSubroutines(
+    val conditions: Array<BoolExpr>,
+    val bodies: Array<NativeStmt?>,
+    val other: NativeStmt?,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        for (k in conditions.indices) {
+            if (conditions[k].eval(f)) return bodies[k]?.exec(f) ?: NORMAL
+        }
+        return other?.exec(f) ?: NORMAL
+    }
 }
 
 /** A statement of a procedure that cannot run natively: neither can the procedure (see Compilation.procedureFor). */
