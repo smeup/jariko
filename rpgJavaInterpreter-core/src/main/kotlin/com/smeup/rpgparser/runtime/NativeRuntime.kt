@@ -107,15 +107,20 @@ import com.smeup.rpgparser.parsing.ast.Statement
 import com.smeup.rpgparser.parsing.ast.StringLiteral
 import com.smeup.rpgparser.parsing.ast.SubDurStmt
 import com.smeup.rpgparser.parsing.ast.SubStmt
+import com.smeup.rpgparser.parsing.ast.SubstExpr
 import com.smeup.rpgparser.parsing.ast.SubstStmt
 import com.smeup.rpgparser.parsing.ast.TagStmt
 import com.smeup.rpgparser.parsing.ast.TimeStmt
+import com.smeup.rpgparser.parsing.ast.TrimExpr
+import com.smeup.rpgparser.parsing.ast.TrimlExpr
+import com.smeup.rpgparser.parsing.ast.TrimrExpr
 import com.smeup.rpgparser.parsing.ast.XFootStmt
 import com.smeup.rpgparser.parsing.ast.XlateStmt
 import com.smeup.rpgparser.parsing.ast.ZAddStmt
 import com.smeup.rpgparser.parsing.ast.ZSubStmt
 import com.smeup.rpgparser.parsing.ast.explode
 import com.smeup.rpgparser.parsing.ast.pos
+import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
@@ -154,6 +159,7 @@ internal class Frame(
     size: Int,
     val interpreter: InternalInterpreter,
     val sync: Sync,
+    bufferCount: Int = 0,
 ) {
     val longs = LongArray(size)
 
@@ -163,8 +169,62 @@ internal class Frame(
     /** True when the native value has not been written to the symbol table yet. */
     val dirty = BooleanArray(size)
 
-    /** The characters of the fixed-length string variables (null for numeric ones), padded to their length. */
+    /**
+     * The characters of the string variables (null for numeric ones): a fixed-length one padded to its length, a
+     * varying one in its first [lens] characters.
+     */
     val chars = arrayOfNulls<CharArray>(size)
+
+    /** The current length of each varying string variable. */
+    val lens = IntArray(size)
+
+    /**
+     * For a fixed-length string variable, where its blank tail starts: its characters from there on are all blanks.
+     * Assigning a short value to a long field then fills only what was not blank, and %TRIMR starts from there.
+     */
+    val blankFrom = IntArray(size)
+
+    /** The varying flag of the value each string variable holds, which concatenation reads (see StrConcat). */
+    val varyingValue = BooleanArray(size)
+
+    /** Work buffers of the string expressions, one each: a frame per activation keeps them apart. */
+    private val buffers = arrayOfNulls<CharArray>(bufferCount)
+
+    /** Buffer [index] with at least [size] characters, keeping its first [keep] characters when it has to grow. */
+    fun buffer(
+        index: Int,
+        size: Int,
+        keep: Int,
+    ): CharArray {
+        val current = buffers[index]
+        if (current != null && current.size >= size) return current
+        val grown = CharArray(maxOf(size, (current?.size ?: 0) * 2))
+        if (current != null && keep > 0) System.arraycopy(current, 0, grown, 0, keep)
+        buffers[index] = grown
+        return grown
+    }
+
+    // The value of the last string expression evaluated: characters [viewFrom, viewTo) of viewArray, blanks from
+    // viewTrail on, varying when viewVarying. Expressions publish their value here instead of allocating it.
+    var viewArray: CharArray = EMPTY_CHARS
+    var viewFrom = 0
+    var viewTo = 0
+    var viewTrail = 0
+    var viewVarying = false
+
+    fun view(
+        array: CharArray,
+        from: Int,
+        to: Int,
+        trail: Int,
+        varying: Boolean,
+    ) {
+        viewArray = array
+        viewFrom = from
+        viewTo = to
+        viewTrail = trail
+        viewVarying = varying
+    }
 
     private var scratch = CharArray(0)
 
@@ -174,6 +234,8 @@ internal class Frame(
         return scratch
     }
 }
+
+private val EMPTY_CHARS = CharArray(0)
 
 /** A numeric expression evaluated on native values: a long scaled by [scale] decimal digits. */
 internal abstract class LongExpr(
@@ -225,10 +287,11 @@ internal class NativeProgram(
     private val slots: Array<AbstractDataDefinition>,
     private val slotScales: IntArray,
     private val main: Array<NativeStmt>,
+    private val bufferCount: Int,
 ) {
     fun run(interpreter: InternalInterpreter) {
         val sync = Sync(interpreter, slots, slotScales)
-        val frame = Frame(slots.size, interpreter, sync)
+        val frame = Frame(slots.size, interpreter, sync, bufferCount)
         sync.load(frame)
         try {
             execBlock(main, frame)
@@ -307,18 +370,30 @@ internal class Sync(
         f.dirty[i] = false
     }
 
-    /** A fixed-length string, padded with blanks or truncated to the length of its variable. */
+    /** A string: a fixed-length one padded with blanks or truncated to its length, a varying one up to its length. */
     private fun loadString(
         f: Frame,
         i: Int,
         value: Value,
     ) {
-        val length = (slots[i].type as StringType).length
+        val type = slots[i].type as StringType
+        val length = type.length
         val target = f.chars[i] ?: CharArray(length).also { f.chars[i] = it }
-        val text = (value as? StringValue)?.value ?: value.asString().value
+        val stringValue = value as? StringValue
+        val text = stringValue?.value ?: value.asString().value
         val n = minOf(length, text.length)
         text.toCharArray(target, 0, 0, n)
-        if (n < length) target.fill(' ', n, length)
+        if (type.varying) {
+            f.lens[i] = n
+            f.blankFrom[i] = n
+        } else {
+            if (n < length) target.fill(' ', n, length)
+            // The stored value is padded: its own trailing blanks are part of the blank tail
+            var blanks = n
+            while (blanks > 0 && target[blanks - 1] == ' ') blanks--
+            f.blankFrom[i] = blanks
+        }
+        f.varyingValue[i] = stringValue?.varying ?: false
         f.dirty[i] = false
     }
 
@@ -330,7 +405,12 @@ internal class Sync(
         if (f.dirty[i]) {
             symbolTable[slots[i]] =
                 if (slotScales[i] < 0) {
-                    StringValue(String(f.chars[i]!!), false)
+                    // What the old runtime stores after an assignment: coerced to the type, varying or not
+                    if ((slots[i].type as StringType).varying) {
+                        StringValue(String(f.chars[i]!!, 0, f.lens[i]), true)
+                    } else {
+                        StringValue(String(f.chars[i]!!), false)
+                    }
                 } else if (f.decimal[i]) {
                     DecimalValue(BigDecimal.valueOf(f.longs[i], slotScales[i]))
                 } else {
@@ -413,6 +493,9 @@ private class Compilation(
     /** Loops compiled natively: without any, nothing runs often enough to repay the synchronizations. */
     private var nativeLoops = 0
 
+    /** The work buffers the string expressions use, one each (see [Frame.buffer]). */
+    private var bufferCount = 0
+
     private inline fun <T> repeated(compile: () -> T): T {
         repeatDepth++
         try {
@@ -448,7 +531,7 @@ private class Compilation(
         if (cu.procedureName != null && nativeLoops == 0) return null
         for (d in delegated) d.resolve(slots)
         val data = slots.keys.toTypedArray()
-        return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main)
+        return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main, bufferCount)
     }
 
     private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = stmts.map { compileStmt(it) }.toTypedArray()
@@ -562,6 +645,7 @@ private class Compilation(
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
+        if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
         val target = slotOf(targetRef) ?: return null
         val targetScale = slotScale(target)
         val expression = stmt.expression
@@ -793,8 +877,17 @@ private class Compilation(
             is LogicalAndExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> AndExpr(l, r) } }
             is LogicalOrExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> OrExpr(l, r) } }
             is NotExpr -> compileBool(expr.base)?.let { NotBoolExpr(it) }
+            is LogicalCondition -> compileLogicalCondition(expr)
             else -> null
         }
+
+    /** The condition of a fixed-format IFxx, WHENxx or DOxxx with its ANDxx and ORxx lines. */
+    private fun compileLogicalCondition(expr: LogicalCondition): BoolExpr? {
+        val condition = compileBool(expr.expression) ?: return null
+        val ands = expr.ands.map { compileBool(it) ?: return null }.toTypedArray()
+        val ors = expr.ors.map { compileBool(it) ?: return null }.toTypedArray()
+        return LogicalConditionExpr(condition, ands, ors)
+    }
 
     private fun compare(
         left: Expression,
@@ -827,6 +920,65 @@ private class Compilation(
         if (data !in interpreter.getGlobalSymbolTable()) return null
         return slots.getOrPut(data) { slots.size }
     }
+
+    /** The slot of a string variable, fixed-length or varying, the native runtime can hold. */
+    private fun anyStringSlotOf(ref: DataRefExpr): Int? {
+        val data = ref.variable.referred ?: return null
+        if (data.type !is StringType || data in excluded || data is FieldDefinition || data.const) return null
+        if (data !in interpreter.getGlobalSymbolTable()) return null
+        return slots.getOrPut(data) { slots.size }
+    }
+
+    /** EVAL of a string variable: the value coerced to the variable, as the old runtime assigns it. */
+    private fun compileStringEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val target = anyStringSlotOf(targetRef) ?: return null
+        val value = compileStr(stmt.expression) ?: return null
+        val type = targetRef.variable.referred!!.type as StringType
+        return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
+    }
+
+    /** A string expression; null when it is not one the native runtime computes. */
+    private fun compileStr(expr: Expression): StrExpr? =
+        when (expr) {
+            is StringLiteral -> StrLiteral(expr.value.toCharArray())
+            is DataRefExpr ->
+                anyStringSlotOf(expr)?.let { slot ->
+                    if ((expr.variable.referred!!.type as StringType).varying) StrVaryingVar(slot) else StrFixedVar(slot)
+                }
+            is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
+            is TrimrExpr ->
+                if (expr.charactersToTrim !=
+                    null
+                ) {
+                    null
+                } else {
+                    compileStr(expr.value)?.let { StrTrim(it, left = false, right = true) }
+                }
+            is TrimlExpr ->
+                if (expr.charactersToTrim !=
+                    null
+                ) {
+                    null
+                } else {
+                    compileStr(expr.value)?.let { StrTrim(it, left = true, right = false) }
+                }
+            is SubstExpr -> {
+                val string = compileStr(expr.string)
+                val start = compileInt(expr.start)
+                val length = expr.length?.let { compileInt(it) ?: return null }
+                if (string == null || start == null) null else StrSubst(string, start, length, bufferCount++)
+            }
+            is PlusExpr -> {
+                val left = compileStr(expr.left)
+                val right = compileStr(expr.right)
+                if (left == null || right == null) null else StrConcat(left, right, bufferCount++)
+            }
+            else -> null
+        }
 
     /** A string variable or literal, as a source of characters. */
     private fun charsOf(expr: Expression): CharSource? =
@@ -1162,6 +1314,19 @@ private class OrExpr(
     override fun eval(f: Frame) = l.eval(f) || r.eval(f)
 }
 
+/** A LogicalCondition, evaluated as the old runtime evaluates it (comparisons have no side effects). */
+private class LogicalConditionExpr(
+    val condition: BoolExpr,
+    val ands: Array<BoolExpr>,
+    val ors: Array<BoolExpr>,
+) : BoolExpr() {
+    override fun eval(f: Frame): Boolean {
+        if (ands.any { !it.eval(f) } && !ors.any { it.eval(f) }) return false
+        if (condition.eval(f)) return true
+        return ors.any { it.eval(f) }
+    }
+}
+
 private class NotBoolExpr(
     val e: BoolExpr,
 ) : BoolExpr() {
@@ -1431,7 +1596,192 @@ private class NativeCat(
         while (n < length && k < b.size) out[n++] = b[k++]
         System.arraycopy(out, 0, t, 0, n)
         if (pad && total < length) t.fill(' ', n, length)
+        // Nothing is known about the blanks of the result; it is stored as a fixed-length value
+        f.blankFrom[target] = length
+        f.varyingValue[target] = false
         f.dirty[target] = true
+        return NORMAL
+    }
+}
+
+/**
+ * A string expression computed on native characters, as the old runtime computes it. Its value is published on the
+ * frame (see [Frame.view]): a view on a variable, a literal or a work buffer, valid until the next string expression.
+ * [NativeFallback] means the old runtime would fail or do something unusual: the statement runs there instead.
+ */
+internal abstract class StrExpr {
+    abstract fun eval(f: Frame)
+}
+
+/** The old runtime runs this statement: it fails there, or the native runtime does not model the case. */
+private object NativeFallback : RuntimeException(null, null, false, false)
+
+private class StrLiteral(
+    val value: CharArray,
+) : StrExpr() {
+    override fun eval(f: Frame) = f.view(value, 0, value.size, value.size, false)
+}
+
+/** A fixed-length string variable: all its characters, trailing blanks included. */
+private class StrFixedVar(
+    val slot: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val chars = f.chars[slot]!!
+        f.view(chars, 0, chars.size, f.blankFrom[slot], f.varyingValue[slot])
+    }
+}
+
+/** A varying string variable: its current characters. */
+private class StrVaryingVar(
+    val slot: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val length = f.lens[slot]
+        f.view(f.chars[slot]!!, 0, length, length, f.varyingValue[slot])
+    }
+}
+
+/** %TRIM, %TRIMR and %TRIML without characters to trim: the whitespace that Kotlin's trim removes. */
+private class StrTrim(
+    val value: StrExpr,
+    val left: Boolean,
+    val right: Boolean,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        value.eval(f)
+        val array = f.viewArray
+        var from = f.viewFrom
+        var to = f.viewTo
+        if (right) {
+            // Past the trail everything is blank, hence trimmed
+            to = minOf(to, maxOf(from, f.viewTrail))
+            while (to > from && array[to - 1].isWhitespace()) to--
+        }
+        if (left) {
+            while (from < to && array[from].isWhitespace()) from++
+        }
+        f.view(array, from, to, to, false)
+    }
+}
+
+/**
+ * %SUBST, as the old runtime computes it: the string completed with blanks up to the end of the substring; with no
+ * length (or 0) the rest of the string, a single blank past its end. A start below 1 or a negative length fails there.
+ */
+private class StrSubst(
+    val string: StrExpr,
+    val start: LongExpr,
+    val length: LongExpr?,
+    val buffer: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        // In the order of the old runtime, converted to Int as it converts them
+        val length =
+            try {
+                length?.eval(f)?.toInt() ?: 0
+            } catch (e: ArithmeticException) {
+                throw NativeFallback
+            }
+        val start =
+            try {
+                start.eval(f).toInt() - 1
+            } catch (e: ArithmeticException) {
+                throw NativeFallback
+            }
+        string.eval(f)
+        val array = f.viewArray
+        val from = f.viewFrom
+        val size = f.viewTo - from
+        val trail = f.viewTrail
+        if (start < 0 || length < 0) throw NativeFallback
+        if (length == 0) {
+            if (start >= size) {
+                f.view(ONE_BLANK, 0, 1, 0, false)
+            } else {
+                f.view(array, from + start, from + size, maxOf(trail, from + start), false)
+            }
+            return
+        }
+        if (start.toLong() + length + 1 > Int.MAX_VALUE) throw NativeFallback
+        val end = start + length
+        if (end <= size) {
+            f.view(array, from + start, from + end, minOf(maxOf(trail, from + start), from + end), false)
+            return
+        }
+        val out = f.buffer(buffer, length, 0)
+        val present = maxOf(0, size - start)
+        if (present > 0) System.arraycopy(array, from + start, out, 0, present)
+        out.fill(' ', present, length)
+        val presentTrail = if (present > 0) minOf(maxOf(trail - from - start, 0), present) else 0
+        f.view(out, 0, length, presentTrail, false)
+    }
+}
+
+private val ONE_BLANK = charArrayOf(' ')
+
+/** `a + b` of strings: a varying left value loses its trailing blanks first, as in the old runtime. */
+private class StrConcat(
+    val left: StrExpr,
+    val right: StrExpr,
+    val buffer: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        left.eval(f)
+        var leftTo = f.viewTo
+        val leftFrom = f.viewFrom
+        val leftArray = f.viewArray
+        if (f.viewVarying) {
+            while (leftTo > leftFrom && leftArray[leftTo - 1].isWhitespace()) leftTo--
+        }
+        val leftSize = leftTo - leftFrom
+        // Copied before the right value is computed: it may overwrite the variable the left value is a view on
+        var out = f.buffer(buffer, leftSize, 0)
+        System.arraycopy(leftArray, leftFrom, out, 0, leftSize)
+        right.eval(f)
+        val rightSize = f.viewTo - f.viewFrom
+        val total = leftSize + rightSize
+        out = f.buffer(buffer, total, leftSize)
+        System.arraycopy(f.viewArray, f.viewFrom, out, leftSize, rightSize)
+        f.view(out, 0, total, leftSize + (maxOf(f.viewTrail, f.viewFrom) - f.viewFrom), false)
+    }
+}
+
+/**
+ * EVAL of a string variable: the value is cut to its length, and a fixed-length variable is completed with blanks
+ * (only where its blank tail did not reach). What the native runtime does not model runs on the old runtime.
+ */
+private class StrAssign(
+    override val stmt: EvalStmt,
+    val slot: Int,
+    val varying: Boolean,
+    val value: StrExpr,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    override fun exec(f: Frame): Int {
+        try {
+            value.eval(f)
+        } catch (e: NativeFallback) {
+            return fallback.exec(f)
+        } catch (t: Throwable) {
+            throw f.interpreter.statementError(stmt, t)
+        }
+        val array = f.viewArray
+        val from = f.viewFrom
+        val target = f.chars[slot]!!
+        val n = minOf(f.viewTo - from, target.size)
+        System.arraycopy(array, from, target, 0, n)
+        if (varying) {
+            f.lens[slot] = n
+            f.blankFrom[slot] = n
+        } else {
+            val blanks = f.blankFrom[slot]
+            if (blanks > n) target.fill(' ', n, blanks)
+            f.blankFrom[slot] = minOf(n, maxOf(f.viewTrail - from, 0))
+        }
+        f.varyingValue[slot] = varying
+        f.dirty[slot] = true
         return NORMAL
     }
 }

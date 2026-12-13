@@ -100,6 +100,43 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("3.33", ".010", "3.33-", "6", "1", "2.000", "3-", "2-", "8", ".00"),
         )
 
+    /**
+     * String EVAL: literals, variables, %TRIM, %TRIMR, %TRIML, %SUBST and +, varying variables, a variable assigned
+     * from itself, a long variable whose blank tail must be refilled, statements of the old runtime in between.
+     */
+    @Test
+    fun stringAssignments() =
+        assertSameOutput(
+            "runtime/NATIVE08",
+            listOf(
+                "[HELLO ]",
+                "[AB C]",
+                "[  AB C]",
+                "[AB C  ]",
+                "[ELL]",
+                "[O ]",
+                "[O   ]",
+                "[ ]",
+                "[HELLO ]",
+                "[AB  ]",
+                "[ABX]",
+                "[ABCDEFGHIJ]",
+                "ABCDEFGHIJ",
+                "[CDEFGH  ]",
+                "[CDEFGH  ]",
+                "[EFGHCDEF]",
+                "[XXX]",
+                "[A]",
+                "[A" + " ".repeat(29) + "]",
+                "[ZZGHCDEF]",
+                "2",
+            ),
+        )
+
+    /** Fixed-format comparisons: IFxx with ANDxx and ORxx lines, WHENxx with an ORxx line. */
+    @Test
+    fun fixedFormatConditions() = assertSameOutput("runtime/NATIVE09", listOf("3", "4", "222"))
+
     /** Decimal arithmetic, truncation, division with and without (H), MULT, ADD, SUB and BigDecimal fallbacks. */
     @Test
     fun decimals() = assertSameOutput("runtime/NATIVE03", EXPECTED_NATIVE03)
