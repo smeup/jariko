@@ -973,36 +973,10 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             val replacement = evalAsString(expression.replacement)
             val sourceString = evalAsString(expression.source)
-            val replacementLength: Int = replacement.length
-            val result: String =
-                if (expression.start == null) {
-                    // case of %REPLACE(stringToReplaceWith:stringSource)
-                    // replace text at beginning of variable
-                    sourceString.replaceRange(0 until replacementLength, replacement)
-                } else {
-                    val start = evalAsInt(expression.start) - 1
-                    if (expression.length == null) {
-                        // case of %REPLACE(stringToReplaceWith:stringSource:startIndex)
-                        // replace text at specified position
-                        val truncatedSource = sourceString.substring(0, start)
-                        if (truncatedSource.length + replacement.length < sourceString.length) {
-                            (truncatedSource + replacement + sourceString.substring(truncatedSource.length + replacementLength))
-                        } else {
-                            truncatedSource + replacement
-                        }
-                    } else {
-                        // case of %REPLACE(stringToReplaceWith:stringSource:startIndex:nrOfCharsToReplace)
-                        // replace to insert or delete text
-                        val characterToReplace = evalAsInt(expression.length)
-                        sourceString.replaceRange(start, (start + characterToReplace), replacement)
-                    }
-                }
-            // truncated if length is greater than type.elementSize
-            return@proxyLogging if (result.length > expression.source.type().elementSize()) {
-                StringValue(result.substring(0, expression.source.type().elementSize()), expression.source.type().hasVariableSize())
-            } else {
-                StringValue(result, expression.source.type().hasVariableSize())
-            }
+            val start = expression.start?.let { evalAsInt(it) }
+            val length = if (start == null) null else expression.length?.let { evalAsInt(it) }
+            val type = expression.source.type()
+            StringValue(replaceString(replacement, sourceString, start, length, type.elementSize()), type.hasVariableSize())
         }
 
     override fun eval(expression: SqrtExpr): Value =
@@ -1388,3 +1362,42 @@ fun durationBetween(
                 ),
             )
     }
+
+/**
+ * The string %REPLACE gives: [replacement] in place of the beginning of [source] (no [start]), or from [start] (1 for
+ * the first character) over as many characters as it has, or over [length] of them; cut to [maxLength]. It fails
+ * where substring and replaceRange fail.
+ */
+fun replaceString(
+    replacement: String,
+    source: String,
+    start: Int?,
+    length: Int?,
+    maxLength: Int,
+): String {
+    val replacementLength = replacement.length
+    val result: String =
+        if (start == null) {
+            // case of %REPLACE(stringToReplaceWith:stringSource)
+            // replace text at beginning of variable
+            source.replaceRange(0 until replacementLength, replacement)
+        } else {
+            val first = start - 1
+            if (length == null) {
+                // case of %REPLACE(stringToReplaceWith:stringSource:startIndex)
+                // replace text at specified position
+                val truncatedSource = source.substring(0, first)
+                if (truncatedSource.length + replacement.length < source.length) {
+                    (truncatedSource + replacement + source.substring(truncatedSource.length + replacementLength))
+                } else {
+                    truncatedSource + replacement
+                }
+            } else {
+                // case of %REPLACE(stringToReplaceWith:stringSource:startIndex:nrOfCharsToReplace)
+                // replace to insert or delete text
+                source.replaceRange(first, (first + length), replacement)
+            }
+        }
+    // truncated if length is greater than type.elementSize
+    return if (result.length > maxLength) result.substring(0, maxLength) else result
+}

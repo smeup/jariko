@@ -68,6 +68,7 @@ import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.prepareStaticData
+import com.smeup.rpgparser.interpreter.replaceString
 import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
@@ -84,6 +85,7 @@ import com.smeup.rpgparser.parsing.ast.CabStmt
 import com.smeup.rpgparser.parsing.ast.CaseStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
 import com.smeup.rpgparser.parsing.ast.CharExpr
+import com.smeup.rpgparser.parsing.ast.CheckExpr
 import com.smeup.rpgparser.parsing.ast.CheckStmt
 import com.smeup.rpgparser.parsing.ast.CheckrStmt
 import com.smeup.rpgparser.parsing.ast.ClearStmt
@@ -155,6 +157,7 @@ import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
+import com.smeup.rpgparser.parsing.ast.ReplaceExpr
 import com.smeup.rpgparser.parsing.ast.ResetStmt
 import com.smeup.rpgparser.parsing.ast.ReturnStmt
 import com.smeup.rpgparser.parsing.ast.ScanExpr
@@ -172,6 +175,7 @@ import com.smeup.rpgparser.parsing.ast.SubstStmt
 import com.smeup.rpgparser.parsing.ast.TagStmt
 import com.smeup.rpgparser.parsing.ast.TestnStmt
 import com.smeup.rpgparser.parsing.ast.TimeStmt
+import com.smeup.rpgparser.parsing.ast.TranslateExpr
 import com.smeup.rpgparser.parsing.ast.TrimExpr
 import com.smeup.rpgparser.parsing.ast.TrimlExpr
 import com.smeup.rpgparser.parsing.ast.TrimrExpr
@@ -1433,6 +1437,37 @@ private class Compilation(
         return StrAssign(stmt, slot, type.varying, XlateValue(from, to, string, start), DelegatedStmt(stmt, null))
     }
 
+    /** %CHECK with a literal start, or none (see [CheckOf]). */
+    private fun compileCheckOf(expr: CheckExpr): LongExpr? {
+        val start = expr.start?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
+        val set = compileStr(expr.value) ?: return null
+        val base = compileStr(expr.source) ?: return null
+        if (set.mayFallback || base.mayFallback) return null
+        return CheckOf(set, base, start)
+    }
+
+    /** %REPLACE with integer start and length, or none (see [ReplaceOf]). */
+    private fun compileReplace(expr: ReplaceExpr): StrExpr? {
+        val type = runCatching { expr.source.type() }.getOrNull() ?: return null
+        val replacement = compileStr(expr.replacement) ?: return null
+        val source = compileStr(expr.source) ?: return null
+        if (replacement.mayFallback || source.mayFallback) return null
+        fun integer(e: Expression?): LongExpr? = e?.let { withBig { compileLong(it) }?.takeIf { v -> v.scale == 0 } }
+        val start = expr.start?.let { integer(it) ?: return null }
+        val length = if (start == null) null else expr.length?.let { integer(it) ?: return null }
+        return ReplaceOf(replacement, source, start, length, type.elementSize(), type.hasVariableSize())
+    }
+
+    /** %XLATE with a literal start: the same translation as XLATE (see [XlateValue]), a fixed-length string. */
+    private fun compileTranslate(expr: TranslateExpr): StrExpr? {
+        val start = literalPosition(expr.startPos)?.takeIf { it >= 1 } ?: return null
+        val from = compileStr(expr.from) ?: return null
+        val to = compileStr(expr.to) ?: return null
+        val string = compileStr(expr.string) ?: return null
+        if (from.mayFallback || to.mayFallback || string.mayFallback) return null
+        return XlateValue(from, to, string, start)
+    }
+
     /** SUBST into a string variable, with literal start and length (see [SubstValue]). */
     private fun compileSubstStmt(stmt: SubstStmt): NativeStmt? {
         val ref = stmt.target as? DataRefExpr ?: return null
@@ -1890,6 +1925,7 @@ private class Compilation(
                 }
             is IntExpr -> compileIntOf(expr)
             is SizeExpr -> compileSize(expr)
+            is CheckExpr -> compileCheckOf(expr)
             is LenExpr -> compileLen(expr)
             is DecNumericExpr -> compileDecOfString(expr) ?: compileDecOfNumber(expr)
             is ExpExpr -> compilePower(expr)
@@ -2269,6 +2305,8 @@ private class Compilation(
             }
             is EditcExpr -> withBig { compileEditc(expr) }?.let { StrOfValue(it, null, bufferCount++) }
             is CharExpr -> compileChar(expr)
+            is TranslateExpr -> compileTranslate(expr)
+            is ReplaceExpr -> compileReplace(expr)
             is ArrayAccessExpr -> compileStringElement(expr)
             // The value its procedure returned, as it is
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) < 0 }?.let { StrVaryingVar(it) }
@@ -2335,6 +2373,69 @@ private fun integers(
     r: LongExpr,
     f: Frame,
 ) = !l.isDecimal(f) && !r.isDecimal(f)
+
+/**
+ * %CHECK, as the old runtime computes it: the position of the first character of the base, from [start], that is not
+ * in the set (trailing blanks of fixed-length strings included), 0 when there is none.
+ */
+private class CheckOf(
+    val set: StrExpr,
+    val base: StrExpr,
+    val start: Int,
+) : LongExpr(0) {
+    private var chars = CharArray(16)
+
+    override fun eval(f: Frame): Long {
+        set.eval(f)
+        // Copied: computing the base may reuse the buffer the set is in
+        val n = f.viewTo - f.viewFrom
+        if (chars.size < n) chars = CharArray(n)
+        System.arraycopy(f.viewArray, f.viewFrom, chars, 0, n)
+        base.eval(f)
+        val array = f.viewArray
+        val from = f.viewFrom
+        val to = f.viewTo
+        var i = from + start - 1
+        while (i < to) {
+            val c = array[i]
+            var found = false
+            for (k in 0 until n) {
+                if (chars[k] == c) {
+                    found = true
+                    break
+                }
+            }
+            if (!found) return (i - from + 1).toLong()
+            i++
+        }
+        return 0
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/** %REPLACE: replaceString, the function the old runtime computes it with, on the two strings. */
+private class ReplaceOf(
+    val replacement: StrExpr,
+    val source: StrExpr,
+    val start: LongExpr?,
+    val length: LongExpr?,
+    val maxLength: Int,
+    val varying: Boolean,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        replacement.eval(f)
+        val r = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)
+        source.eval(f)
+        val s = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)
+        val first = start?.valueAt(f, 0)?.toInt()
+        val n = if (first == null) null else length?.valueAt(f, 0)?.toInt()
+        val out = replaceString(r, s, first, n, maxLength).toCharArray()
+        f.view(out, 0, out.size, out.size, varying)
+    }
+}
 
 /** The current length of the varying string in [slot]: an integer. */
 private class VaryingLength(

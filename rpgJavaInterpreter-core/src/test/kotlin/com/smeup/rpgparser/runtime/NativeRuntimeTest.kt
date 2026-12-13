@@ -430,6 +430,14 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun lenAndSize() = assertSameOutput("runtime/NATIVE53", List(2) { listOf("-7-0-2-5", "-4-5-7-11-4-5-12-6") }.flatten())
 
+    /** %XLATE (from a position, chained), %REPLACE (at the start, from a position, inserting, deleting), %CHECK. */
+    @Test
+    fun xlateReplaceAndCheckFunctions() =
+        assertSameOutput(
+            "runtime/NATIVE54",
+            List(2) { listOf("AABBCC-aaBBCC-ccc-[bb  ]", "XYbbcc-aaXYcc-aaXYbb-ADE", "5-0-3-3") }.flatten(),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
