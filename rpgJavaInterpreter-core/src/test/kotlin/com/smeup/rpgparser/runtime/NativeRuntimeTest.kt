@@ -205,6 +205,14 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun intOfInteger() = assertSameError("runtime/NATIVE22")
 
+    /** EVAL of elements of numeric arrays: decimals cut, results of procedures, values beyond a long. */
+    @Test
+    fun numericArrayElementWrites() = assertSameOutput("runtime/NATIVE23", listOf("18.518515", "7 14 21 28 35", "123456789012345.500000"))
+
+    /** EVAL of an element of a numeric array out of range: the same error on both runtimes. */
+    @Test
+    fun numericArrayWriteOutOfRange() = assertSameError("runtime/NATIVE24")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

@@ -1079,7 +1079,7 @@ private class Compilation(
      */
     private fun compileEval(stmt: EvalStmt): NativeStmt? {
         if (stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
-        (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) }
+        (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
@@ -1460,6 +1460,23 @@ private class Compilation(
         val index = compileInt(target.index) ?: return null
         val value = compileStr(stmt.expression) ?: return null
         return StrElementAssign(stmt, data, index, element.length, value, bufferCount++, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * EVAL of an element of a numeric array of the old runtime: the value computed natively, then assigned as the old
+     * runtime assigns it. A division, which EVAL computes with the decimals of its target, and half adjust stay there.
+     */
+    private fun compileNumericElementEval(
+        stmt: EvalStmt,
+        target: ArrayAccessExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.flags.halfAdjust || stmt.expression is DivExpr) return null
+        val data = (target.array as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val type = data.type as? ArrayType ?: return null
+        if (type.element !is NumberType || data !in interpreter.getGlobalSymbolTable()) return null
+        val index = compileLong(target.index) ?: return null
+        val value = withBig { compileLong(stmt.expression) } ?: return null
+        return NumberElementAssign(data, type, index, NumberValueExpr(value))
     }
 
     /** A string expression; null when it is not one the native runtime computes. */
@@ -2691,6 +2708,32 @@ private class ArrayElementExpr(
                     "Array access to something that does not look like an array: ${access.render()} (${access.position})",
                 )
         return array.getElement(intOf(index, f))
+    }
+}
+
+/**
+ * EVAL of an element of a numeric array, as InternalInterpreter.assign does it: the value, then the array, its check
+ * when runtime checks are on, the index, the value coerced to the element, and setElement, which raises the old errors.
+ */
+private class NumberElementAssign(
+    val data: AbstractDataDefinition,
+    val type: ArrayType,
+    val index: LongExpr,
+    val value: ValueExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v = value.value(f)
+        val array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue
+        if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
+            require(array.assignableTo(type)) { "The value $array is not assignable to $type" }
+        }
+        val i = intOf(index, f)
+        array.setElement(
+            i,
+            com.smeup.rpgparser.interpreter
+                .coerce(v, type.element),
+        )
+        return NORMAL
     }
 }
 
