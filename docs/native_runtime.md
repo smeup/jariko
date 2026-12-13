@@ -281,27 +281,23 @@ The sooner the old runtime is deleted, the shorter this double maintenance lasts
 
 The old runtime can go when nothing is left in this list. `scripts/native-coverage.sh` prints, from the code, the
 statements and built-in functions compiled natively and those handed to the old runtime; the groups below are its
-output of December 2026, sorted for the work.
+output of December 2026, sorted for the work, updated as the batches land.
 
-### Statements still handed to the old runtime (51 of 79)
+### Statements still handed to the old runtime (23 of 79)
 
 | Group | Statements |
 |---|---|
-| Control flow | `CASxx` (`CaseStmt`), `DOUxx`, `LEAVESR`, `MONITOR` |
-| Indicators and data | `SETON`/`SETOFF` (`SetStmt`), `MVR`, `MOVEA`, `EVALR`, `RESET`, `XFOOT`, `SORTA`, `TESTN`, `BITON`, `BITOFF`, `DEFINE` (`*LIKE`), `KLIST`, `PLIST`, `IN`, `OUT`, `DEFINE` of data areas, `DEALLOC` |
-| Strings | `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST` |
-| Dates and times | `TIME`, `SUBDUR` |
-| Output | `DSPLY` |
+| Data | `MOVEA` (array, data structure and indicator rules written against the old runtime's values: to be split into reading the operands and computing the result, as `TIME` and `%DIFF` were) |
 | Calls | `CALL`, `CALLP` |
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
-### Built-in functions still handed to the old runtime (27 of 39)
+### Built-in functions still handed to the old runtime (22 of 39)
 
 | Group | Functions |
 |---|---|
-| Numbers | `%ABS`, `%SQRT`, `%INTH`, `%XFOOT`, `%SIZE`, `%LEN` |
-| Strings | `%CHECK`, `%REPLACE`, `%XLATE`, `%EDITW` |
+| Numbers | `%ABS` (computed through a `double` by the old runtime, so that the decimals of its result depend on the value), `%SQRT`, `%INTH`, `%XFOOT` |
+| Strings | `%EDITW` |
 | Arrays | `%LOOKUPGE`, `%LOOKUPGT`, `%LOOKUPLE`, `%LOOKUPLT`, `%SUBARR` |
 | Dates and times | `%DIFF`, `%DEC` of a date or time, `%TIMESTAMP` |
 | Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND`, `%OPEN`, `%PARMS` |
@@ -316,6 +312,10 @@ main ones:
 - `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
 - `CLEAR`: data structures, their fields, arrays of numbers;
 - `%SCAN` with a length;
+- `%XLATE`, `%CHECK`, `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
+- `%LEN`, `%SIZE`: of anything but a variable;
+- `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
+- `DOUxx` of strings or with `ITER` in it, `MONITOR` with profiling annotations;
 - any statement that names a variable the native runtime does not hold (see below).
 
 ### Data the native runtime does not hold
