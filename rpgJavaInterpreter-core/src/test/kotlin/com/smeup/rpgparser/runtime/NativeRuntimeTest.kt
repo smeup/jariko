@@ -307,6 +307,10 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("5 6", "6 10", "3 13", "ELSEIF 14", "WHEN 16"),
         )
 
+    /** COMP of numbers and strings, and a statement left to the old runtime skipped while its indicator is off. */
+    @Test
+    fun compAndConditionedDelegation() = assertSameOutput("runtime/NATIVE35", listOf("LEHHLE", "ON"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

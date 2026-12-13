@@ -48,12 +48,12 @@ import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringType
-import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.cleanNumericString
+import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.persistStaticData
@@ -776,10 +776,15 @@ private class Compilation(
         return native
             ?.let { if (it is ReportsOwnErrors) it else Wrapped(stmt, it) }
             ?.let { if (stmt.indicatorCondition != null) Conditioned(stmt, it) else it }
-            ?: delegation(stmt).also {
-                delegated += it
-                if (repeatDepth > 0) repeatedDelegated += it
-            }
+            ?: delegation(stmt)
+                .also {
+                    delegated += it
+                    if (repeatDepth > 0) repeatedDelegated += it
+                }.let {
+                    // Not handed to the old runtime when its indicators do not let it run: there it would only log the
+                    // line, and run its MUTE annotations, which keep it there
+                    if (stmt.indicatorCondition != null && stmt.muteAnnotations.isEmpty()) Conditioned(stmt, it) else it
+                }
     }
 
     /** [stmt] left to the old runtime, synchronizing the data it can reach (see [namedData]). */
@@ -1215,6 +1220,7 @@ private class Compilation(
             is DivStmt -> compileDiv(stmt)
             is CatStmt -> compileCat(stmt)
             is OccurStmt -> compileOccur(stmt)
+            is CompStmt -> compileComp(stmt)
             is ClearStmt -> (stmt.value as? DataRefExpr)?.let { slotOf(it) }?.let { Clear(it) }
             else -> null
         }
@@ -1638,6 +1644,23 @@ private class Compilation(
             val r = compileLong(right) ?: return@withBig null
             CompareExpr(l, r, test)
         }
+
+    /**
+     * COMP: the factors compared as the old runtime compares them (numbers by value, strings as they are, see
+     * [orderedChars]), then its HI, LO and EQ indicators set.
+     */
+    private fun compileComp(stmt: CompStmt): NativeStmt? {
+        withBig {
+            val l = compileLong(stmt.left)
+            val r = compileLong(stmt.right)
+            if (l != null && r != null) return Comp(stmt, NumberComparison(l, r))
+        }
+        val l = compileStr(stmt.left) ?: return null
+        val r = compileStr(stmt.right) ?: return null
+        if (l.mayFallback || r.mayFallback) return null
+        val buffer = if (l.stable) -1 else bufferCount++
+        return Comp(stmt, StringComparison(l, r, interpreter.getLocalizationContext().charset, buffer))
+    }
 
     /** A comparison of two string expressions (see [StrCompareExpr]); null when one is not a string computed here. */
     private fun compareStrings(
@@ -2236,7 +2259,6 @@ private class StrCompareExpr(
         }
     }
 
-    /** As stringComparison: 0 for the same characters, else the sign of StringValue.compare. */
     private fun ordered(
         a: CharArray,
         aFrom: Int,
@@ -2244,9 +2266,82 @@ private class StrCompareExpr(
         b: CharArray,
         bFrom: Int,
         bTo: Int,
-    ): Int {
-        if (java.util.Arrays.equals(a, aFrom, aTo, b, bFrom, bTo)) return 0
-        return compareChars(a, aFrom, aTo, b, bFrom, bTo, charset)
+    ) = orderedChars(a, aFrom, aTo, b, bFrom, bTo, charset)
+}
+
+/** As stringComparison: 0 for the same characters, else the sign of StringValue.compare in [charset]. */
+private fun orderedChars(
+    a: CharArray,
+    aFrom: Int,
+    aTo: Int,
+    b: CharArray,
+    bFrom: Int,
+    bTo: Int,
+    charset: java.nio.charset.Charset,
+): Int {
+    if (java.util.Arrays.equals(a, aFrom, aTo, b, bFrom, bTo)) return 0
+    return compareChars(a, aFrom, aTo, b, bFrom, bTo, charset)
+}
+
+/** A three-way comparison of two values: negative, zero or positive. */
+private abstract class Comparison {
+    abstract fun compare(f: Frame): Int
+}
+
+private class NumberComparison(
+    val l: LongExpr,
+    val r: LongExpr,
+) : Comparison() {
+    private val scale = maxOf(l.scale, r.scale)
+
+    override fun compare(f: Frame): Int =
+        try {
+            rescale(l.eval(f), l.scale, scale).compareTo(rescale(r.eval(f), r.scale, scale))
+        } catch (e: ArithmeticException) {
+            l.big(f).compareTo(r.big(f))
+        }
+}
+
+private class StringComparison(
+    val left: StrExpr,
+    val right: StrExpr,
+    val charset: java.nio.charset.Charset,
+    /** The buffer the left value is copied to before the right one is computed; -1 when it is stable. */
+    val buffer: Int,
+) : Comparison() {
+    override fun compare(f: Frame): Int {
+        left.eval(f)
+        var a = f.viewArray
+        var aFrom = f.viewFrom
+        var aTo = f.viewTo
+        if (buffer >= 0) {
+            val size = aTo - aFrom
+            val copy = f.buffer(buffer, size, 0)
+            System.arraycopy(a, aFrom, copy, 0, size)
+            a = copy
+            aFrom = 0
+            aTo = size
+        }
+        right.eval(f)
+        return orderedChars(a, aFrom, aTo, f.viewArray, f.viewFrom, f.viewTo, charset)
+    }
+}
+
+/** COMP: HI when factor 1 is greater, LO when it is smaller, EQ otherwise, as CompStmt sets them. */
+private class Comp(
+    val stmt: CompStmt,
+    val comparison: Comparison,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val c = comparison.compare(f)
+        val t = BooleanValue.TRUE
+        val n = BooleanValue.FALSE
+        when {
+            c > 0 -> f.interpreter.setIndicators(stmt, t, n, n)
+            c < 0 -> f.interpreter.setIndicators(stmt, n, t, n)
+            else -> f.interpreter.setIndicators(stmt, n, n, t)
+        }
+        return NORMAL
     }
 }
 
