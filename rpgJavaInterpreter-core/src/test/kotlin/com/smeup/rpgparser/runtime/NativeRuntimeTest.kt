@@ -311,6 +311,21 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun compAndConditionedDelegation() = assertSameOutput("runtime/NATIVE35", listOf("LEHHLE", "ON"))
 
+    /**
+     * LOOKUP of a character in an array: from an index, the search before the start, backwards with LO, the HI, LO
+     * and EQ indicators, trailing blanks, the EBCDIC order and %FOUND.
+     */
+    @Test
+    fun lookups() =
+        assertSameOutput(
+            "runtime/NATIVE36",
+            listOf("E0", "-0", "-1", "E7", "E1", "E1", "H1", "L10", "H0", "-0", "-0", "FOUND"),
+        )
+
+    /** LOOKUP from element 0: the same error on both runtimes. */
+    @Test
+    fun lookupBeforeFirstElement() = assertSameError("runtime/NATIVE37")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

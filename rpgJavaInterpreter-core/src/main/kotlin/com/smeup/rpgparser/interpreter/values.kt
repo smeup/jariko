@@ -1898,38 +1898,50 @@ internal fun compareChars(
     bFrom: Int,
     bTo: Int,
     charset: Charset,
+): Int =
+    compareCharsBy(aTo - aFrom, bTo - bFrom, { a[aFrom + it] }, { b[bFrom + it] }, charset) {
+        StringValue(String(a, aFrom, aTo - aFrom)).compare(StringValue(String(b, bFrom, bTo - bFrom)), charset)
+    }
+
+/** [compareChars] of the string [a] and characters [bFrom, bTo) of [b]. */
+internal fun compareChars(
+    a: String,
+    b: CharArray,
+    bFrom: Int,
+    bTo: Int,
+    charset: Charset,
+): Int =
+    compareCharsBy(a.length, bTo - bFrom, { a[it] }, { b[bFrom + it] }, charset) {
+        StringValue(a).compare(StringValue(String(b, bFrom, bTo - bFrom)), charset)
+    }
+
+/**
+ * The single-byte path of [StringValue.compare] (see compareByCodes) on characters read by [aAt] and [bAt]; [encoded]
+ * when the charset is not single-byte or a surrogate needs the encoding.
+ */
+private inline fun compareCharsBy(
+    aLength: Int,
+    bLength: Int,
+    aAt: (Int) -> Char,
+    bAt: (Int) -> Char,
+    charset: Charset,
+    encoded: () -> Int,
 ): Int {
-    val codes = singleByteCodes(charset)
-    if (codes != null) {
-        val aLength = aTo - aFrom
-        val bLength = bTo - bFrom
-        val n = minOf(aLength, bLength)
-        var surrogate = false
-        for (i in 0 until n) {
-            val ca = a[aFrom + i]
-            val cb = b[bFrom + i]
-            if (ca != cb) {
-                if (Character.isSurrogate(ca) || Character.isSurrogate(cb)) {
-                    surrogate = true
-                    break
-                }
-                val d = codes[ca.code] - codes[cb.code]
-                if (d != 0) return d
-            }
-        }
-        if (!surrogate) {
-            val longer = if (aLength > n) a else b
-            val from = if (aLength > n) aFrom else bFrom
-            for (i in n until maxOf(aLength, bLength)) {
-                if (Character.isSurrogate(longer[from + i])) {
-                    surrogate = true
-                    break
-                }
-            }
-            if (!surrogate) return aLength - bLength
+    val codes = singleByteCodes(charset) ?: return encoded()
+    val n = minOf(aLength, bLength)
+    for (i in 0 until n) {
+        val ca = aAt(i)
+        val cb = bAt(i)
+        if (ca != cb) {
+            if (Character.isSurrogate(ca) || Character.isSurrogate(cb)) return encoded()
+            val d = codes[ca.code] - codes[cb.code]
+            if (d != 0) return d
         }
     }
-    return StringValue(String(a, aFrom, aTo - aFrom)).compare(StringValue(String(b, bFrom, bTo - bFrom)), charset)
+    for (i in n until maxOf(aLength, bLength)) {
+        if (Character.isSurrogate(if (aLength > n) aAt(i) else bAt(i))) return encoded()
+    }
+    return aLength - bLength
 }
 
 /** For each character, its byte in a charset that encodes every character as one byte, as an unsigned value. */

@@ -53,6 +53,7 @@ import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.cleanNumericString
+import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
@@ -1221,6 +1222,7 @@ private class Compilation(
             is CatStmt -> compileCat(stmt)
             is OccurStmt -> compileOccur(stmt)
             is CompStmt -> compileComp(stmt)
+            is LookupStmt -> compileLookup(stmt)
             is ClearStmt -> (stmt.value as? DataRefExpr)?.let { slotOf(it) }?.let { Clear(it) }
             else -> null
         }
@@ -1660,6 +1662,25 @@ private class Compilation(
         if (l.mayFallback || r.mayFallback) return null
         val buffer = if (l.stable) -1 else bufferCount++
         return Comp(stmt, StringComparison(l, r, interpreter.getLocalizationContext().charset, buffer))
+    }
+
+    /**
+     * LOOKUP of a string in a global array of fixed-length strings, from its first element or from an index (see
+     * [NativeLookup]). The array stays in the old runtime, which alone writes it: its elements are read there.
+     */
+    private fun compileLookup(stmt: LookupStmt): NativeStmt? {
+        val right = stmt.right
+        val arrayRef = (if (right is ArrayAccessExpr) right.array else right) as? DataRefExpr ?: return null
+        val data = arrayRef.variable.referred as? DataDefinition ?: return null
+        val element = (data.type as? ArrayType)?.element as? StringType ?: return null
+        if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
+        val value = compileStr(stmt.left) ?: return null
+        if (value.mayFallback) return null
+        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, null, -1, interpreter.getLocalizationContext().charset, null)
+        val index = compileInt(right.index) ?: return null
+        // The index variable gets the index found (see lookUp): a native one is written here
+        val indexSlot = (right.index as? DataRefExpr)?.let { slotOf(it) ?: return null } ?: -1
+        return NativeLookup(stmt, data, value, index, indexSlot, interpreter.getLocalizationContext().charset, DelegatedStmt(stmt, null))
     }
 
     /** A comparison of two string expressions (see [StrCompareExpr]); null when one is not a string computed here. */
@@ -2281,6 +2302,146 @@ private fun orderedChars(
 ): Int {
     if (java.util.Arrays.equals(a, aFrom, aTo, b, bFrom, bTo)) return 0
     return compareChars(a, aFrom, aTo, b, bFrom, bTo, charset)
+}
+
+/**
+ * LOOKUP as lookUp does it (see ArraySearchingParameters): each element, from the starting one, compared with the
+ * value (stringComparison, the element on the left) until the first that satisfies an indicator of the statement,
+ * looked for in the order EQ, LO, HI; backwards when there is a LO indicator. Without a match for EQ and from the
+ * second or the last element, the elements before the start are searched too. Then the indicators, the index variable
+ * (1 when nothing is found) and %FOUND. A start before the first element, where lookUp fails, runs on the old runtime.
+ */
+private class NativeLookup(
+    override val stmt: LookupStmt,
+    val data: AbstractDataDefinition,
+    val value: StrExpr,
+    /** The one-based starting index, null for the first element. */
+    val index: LongExpr?,
+    /** The slot of the index variable, -1 when it is not a native variable. */
+    val indexSlot: Int,
+    val charset: java.nio.charset.Charset,
+    val fallback: DelegatedStmt?,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    private val hasEq = stmt.eq != null
+    private val hasLo = stmt.lo != null
+    private val hasHi = stmt.hi != null
+
+    // The kind of the element found: what the first search loop met, as FoundIndexes keeps it
+    private var foundEq = -1
+    private var foundLo = -1
+    private var foundHi = -1
+
+    override fun canFallBack() = fallback != null
+
+    override fun exec(f: Frame): Int {
+        val oneBased: Int
+        val array: ArrayValue
+        try {
+            value.eval(f)
+            oneBased = if (index == null) 1 else intOf(index, f)
+            array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        if (oneBased < 1) return fallback!!.exec(f)
+        try {
+            search(f, array, oneBased - 1)
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        val found = foundEq >= 0 || foundHi >= 0 || foundLo >= 0
+        val t = BooleanValue.TRUE
+        val n = BooleanValue.FALSE
+        f.interpreter.setIndicators(
+            stmt,
+            if (foundHi >= 0) t else n,
+            if (foundLo >= 0) t else n,
+            if (foundEq >= 0) t else n,
+        )
+        if (indexSlot >= 0) {
+            val position =
+                when {
+                    foundEq >= 0 -> foundEq + 1
+                    foundHi >= 0 -> foundHi + 1
+                    foundLo >= 0 -> foundLo + 1
+                    else -> 1
+                }
+            // As the old runtime assigns an IntValue to the variable (coerce gives a DecimalValue for decimals)
+            val scale = f.sync.scaleOf(indexSlot)
+            f.longs[indexSlot] = rescale(position.toLong(), 0, scale)
+            f.decimal[indexSlot] = scale > 0
+            f.dirty[indexSlot] = true
+        }
+        f.interpreter.getStatus().lastFound.set(found)
+        return NORMAL
+    }
+
+    private fun search(
+        f: Frame,
+        array: ArrayValue,
+        start: Int,
+    ) {
+        foundEq = -1
+        foundLo = -1
+        foundHi = -1
+        val last = array.arrayLength() - 1
+        if (hasLo) searchIn(f, array, start, 0, -1) else searchIn(f, array, start, last, 1)
+        if (hasEq && foundEq == -1 && (start == 1 || start == last)) {
+            if (hasLo) searchIn(f, array, last, start + 1, -1) else searchIn(f, array, 0, start - 1, 1)
+        }
+    }
+
+    private fun searchIn(
+        f: Frame,
+        array: ArrayValue,
+        first: Int,
+        last: Int,
+        step: Int,
+    ) {
+        var i = first
+        while (if (step > 0) i <= last else i >= last) {
+            val comparison = compareElement(f, array.getElement(i + 1))
+            if (hasEq && comparison == 0) {
+                foundEq = i
+                return
+            }
+            if (hasLo && comparison < 0) {
+                foundLo = i
+                return
+            }
+            if (hasHi && comparison > 0) {
+                foundHi = i
+                return
+            }
+            i += step
+        }
+    }
+
+    /** stringComparison of [element] and the value: 0 for the same characters, else the sign of compare. */
+    private fun compareElement(
+        f: Frame,
+        element: Value,
+    ): Int {
+        val from = f.viewFrom
+        val to = f.viewTo
+        if (element is StringValue) {
+            val text = element.value
+            val length = to - from
+            if (text.length == length) {
+                var same = true
+                for (k in 0 until length) {
+                    if (text[k] != f.viewArray[from + k]) {
+                        same = false
+                        break
+                    }
+                }
+                if (same) return 0
+            }
+            return compareChars(text, f.viewArray, from, to, charset)
+        }
+        return compare(element, StringValue(String(f.viewArray, from, to - from)), charset)
+    }
 }
 
 /** A three-way comparison of two values: negative, zero or positive. */
