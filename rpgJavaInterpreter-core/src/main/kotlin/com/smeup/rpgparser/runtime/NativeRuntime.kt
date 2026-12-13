@@ -1824,8 +1824,9 @@ private class Compilation(
     }
 
     /**
-     * EVAL to a field of a data structure, which stays in the old storage: the value is computed natively and assigned
-     * as the old runtime assigns it (coerced to the field, then written into the data structure).
+     * EVAL to a field of a data structure, which stays in the old storage: the value (a number, %EDITC, or for a string
+     * field any string expression) is computed natively and assigned as the old runtime assigns it (coerced to the
+     * field, then written into the data structure).
      */
     private fun compileFieldEval(
         stmt: EvalStmt,
@@ -1846,7 +1847,10 @@ private class Compilation(
                     number.scale == type.decimalDigits
             return if (zoned) ZonedFieldAssign(ds, field.startOffset, type.numberOfDigits, number, generic) else generic
         }
-        val value = (expression as? EditcExpr)?.let { withBig { compileEditc(it) } } ?: return null
+        val value =
+            (expression as? EditcExpr)?.let { withBig { compileEditc(it) } }
+                ?: (type as? StringType)?.let { compileStr(expression)?.takeIf { e -> !e.mayFallback }?.let { e -> StrValueExpr(e) } }
+                ?: return null
         val generic = FieldAssign(field, value)
         return if (type is StringType && !type.varying) StringFieldAssign(ds, field.startOffset, type.length, value, generic) else generic
     }
