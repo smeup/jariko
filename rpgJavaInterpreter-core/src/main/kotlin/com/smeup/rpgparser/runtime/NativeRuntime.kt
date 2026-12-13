@@ -90,7 +90,10 @@ import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.smeup.rpgparser.parsing.ast.DOUxxStmt
 import com.smeup.rpgparser.parsing.ast.DOWxxStmt
 import com.smeup.rpgparser.parsing.ast.DataRefExpr
+import com.smeup.rpgparser.parsing.ast.DeallocStmt
 import com.smeup.rpgparser.parsing.ast.DecNumericExpr
+import com.smeup.rpgparser.parsing.ast.DefineDataAreaStmt
+import com.smeup.rpgparser.parsing.ast.DefineStmt
 import com.smeup.rpgparser.parsing.ast.DifferentThanExpr
 import com.smeup.rpgparser.parsing.ast.DisplayStmt
 import com.smeup.rpgparser.parsing.ast.DivExpr
@@ -118,6 +121,7 @@ import com.smeup.rpgparser.parsing.ast.IndicatorType
 import com.smeup.rpgparser.parsing.ast.IntExpr
 import com.smeup.rpgparser.parsing.ast.IntLiteral
 import com.smeup.rpgparser.parsing.ast.IterStmt
+import com.smeup.rpgparser.parsing.ast.KListStmt
 import com.smeup.rpgparser.parsing.ast.LeaveSrStmt
 import com.smeup.rpgparser.parsing.ast.LeaveStmt
 import com.smeup.rpgparser.parsing.ast.LenExpr
@@ -142,6 +146,7 @@ import com.smeup.rpgparser.parsing.ast.NumberOfElementsExpr
 import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.OffRefExpr
 import com.smeup.rpgparser.parsing.ast.OnRefExpr
+import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
@@ -1152,7 +1157,7 @@ private class Compilation(
     private fun canRunNatively(stmt: Statement) =
         stmt.muteAnnotations.isEmpty() &&
             stmt.profilingAnnotations.isEmpty() &&
-            (stmt !is MockStatement || stmt is BitOnStmt || stmt is BitOffStmt)
+            (stmt !is MockStatement || stmt is BitOnStmt || stmt is BitOffStmt || stmt is DeallocStmt)
 
     /**
      * The native form of [stmt]; when there is none, it forgets what compiling it registered (variables and the
@@ -1255,7 +1260,11 @@ private class Compilation(
             is SubstStmt -> compileSubstStmt(stmt)
             // The remainder is assigned by the DIV before it: MVR itself does nothing
             is MvrStmt -> Nop
-            is BitOnStmt, is BitOffStmt -> MockCall(stmt as MockStatement)
+            is BitOnStmt, is BitOffStmt, is DeallocStmt -> MockCall(stmt as MockStatement)
+            // Declarations: nothing to run, as in the old runtime
+            is DefineStmt, is DefineDataAreaStmt -> Nop
+            is KListStmt -> KList(stmt.name.uppercase(java.util.Locale.getDefault()), stmt.fields)
+            is PlistStmt -> Plist(stmt.params.map { it.result.name }.toTypedArray())
             is EvalRStmt -> compileEvalR(stmt)
             is TestnStmt -> compileTestn(stmt)
             is SortAStmt -> compileSortA(stmt)
@@ -3149,6 +3158,28 @@ private class NativeSubDur(
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
+        return NORMAL
+    }
+}
+
+/** KLIST: its fields registered under its name, upper case, as the old runtime registers them. */
+private class KList(
+    val name: String,
+    val fields: List<String>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.getStatus().klists[name] = fields
+        return NORMAL
+    }
+}
+
+/** PLIST: the old runtime reads each parameter it finds by name, which fails only where reading it fails. */
+private class Plist(
+    val names: Array<String>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val table = f.interpreter.getGlobalSymbolTable()
+        for (name in names) if (table.contains(name)) table[name]
         return NORMAL
     }
 }

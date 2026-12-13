@@ -402,6 +402,10 @@ open class NativeRuntimeTest : AbstractTest() {
             List(2) { listOf("396 9506 13 1 -396", "34223415 34223415000250", "OK OK") }.flatten(),
         )
 
+    /** *ENTRY PLIST, *LIKE DEFINE, KLIST and DEALLOC among statements that run natively. */
+    @Test
+    fun declarationsAmongStatements() = assertSameOutput("runtime/NATIVE50", listOf("[1.50]", "[2.50]", "[3.50]", "[]"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
