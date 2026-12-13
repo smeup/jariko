@@ -336,6 +336,14 @@ open class NativeRuntimeTest : AbstractTest() {
     fun lookupFunction() =
         assertSameOutput("runtime/NATIVE39", listOf("1 3 3 0 0 0 0 0", "4 4 5 1", "6-6-6-3"))
 
+    /** CLEAR of an array of strings: blank elements, each changed on its own afterwards. */
+    @Test
+    fun clearOfStringArray() =
+        assertSameOutput(
+            "runtime/NATIVE40",
+            listOf("[    |AB|  CD]", "[    |AB|  CD]", "[    |AB|  CD]", "1"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

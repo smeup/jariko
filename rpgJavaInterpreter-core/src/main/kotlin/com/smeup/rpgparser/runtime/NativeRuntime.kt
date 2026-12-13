@@ -23,6 +23,7 @@ import com.smeup.rpgparser.interpreter.ArrayType
 import com.smeup.rpgparser.interpreter.ArrayValue
 import com.smeup.rpgparser.interpreter.BooleanType
 import com.smeup.rpgparser.interpreter.BooleanValue
+import com.smeup.rpgparser.interpreter.ConcreteArrayValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DataStructValue
@@ -1712,9 +1713,22 @@ private class Compilation(
         val ref = stmt.value as? DataRefExpr ?: return null
         slotOf(ref)?.let { return Clear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
+        compileArrayClear(ref)?.let { return it }
         val slot = anyStringSlotOf(ref) ?: return null
         val type = ref.variable.referred!!.type as StringType
         return StrClear(slot, type.varying)
+    }
+
+    /**
+     * CLEAR of a global array of fixed-length strings (see [StringArrayClear]); a field of a data structure, whose
+     * value lives in the structure, or a constant, whose assignment fails, stays with the old runtime.
+     */
+    private fun compileArrayClear(ref: DataRefExpr): NativeStmt? {
+        val data = ref.variable.referred as? DataDefinition ?: return null
+        val type = data.type as? ArrayType ?: return null
+        val element = type.element as? StringType ?: return null
+        if (element.varying || data.const || data !in interpreter.getGlobalSymbolTable()) return null
+        return StringArrayClear(data, element, type.numberOfElements(), " ".repeat(element.length))
     }
 
     /** A comparison of two string expressions (see [StrCompareExpr]); null when one is not a string computed here. */
@@ -3716,6 +3730,25 @@ private class Clear(
         f.longs[slot] = 0
         f.decimal[slot] = true
         f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/**
+ * CLEAR of an array of fixed-length strings: the value the old runtime stores, *BLANKS coerced to the array and then
+ * again by coerceForStore, a new array of new blank elements, not varying. Its elements share [blanks]: a StringValue
+ * replaces its string, which it never changes in place.
+ */
+private class StringArrayClear(
+    val data: AbstractDataDefinition,
+    val element: StringType,
+    val size: Int,
+    val blanks: String,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val elements = ArrayList<Value>(size)
+        repeat(size) { elements.add(StringValue(blanks, false)) }
+        f.interpreter.getGlobalSymbolTable()[data] = ConcreteArrayValue(elements, element)
         return NORMAL
     }
 }
