@@ -158,6 +158,10 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** Procedures, called directly or by other procedures, that change variables of the program. */
+    @Test
+    fun proceduresChangingProgramVariables() = assertSameOutput("runtime/NATIVE15", listOf("3 6 12", "20 20", "101 2 204"))
+
     /** Zoned, packed and string fields of data structures, occurrences included; %EDITC with Z of integers. */
     @Test
     fun dataStructureFieldWrites() =

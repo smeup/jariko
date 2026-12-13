@@ -40,6 +40,7 @@ import com.smeup.rpgparser.interpreter.LeaveSrException
 import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.OccurableDataStructValue
 import com.smeup.rpgparser.interpreter.OccurableDataStructureType
+import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
@@ -109,6 +110,7 @@ import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
+import com.smeup.rpgparser.parsing.ast.ReturnStmt
 import com.smeup.rpgparser.parsing.ast.ScanExpr
 import com.smeup.rpgparser.parsing.ast.ScanStmt
 import com.smeup.rpgparser.parsing.ast.SelectStmt
@@ -633,22 +635,65 @@ private class Compilation(
         return native
             ?.let { if (it is ReportsOwnErrors) it else Wrapped(stmt, it) }
             ?.let { if (stmt.indicatorCondition != null) Conditioned(stmt, it) else it }
-            ?: DelegatedStmt(stmt, namedData(stmt)).also {
+            ?: delegation(stmt).also {
                 delegated += it
                 if (repeatDepth > 0) repeatedDelegated += it
             }
     }
 
+    /** [stmt] left to the old runtime, synchronizing the data it can reach (see [namedData]). */
+    private fun delegation(stmt: Statement): DelegatedStmt {
+        val calls = HashMap<String, CompilationUnit>()
+        val named = namedData(stmt, calls)
+        return DelegatedStmt(stmt, named, if (named == null) NO_CALLS else calls.map { CallGuard(it.key, it.value) }.toTypedArray())
+    }
+
     /**
      * The data [stmt] can read or write, when it reaches data only by naming it (null when it may reach any data:
-     * calls, subroutines, procedures, files, SQL and any statement not in [TRANSPARENT]).
+     * calls, subroutines, files, SQL and any statement not in [TRANSPARENT]). A procedure of the program reaches the
+     * data of the caller only by naming it too: a call adds the data its procedure names (see [procedureData]), and
+     * [calls] gets the procedure found for each name, which the statement checks at every run.
      */
-    private fun namedData(stmt: Statement): Set<AbstractDataDefinition>? {
+    private fun namedData(
+        stmt: Statement,
+        calls: MutableMap<String, CompilationUnit>,
+    ): Set<AbstractDataDefinition>? {
         val named = HashSet<AbstractDataDefinition>()
         for (node in stmt.collectByType(Node::class.java)) {
             when (node) {
-                is FunctionCall -> return null
-                is Statement -> if (node::class !in TRANSPARENT || (node is ClearStmt && !clearsOnlyItself(node))) return null
+                is FunctionCall -> named += procedureData(node.function.name, calls) ?: return null
+                is Statement -> if (!isTransparent(node)) return null
+                is DataRefExpr -> named += node.variable.referred ?: return null
+            }
+        }
+        return named
+    }
+
+    private fun isTransparent(stmt: Statement) = stmt::class in TRANSPARENT && (stmt !is ClearStmt || clearsOnlyItself(stmt))
+
+    /**
+     * The data the RPG procedure called [name], and the procedures it calls, name; null when it is not an RPG
+     * procedure or when one of its statements may reach data it does not name. The procedure is found as the call
+     * finds it, and added to [calls] (a procedure already there is being analysed: its data is collected once).
+     */
+    private fun procedureData(
+        name: String,
+        calls: MutableMap<String, CompilationUnit>,
+    ): Set<AbstractDataDefinition>? {
+        val function =
+            try {
+                interpreter.getSystemInterface().findFunction(interpreter.getGlobalSymbolTable(), name)
+            } catch (e: Exception) {
+                null
+            } as? RpgFunction ?: return null
+        val procedure = function.compilationUnit
+        if (calls.put(name, procedure) != null) return emptySet()
+        val named = HashSet<AbstractDataDefinition>()
+        for (node in procedure.collectByType(Node::class.java)) {
+            when (node) {
+                is FunctionCall -> named += procedureData(node.function.name, calls) ?: return null
+                // RETURN ends the procedure, EXSR runs one of its subroutines, analysed here too
+                is Statement -> if (!isTransparent(node) && node !is ReturnStmt && node !is ExecuteSubroutine) return null
                 is DataRefExpr -> named += node.variable.referred ?: return null
             }
         }
@@ -1646,6 +1691,19 @@ private fun clearsOnlyItself(stmt: ClearStmt): Boolean {
     return scalar is StringType || scalar is NumberType
 }
 
+/** A procedure that [DelegatedStmt.named] assumes a call finds by [name] (see [CallGuard.holds]). */
+private class CallGuard(
+    val name: String,
+    val procedure: CompilationUnit,
+) {
+    /** Whether the call still finds that procedure: the system interface could give another function. */
+    fun holds(f: Frame): Boolean =
+        (f.interpreter.getSystemInterface().findFunction(f.interpreter.getGlobalSymbolTable(), name) as? RpgFunction)
+            ?.compilationUnit === procedure
+}
+
+private val NO_CALLS = emptyArray<CallGuard>()
+
 /**
  * A statement the native runtime does not support: it runs on the old one, with the values synchronized. When the
  * data it reaches is known only those native values are synchronized, else all of them.
@@ -1653,6 +1711,8 @@ private fun clearsOnlyItself(stmt: ClearStmt): Boolean {
 private class DelegatedStmt(
     val stmt: Statement,
     val named: Set<AbstractDataDefinition>?,
+    /** The procedures [named] counts on: when a call finds another function, every variable is synchronized. */
+    val calls: Array<CallGuard> = NO_CALLS,
 ) : NativeStmt() {
     private val single = listOf(stmt)
 
@@ -1664,7 +1724,7 @@ private class DelegatedStmt(
     }
 
     override fun exec(f: Frame): Int {
-        val touched = touched
+        val touched = if (calls.isEmpty() || calls.all { it.holds(f) }) touched else null
         if (touched == null) f.sync.flush(f) else f.sync.flush(f, touched)
         val signal =
             try {
