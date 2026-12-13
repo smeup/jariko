@@ -863,8 +863,39 @@ private class Compilation(
         target: Expression?,
         compile: () -> NativeStmt?,
     ): NativeStmt? {
+        val steps = callSteps(expressions) ?: return null
+        if (steps.isEmpty()) return compile()
+        val native = compile() ?: return null
+        // A fallback would run the calls again
+        if (native is ReportsOwnErrors && native.canFallBack()) return null
+        if (target != null && target.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        return WithCalls(steps, native)
+    }
+
+    /**
+     * A condition whose calls run every time it is evaluated, just before it (see [callSteps]): the condition of a DOW,
+     * a DOU, a WHEN, an IF or an ELSEIF, which the old runtime evaluates once per test, or not at all.
+     */
+    private fun compileCondition(expr: Expression): BoolExpr? {
+        val steps = callSteps(listOf(expr)) ?: return null
+        val condition = compileBool(expr) ?: return null
+        return if (steps.isEmpty()) condition else BoolWithCalls(steps, condition)
+    }
+
+    /** An integer whose calls run every time it is evaluated, as [compileCondition]: a value of a FOR. */
+    private fun compileIntWithCalls(expr: Expression): LongExpr? {
+        val steps = callSteps(listOf(expr)) ?: return null
+        val value = compileInt(expr) ?: return null
+        return if (steps.isEmpty()) value else IntWithCalls(steps, value)
+    }
+
+    /**
+     * The calls in [expressions], compiled to run before them as [compileCalls] describes; empty when there are none,
+     * null when they cannot run natively or when their order would be seen.
+     */
+    private fun callSteps(expressions: List<Expression>): Array<CallStep>? {
         val calls = expressions.flatMap { callsIn(it) ?: return null }
-        if (calls.isEmpty()) return compile()
+        if (calls.isEmpty()) return NO_CALL_STEPS
         // In the order the old runtime makes them: a call ends after its arguments, and before the calls on its right
         if (calls.any { it.position == null }) return null
         val ordered = calls.sortedWith(compareBy({ it.position!!.end.line }, { it.position!!.end.column }))
@@ -881,12 +912,7 @@ private class Compilation(
                     null
             }
         if (read.any { it.variable.referred in named }) return null
-        val steps = ordered.map { compileCall(it) ?: return null }
-        val native = compile() ?: return null
-        // A fallback would run the calls again
-        if (native is ReportsOwnErrors && native.canFallBack()) return null
-        if (target != null && target.collectByType(FunctionCall::class.java).isNotEmpty()) return null
-        return WithCalls(steps.toTypedArray(), native)
+        return ordered.map { compileCall(it) ?: return null }.toTypedArray()
     }
 
     /** The calls in [expr], with the ones in its arguments; null when one is under AND or OR. */
@@ -1171,16 +1197,11 @@ private class Compilation(
                     null
                 }
             is MoveStmt -> compileMove(stmt, stmt.target, stmt.expression, stmt.operationExtender, false)
-            is IfStmt ->
-                if (stmt.elseIfClauses.any { it.condition.collectByType(FunctionCall::class.java).isNotEmpty() }) {
-                    null
-                } else {
-                    compileCalls(listOf(stmt.condition), null) { compileIf(stmt) }
-                }
+            is IfStmt -> compileIf(stmt)
             is SelectStmt -> compileSelect(stmt)
             is DoStmt -> compileDo(stmt)
-            is DowStmt -> compileBool(stmt.endExpression)?.let { cond -> traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) })) }
-            is DouStmt -> compileBool(stmt.endExpression)?.let { cond -> traced(stmt, Dou(cond, repeated { compileBlock(stmt.body) })) }
+            is DowStmt -> compileCondition(stmt.endExpression)?.let { cond -> traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) })) }
+            is DouStmt -> compileCondition(stmt.endExpression)?.let { cond -> traced(stmt, Dou(cond, repeated { compileBlock(stmt.body) })) }
             is LeaveStmt -> Signal(LEAVE)
             is IterStmt -> Signal(ITER)
             is ExecuteSubroutine -> compileExsr(stmt)
@@ -1266,10 +1287,10 @@ private class Compilation(
     }
 
     private fun compileIf(stmt: IfStmt): NativeStmt? {
-        val conditions = mutableListOf(compileBool(stmt.condition) ?: return null)
+        val conditions = mutableListOf(compileCondition(stmt.condition) ?: return null)
         val bodies = mutableListOf(compileBlock(stmt.thenBody))
         for (clause in stmt.elseIfClauses) {
-            conditions += compileBool(clause.condition) ?: return null
+            conditions += compileCondition(clause.condition) ?: return null
             bodies += compileBlock(clause.body)
         }
         val otherwise = stmt.elseClause?.let { compileBlock(it.body) }
@@ -1277,7 +1298,7 @@ private class Compilation(
     }
 
     private fun compileSelect(stmt: SelectStmt): NativeStmt? {
-        val conditions = stmt.cases.map { compileBool(it.condition) ?: return null }
+        val conditions = stmt.cases.map { compileCondition(it.condition) ?: return null }
         val bodies = stmt.cases.map { compileBlock(it.body) }
         val otherwise = stmt.other?.let { compileBlock(it.body) }
         return traced(stmt, Branches(conditions.toTypedArray(), bodies.toTypedArray(), otherwise))
@@ -1494,9 +1515,10 @@ private class Compilation(
     private fun compileFor(stmt: ForStmt): NativeStmt? {
         val init = stmt.init as? AssignmentExpr ?: return null
         val index = (init.target as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
-        val start = compileInt(init.value) ?: return null
-        val end = compileInt(stmt.endValue) ?: return null
-        val step = compileInt(stmt.byValue) ?: return null
+        // Evaluated as the old runtime does: the start and the step once, the end before every iteration
+        val start = compileIntWithCalls(init.value) ?: return null
+        val end = compileIntWithCalls(stmt.endValue) ?: return null
+        val step = compileIntWithCalls(stmt.byValue) ?: return null
         val body = repeated { compileBlock(stmt.body) }
         return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body))
     }
@@ -3485,8 +3507,10 @@ private class ForLoop(
     val body: Array<NativeStmt>,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
+        // Evaluated before isDecimal reads its kind: its calls, if any, run in eval (see IntWithCalls)
+        val first = start.eval(f)
         f.decimal[index] = start.isDecimal(f)
-        f.longs[index] = start.eval(f)
+        f.longs[index] = first
         f.dirty[index] = true
         val by = if (downward) -step.eval(f) else step.eval(f)
         while (if (downward) f.longs[index] >= end.eval(f) else f.longs[index] <= end.eval(f)) {
@@ -3741,6 +3765,37 @@ private class SavedSlots(
             f.varyingValue[i] = varyingValue[k]
         }
     }
+}
+
+private val NO_CALL_STEPS = emptyArray<CallStep>()
+
+/** A condition whose calls run first, in order, every time it is evaluated (see Compilation.compileCondition). */
+private class BoolWithCalls(
+    val calls: Array<CallStep>,
+    val condition: BoolExpr,
+) : BoolExpr() {
+    override fun eval(f: Frame): Boolean {
+        for (call in calls) call.run(f)
+        return condition.eval(f)
+    }
+}
+
+/**
+ * An integer whose calls run first, in order, every time it is evaluated (see Compilation.compileIntWithCalls). Only
+ * [eval] runs them: [isDecimal] and [big] read the value [eval] has just computed, without calling again.
+ */
+private class IntWithCalls(
+    val calls: Array<CallStep>,
+    val value: LongExpr,
+) : LongExpr(value.scale) {
+    override fun eval(f: Frame): Long {
+        for (call in calls) call.run(f)
+        return value.eval(f)
+    }
+
+    override fun isDecimal(f: Frame) = value.isDecimal(f)
+
+    override fun big(f: Frame) = value.big(f)
 }
 
 /** A statement whose calls run first, in order (see Compilation.compileCalls). */

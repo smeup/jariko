@@ -296,6 +296,17 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(old.cause?.message, native.cause?.message)
     }
 
+    /**
+     * Procedure calls in the conditions of DOW, DOU, IF/ELSEIF and WHEN and in the end value of FOR: made every time
+     * the condition or the value is evaluated, and only then.
+     */
+    @Test
+    fun callsInConditions() =
+        assertSameOutput(
+            "runtime/NATIVE34",
+            listOf("5 6", "6 10", "3 13", "ELSEIF 14", "WHEN 16"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
