@@ -762,97 +762,7 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             val v1 = expression.value1.evalWith(this)
             val v2 = expression.value2.evalWith(this)
-            return@proxyLogging when (expression.durationCode) {
-                is DurationInMSecs ->
-                    IntValue(
-                        ChronoUnit.MICROS.between(
-                            v2
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInDays ->
-                    IntValue(
-                        ChronoUnit.DAYS.between(
-                            v2
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInSecs ->
-                    IntValue(
-                        ChronoUnit.SECONDS.between(
-                            v2
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInMinutes ->
-                    IntValue(
-                        ChronoUnit.MINUTES.between(
-                            v2
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInHours ->
-                    IntValue(
-                        ChronoUnit.HOURS.between(
-                            v2
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStamp()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInMonths ->
-                    IntValue(
-                        ChronoUnit.MONTHS.between(
-                            v2.asTimeStamp().localDate,
-                            v1.asTimeStamp().localDate,
-                        ),
-                    )
-                is DurationInYears ->
-                    IntValue(
-                        ChronoUnit.YEARS.between(
-                            v2.asTimeStamp().localDate,
-                            v1.asTimeStamp().localDate,
-                        ),
-                    )
-            }
+            durationBetween(v1, v2, expression.durationCode)
         }
 
     override fun eval(expression: DivExpr): Value =
@@ -1377,3 +1287,104 @@ internal fun cleanNumericString(s: String): String {
         else -> result
     }
 }
+
+/**
+ * The duration between [v1] and [v2] (v1 - v2) in the unit of [code], as %DIFF and SUBDUR give it: an IntValue of
+ * whole units, counted on the instants for times and on the dates for months and years.
+ */
+fun durationBetween(
+    v1: Value,
+    v2: Value,
+    code: DurationCode,
+): Value =
+    when (code) {
+        is DurationInMSecs ->
+            IntValue(
+                ChronoUnit.MICROS.between(
+                    v2
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInDays ->
+            IntValue(
+                ChronoUnit.DAYS.between(
+                    v2
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInSecs ->
+            IntValue(
+                ChronoUnit.SECONDS.between(
+                    v2
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInMinutes ->
+            IntValue(
+                ChronoUnit.MINUTES.between(
+                    v2
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInHours ->
+            IntValue(
+                ChronoUnit.HOURS.between(
+                    v2
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStamp()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInMonths ->
+            IntValue(
+                ChronoUnit.MONTHS.between(
+                    v2.asTimeStamp().localDate,
+                    v1.asTimeStamp().localDate,
+                ),
+            )
+        is DurationInYears ->
+            IntValue(
+                ChronoUnit.YEARS.between(
+                    v2.asTimeStamp().localDate,
+                    v1.asTimeStamp().localDate,
+                ),
+            )
+    }

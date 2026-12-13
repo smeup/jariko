@@ -27,6 +27,7 @@ import com.smeup.rpgparser.interpreter.ConcreteArrayValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DataStructValue
+import com.smeup.rpgparser.interpreter.DateType
 import com.smeup.rpgparser.interpreter.DecEdit
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
@@ -51,6 +52,8 @@ import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
+import com.smeup.rpgparser.interpreter.TimeStampType
+import com.smeup.rpgparser.interpreter.TimeStampValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.areEquals
@@ -58,6 +61,7 @@ import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
+import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.persistStaticData
@@ -166,6 +170,7 @@ import com.smeup.rpgparser.parsing.ast.ZAddStmt
 import com.smeup.rpgparser.parsing.ast.ZSubStmt
 import com.smeup.rpgparser.parsing.ast.explode
 import com.smeup.rpgparser.parsing.ast.pos
+import com.smeup.rpgparser.parsing.ast.timeValue
 import com.smeup.rpgparser.parsing.ast.toIndicatorKey
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
@@ -1257,8 +1262,31 @@ private class Compilation(
             is XFootStmt -> compileXFoot(stmt)
             is ResetStmt -> compileReset(stmt)
             is DisplayStmt -> compileDisplay(stmt)
+            is TimeStmt -> compileTime(stmt)
+            is SubDurStmt -> compileSubDur(stmt)
             else -> null
         }
+
+    /** TIME into a variable of the main program (see [NativeTime]). */
+    private fun compileTime(stmt: TimeStmt): NativeStmt? {
+        val data = globalVariable(stmt.value) ?: return null
+        return NativeTime(stmt, data, slotIfAny(data))
+    }
+
+    /**
+     * SUBDUR of two dates or timestamps of the main program into a numeric variable of it (see [NativeSubDur]); the
+     * minuend is the target when factor 1 is missing.
+     */
+    private fun compileSubDur(stmt: SubDurStmt): NativeStmt? {
+        val target = globalVariable(stmt.target) ?: return null
+        if (target.type !is NumberType) return null
+        val minuend = globalVariable(stmt.factor1 ?: stmt.target) ?: return null
+        val subtrahend = globalVariable(stmt.factor2) ?: return null
+        if (!isDateLike(minuend.type) || !isDateLike(subtrahend.type)) return null
+        return NativeSubDur(stmt, minuend, subtrahend, target, slotIfAny(target))
+    }
+
+    private fun isDateLike(type: com.smeup.rpgparser.interpreter.Type) = type is TimeStampType || type is DateType
 
     /** DSPLY of strings and numbers computed natively (see [NativeDisplay]). */
     private fun compileDisplay(stmt: DisplayStmt): NativeStmt? {
@@ -3082,6 +3110,42 @@ private class NativeDisplay(
             val list = ArrayList<Value>(values.size)
             for (v in values) list.add(v.value(f))
             f.interpreter.getSystemInterface().display(f.interpreter.rawRender(list))
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+}
+
+/** TIME: timeValue at this moment, assigned as the old runtime assigns it. */
+private class NativeTime(
+    val stmt: TimeStmt,
+    val data: AbstractDataDefinition,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        try {
+            assignThroughOld(f, data, slot, timeValue(data.type, TimeStampValue.now()))
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+}
+
+/** SUBDUR: durationBetween of the two values, as %DIFF computes it, assigned as the old runtime assigns it. */
+private class NativeSubDur(
+    val stmt: SubDurStmt,
+    val minuend: AbstractDataDefinition,
+    val subtrahend: AbstractDataDefinition,
+    val target: AbstractDataDefinition,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        try {
+            val v1 = oldValueOf(f, minuend)
+            val v2 = oldValueOf(f, subtrahend)
+            assignThroughOld(f, target, slot, durationBetween(v1, v2, stmt.durationCode))
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }

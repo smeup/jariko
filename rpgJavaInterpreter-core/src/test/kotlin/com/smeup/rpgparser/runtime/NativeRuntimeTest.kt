@@ -394,6 +394,14 @@ open class NativeRuntimeTest : AbstractTest() {
     fun display() =
         assertSameOutput("runtime/NATIVE48", List(2) { listOf("42-", "3.50", ".25-", "1234567890120000000000000", "AB", "CD", "XCD") }.flatten())
 
+    /** SUBDUR in days, hours, months, years, seconds and microseconds, both ways; TIME into a timestamp and a number. */
+    @Test
+    fun timeAndSubdur() =
+        assertSameOutput(
+            "runtime/NATIVE49",
+            List(2) { listOf("396 9506 13 1 -396", "34223415 34223415000250", "OK OK") }.flatten(),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

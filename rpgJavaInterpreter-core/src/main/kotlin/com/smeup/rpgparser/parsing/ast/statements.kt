@@ -2367,24 +2367,7 @@ data class TimeStmt(
     override fun execute(interpreter: InterpreterCore) {
         when (value) {
             is DataRefExpr -> {
-                val t = TimeStampValue.now()
-                when (val valueType = value.type()) {
-                    is TimeStampType -> interpreter.assign(value, t)
-                    is NumberType -> {
-                        val timestampFormatted: String =
-                            when (valueType.elementSize()) {
-                                6 -> DateTimeFormatter.ofPattern("HHmmss").format(t.value)
-                                12 -> DateTimeFormatter.ofPattern("HHmmssddMMyy").format(t.value)
-                                14 -> DateTimeFormatter.ofPattern("HHmmssddMMyyyy").format(t.value)
-                                else -> throw UnsupportedOperationException(
-                                    "TIME Statement only supports 6, 12, and 14 as the length of the Integer data type",
-                                )
-                            }
-                        interpreter.assign(value, IntValue(timestampFormatted.toLong()))
-                    }
-
-                    else -> throw UnsupportedOperationException("TIME Statement only supports Timestamp or Integer data type")
-                }
+                interpreter.assign(value, timeValue(value.type(), TimeStampValue.now()))
             }
 
             else -> throw UnsupportedOperationException("I do not know how to set TIME to ${this.value}")
@@ -3740,3 +3723,33 @@ data class CsqlEndStmt(
 
     override fun execute(interpreter: InterpreterCore) {}
 }
+
+// The formats of TIME, built once: DateTimeFormatter is immutable and thread-safe
+private val TIME_6 = DateTimeFormatter.ofPattern("HHmmss")
+private val TIME_12 = DateTimeFormatter.ofPattern("HHmmssddMMyy")
+private val TIME_14 = DateTimeFormatter.ofPattern("HHmmssddMMyyyy")
+
+/**
+ * The value TIME assigns to a variable of [type] at [now]: the timestamp itself, or for a number of 6, 12 or 14
+ * digits the time (HHmmss) followed by the date (ddMMyy or ddMMyyyy).
+ */
+fun timeValue(
+    type: Type,
+    now: TimeStampValue,
+): Value =
+    when (type) {
+        is TimeStampType -> now
+        is NumberType -> {
+            val timestampFormatted: String =
+                when (type.elementSize()) {
+                    6 -> TIME_6.format(now.value)
+                    12 -> TIME_12.format(now.value)
+                    14 -> TIME_14.format(now.value)
+                    else -> throw UnsupportedOperationException(
+                        "TIME Statement only supports 6, 12, and 14 as the length of the Integer data type",
+                    )
+                }
+            IntValue(timestampFormatted.toLong())
+        }
+        else -> throw UnsupportedOperationException("TIME Statement only supports Timestamp or Integer data type")
+    }
