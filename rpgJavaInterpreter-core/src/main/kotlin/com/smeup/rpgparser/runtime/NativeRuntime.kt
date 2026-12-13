@@ -51,6 +51,7 @@ import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.compare
@@ -111,6 +112,7 @@ import com.smeup.rpgparser.parsing.ast.LessEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.LessThanExpr
 import com.smeup.rpgparser.parsing.ast.LogicalAndExpr
 import com.smeup.rpgparser.parsing.ast.LogicalOrExpr
+import com.smeup.rpgparser.parsing.ast.LookupExpr
 import com.smeup.rpgparser.parsing.ast.LookupStmt
 import com.smeup.rpgparser.parsing.ast.MainBody
 import com.smeup.rpgparser.parsing.ast.MinusExpr
@@ -1554,6 +1556,7 @@ private class Compilation(
             is RemExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = true) }
             is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
             is ScanExpr -> compileScan(expr)
+            is LookupExpr -> compileLookupOf(expr)
             is NumberOfElementsExpr ->
                 (runCatching { expr.value.type() }.getOrNull() as? ArrayType)?.let {
                     ConstExpr(
@@ -1583,6 +1586,24 @@ private class Compilation(
         // A numeric expression cannot hand its statement to the old runtime
         if (value.mayFallback || source.mayFallback) return null
         return ScanLongExpr(value, source, start)
+    }
+
+    /**
+     * %LOOKUP of a string in a global array of fixed-length strings declared without ASCEND or DESCEND, the old
+     * runtime's linear search (see [LookupOf]). Its start and length are literals: a start before the first element
+     * fails in the old runtime, which a numeric expression cannot leave to it.
+     */
+    private fun compileLookupOf(expr: LookupExpr): LongExpr? {
+        val arrayRef = expr.array as? DataRefExpr ?: return null
+        val data = arrayRef.variable.referred as? DataDefinition ?: return null
+        val type = data.type as? ArrayType ?: return null
+        val element = type.element as? StringType ?: return null
+        if (element.varying || type.ascend != null || data !in interpreter.getGlobalSymbolTable()) return null
+        val start = expr.start?.let { (it as? IntLiteral)?.value?.takeIf { v -> v in 1..Int.MAX_VALUE } ?: return null }
+        val length = expr.length?.let { (it as? IntLiteral)?.value?.takeIf { v -> v in 0..Int.MAX_VALUE } ?: return null }
+        val value = compileStr(expr.searchedValued) ?: return null
+        if (value.mayFallback) return null
+        return LookupOf(data, value, start?.toInt() ?: 1, length?.toInt() ?: type.numberOfElements())
     }
 
     /** A decimal literal whose scaled value fits a long (a DecimalValue for the old runtime). */
@@ -3172,6 +3193,57 @@ private class ScanLongExpr(
         val found = indexOf(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom, needle, needleFrom, needleSize, from)
         return if (found == -1) 0 else found.toLong() + 1
     }
+}
+
+/**
+ * %LOOKUP as the old runtime's lookupLinearSearch does it: the first element from [start] (one-based), within [length]
+ * elements and the array, equal to the value as areEquals compares strings, trailing blanks ignored; 0 when none is.
+ */
+private class LookupOf(
+    val data: AbstractDataDefinition,
+    val value: StrExpr,
+    val start: Int,
+    val length: Int,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        val array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue
+        value.eval(f)
+        val from = f.viewFrom
+        val to = f.viewTo
+        val end = minOf(start - 1L + length, array.arrayLength().toLong()).toInt()
+        var valueEnd = to
+        while (valueEnd > from && f.viewArray[valueEnd - 1].isWhitespace()) valueEnd--
+        val size = valueEnd - from
+        for (i in start - 1 until end) {
+            val element = array.getElement(i + 1)
+            if (element !is StringValue) {
+                if (areEquals(element, StringValue(String(f.viewArray, from, to - from)))) return i + 1L
+                continue
+            }
+            val text = element.value
+            var textEnd = text.length
+            while (textEnd > 0 && text[textEnd - 1].isWhitespace()) textEnd--
+            if (textEnd == size && sameChars(text, f.viewArray, from, size)) return i + 1L
+        }
+        return 0
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/** Whether the first [size] characters of [text] are characters [from, from + size) of [chars]. */
+private fun sameChars(
+    text: String,
+    chars: CharArray,
+    from: Int,
+    size: Int,
+): Boolean {
+    for (k in 0 until size) {
+        if (text[k] != chars[from + k]) return false
+    }
+    return true
 }
 
 /** String.indexOf(needle, fromIndex) on character ranges, with its results for a start out of range or an empty needle. */

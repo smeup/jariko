@@ -331,6 +331,11 @@ open class NativeRuntimeTest : AbstractTest() {
     fun clearOfStringsAndIndicators() =
         assertSameOutput("runtime/NATIVE38", listOf("[     ]", "[     ]", "OFF", "ABABA 3"))
 
+    /** %LOOKUP of a string: start, length, out of range, case, trailing blanks, in a loop and in a condition. */
+    @Test
+    fun lookupFunction() =
+        assertSameOutput("runtime/NATIVE39", listOf("1 3 3 0 0 0 0 0", "4 4 5 1", "6-6-6-3"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
