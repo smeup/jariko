@@ -260,13 +260,93 @@ How to read these numbers:
 To know what to expect on another machine, run the same commands there (see Verification) on `develop` and on the
 branch, with the flag on and off.
 
-## What is left
+## Keeping up with develop
 
-Before the switch-over, every statement the old runtime runs must run natively, or the native runtime must be able to
-host it without the old one. Next steps:
+Until the old runtime is deleted, `develop` keeps changing it. How the two stay aligned:
 
-- the statements and data still delegated: data structures as a whole, files, SQL, `CALL` of programs, the remaining
-  opcodes and built-in functions;
-- before the switch-over: the per-program list of programs that stay on the old runtime, and a CI job that runs the
-  full suite with the flag on and off;
-- then the switch-over, in the phases of [Switch-over and rollback](#switch-over-and-rollback).
+- **What is delegated needs nothing.** A statement the native runtime hands over runs the old code itself: a fix on
+  `develop` to `CHAIN`, say, reaches the native runtime with the merge of `develop` into this branch.
+- **What is native can drift**, when `develop` changes the behaviour the native code reproduces. Against that:
+  1. merge `develop` into the branch often (every week, or after each jariko release), so that each merge is small;
+  2. run the whole test suite with `NativeRuntimeFlag` on and off, in the CI as well: the test that comes with a fix
+     on `develop` fails on the native runtime when the native code still behaves the old way, and says what to port;
+  3. every native piece names, in its comment, the old function it reproduces (for example "as `lookUp` does it"):
+     after a merge, the commits of `develop` that touched those functions are the ones to review.
+- **After the switch-over the rule turns round**: a change of behaviour goes into the native runtime first, and into
+  the old one too only while it is kept as the way back.
+
+The sooner the old runtime is deleted, the shorter this double maintenance lasts.
+
+## Checklist to delete the old runtime
+
+The old runtime can go when nothing is left in this list. `scripts/native-coverage.sh` prints, from the code, the
+statements and built-in functions compiled natively and those handed to the old runtime; the groups below are its
+output of December 2026, sorted for the work.
+
+### Statements still handed to the old runtime (51 of 79)
+
+| Group | Statements |
+|---|---|
+| Control flow | `CASxx` (`CaseStmt`), `DOUxx`, `LEAVESR`, `MONITOR` |
+| Indicators and data | `SETON`/`SETOFF` (`SetStmt`), `MVR`, `MOVEA`, `EVALR`, `RESET`, `XFOOT`, `SORTA`, `TESTN`, `BITON`, `BITOFF`, `DEFINE` (`*LIKE`), `KLIST`, `PLIST`, `IN`, `OUT`, `DEFINE` of data areas, `DEALLOC` |
+| Strings | `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST` |
+| Dates and times | `TIME`, `SUBDUR` |
+| Output | `DSPLY` |
+| Calls | `CALL`, `CALLP` |
+| Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
+| SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
+
+### Built-in functions still handed to the old runtime (27 of 39)
+
+| Group | Functions |
+|---|---|
+| Numbers | `%ABS`, `%SQRT`, `%INTH`, `%XFOOT`, `%SIZE`, `%LEN` |
+| Strings | `%CHECK`, `%REPLACE`, `%XLATE`, `%EDITW` |
+| Arrays | `%LOOKUPGE`, `%LOOKUPGT`, `%LOOKUPLE`, `%LOOKUPLT`, `%SUBARR` |
+| Dates and times | `%DIFF`, `%DEC` of a date or time, `%TIMESTAMP` |
+| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND`, `%OPEN`, `%PARMS` |
+| Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
+
+### Statements native only in part
+
+A statement listed as native still goes to the old runtime in the cases its compile function does not handle. The
+main ones:
+
+- `LOOKUP`: arrays of numbers, of varying strings and fields of data structures;
+- `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
+- `CLEAR`: data structures, their fields, arrays of numbers;
+- `%SCAN` with a length;
+- any statement that names a variable the native runtime does not hold (see below).
+
+### Data the native runtime does not hold
+
+- **Data structures** as a whole: overlapping fields (`OVERLAY`, positions), arrays in structures, `OCCURS`,
+  `LIKEDS`, externally described structures. They are bytes shared by fields, while the native runtime keeps numbers
+  and strings in separate slots: they need a representation of their own. This is the largest piece of the list.
+- **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
+- **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there.
+
+### Hooks
+
+The native runtime steps aside whenever something observes each statement: logging, statement callbacks (the
+jardis debugger), copy blocks and profiling (kokos). To delete the old runtime, it has to call those hooks itself,
+at the same points and with the same data.
+
+### What stays
+
+The client API (`getIndicators()`, `SystemInterface`, `setOnEnterFunction`, …) and the data model (`Value` and its
+subclasses, the symbol table, the memory slices) are not part of the deletion: they stay, or are rewritten behind the
+same signatures. The contract tests check them.
+
+### Order of the work
+
+1. control flow, indicators, data and strings: small statements, often in loops;
+2. data structures, the largest piece;
+3. dates and times, `DSPLY`, the remaining built-in functions;
+4. `CALL` and `CALLP`;
+5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed;
+6. the hooks;
+7. then the phases of [Switch-over and rollback](#switch-over-and-rollback).
+
+Before phase 1 of the switch-over: the per-program list of programs that stay on the old runtime, and the CI job
+that runs the suite with the flag on and off.
