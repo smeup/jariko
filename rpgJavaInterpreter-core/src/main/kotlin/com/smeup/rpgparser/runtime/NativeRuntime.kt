@@ -1256,8 +1256,25 @@ private class Compilation(
             is SortAStmt -> compileSortA(stmt)
             is XFootStmt -> compileXFoot(stmt)
             is ResetStmt -> compileReset(stmt)
+            is DisplayStmt -> compileDisplay(stmt)
             else -> null
         }
+
+    /** DSPLY of strings and numbers computed natively (see [NativeDisplay]). */
+    private fun compileDisplay(stmt: DisplayStmt): NativeStmt? {
+        val operands = listOfNotNull(stmt.factor1, stmt.response)
+        val values = arrayOfNulls<ValueExpr>(operands.size)
+        for ((k, operand) in operands.withIndex()) {
+            values[k] =
+                when (runCatching { operand.type() }.getOrNull()) {
+                    is StringType -> compileStr(operand)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                    is NumberType -> withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
+                    else -> null
+                } ?: return null
+        }
+        @Suppress("UNCHECKED_CAST")
+        return NativeDisplay(stmt, values as Array<ValueExpr>)
+    }
 
     /**
      * A variable of the main program that a statement reads or writes as a value of the old runtime (an array, the
@@ -3035,6 +3052,36 @@ private class NativeReset(
     override fun exec(f: Frame): Int {
         try {
             assignThroughOld(f, data, slot, initial())
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+}
+
+/** A string expression as the old runtime would give it: a StringValue of its characters. */
+private class StrValueExpr(
+    val e: StrExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        e.eval(f)
+        return StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), f.viewVarying)
+    }
+}
+
+/**
+ * DSPLY as the old runtime runs it: the factor and the response evaluated, rendered by rawRender (a negative number
+ * with its sign after it) and passed to the display of the system interface.
+ */
+private class NativeDisplay(
+    val stmt: DisplayStmt,
+    val values: Array<ValueExpr>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        try {
+            val list = ArrayList<Value>(values.size)
+            for (v in values) list.add(v.value(f))
+            f.interpreter.getSystemInterface().display(f.interpreter.rawRender(list))
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }

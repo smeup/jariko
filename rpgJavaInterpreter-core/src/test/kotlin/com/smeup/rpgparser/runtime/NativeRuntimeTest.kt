@@ -389,6 +389,11 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("10203040 40302010", "7.5", "42 INIT [VAR] 0", "10203040 40302010", "7.5", "42 INIT [VAR] 0"),
         )
 
+    /** DSPLY of negative and decimal numbers, a 25-digit one, fixed and varying strings, with a response. */
+    @Test
+    fun display() =
+        assertSameOutput("runtime/NATIVE48", List(2) { listOf("42-", "3.50", ".25-", "1234567890120000000000000", "AB", "CD", "XCD") }.flatten())
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
