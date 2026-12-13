@@ -326,6 +326,11 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun lookupBeforeFirstElement() = assertSameError("runtime/NATIVE37")
 
+    /** CLEAR of fixed-length and varying strings, of an indicator variable, and of a variable it defines. */
+    @Test
+    fun clearOfStringsAndIndicators() =
+        assertSameOutput("runtime/NATIVE38", listOf("[     ]", "[     ]", "OFF", "ABABA 3"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

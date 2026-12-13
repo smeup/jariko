@@ -1223,7 +1223,7 @@ private class Compilation(
             is OccurStmt -> compileOccur(stmt)
             is CompStmt -> compileComp(stmt)
             is LookupStmt -> compileLookup(stmt)
-            is ClearStmt -> (stmt.value as? DataRefExpr)?.let { slotOf(it) }?.let { Clear(it) }
+            is ClearStmt -> compileClear(stmt)
             else -> null
         }
 
@@ -1681,6 +1681,19 @@ private class Compilation(
         // The index variable gets the index found (see lookUp): a native one is written here
         val indexSlot = (right.index as? DataRefExpr)?.let { slotOf(it) ?: return null } ?: -1
         return NativeLookup(stmt, data, value, index, indexSlot, interpreter.getLocalizationContext().charset, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * CLEAR of a variable: the old runtime assigns it *BLANKS, coerced to its type: zero for a number, *OFF for an
+     * indicator variable, blanks over the whole length for a string (a varying one too: see [StrClear]).
+     */
+    private fun compileClear(stmt: ClearStmt): NativeStmt? {
+        val ref = stmt.value as? DataRefExpr ?: return null
+        slotOf(ref)?.let { return Clear(it) }
+        booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
+        val slot = anyStringSlotOf(ref) ?: return null
+        val type = ref.variable.referred!!.type as StringType
+        return StrClear(slot, type.varying)
     }
 
     /** A comparison of two string expressions (see [StrCompareExpr]); null when one is not a string computed here. */
@@ -3630,6 +3643,30 @@ private class Clear(
     override fun exec(f: Frame): Int {
         f.longs[slot] = 0
         f.decimal[slot] = true
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/**
+ * CLEAR of a string variable: blanks over its whole length, not varying, as coerce gives *BLANKS (blankString) for a
+ * varying variable too. A fixed-length one only blanks what was not blank already.
+ */
+private class StrClear(
+    val slot: Int,
+    val varying: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val chars = f.chars[slot]!!
+        if (varying) {
+            chars.fill(' ')
+            f.lens[slot] = chars.size
+            f.blankFrom[slot] = chars.size
+        } else {
+            chars.fill(' ', 0, f.blankFrom[slot])
+            f.blankFrom[slot] = 0
+        }
+        f.varyingValue[slot] = false
         f.dirty[slot] = true
         return NORMAL
     }
