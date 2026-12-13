@@ -381,6 +381,14 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalrTestnMvrAndBits() =
         assertSameOutput("runtime/NATIVE46", listOf("[    AB]", "[CDEFGH]", "NN-BL--", "3 2 ."))
 
+    /** SORTA ascending and DESCEND, XFOOT into fewer decimals, RESET of numbers, strings and a variable of Z-ADD. */
+    @Test
+    fun sortaXfootAndReset() =
+        assertSameOutput(
+            "runtime/NATIVE47",
+            listOf("10203040 40302010", "7.5", "42 INIT [VAR] 0", "10203040 40302010", "7.5", "42 INIT [VAR] 0"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

@@ -33,6 +33,7 @@ import com.smeup.rpgparser.interpreter.FieldDefinition
 import com.smeup.rpgparser.interpreter.FunctionValue
 import com.smeup.rpgparser.interpreter.FunctionWrapper
 import com.smeup.rpgparser.interpreter.ISymbolTable
+import com.smeup.rpgparser.interpreter.InStatementDataDefinition
 import com.smeup.rpgparser.interpreter.IndicatorMap
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InternalInterpreter
@@ -61,9 +62,11 @@ import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.prepareStaticData
+import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.type
+import com.smeup.rpgparser.interpreter.xfoot
 import com.smeup.rpgparser.parsing.ast.AddStmt
 import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
 import com.smeup.rpgparser.parsing.ast.AssignableExpression
@@ -138,11 +141,13 @@ import com.smeup.rpgparser.parsing.ast.OnRefExpr
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
+import com.smeup.rpgparser.parsing.ast.ResetStmt
 import com.smeup.rpgparser.parsing.ast.ReturnStmt
 import com.smeup.rpgparser.parsing.ast.ScanExpr
 import com.smeup.rpgparser.parsing.ast.ScanStmt
 import com.smeup.rpgparser.parsing.ast.SelectStmt
 import com.smeup.rpgparser.parsing.ast.SetStmt
+import com.smeup.rpgparser.parsing.ast.SortAStmt
 import com.smeup.rpgparser.parsing.ast.Statement
 import com.smeup.rpgparser.parsing.ast.StringLiteral
 import com.smeup.rpgparser.parsing.ast.SubDurStmt
@@ -1248,8 +1253,65 @@ private class Compilation(
             is BitOnStmt, is BitOffStmt -> MockCall(stmt as MockStatement)
             is EvalRStmt -> compileEvalR(stmt)
             is TestnStmt -> compileTestn(stmt)
+            is SortAStmt -> compileSortA(stmt)
+            is XFootStmt -> compileXFoot(stmt)
+            is ResetStmt -> compileReset(stmt)
             else -> null
         }
+
+    /**
+     * A variable of the main program that a statement reads or writes as a value of the old runtime (an array, the
+     * result of XFOOT, a RESET): null in a procedure, whose variables are not the global ones, and for a field of a
+     * data structure, whose value lives in the structure.
+     */
+    private fun globalVariable(ref: Expression): DataDefinition? {
+        if (scope != null) return null
+        val data = (ref as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        return data.takeIf { it in interpreter.getGlobalSymbolTable() }
+    }
+
+    /**
+     * The slot of [data] when the native runtime holds it, -1 when only the old runtime does: registered here, by the
+     * rules of the other statements, so that a slot a later statement would make is already known.
+     */
+    private fun slotIfAny(data: AbstractDataDefinition): Int {
+        val ref = DataRefExpr(ReferenceByName(data.name, data))
+        return withBig { slotOf(ref) } ?: booleanSlotOf(ref) ?: anyStringSlotOf(ref) ?: -1
+    }
+
+    /** SORTA of an array of the main program (see [NativeSortA]). */
+    private fun compileSortA(stmt: SortAStmt): NativeStmt? {
+        val data = globalVariable(stmt.target) ?: return null
+        val type = data.type as? ArrayType ?: return null
+        return NativeSortA(stmt, data, type)
+    }
+
+    /** XFOOT of a numeric array of the main program into a variable of it (see [NativeXFoot]). */
+    private fun compileXFoot(stmt: XFootStmt): NativeStmt? {
+        val array = globalVariable(stmt.left) ?: return null
+        if ((array.type as? ArrayType)?.element !is NumberType) return null
+        val result = globalVariable(stmt.result) ?: return null
+        if (result.type !is NumberType) return null
+        return NativeXFoot(stmt, array, result, slotIfAny(result))
+    }
+
+    /**
+     * RESET of a standalone variable of the main program to its initial value, or of a variable defined in a
+     * statement to blanks (see [NativeReset]); a field of a data structure, which also resets the fields overlaying
+     * it, stays with the old runtime.
+     */
+    private fun compileReset(stmt: ResetStmt): NativeStmt? {
+        if (scope != null) return null
+        val data = interpreter.dataDefinitionByName(stmt.name) ?: return null
+        val initial: (() -> Value)? =
+            when (data) {
+                is DataDefinition -> data.defaultValue?.let { v -> { v } }
+                is InStatementDataDefinition -> ({ data.type.blank() })
+                else -> null
+            }
+        if (initial == null || data !in interpreter.getGlobalSymbolTable()) return null
+        return NativeReset(stmt, data, initial, slotIfAny(data))
+    }
 
     /** EVALR of a string into a fixed-length string variable (see [RightAdjusted]); a varying one stays with the old runtime. */
     private fun compileEvalR(stmt: EvalRStmt): NativeStmt? {
@@ -2903,6 +2965,80 @@ private class SubstValue(
         if (currentSize > cut) System.arraycopy(f.viewArray, f.viewFrom, out, 0, currentSize)
         System.arraycopy(cutArray, cutFrom, out, 0, cut)
         f.view(out, 0, total, total, false)
+    }
+}
+
+/** The value of [data] in the old runtime, as getVar reads it: a parameter never passed fails. */
+private fun oldValueOf(
+    f: Frame,
+    data: AbstractDataDefinition,
+): Value {
+    val value = f.interpreter.getGlobalSymbolTable()[data]
+    if (value is NullValue) throw IllegalArgumentException("Void value for ${data.name}")
+    return value
+}
+
+/**
+ * An assignment the old runtime makes (coercion, the check that the value can be assigned, the coercion before
+ * storing): [value] assigned to [data] there, then its slot, when the native runtime holds it, read again.
+ */
+private fun assignThroughOld(
+    f: Frame,
+    data: AbstractDataDefinition,
+    slot: Int,
+    value: Value,
+) {
+    f.interpreter.assign(data, value)
+    if (slot >= 0) f.sync.loadValue(f, slot, f.interpreter.getGlobalSymbolTable()[data])
+}
+
+/** SORTA: sortA on the array, in place, as the old runtime runs it. */
+private class NativeSortA(
+    val stmt: SortAStmt,
+    val data: AbstractDataDefinition,
+    val type: ArrayType,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        try {
+            sortA(oldValueOf(f, data), type)
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+}
+
+/** XFOOT: the sum xfoot computes, assigned to the result as the old runtime assigns it. */
+private class NativeXFoot(
+    val stmt: XFootStmt,
+    val array: AbstractDataDefinition,
+    val result: AbstractDataDefinition,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        try {
+            assignThroughOld(f, result, slot, xfoot(oldValueOf(f, array).asArray()))
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+}
+
+/** RESET: the initial value assigned to the variable as the old runtime assigns it. */
+private class NativeReset(
+    val stmt: ResetStmt,
+    val data: AbstractDataDefinition,
+    val initial: () -> Value,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        try {
+            assignThroughOld(f, data, slot, initial())
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
     }
 }
 
