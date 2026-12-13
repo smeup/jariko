@@ -213,6 +213,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun numericArrayWriteOutOfRange() = assertSameError("runtime/NATIVE24")
 
+    /** Indicator variables: MOVE of *ON and *OFF, EVAL of a condition, IF and NOT, INZ(*ON) in a procedure. */
+    @Test
+    fun indicatorVariables() = assertSameOutput("runtime/NATIVE25", listOf("398", "ON OFF ON", "1"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

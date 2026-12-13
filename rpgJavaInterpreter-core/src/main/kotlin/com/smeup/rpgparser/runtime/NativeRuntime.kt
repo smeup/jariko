@@ -21,6 +21,7 @@ import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
 import com.smeup.rpgparser.interpreter.ArrayType
 import com.smeup.rpgparser.interpreter.ArrayValue
+import com.smeup.rpgparser.interpreter.BooleanType
 import com.smeup.rpgparser.interpreter.BooleanValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
@@ -117,6 +118,8 @@ import com.smeup.rpgparser.parsing.ast.NegationExpr
 import com.smeup.rpgparser.parsing.ast.NotExpr
 import com.smeup.rpgparser.parsing.ast.NumberOfElementsExpr
 import com.smeup.rpgparser.parsing.ast.OccurStmt
+import com.smeup.rpgparser.parsing.ast.OffRefExpr
+import com.smeup.rpgparser.parsing.ast.OnRefExpr
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
@@ -420,6 +423,11 @@ internal class Sync(
         value: Value,
     ) {
         val scale = slotScales[i]
+        if (scale == BOOLEAN_SCALE) {
+            f.longs[i] = if ((value as? BooleanValue ?: value.asBoolean()).value) 1 else 0
+            f.dirty[i] = false
+            return
+        }
         if (scale < 0) {
             loadString(f, i, value)
             return
@@ -509,7 +517,9 @@ internal class Sync(
     ) {
         if (f.dirty[i]) {
             symbolTable[slots[i]] =
-                if (slotScales[i] < 0) {
+                if (slotScales[i] == BOOLEAN_SCALE) {
+                    if (f.longs[i] != 0L) BooleanValue.TRUE else BooleanValue.FALSE
+                } else if (slotScales[i] < 0) {
                     // What the old runtime stores after an assignment: coerced to the type, varying or not
                     if ((slots[i].type as StringType).varying) {
                         StringValue(String(f.chars[i]!!, 0, f.lens[i]), true)
@@ -925,7 +935,7 @@ private class Compilation(
         val value =
             when (initialization) {
                 null -> data.type.blank()
-                is IntLiteral, is RealLiteral, is StringLiteral -> interpreter.eval(initialization)
+                is IntLiteral, is RealLiteral, is StringLiteral, is OnRefExpr, is OffRefExpr -> interpreter.eval(initialization)
                 // Any other INZ is evaluated at every call by the old runtime
                 else -> throw NotNative
             }
@@ -1084,6 +1094,7 @@ private class Compilation(
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
         if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
+        if (targetRef.variable.referred?.type is BooleanType) return compileBooleanEval(stmt, targetRef)
         return withBig { compileNumericEval(stmt, targetRef) }
     }
 
@@ -1365,6 +1376,9 @@ private class Compilation(
             is LogicalOrExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> OrExpr(l, r) } }
             is NotExpr -> compileBool(expr.base)?.let { NotBoolExpr(it) }
             is LogicalCondition -> compileLogicalCondition(expr)
+            is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) }
+            is OnRefExpr -> BooleanConst(true)
+            is OffRefExpr -> BooleanConst(false)
             else -> null
         }
 
@@ -1403,7 +1417,30 @@ private class Compilation(
     }
 
     /** The decimal digits of a numeric variable; -1 marks a string one. */
-    private fun scaleOf(data: AbstractDataDefinition) = (data.type as? NumberType)?.decimalDigits ?: -1
+    private fun scaleOf(data: AbstractDataDefinition) =
+        when (val type = data.type) {
+            is NumberType -> type.decimalDigits
+            is BooleanType -> BOOLEAN_SCALE
+            else -> -1
+        }
+
+    /** The slot of an indicator variable (type N), held as 1 or 0, as [slotOf] for numbers. */
+    private fun booleanSlotOf(ref: DataRefExpr): Int? {
+        val data = ref.variable.referred ?: return null
+        if (data.type !is BooleanType || data in excluded || data is FieldDefinition || data.const) return null
+        if (!reachable(data)) return null
+        return slots.getOrPut(data) { slots.size }
+    }
+
+    /** EVAL of an indicator variable: a condition, *ON, *OFF or another indicator variable. */
+    private fun compileBooleanEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val slot = booleanSlotOf(targetRef) ?: return null
+        return BooleanAssign(slot, compileBool(stmt.expression) ?: return null)
+    }
 
     /** The slot of a fixed-length string variable the native runtime can hold, as [slotOf] for numbers. */
     private fun stringSlotOf(ref: DataRefExpr): Int? {
@@ -1442,6 +1479,10 @@ private class Compilation(
         extender: String?,
         left: Boolean,
     ): NativeStmt? {
+        // *ON or *OFF to an indicator variable: the old runtime assigns the figurative constant
+        if ((value is OnRefExpr || value is OffRefExpr) && (target as? DataRefExpr)?.variable?.referred?.type is BooleanType) {
+            return booleanSlotOf(target as DataRefExpr)?.let { BooleanAssign(it, BooleanConst(value is OnRefExpr)) }
+        }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) } ?: return null
         if (value !is StringLiteral && value !is DataRefExpr) return null
         val source = compileStr(value) ?: return null
@@ -2733,6 +2774,33 @@ private class NumberElementAssign(
             com.smeup.rpgparser.interpreter
                 .coerce(v, type.element),
         )
+        return NORMAL
+    }
+}
+
+/** The scale that marks an indicator variable (type N): its long is 1 or 0. */
+private const val BOOLEAN_SCALE = -2
+
+private class BooleanVar(
+    val slot: Int,
+) : BoolExpr() {
+    override fun eval(f: Frame) = f.longs[slot] != 0L
+}
+
+private class BooleanConst(
+    val value: Boolean,
+) : BoolExpr() {
+    override fun eval(f: Frame) = value
+}
+
+/** An assignment to an indicator variable. */
+private class BooleanAssign(
+    val slot: Int,
+    val value: BoolExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.longs[slot] = if (value.eval(f)) 1 else 0
+        f.dirty[slot] = true
         return NORMAL
     }
 }
