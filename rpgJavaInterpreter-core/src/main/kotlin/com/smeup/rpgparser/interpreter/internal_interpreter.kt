@@ -127,10 +127,12 @@ open class InternalInterpreter(
         when (data) {
             // Field are stored within the Data Structure definition
             is FieldDefinition -> {
+                // The data structure by its definition: by its name, a variable of a procedure with the same name
+                // would hide it, and the name lookup costs a case conversion for every assignment
                 val ds = data.parent as DataDefinition
                 if (data.declaredArrayInLine != null) {
                     val dataStructValue: DataStructValue =
-                        get(ds.name).let {
+                        get(ds).let {
                             if (it is OccurableDataStructValue) {
                                 return@let it.get(it.occurrence)
                             }
@@ -168,7 +170,7 @@ open class InternalInterpreter(
                         }
                     }
                 } else {
-                    when (val containerValue = get(ds.name)) {
+                    when (val containerValue = get(ds)) {
                         is ArrayValue -> {
                             val valuesToAssign = value as ArrayValue
                             require(containerValue.arrayLength() == valuesToAssign.arrayLength())
