@@ -406,6 +406,11 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun declarationsAmongStatements() = assertSameOutput("runtime/NATIVE50", listOf("[1.50]", "[2.50]", "[3.50]", "[]"))
 
+    /** MONITOR: the ON-ERROR chosen by status code, errors in a subroutine and in a nested MONITOR, LEAVE through it. */
+    @Test
+    fun monitor() =
+        assertSameOutput("runtime/NATIVE51", List(2) { listOf("DIV 7", "BAD", "OUTER", "OK 1") }.flatten())
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

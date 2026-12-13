@@ -39,6 +39,7 @@ import com.smeup.rpgparser.interpreter.IndicatorMap
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InternalInterpreter
 import com.smeup.rpgparser.interpreter.InterpreterConfiguration
+import com.smeup.rpgparser.interpreter.InterpreterProgramStatusErrorException
 import com.smeup.rpgparser.interpreter.IterException
 import com.smeup.rpgparser.interpreter.JarikoTrace
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
@@ -134,6 +135,7 @@ import com.smeup.rpgparser.parsing.ast.LookupStmt
 import com.smeup.rpgparser.parsing.ast.MainBody
 import com.smeup.rpgparser.parsing.ast.MinusExpr
 import com.smeup.rpgparser.parsing.ast.MockStatement
+import com.smeup.rpgparser.parsing.ast.MonitorStmt
 import com.smeup.rpgparser.parsing.ast.MoveAStmt
 import com.smeup.rpgparser.parsing.ast.MoveLStmt
 import com.smeup.rpgparser.parsing.ast.MoveStmt
@@ -1272,9 +1274,22 @@ private class Compilation(
             is ResetStmt -> compileReset(stmt)
             is DisplayStmt -> compileDisplay(stmt)
             is TimeStmt -> compileTime(stmt)
+            is MonitorStmt -> compileMonitor(stmt)
             is SubDurStmt -> compileSubDur(stmt)
             else -> null
         }
+
+    /**
+     * MONITOR: its body, and the first ON-ERROR whose codes match the status of an error of the body (see
+     * [Monitor]). With profiling annotations in it, the old runtime closes the open spans on an error: it runs there.
+     */
+    private fun compileMonitor(stmt: MonitorStmt): NativeStmt? {
+        if (stmt.collectByType(Statement::class.java).any { it.profilingAnnotations.isNotEmpty() }) return null
+        val body = compileBlock(stmt.monitorBody)
+        val codes = stmt.onErrorClauses.map { it.codes }.toTypedArray()
+        val clauses = stmt.onErrorClauses.map { compileBlock(it.body) }.toTypedArray()
+        return traced(stmt, Monitor(body, codes, clauses))
+    }
 
     /** TIME into a variable of the main program (see [NativeTime]). */
     private fun compileTime(stmt: TimeStmt): NativeStmt? {
@@ -3126,6 +3141,28 @@ private class NativeDisplay(
     }
 }
 
+/**
+ * MONITOR, as the old runtime runs it: an error of the body with a program status (the ones statements raise with a
+ * ProgramStatusCode) runs the first ON-ERROR clause one of whose codes matches it, or goes on when none does; other
+ * errors and LEAVE, ITER or RETURN go through.
+ */
+private class Monitor(
+    val body: Array<NativeStmt>,
+    val codes: Array<List<String>>,
+    val clauses: Array<Array<NativeStmt>>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        try {
+            return execBlock(body, f)
+        } catch (e: InterpreterProgramStatusErrorException) {
+            for (k in codes.indices) {
+                if (codes[k].any { e.statusCode.matches(it) }) return execBlock(clauses[k], f)
+            }
+            throw e
+        }
+    }
+}
+
 /** TIME: timeValue at this moment, assigned as the old runtime assigns it. */
 private class NativeTime(
     val stmt: TimeStmt,
@@ -3525,6 +3562,10 @@ private class DelegatedStmt(
                 ITER
             } catch (e: ControlFlowException) {
                 // LEAVESR and the like: the statement may have changed variables before it
+                if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
+                throw e
+            } catch (e: InterpreterProgramStatusErrorException) {
+                // An error a MONITOR can catch: the program goes on with what the statement changed before it
                 if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
                 throw e
             }
