@@ -461,6 +461,15 @@ open class NativeRuntimeTest : AbstractTest() {
             List(2) { listOf("abcdXY-XYcdXY-XY-    XY-    QQ", "12789-72789-100.99", "[ 72789]") }.flatten(),
         )
 
+    /** CLEAR of a string, a zoned and a packed field, and of the whole data structure. */
+    @Test
+    fun dataStructureClear() = assertSameOutput(
+            "runtime/NATIVE58",
+            listOf("[         ] .00", "[abcd12345] 77.50").flatMap { first ->
+                listOf(first, "[    12345] 77.50", "[abcd00000] 77.50", "[abcd12345] .00", "[         ] .00")
+            },
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

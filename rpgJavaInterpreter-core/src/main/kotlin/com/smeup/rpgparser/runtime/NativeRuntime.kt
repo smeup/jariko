@@ -27,6 +27,7 @@ import com.smeup.rpgparser.interpreter.ConcreteArrayValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DataStructValue
+import com.smeup.rpgparser.interpreter.DataStructureType
 import com.smeup.rpgparser.interpreter.DateType
 import com.smeup.rpgparser.interpreter.DecEdit
 import com.smeup.rpgparser.interpreter.DecimalValue
@@ -84,6 +85,7 @@ import com.smeup.rpgparser.parsing.ast.AssignmentExpr
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator
 import com.smeup.rpgparser.parsing.ast.BitOffStmt
 import com.smeup.rpgparser.parsing.ast.BitOnStmt
+import com.smeup.rpgparser.parsing.ast.BlanksRefExpr
 import com.smeup.rpgparser.parsing.ast.CabStmt
 import com.smeup.rpgparser.parsing.ast.CaseStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
@@ -2101,9 +2103,26 @@ private class Compilation(
         slotOf(ref)?.let { return Clear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
         compileArrayClear(ref)?.let { return it }
+        compileStructureClear(stmt, ref)?.let { return it }
         val slot = anyStringSlotOf(ref) ?: return null
         val type = ref.variable.referred!!.type as StringType
         return StrClear(slot, type.varying)
+    }
+
+    /**
+     * CLEAR of a plain field of a data structure, or of a whole data structure without OCCURS, of the main program
+     * (see [StructureClear]).
+     */
+    private fun compileStructureClear(
+        stmt: ClearStmt,
+        ref: DataRefExpr,
+    ): NativeStmt? {
+        if (fieldOf(ref) != null) return StructureClear(ref, BlanksRefExpr(stmt.position))
+        if (scope != null) return null
+        val data = ref.variable.referred as? DataDefinition ?: return null
+        if (data.type !is DataStructureType || data.type is OccurableDataStructureType || data.const) return null
+        if (data !in interpreter.getGlobalSymbolTable()) return null
+        return StructureClear(ref, BlanksRefExpr(stmt.position))
     }
 
     /**
@@ -4813,6 +4832,20 @@ private class FieldMove(
         val valueToMove = valueToString(source.value(f), sourceType)
         val moved = moveString(valueToMove, oldValueOf(f, field), field.type, left, clear)
         f.interpreter.assign(field, moved)
+        return NORMAL
+    }
+}
+
+/**
+ * CLEAR of a data structure or of one of its fields, which live in the storage of the old runtime: the assignment of
+ * blanks the old runtime makes, which blanks strings and zeroes numbers in the bytes of the data structure.
+ */
+private class StructureClear(
+    val target: DataRefExpr,
+    val blanks: BlanksRefExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.assign(target, blanks)
         return NORMAL
     }
 }
