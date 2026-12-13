@@ -16,6 +16,7 @@
 
 package com.smeup.rpgparser.runtime
 
+import com.smeup.rpgparser.execution.JarikoCallback
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
 import com.smeup.rpgparser.interpreter.ArrayType
@@ -27,6 +28,8 @@ import com.smeup.rpgparser.interpreter.DataStructValue
 import com.smeup.rpgparser.interpreter.DecEdit
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
+import com.smeup.rpgparser.interpreter.FunctionValue
+import com.smeup.rpgparser.interpreter.FunctionWrapper
 import com.smeup.rpgparser.interpreter.ISymbolTable
 import com.smeup.rpgparser.interpreter.IndicatorMap
 import com.smeup.rpgparser.interpreter.IntValue
@@ -40,12 +43,15 @@ import com.smeup.rpgparser.interpreter.LeaveSrException
 import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.OccurableDataStructValue
 import com.smeup.rpgparser.interpreter.OccurableDataStructureType
+import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.formatAs
+import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.type
@@ -86,6 +92,7 @@ import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
 import com.smeup.rpgparser.parsing.ast.IfStmt
 import com.smeup.rpgparser.parsing.ast.IndicatorKey
+import com.smeup.rpgparser.parsing.ast.IndicatorType
 import com.smeup.rpgparser.parsing.ast.IntLiteral
 import com.smeup.rpgparser.parsing.ast.IterStmt
 import com.smeup.rpgparser.parsing.ast.LeaveStmt
@@ -132,6 +139,7 @@ import com.smeup.rpgparser.parsing.ast.ZAddStmt
 import com.smeup.rpgparser.parsing.ast.ZSubStmt
 import com.smeup.rpgparser.parsing.ast.explode
 import com.smeup.rpgparser.parsing.ast.pos
+import com.smeup.rpgparser.parsing.ast.toIndicatorKey
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.strumenta.kolasu.model.Node
@@ -167,6 +175,9 @@ private const val NORMAL = 0
 private const val LEAVE = 1
 private const val ITER = 2
 
+/** RETURN in a native procedure: the procedure ends, its value is in its return slot. */
+private const val RETURN = 3
+
 /** The native values of a program activation while its main body runs, with the interpreter running it. */
 internal class Frame(
     size: Int,
@@ -174,8 +185,24 @@ internal class Frame(
     val sync: Sync,
     bufferCount: Int = 0,
     hasBigSlots: Boolean = false,
+    procedureCount: Int = 0,
 ) {
     val longs = LongArray(size)
+
+    /** How many calls of each native procedure are running: a call of a running one saves its locals first. */
+    val depths = IntArray(procedureCount)
+
+    /** The program the errors of the statements name: the procedure running natively, if any (see CallStep). */
+    var programName: String? = null
+
+    /** The error the old runtime gives for [t] in [stmt]. */
+    fun statementError(
+        stmt: Statement,
+        t: Throwable,
+    ): Throwable {
+        val name = programName
+        return if (name == null) interpreter.statementError(stmt, t) else interpreter.statementError(stmt, t, name)
+    }
 
     /**
      * The value of a variable of more than 18 digits when it does not fit its long (null while it fits): see
@@ -313,14 +340,17 @@ internal class NativeProgram(
     private val slotScales: IntArray,
     private val main: Array<NativeStmt>,
     private val bufferCount: Int,
+    /** False for the slots that exist only in the frame: the locals of native procedures and the call results. */
+    private val synced: BooleanArray,
+    private val procedureCount: Int,
 ) {
     /** The variables of more than 18 digits, whose value may not fit a long. */
     private val bigSlots = BooleanArray(slots.size) { isBig(slots[it]) }
     private val hasBigSlots = bigSlots.any { it }
 
     fun run(interpreter: InternalInterpreter) {
-        val sync = Sync(interpreter, slots, slotScales, bigSlots)
-        val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots)
+        val sync = Sync(interpreter, slots, slotScales, bigSlots, synced)
+        val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots, procedureCount)
         sync.load(frame)
         try {
             execBlock(main, frame)
@@ -338,15 +368,17 @@ internal class Sync(
     private val slotScales: IntArray,
     /** The variables of more than 18 digits (see [Frame.bigs]). */
     private val bigSlots: BooleanArray,
+    /** The slots that have a variable in the symbol table (see [NativeProgram.synced]). */
+    private val synced: BooleanArray,
 ) {
     fun load(f: Frame) {
         val symbolTable = interpreter.getGlobalSymbolTable()
-        for (i in slots.indices) loadSlot(f, symbolTable, i)
+        for (i in slots.indices) if (synced[i]) loadSlot(f, symbolTable, i)
     }
 
     fun flush(f: Frame) {
         val symbolTable = interpreter.getGlobalSymbolTable()
-        for (i in slots.indices) flushSlot(f, symbolTable, i)
+        for (i in slots.indices) if (synced[i]) flushSlot(f, symbolTable, i)
     }
 
     /** Reads again only [only]; the slots must have been flushed first. */
@@ -372,8 +404,17 @@ internal class Sync(
         f: Frame,
         symbolTable: ISymbolTable,
         i: Int,
+    ) = loadValue(f, i, symbolTable[slots[i]])
+
+    /** The decimals of slot [i]; -1 for a string. */
+    fun scaleOf(i: Int) = slotScales[i]
+
+    /** Puts [value] in slot [i], as the variable of the slot would hold it. */
+    fun loadValue(
+        f: Frame,
+        i: Int,
+        value: Value,
     ) {
-        val value = symbolTable[slots[i]]
         val scale = slotScales[i]
         if (scale < 0) {
             loadString(f, i, value)
@@ -577,6 +618,39 @@ private class Compilation(
     /** Whether the expression being compiled may read big variables: its statement handles values beyond a long. */
     private var allowBig = false
 
+    /** The native procedure being compiled, null for the program. */
+    private var scope: ProcedureScope? = null
+
+    /** The data that lives only in the frame: locals of native procedures, arguments and results of calls. */
+    private val frameOnly = HashSet<AbstractDataDefinition>()
+
+    /** The procedures compiled for native calls, by compilation unit; null for one that cannot run natively. */
+    private val procedures = LinkedHashMap<CompilationUnit, NativeProcedure?>()
+
+    /** The slot holding the result of each call of the statement being compiled (see [compileCalls]). */
+    private val callResults = java.util.IdentityHashMap<FunctionCall, Int>()
+
+    /** Whether [data] can have a slot: a variable of the program, or a local of the procedure being compiled. */
+    private fun reachable(data: AbstractDataDefinition): Boolean {
+        val scope = scope
+        if (scope != null && data in scope.locals) {
+            frameOnly += data
+            return true
+        }
+        return data in interpreter.getGlobalSymbolTable()
+    }
+
+    /** A slot that exists only in the frame, of [type]: an argument or the result of a call. */
+    private fun frameSlot(
+        name: String,
+        type: com.smeup.rpgparser.interpreter.Type,
+    ): Int {
+        val data = DataDefinition(name = name, type = type)
+        frameOnly += data
+        scope?.temps?.add(data)
+        return slots.getOrPut(data) { slots.size }
+    }
+
     private inline fun <T> withBig(compile: () -> T): T {
         val previous = allowBig
         allowBig = true
@@ -603,7 +677,7 @@ private class Compilation(
         repeatedDelegated.flatMapTo(HashSet()) { d ->
             d.named
                 ?.filter {
-                    it in slots
+                    it in slots && it !in frameOnly
                 }.orEmpty()
         }
 
@@ -622,15 +696,20 @@ private class Compilation(
         // A procedure without a native loop runs each statement once per call: the frame and the synchronizations of
         // every call cost more than the native statements save
         if (cu.procedureName != null && nativeLoops == 0) return null
-        for (d in delegated) d.resolve(slots)
         val data = slots.keys.toTypedArray()
-        return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main, bufferCount)
+        val synced = BooleanArray(data.size) { data[it] !in frameOnly }
+        for (d in delegated) d.resolve(slots, synced)
+        val compiled = procedures.values.filterNotNull()
+        compiled.forEachIndexed { index, procedure -> procedure.resolve(index, slots, synced) }
+        return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main, bufferCount, synced, compiled.size)
     }
 
     private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = stmts.map { compileStmt(it) }.toTypedArray()
 
     private fun compileStmt(stmt: Statement): NativeStmt {
         val native = if (canRunNatively(stmt)) compileNativeOrUndo(stmt) else null
+        // A native procedure has no symbol table for the old runtime to run its statements on
+        if (scope != null && (native == null || (native is ReportsOwnErrors && native.canFallBack()))) throw NotNative
         // Statements with a fallback to the old runtime report their own errors: the fallback must not be reported twice
         return native
             ?.let { if (it is ReportsOwnErrors) it else Wrapped(stmt, it) }
@@ -701,6 +780,168 @@ private class Compilation(
     }
 
     /**
+     * [compile] for a statement whose [expressions] may call procedures: each call runs as a native procedure before
+     * the statement, in the order of the old runtime (arguments first, from left to right), and the statement reads
+     * its result. The statement reads its other data after the calls instead of before: allowed only when the
+     * procedures do not name that data. [target], written after the calls in both runtimes, is not checked. A call
+     * under AND or OR, which may not run in the old runtime, leaves the statement to the old runtime.
+     */
+    private fun compileCalls(
+        expressions: List<Expression>,
+        target: Expression?,
+        compile: () -> NativeStmt?,
+    ): NativeStmt? {
+        val calls = expressions.flatMap { callsIn(it) ?: return null }
+        if (calls.isEmpty()) return compile()
+        // In the order the old runtime makes them: a call ends after its arguments, and before the calls on its right
+        if (calls.any { it.position == null }) return null
+        val ordered = calls.sortedWith(compareBy({ it.position!!.end.line }, { it.position!!.end.column }))
+        // The locals of the procedures are their own (a call of a running procedure saves them): only the data of the
+        // program can be seen
+        val reached = HashMap<String, CompilationUnit>()
+        val named = HashSet<AbstractDataDefinition>()
+        val globals = interpreter.getGlobalSymbolTable()
+        for (call in ordered) named += procedureData(call.function.name, reached)?.filter { it in globals } ?: return null
+        val read = expressions.flatMap { it.collectByType(DataRefExpr::class.java) }
+        if (read.any { it.variable.referred in named }) return null
+        val steps = ordered.map { compileCall(it) ?: return null }
+        val native = compile() ?: return null
+        // A fallback would run the calls again
+        if (native is ReportsOwnErrors && native.canFallBack()) return null
+        if (target != null && target.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        return WithCalls(steps.toTypedArray(), native)
+    }
+
+    /** The calls in [expr], with the ones in its arguments; null when one is under AND or OR. */
+    private fun callsIn(expr: Expression): List<FunctionCall>? {
+        val calls = expr.collectByType(FunctionCall::class.java)
+        if (calls.isEmpty()) return calls
+        val logical = expr.collectByType(LogicalAndExpr::class.java) + expr.collectByType(LogicalOrExpr::class.java)
+        if (logical.any { it.collectByType(FunctionCall::class.java).isNotEmpty() }) return null
+        return calls
+    }
+
+    /** A call of a native procedure: its arguments assigned to slots of the types of its parameters. */
+    private fun compileCall(call: FunctionCall): CallStep? {
+        val procedure = procedureFor(call.function.name) ?: return null
+        if (call.args.size != procedure.parameters.size) return null
+        val arguments =
+            call.args.mapIndexed { index, arg ->
+                val parameter = procedure.parameters[index]
+                val slot = frameSlot("*ARG${slots.size}", parameter.type)
+                val value = withBig { compileLong(arg) } ?: return null
+                if (isBigSlot(slot)) return null
+                assign(slot, value, slotScale(slot)) to slot
+            }
+        val result = frameSlot("*RESULT${slots.size}", NumberType(RESULT_DIGITS - procedure.returnScale, procedure.returnScale))
+        callResults[call] = result
+        return CallStep(
+            procedure,
+            call,
+            arguments.map { it.first }.toTypedArray(),
+            arguments.map { it.second }.toIntArray(),
+            result,
+            procedureData(call.function.name, HashMap()).orEmpty(),
+        )
+    }
+
+    /**
+     * The procedure [name] finds, compiled to run natively in the frame of the program; null when it cannot. Its
+     * statements must all run natively, without fallback: there is no symbol table to hand them to.
+     */
+    private fun procedureFor(name: String): NativeProcedure? {
+        val function =
+            try {
+                interpreter.getSystemInterface().findFunction(interpreter.getGlobalSymbolTable(), name)
+            } catch (e: Exception) {
+                null
+            }
+        // A subclass may run the procedure differently
+        if (function == null || function.javaClass != RpgFunction::class.java) return null
+        val cu = (function as RpgFunction).compilationUnit
+        if (procedures.containsKey(cu)) return procedures[cu]
+        val parameters = cu.proceduresParamsDataDefinitions.orEmpty()
+        val returns = cu.collectByType(ReturnStmt::class.java)
+        val supported =
+            cu.procedureName != null &&
+                parameters.all { it.paramPassedBy == ParamPassedBy.Value && it.type is NumberType } &&
+                cu.allDataDefinitions.none { it.static } &&
+                cu.main.stmts.lastOrNull().let { it is ReturnStmt && it.expression != null } &&
+                returns.all { it.expression != null }
+        if (!supported) {
+            procedures[cu] = null
+            return null
+        }
+        val procedure = NativeProcedure(name, function, parameters)
+        // Registered before its statements are compiled: a recursive call finds it
+        procedures[cu] = procedure
+        val procedureCount = procedures.size
+        val slotCount = slots.size
+        val delegatedCount = delegated.size
+        val repeatedCount = repeatedDelegated.size
+        val subroutineCount = subroutines.size
+        val loopCount = nativeLoops
+        val outer = scope
+        val outerBig = allowBig
+        val outerRepeat = repeatDepth
+        val outerResults = HashMap(callResults)
+        val procedureScope = ProcedureScope(procedure, (cu.allDataDefinitions + parameters).toHashSet())
+        scope = procedureScope
+        allowBig = false
+        repeatDepth = 0
+        try {
+            val all = cu.main.stmts.explode(preserveCompositeStatement = true) + cu.subroutines.flatMap { it.stmts.explode(true) }
+            if (all.any { it is GotoStmt || it is TagStmt || it is CabStmt }) throw NotNative
+            procedure.body = compileBlock(cu.main.stmts)
+            if (procedure.returnScale < 0) throw NotNative
+            procedure.parameterSlots = IntArray(parameters.size) { index -> slots[parameters[index]] ?: -1 }
+            val locals = procedureScope.locals.filter { it in slots }
+            procedure.localData = locals + procedureScope.temps
+            procedure.initialValues = locals.filter { it !in parameters }.map { it to initialValue(it) }
+        } catch (e: NotNative) {
+            undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount)
+            nativeLoops = loopCount
+            procedures[cu] = null
+            return null
+        } finally {
+            scope = outer
+            allowBig = outerBig
+            repeatDepth = outerRepeat
+            callResults.clear()
+            callResults.putAll(outerResults)
+        }
+        return procedure
+    }
+
+    /** The value [data], a local of a procedure, has at every call: its INZ, or the blank value of its type. */
+    private fun initialValue(data: AbstractDataDefinition): Value {
+        val initialization = (data as? DataDefinition)?.initializationValue
+        val value =
+            when (initialization) {
+                null -> data.type.blank()
+                is IntLiteral, is RealLiteral, is StringLiteral -> interpreter.eval(initialization)
+                // Any other INZ is evaluated at every call by the old runtime
+                else -> throw NotNative
+            }
+        return com.smeup.rpgparser.interpreter.coerce(value, data.type)
+    }
+
+    /** RETURN of a native procedure: all of them give values with the same decimals. */
+    private fun compileReturn(
+        scope: ProcedureScope,
+        expression: Expression,
+    ): NativeStmt? {
+        val value = withBig { compileLong(expression) } ?: return null
+        val procedure = scope.procedure
+        if (procedure.returnScale >= 0 && procedure.returnScale != value.scale) return null
+        procedure.returnScale = value.scale
+        if (procedure.returnSlot < 0) {
+            procedure.returnSlot = frameSlot("*RETURN${slots.size}", NumberType(RESULT_DIGITS - value.scale, value.scale))
+        }
+        return NativeReturn(value, procedure.returnSlot)
+    }
+
+    /**
      * Statements with mute or profiling annotations, or mock behaviour, stay on the old runtime. Conditioning
      * indicators are checked by [Conditioned], since the indicators always live in the old runtime.
      */
@@ -718,34 +959,62 @@ private class Compilation(
         val delegatedCount = delegated.size
         val repeatedCount = repeatedDelegated.size
         val subroutineCount = subroutines.size
+        val procedureCount = procedures.size
         val loopCount = nativeLoops
-        val native = compileNative(stmt)
+        val native =
+            try {
+                compileNative(stmt)
+            } catch (e: NotNative) {
+                // A statement of a procedure being compiled cannot run natively: so neither can the procedure, which
+                // undoes what its statements registered (see procedureFor)
+                undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount)
+                nativeLoops = loopCount
+                throw e
+            }
         if (native != null && (stmt is DoStmt || stmt is DowStmt || stmt is DouStmt || stmt is ForStmt)) nativeLoops++
         if (native == null) {
             nativeLoops = loopCount
-            // A subroutine compiled here may use the slots removed below: it is compiled again when needed
-            if (subroutines.size > subroutineCount) {
-                subroutines.keys
-                    .toList()
-                    .drop(subroutineCount)
-                    .forEach { subroutines.remove(it) }
-            }
-            // Slots are numbered in order: the ones added here are the last ones
-            if (slots.size > slotCount) {
-                slots.keys
-                    .toList()
-                    .drop(slotCount)
-                    .forEach { slots.remove(it) }
-            }
-            while (delegated.size > delegatedCount) delegated.removeAt(delegated.size - 1)
-            while (repeatedDelegated.size > repeatedCount) repeatedDelegated.removeAt(repeatedDelegated.size - 1)
+            undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount)
         }
         return native
     }
 
+    /** Forgets the slots, statements, subroutines and procedures registered after the counts given. */
+    private fun undo(
+        slotCount: Int,
+        delegatedCount: Int,
+        repeatedCount: Int,
+        subroutineCount: Int,
+        procedureCount: Int,
+    ) {
+        // A subroutine or a procedure compiled here may use the slots removed below: it is compiled again when needed
+        if (subroutines.size > subroutineCount) {
+            subroutines.keys
+                .toList()
+                .drop(subroutineCount)
+                .forEach { subroutines.remove(it) }
+        }
+        if (procedures.size > procedureCount) {
+            procedures.keys
+                .toList()
+                .drop(procedureCount)
+                .forEach { procedures.remove(it) }
+        }
+        // Slots are numbered in order: the ones added here are the last ones
+        if (slots.size > slotCount) {
+            slots.keys
+                .toList()
+                .drop(slotCount)
+                .forEach { slots.remove(it) }
+        }
+        while (delegated.size > delegatedCount) delegated.removeAt(delegated.size - 1)
+        while (repeatedDelegated.size > repeatedCount) repeatedDelegated.removeAt(repeatedDelegated.size - 1)
+    }
+
     private fun compileNative(stmt: Statement): NativeStmt? =
         when (stmt) {
-            is EvalStmt -> compileEval(stmt)
+            is EvalStmt -> compileCalls(listOf(stmt.expression), stmt.target) { compileEval(stmt) }
+            is ReturnStmt -> scope?.let { scope -> stmt.expression?.let { e -> compileCalls(listOf(e), null) { compileReturn(scope, e) } } }
             is MoveLStmt ->
                 if (stmt.dataAttributes ==
                     null
@@ -755,7 +1024,12 @@ private class Compilation(
                     null
                 }
             is MoveStmt -> compileMove(stmt, stmt.target, stmt.expression, stmt.operationExtender, false)
-            is IfStmt -> compileIf(stmt)
+            is IfStmt ->
+                if (stmt.elseIfClauses.any { it.condition.collectByType(FunctionCall::class.java).isNotEmpty() }) {
+                    null
+                } else {
+                    compileCalls(listOf(stmt.condition), null) { compileIf(stmt) }
+                }
             is SelectStmt -> compileSelect(stmt)
             is DoStmt -> compileDo(stmt)
             is DowStmt -> compileBool(stmt.endExpression)?.let { cond -> traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) })) }
@@ -1013,6 +1287,14 @@ private class Compilation(
             is RemExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = true) }
             is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
             is ScanExpr -> compileScan(expr)
+            is FunctionCall ->
+                callResults[expr]?.let {
+                    when {
+                        !isBigSlot(it) -> VarExpr(it, slotScale(it))
+                        allowBig -> BigVarExpr(it, slotScale(it))
+                        else -> null
+                    }
+                }
             else -> null
         }
 
@@ -1094,7 +1376,7 @@ private class Compilation(
         // A constant stays on the old runtime, which refuses assignments to it
         if (data in excluded || data is FieldDefinition || data.const) return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
-        if (data !in interpreter.getGlobalSymbolTable()) return null
+        if (!reachable(data)) return null
         return slots.getOrPut(data) { slots.size }
     }
 
@@ -1106,7 +1388,7 @@ private class Compilation(
         val data = ref.variable.referred ?: return null
         val type = data.type as? StringType ?: return null
         if (type.varying || data in excluded || data is FieldDefinition || data.const) return null
-        if (data !in interpreter.getGlobalSymbolTable()) return null
+        if (!reachable(data)) return null
         return slots.getOrPut(data) { slots.size }
     }
 
@@ -1114,7 +1396,7 @@ private class Compilation(
     private fun anyStringSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
         if (data.type !is StringType || data in excluded || data is FieldDefinition || data.const) return null
-        if (data !in interpreter.getGlobalSymbolTable()) return null
+        if (!reachable(data)) return null
         return slots.getOrPut(data) { slots.size }
     }
 
@@ -1585,7 +1867,7 @@ private class Wrapped(
         try {
             native.exec(f)
         } catch (t: Throwable) {
-            throw f.interpreter.statementError(stmt, t)
+            throw f.statementError(stmt, t)
         }
 }
 
@@ -1719,8 +2001,11 @@ private class DelegatedStmt(
     /** The slots to synchronize, null for all of them. */
     private var touched: IntArray? = null
 
-    fun resolve(slots: Map<AbstractDataDefinition, Int>) {
-        touched = named?.mapNotNull { slots[it] }?.toIntArray()
+    fun resolve(
+        slots: Map<AbstractDataDefinition, Int>,
+        synced: BooleanArray,
+    ) {
+        touched = named?.mapNotNull { slots[it] }?.filter { synced[it] }?.toIntArray()
     }
 
     override fun exec(f: Frame): Int {
@@ -1841,13 +2126,16 @@ private class BigAssign(
     val fallback: DelegatedStmt,
 ) : NativeStmt(),
     ReportsOwnErrors {
+    // A decimal target holds any value natively
+    override fun canFallBack() = targetScale == 0
+
     override fun exec(f: Frame): Int {
         // The fallback outside the try: the old runtime reports its own errors
         val stored =
             try {
                 store(f)
             } catch (t: Throwable) {
-                throw f.interpreter.statementError(stmt, t)
+                throw f.statementError(stmt, t)
             }
         return if (stored) NORMAL else fallback.exec(f)
     }
@@ -2221,13 +2509,16 @@ private class StrAssign(
     val fallback: DelegatedStmt,
 ) : NativeStmt(),
     ReportsOwnErrors {
+    // Only the value can hand the statement to the old runtime
+    override fun canFallBack() = value.mayFallback
+
     override fun exec(f: Frame): Int {
         try {
             value.eval(f)
         } catch (e: NativeFallback) {
             return fallback.exec(f)
         } catch (t: Throwable) {
-            throw f.interpreter.statementError(stmt, t)
+            throw f.statementError(stmt, t)
         }
         val array = f.viewArray
         val from = f.viewFrom
@@ -2270,7 +2561,7 @@ private class StrElementAssign(
             } catch (e: NativeFallback) {
                 false
             } catch (t: Throwable) {
-                throw f.interpreter.statementError(stmt, t)
+                throw f.statementError(stmt, t)
             }
         return if (stored) NORMAL else fallback.exec(f)
     }
@@ -2345,6 +2636,9 @@ private class MoveString(
 /** A native statement with a fallback to the old runtime: it reports its own errors (see [Wrapped]). */
 private interface ReportsOwnErrors {
     val stmt: Statement
+
+    /** Whether the fallback can run: a native procedure, which has no symbol table for it, needs one that cannot. */
+    fun canFallBack(): Boolean = true
 }
 
 /** A value computed natively for an assignment to the old storage. */
@@ -2537,7 +2831,7 @@ private class NativeOccur(
             if (v < Int.MIN_VALUE || v > Int.MAX_VALUE) return fallback.exec(f)
             ds.pos(v.toInt(), f.interpreter, stmt.errorIndicator)
         } catch (t: Throwable) {
-            throw f.interpreter.statementError(stmt, t)
+            throw f.statementError(stmt, t)
         }
         return NORMAL
     }
@@ -2587,7 +2881,7 @@ private class NativeDiv(
                 }
             result = quotient.setScale(type.decimalDigits, if (halfUp) RoundingMode.HALF_UP else RoundingMode.DOWN)
         } catch (t: Throwable) {
-            throw f.interpreter.statementError(stmt, t)
+            throw f.statementError(stmt, t)
         }
         if (result.precision() > type.entireDigits + type.decimalDigits ||
             (rest != null && rest.precision() > restType!!.entireDigits + restType.decimalDigits)
@@ -2638,7 +2932,9 @@ private class DoCount(
     override fun exec(f: Frame): Int {
         var counter = start.eval(f)
         while (counter <= end.eval(f)) {
-            if (execBlock(body, f) == LEAVE) break
+            val signal = execBlock(body, f)
+            if (signal == LEAVE) break
+            if (signal == RETURN) return RETURN
             counter++
         }
         return NORMAL
@@ -2657,7 +2953,9 @@ private class DoIndex(
         f.longs[index] = start.eval(f)
         f.dirty[index] = true
         while (f.longs[index] <= end.eval(f)) {
-            if (execBlock(body, f) == LEAVE) break
+            val signal = execBlock(body, f)
+            if (signal == LEAVE) break
+            if (signal == RETURN) return RETURN
             f.longs[index] = Math.addExact(f.longs[index], 1L)
             f.dirty[index] = true
         }
@@ -2680,7 +2978,9 @@ private class ForLoop(
         f.dirty[index] = true
         val by = if (downward) -step.eval(f) else step.eval(f)
         while (if (downward) f.longs[index] >= end.eval(f) else f.longs[index] <= end.eval(f)) {
-            if (execBlock(body, f) == LEAVE) break
+            val signal = execBlock(body, f)
+            if (signal == LEAVE) break
+            if (signal == RETURN) return RETURN
             f.longs[index] = Math.addExact(f.longs[index], by)
             f.dirty[index] = true
         }
@@ -2694,7 +2994,9 @@ private class Dow(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         while (condition.eval(f)) {
-            if (execBlock(body, f) == LEAVE) break
+            val signal = execBlock(body, f)
+            if (signal == LEAVE) break
+            if (signal == RETURN) return RETURN
         }
         return NORMAL
     }
@@ -2706,7 +3008,9 @@ private class Dou(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         do {
-            if (execBlock(body, f) == LEAVE) break
+            val signal = execBlock(body, f)
+            if (signal == LEAVE) break
+            if (signal == RETURN) return RETURN
         } while (!condition.eval(f))
         return NORMAL
     }
@@ -2744,6 +3048,274 @@ private class Exsr(
             }
         }
 }
+
+/** A statement of a procedure that cannot run natively: neither can the procedure (see Compilation.procedureFor). */
+private object NotNative : RuntimeException(null, null, false, false)
+
+/** The digits of a call result: as many as RPG allows, so that it holds any value its procedure returns. */
+private const val RESULT_DIGITS = 63
+
+/** What compiling the statements of a native procedure needs: the procedure and its data. */
+private class ProcedureScope(
+    val procedure: NativeProcedure,
+    /** The data the procedure declares, parameters included. */
+    val locals: Set<AbstractDataDefinition>,
+) {
+    /** The slots of its calls (arguments and results) and its return value: saved with its locals. */
+    val temps = mutableListOf<AbstractDataDefinition>()
+}
+
+/**
+ * A procedure that runs natively, in the frame of the program that calls it: its locals are slots of that frame,
+ * initialized at every call, and saved while the procedure calls itself.
+ */
+private class NativeProcedure(
+    val name: String,
+    /** The function the calls must find to run natively. */
+    val function: RpgFunction,
+    val parameters: List<DataDefinition>,
+) {
+    lateinit var body: Array<NativeStmt>
+
+    /** The name its errors give the program, as FunctionInterpreter does. */
+    val programName = "FunctionInterpreter.${function.compilationUnit.procedureName}.static"
+
+    /** The decimals of the values its RETURN statements give, -1 until one is compiled. */
+    var returnScale = -1
+
+    /** The slot its RETURN statements write. */
+    var returnSlot = -1
+
+    /** The slot of each parameter, -1 for one the procedure never reads. */
+    lateinit var parameterSlots: IntArray
+    lateinit var localData: List<AbstractDataDefinition>
+    lateinit var initialValues: List<Pair<AbstractDataDefinition, Value>>
+
+    /** Its index in [Frame.depths]. */
+    var index = -1
+    private lateinit var localSlots: IntArray
+    private lateinit var initialSlots: IntArray
+    private lateinit var initial: Array<Value>
+
+    fun resolve(
+        index: Int,
+        slots: Map<AbstractDataDefinition, Int>,
+        synced: BooleanArray,
+    ) {
+        this.index = index
+        localSlots = localData.mapNotNull { slots[it] }.toIntArray()
+        initialSlots = initialValues.map { slots.getValue(it.first) }.toIntArray()
+        initial = initialValues.map { it.second }.toTypedArray()
+        check(localSlots.none { synced[it] }) { "A local of $name is synchronized" }
+    }
+
+    /** Gives every local, parameters aside, its initial value. */
+    fun initialize(f: Frame) {
+        for (i in initialSlots.indices) f.sync.loadValue(f, initialSlots[i], initial[i])
+    }
+
+    /** The values of the locals of the running call, which a call of the same procedure would overwrite. */
+    fun save(f: Frame): SavedSlots = SavedSlots(f, localSlots)
+}
+
+/** The values of some slots, put back by [restore]. */
+private class SavedSlots(
+    f: Frame,
+    private val slots: IntArray,
+) {
+    private val longs = LongArray(slots.size) { f.longs[slots[it]] }
+    private val decimal = BooleanArray(slots.size) { f.decimal[slots[it]] }
+    private val bigs = if (f.bigs.isEmpty()) NO_BIGS else Array(slots.size) { f.bigs[slots[it]] }
+    private val chars = Array(slots.size) { f.chars[slots[it]]?.copyOf() }
+    private val lens = IntArray(slots.size) { f.lens[slots[it]] }
+    private val blankFrom = IntArray(slots.size) { f.blankFrom[slots[it]] }
+    private val varyingValue = BooleanArray(slots.size) { f.varyingValue[slots[it]] }
+
+    fun restore(f: Frame) {
+        for (k in slots.indices) {
+            val i = slots[k]
+            f.longs[i] = longs[k]
+            f.decimal[i] = decimal[k]
+            if (bigs.isNotEmpty()) f.bigs[i] = bigs[k]
+            val saved = chars[k]
+            if (saved != null) System.arraycopy(saved, 0, f.chars[i]!!, 0, saved.size)
+            f.lens[i] = lens[k]
+            f.blankFrom[i] = blankFrom[k]
+            f.varyingValue[i] = varyingValue[k]
+        }
+    }
+}
+
+/** A statement whose calls run first, in order (see Compilation.compileCalls). */
+private class WithCalls(
+    val calls: Array<CallStep>,
+    val stmt: NativeStmt,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        for (call in calls) call.run(f)
+        return stmt.exec(f)
+    }
+}
+
+/**
+ * A call of a native procedure: its arguments, assigned to slots with the types of its parameters, then its body in
+ * the frame, which leaves its value in [result]. The old runtime makes the call instead when the callbacks of the
+ * configuration have to see it, when the function found for the name is not the procedure compiled, or when an
+ * argument does not fit its parameter (the old runtime reports the error).
+ */
+private class CallStep(
+    val procedure: NativeProcedure,
+    val call: FunctionCall,
+    val arguments: Array<NativeStmt>,
+    val argumentSlots: IntArray,
+    val result: Int,
+    /** The data of the program the procedure names, synchronized when the old runtime makes the call. */
+    val named: Set<AbstractDataDefinition>,
+) {
+    private val name = call.function.name
+
+    fun run(f: Frame) {
+        for (argument in arguments) argument.exec(f)
+        val interpreter = f.interpreter
+        if (!isQuiet(interpreter.getConfiguration().jarikoCallback) ||
+            interpreter.getSystemInterface().findFunction(interpreter.getGlobalSymbolTable(), name) !== procedure.function ||
+            !argumentsFit(f)
+        ) {
+            runOnOldRuntime(f)
+            return
+        }
+        val depth = f.depths[procedure.index]
+        val saved = if (depth > 0) procedure.save(f) else null
+        f.depths[procedure.index] = depth + 1
+        val caller = f.programName
+        f.programName = procedure.programName
+        // The value is taken before the locals of the running call are put back: the return slot, and the result
+        // slot of a call the procedure makes of itself, are among them
+        val value: Long
+        val decimal: Boolean
+        val big: BigDecimal?
+        try {
+            procedure.initialize(f)
+            val parameterSlots = procedure.parameterSlots
+            for (k in parameterSlots.indices) {
+                if (parameterSlots[k] >= 0) copyNumber(f, argumentSlots[k], parameterSlots[k])
+            }
+            execBlock(procedure.body, f)
+            val slot = procedure.returnSlot
+            value = f.longs[slot]
+            decimal = f.decimal[slot]
+            big = if (f.bigs.isEmpty()) null else f.bigs[slot]
+        } catch (t: Throwable) {
+            throw f.interpreter.procedureFailure(t, procedure.programName)
+        } finally {
+            f.programName = caller
+            f.depths[procedure.index] = depth
+            saved?.restore(f)
+        }
+        f.longs[result] = value
+        f.decimal[result] = decimal
+        if (f.bigs.isNotEmpty()) f.bigs[result] = big
+    }
+
+    /** Whether each argument passes the check of FunctionWrapper: no more digits than its parameter. */
+    private fun argumentsFit(f: Frame): Boolean {
+        val parameters = procedure.parameters
+        for (k in argumentSlots.indices) {
+            val digits = (parameters[k].type as NumberType).numberOfDigits
+            if (digitsOf(f.longs[argumentSlots[k]]) > digits) return false
+        }
+        return true
+    }
+
+    /** The call as ExpressionEvaluation makes it, with the arguments already evaluated. */
+    private fun runOnOldRuntime(f: Frame) {
+        // All the data when the function is not the procedure compiled, whose data is known
+        f.sync.flush(f)
+        val values =
+            call.args.mapIndexed { k, arg ->
+                val value = numberValue(f, argumentSlots[k])
+                if (arg is DataRefExpr) FunctionValue(variableName = arg.variable.name, value = value) else FunctionValue(value = value)
+            }
+        val interpreter = f.interpreter
+        val system = interpreter.getSystemInterface()
+        val value =
+            interpreter.getConfiguration().jarikoCallback.traceBlock(JarikoTrace(JarikoTraceKind.FunctionCall, name)) {
+                val function =
+                    system.findFunction(interpreter.getGlobalSymbolTable(), name)
+                        ?: throw RuntimeException("Function $name cannot be found (${call.position.line()})")
+                FunctionWrapper(function = function, functionName = name, functionNode = call).execute(system, values, interpreter.getStatus())
+            }
+        f.sync.load(f)
+        f.sync.loadValue(f, result, value)
+    }
+}
+
+/** The value of a numeric slot, as the old runtime holds it. */
+private fun numberValue(
+    f: Frame,
+    slot: Int,
+): Value {
+    val scale = f.sync.scaleOf(slot)
+    val big = if (f.bigs.isEmpty()) null else f.bigs[slot]
+    return when {
+        big != null -> DecimalValue(big)
+        f.decimal[slot] -> DecimalValue(BigDecimal.valueOf(f.longs[slot], scale))
+        else -> IntValue(rescale(f.longs[slot], scale, 0))
+    }
+}
+
+/** Copies a numeric value between slots with the same decimals. */
+private fun copyNumber(
+    f: Frame,
+    from: Int,
+    to: Int,
+) {
+    f.longs[to] = f.longs[from]
+    f.decimal[to] = f.decimal[from]
+    if (f.bigs.isNotEmpty()) f.bigs[to] = f.bigs[from]
+}
+
+/** The digits of [v], as BigDecimal.precision counts them: 1 for zero. */
+private fun digitsOf(v: Long): Int {
+    if (v == Long.MIN_VALUE) return 19
+    var n = if (v < 0) -v else v
+    var digits = 1
+    while (n >= 10) {
+        n /= 10
+        digits++
+    }
+    return digits
+}
+
+/** RETURN of a native procedure: the RT indicator on, the value in the return slot, as the old runtime gives it. */
+private class NativeReturn(
+    val value: LongExpr,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
+        try {
+            f.longs[slot] = value.eval(f)
+            if (f.bigs.isNotEmpty()) f.bigs[slot] = null
+        } catch (e: ArithmeticException) {
+            f.bigs[slot] = value.big(f).setScale(value.scale, RoundingMode.DOWN)
+        }
+        f.decimal[slot] = value.isDecimal(f)
+        return RETURN
+    }
+}
+
+private val RT_INDICATOR = IndicatorType.RT.name.toIndicatorKey()
+
+/** The callbacks of a default configuration: a call that none of the others has to see can run natively. */
+private val DEFAULT_CALLBACK = JarikoCallback()
+
+private fun isQuiet(callback: JarikoCallback) =
+    callback.onEnterFunction === DEFAULT_CALLBACK.onEnterFunction &&
+        callback.onExitFunction === DEFAULT_CALLBACK.onExitFunction &&
+        callback.acceptJarikoTrace === DEFAULT_CALLBACK.acceptJarikoTrace &&
+        callback.startJarikoTrace === DEFAULT_CALLBACK.startJarikoTrace &&
+        callback.finishJarikoTrace === DEFAULT_CALLBACK.finishJarikoTrace
 
 /** Entry point of the native runtime for the interpreter. */
 object NativeRuntime {

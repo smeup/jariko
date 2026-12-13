@@ -825,6 +825,8 @@ open class InternalInterpreter(
     internal fun statementError(
         statement: Statement,
         t: Throwable,
+        /** The program the error names: the one running, or the procedure the native runtime runs. */
+        programName: String = getInterpretationContext().currentProgramName,
     ): Throwable =
         when (t) {
             is ControlFlowException -> t
@@ -836,12 +838,36 @@ open class InternalInterpreter(
             }
             is IllegalArgumentException ->
                 if (!t.toString().contains(statement.position.line())) {
-                    IllegalArgumentException(statement.errorDescription(t), t).fireErrorEvent(statement.position)
+                    IllegalArgumentException(statement.errorDescription(t, programName), t).fireErrorEvent(statement.position)
                 } else {
                     t
                 }
-            else -> RuntimeException(statement.errorDescription(t), t).fireErrorEvent(statement.position)
+            else -> RuntimeException(statement.errorDescription(t, programName), t).fireErrorEvent(statement.position)
         }
+
+    /**
+     * What a procedure the native runtime runs gives its caller when [t] ends it, as when it runs on a
+     * FunctionInterpreter named [programName]: a status error no MONITOR caught becomes a RuntimeException at the end of
+     * its main body, and the failure is reported on the standard error.
+     */
+    internal fun procedureFailure(
+        t: Throwable,
+        programName: String,
+    ): Throwable {
+        val failure =
+            if (t is InterpreterProgramStatusErrorException) {
+                RuntimeException(t.statement!!.errorDescription(t, programName), t).fireErrorEvent(t.position)
+            } else {
+                t
+            }
+        if (!MainExecutionContext.getProgramStack().isEmpty()) {
+            MainExecutionContext.getProgramStack().peek().cu.source?.apply {
+                System.err.println(failure.message)
+                System.err.println(this.dumpSource())
+            }
+        }
+        return failure
+    }
 
     /**
      * Whether the native runtime may run statements: only when nothing has to observe each statement (logging,
@@ -1518,9 +1544,12 @@ open class InternalInterpreter(
     /**
      * Produce the error description associated to this statement
      */
-    private fun Statement.errorDescription(throwable: Throwable): String {
+    private fun Statement.errorDescription(
+        throwable: Throwable,
+        programName: String = getInterpretationContext().currentProgramName,
+    ): String {
         val source = this.position!!.relative().second
-        return "Program ${getInterpretationContext().currentProgramName} - " +
+        return "Program $programName - " +
             "Issue executing ${this.javaClass.simpleName} at absolute line ${this.position!!.start.line} " +
             "of $source.\n${throwable.message}"
     }

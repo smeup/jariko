@@ -28,8 +28,10 @@ open class NativeRuntimeTest : AbstractTest() {
     private fun outputWithNativeRuntime(
         programName: String,
         on: Boolean,
+        configure: (Configuration) -> Unit = {},
     ): List<String> {
         val configuration = Configuration()
+        configure(configuration)
         val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
         configuration.jarikoCallback.featureFlagIsOn = { flag ->
             if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
@@ -161,6 +163,48 @@ open class NativeRuntimeTest : AbstractTest() {
     /** Procedures, called directly or by other procedures, that change variables of the program. */
     @Test
     fun proceduresChangingProgramVariables() = assertSameOutput("runtime/NATIVE15", listOf("3 6 12", "20 20", "101 2 204"))
+
+    /** Procedures the native runtime runs itself: parameters, locals, recursion, nested calls, calls in an IF. */
+    @Test
+    fun nativeProcedures() =
+        assertSameOutput(
+            "runtime/NATIVE16",
+            listOf("385", "3628800 126", "13 27", "14.00 1.50", "GT", "6 3", "8", "44"),
+        )
+
+    /** Callbacks on procedure calls see the same calls, with the same values, on both runtimes. */
+    @Test
+    fun procedureCallbacks() {
+        fun calls(on: Boolean): List<String> {
+            val calls = mutableListOf<String>()
+            outputWithNativeRuntime("runtime/NATIVE16", on) { configuration ->
+                configuration.jarikoCallback.onEnterFunction = { name, params, _ -> calls += "> $name ${params.map { it.value }}" }
+                configuration.jarikoCallback.onExitFunction = { name, value -> calls += "< $name $value" }
+            }
+            return calls
+        }
+        val old = calls(on = false)
+        assertEquals(old, calls(on = true))
+        assertEquals(45, old.count { it.startsWith(">") })
+    }
+
+    /** An error in a procedure the native runtime runs itself: the same error as on the old runtime. */
+    @Test
+    fun errorInNativeProcedure() {
+        val old = assertFails { outputWithNativeRuntime("runtime/NATIVE17", on = false) }
+        val native = assertFails { outputWithNativeRuntime("runtime/NATIVE17", on = true) }
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
+
+    /** An argument with more digits than its parameter: the same error on both runtimes. */
+    @Test
+    fun argumentTooLong() {
+        val old = assertFails { outputWithNativeRuntime("runtime/NATIVE18", on = false) }
+        val native = assertFails { outputWithNativeRuntime("runtime/NATIVE18", on = true) }
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
 
     /** Zoned, packed and string fields of data structures, occurrences included; %EDITC with Z of integers. */
     @Test
