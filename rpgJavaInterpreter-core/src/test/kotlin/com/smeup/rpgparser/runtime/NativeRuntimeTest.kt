@@ -693,6 +693,10 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("7 2.50 3.50 123456789012345680 123456789012345.67 Y", "7 2.50 3.50 123456789012345680 123456789012345.67 Y"),
         )
 
+    /** %XFOOT of decimal arrays changed between the sums, in assignments, expressions and conditions. */
+    @Test
+    fun xfootOfArrays() = assertSameOutput("runtime/NATIVE91", listOf("3.75 5.75 -4.5 Y", "7.50 9.50 6.5 Y", "11.25 13.25 28.0 Y"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

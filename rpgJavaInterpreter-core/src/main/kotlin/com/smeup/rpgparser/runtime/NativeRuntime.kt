@@ -194,6 +194,7 @@ import com.smeup.rpgparser.parsing.ast.TranslateExpr
 import com.smeup.rpgparser.parsing.ast.TrimExpr
 import com.smeup.rpgparser.parsing.ast.TrimlExpr
 import com.smeup.rpgparser.parsing.ast.TrimrExpr
+import com.smeup.rpgparser.parsing.ast.XFootExpr
 import com.smeup.rpgparser.parsing.ast.XFootStmt
 import com.smeup.rpgparser.parsing.ast.XlateStmt
 import com.smeup.rpgparser.parsing.ast.ZAddStmt
@@ -1558,6 +1559,13 @@ private class Compilation(
         return withBig { slotOf(ref) } ?: booleanSlotOf(ref) ?: anyStringSlotOf(ref) ?: -1
     }
 
+    /** %XFOOT of a numeric array of the main program (see [XFootOf]). */
+    private fun compileXFootOf(expr: XFootExpr): LongExpr? {
+        val array = globalVariable(expr.value) ?: return null
+        val element = (array.type as? ArrayType)?.element as? NumberType ?: return null
+        return XFootOf(array, element.decimalDigits)
+    }
+
     /** SORTA of an array of the main program (see [NativeSortA]). */
     private fun compileSortA(stmt: SortAStmt): NativeStmt? {
         val data = globalVariable(stmt.target) ?: return null
@@ -2228,6 +2236,7 @@ private class Compilation(
             is IntExpr -> compileIntOf(expr)
             is InthExpr -> compileInthOf(expr)
             is AbsExpr -> compileLong(expr.value)?.let { AbsOf(it) }
+            is XFootExpr -> compileXFootOf(expr)
             is SizeExpr -> compileSize(expr)
             is CheckExpr -> compileCheckOf(expr)
             is LenExpr -> compileLen(expr)
@@ -6387,6 +6396,21 @@ private class AbsOf(
             }
         return BigDecimal.valueOf(abs(v.toDouble()))
     }
+}
+
+/**
+ * %XFOOT: the sum the old runtime computes (xfoot), of the array as the old runtime holds it, as XFOOT reads it. The
+ * sum has the decimals of the elements.
+ */
+private class XFootOf(
+    val array: AbstractDataDefinition,
+    decimals: Int,
+) : LongExpr(decimals) {
+    override fun eval(f: Frame): Long = big(f).unscaledValue().longValueExact()
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = xfoot(oldValueOf(f, array).asArray()).value
 }
 
 /** %INTH of a string: its characters read as a double, rounded (the errors of toDouble are the old ones). */
