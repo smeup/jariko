@@ -522,6 +522,17 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))
 
+    /** ADD, SUB, Z-ADD and Z-SUB into numeric fields of a data structure. */
+    @Test
+    fun fixedArithmeticIntoFields() = assertSameOutput(
+            "runtime/NATIVE67",
+            listOf("9.50 8.25 -1 99", "19.00 -98.75 107 99", "9.50 8.25 -2 98", "19.00 -97.75 106 98"),
+        )
+
+    /** ADD of a result too large for a field of a data structure: the same error on both runtimes. */
+    @Test
+    fun fixedArithmeticOverflowIntoField() = assertSameError("runtime/NATIVE68")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

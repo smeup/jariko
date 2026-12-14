@@ -1719,7 +1719,8 @@ private class Compilation(
 
     /**
      * ADD, SUB, Z-ADD and Z-SUB: the old runtime computes them on longs that wrap on overflow (where EVAL fails) and
-     * assigns the result without checking the digits of the target.
+     * assigns the result without checking the digits of the target; into a field of a data structure, through its
+     * assignment (see [FieldAssign]).
      */
     private inline fun compileFixed(
         stmt: Statement,
@@ -1729,6 +1730,13 @@ private class Compilation(
         build: (LongExpr, LongExpr?) -> LongExpr,
     ): NativeStmt? {
         val targetRef = target as? DataRefExpr ?: return null
+        // A numeric field of a data structure: the value computed natively, assigned as the old runtime assigns it
+        fieldOf(targetRef)?.let { field ->
+            if (field.type !is NumberType) return null
+            val l = compileLong(left) ?: return null
+            val r = right?.let { compileLong(it) ?: return null }
+            return FieldAssign(field, NumberValueExpr(build(l, r)))
+        }
         slotOf(targetRef)?.let { slot ->
             val l = compileLong(left)
             val r = right?.let { compileLong(it) }
