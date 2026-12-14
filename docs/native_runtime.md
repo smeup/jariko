@@ -187,6 +187,12 @@ The native runtime reproduces what the old runtime does, including behaviours th
   always holds a `DecimalValue` with the scale of its type.
 - `%DEC` with 0 decimals keeps the integer part of the string read as a `BigDecimal`.
 - `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
+- `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
+  and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
+- `%XFOOT`, `%EDITW` and `%DIFF` call the old runtime's own `xfoot`, `formatAsWord` and `durationBetween`, so they
+  have its bugs until they are fixed there: arrays without decimals fail (issue #886), an element assigned a whole
+  number is summed at the wrong scale (issue #887), constants to the left of the first significant digit are kept
+  (issue #888), dates fail (issue #891).
 - Numeric `MOVE` and `MOVEL` work on zero-padded digit strings; a negative value fails with the old error.
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 
@@ -296,14 +302,13 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
-### Built-in functions still handed to the old runtime (16 of 39)
+### Built-in functions still handed to the old runtime (11 of 39)
 
 | Group | Functions |
 |---|---|
-| Numbers | `%ABS` (computed through a `double` by the old runtime, so that the decimals of its result depend on the value), `%SQRT`, `%XFOOT`; `%INTH` of an integer variable (refused by the old runtime) |
-| Strings | `%EDITW` |
-| Arrays | `%LOOKUPGE`, `%LOOKUPGT`, `%LOOKUPLE`, `%LOOKUPLT`, `%SUBARR` |
-| Dates and times | `%DIFF`, `%DEC` of a date or time, `%TIMESTAMP` |
+| Numbers | `%SQRT`; `%INTH` of an integer variable (refused by the old runtime) |
+| Arrays | `%LOOKUPGE`, `%LOOKUPGT`, `%LOOKUPLE`, `%LOOKUPLT` (used by no delegated statement of the test suites), `%SUBARR` |
+| Dates and times | `%DEC` of a date or time |
 | Status | `%PARMS`; `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 
@@ -315,9 +320,14 @@ main ones:
 - `LOOKUP`: arrays of numbers, of varying strings and fields of data structures;
 - `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
 - `CLEAR`: data structures with occurrences, arrays of numbers;
-- `%CHAR`: of an expression other than a variable, an array element, an indicator, an integer literal or a built-in
-  function the old runtime computes as an integer (its representation follows the scale of the value the old runtime
-  computes);
+- `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal or a built-in function
+  the old runtime computes as an integer (its representation follows the scale of the value the old runtime computes),
+  and of an expression with a procedure call;
+- `%ABS`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
+- `%EDITW`: of anything but a variable, or with an edit word that is not a literal;
+- `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
+  `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
+- `%XFOOT`: in procedures;
 - `CALLP`: with an error indicator, in procedures, of a procedure that names the data passed, with a parameter passed
   by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
   procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
