@@ -1624,6 +1624,7 @@ private class Compilation(
             return null
         }
         (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
+        (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
@@ -2075,10 +2076,17 @@ private class Compilation(
             is NotExpr -> compileBool(expr.base)?.let { NotBoolExpr(it) }
             is LogicalCondition -> compileLogicalCondition(expr)
             is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) }
+            is IndicatorExpr -> compileIndicator(expr)
             is OnRefExpr -> BooleanConst(true)
             is OffRefExpr -> BooleanConst(false)
             else -> null
         }
+
+    /** An indicator, *INxx or *IN(index), read from the map the old runtime keeps (see [IndicatorRead]). */
+    private fun compileIndicator(expr: IndicatorExpr): BoolExpr? {
+        val index = expr.indexExpression?.let { compileInt(it) ?: return null }
+        return IndicatorRead(expr.index, index)
+    }
 
     /** The condition of a fixed-format IFxx, WHENxx or DOxxx with its ANDxx and ORxx lines. */
     private fun compileLogicalCondition(expr: LogicalCondition): BoolExpr? {
@@ -2229,6 +2237,17 @@ private class Compilation(
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val slot = booleanSlotOf(targetRef) ?: return null
         return BooleanAssign(slot, compileBool(stmt.expression) ?: return null)
+    }
+
+    /** EVAL of a condition into an indicator, *INxx or *IN(index), as the old runtime assigns it (see [IndicatorAssign]). */
+    private fun compileIndicatorEval(
+        stmt: EvalStmt,
+        target: IndicatorExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val value = compileBool(stmt.expression) ?: return null
+        val index = target.indexExpression?.let { compileInt(it) ?: return null }
+        return IndicatorAssign(target.index, index, value)
     }
 
     /** The slot of a fixed-length string variable the native runtime can hold, as [slotOf] for numbers. */
@@ -2472,6 +2491,8 @@ private class Compilation(
      */
     private fun compileChar(expr: CharExpr): StrExpr? {
         val operand = expr.value
+        // An indicator: its BooleanValue, represented as the old runtime represents it
+        if (operand is IndicatorExpr) return compileIndicator(operand)?.let { StrOfValue(BooleanValueOf(it), expr.format, bufferCount++) }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
         if (operand.type() !is NumberType) return null
         if (operand is ArrayAccessExpr) {
@@ -4731,6 +4752,41 @@ private class NumberElementAssign(
         )
         return NORMAL
     }
+}
+
+/**
+ * An indicator read as the old runtime reads it: *INxx, or *IN(index) with the index computed first; off when it was
+ * never set.
+ */
+private class IndicatorRead(
+    val key: Int,
+    val index: LongExpr?,
+) : BoolExpr() {
+    override fun eval(f: Frame): Boolean {
+        val k = index?.eval(f)?.toInt() ?: key
+        return f.interpreter.getStatus().indicator(k).value
+    }
+}
+
+/** EVAL into an indicator, as InternalInterpreter.assign makes it: the value, then the index, then the map. */
+private class IndicatorAssign(
+    val key: Int,
+    val index: LongExpr?,
+    val value: BoolExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v = if (value.eval(f)) BooleanValue.TRUE else BooleanValue.FALSE
+        val k = index?.eval(f)?.toInt() ?: key
+        f.interpreter.getIndicators()[k] = v
+        return NORMAL
+    }
+}
+
+/** A condition as the BooleanValue the old runtime would give. */
+private class BooleanValueOf(
+    val e: BoolExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = if (e.eval(f)) BooleanValue.TRUE else BooleanValue.FALSE
 }
 
 /** The scale that marks an indicator variable (type N): its long is 1 or 0. */

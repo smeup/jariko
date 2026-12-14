@@ -518,6 +518,10 @@ open class NativeRuntimeTest : AbstractTest() {
             }.flatten(),
         )
 
+    /** Indicators read in conditions and %CHAR, and assigned by EVAL, by name and by number. */
+    @Test
+    fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
