@@ -706,10 +706,10 @@ private class Compilation(
 
     // Compiled once, also when called from several places or from itself
     private val subroutines = LinkedHashMap<com.smeup.rpgparser.parsing.ast.Subroutine, SubroutineBody>()
-    private val delegated = mutableListOf<DelegatedStmt>()
+    private val delegated = mutableListOf<Delegation>()
 
     /** Delegated statements that can run many times: in a loop or a subroutine. */
-    private val repeatedDelegated = mutableListOf<DelegatedStmt>()
+    private val repeatedDelegated = mutableListOf<Delegation>()
 
     /** How many loop or subroutine bodies the statement being compiled is in. */
     private var repeatDepth = 0
@@ -951,10 +951,31 @@ private class Compilation(
      * A condition whose calls run every time it is evaluated, just before it (see [callSteps]): the condition of a DOW,
      * a DOU, a WHEN, an IF or an ELSEIF, which the old runtime evaluates once per test, or not at all.
      */
-    private fun compileCondition(expr: Expression): BoolExpr? {
-        val steps = callSteps(listOf(expr)) ?: return null
-        val condition = compileBool(expr) ?: return null
+    private fun compileCondition(
+        expr: Expression,
+        loop: Boolean = false,
+    ): BoolExpr? {
+        val steps = callSteps(listOf(expr)) ?: return oldCondition(expr, loop)
+        val condition = compileBool(expr) ?: return if (steps.isEmpty()) oldCondition(expr, loop) else null
         return if (steps.isEmpty()) condition else BoolWithCalls(steps, condition)
+    }
+
+    /**
+     * A condition the native runtime does not compute, of the main program and without calls: the old runtime
+     * evaluates it (see [OldCondition]), so that the statement and its blocks still run natively. Its variables count
+     * as named by a delegated statement, repeated when [loop] (the condition of a DOW or a DOU) or in a loop.
+     */
+    private fun oldCondition(
+        expr: Expression,
+        loop: Boolean,
+    ): BoolExpr? {
+        if (scope != null || expr.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val named = HashSet<AbstractDataDefinition>()
+        for (ref in expr.collectByType(DataRefExpr::class.java)) named += ref.variable.referred ?: return null
+        return OldCondition(expr, named).also {
+            delegated += it
+            if (loop || repeatDepth > 0) repeatedDelegated += it
+        }
     }
 
     /** An integer whose calls run every time it is evaluated, as [compileCondition]: a value of a FOR. */
@@ -1276,11 +1297,11 @@ private class Compilation(
             is SelectStmt -> compileSelect(stmt)
             is DoStmt -> compileDo(stmt)
             is DowStmt ->
-                compileCondition(stmt.endExpression)?.let { cond ->
+                compileCondition(stmt.endExpression, loop = true)?.let { cond ->
                     traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) }))
                 }
             is DouStmt ->
-                compileCondition(stmt.endExpression)?.let { cond ->
+                compileCondition(stmt.endExpression, loop = true)?.let { cond ->
                     traced(stmt, Dou(cond, repeated { compileBlock(stmt.body) }))
                 }
             is LeaveStmt -> Signal(LEAVE)
@@ -4098,22 +4119,33 @@ private class CallGuard(
 
 private val NO_CALLS = emptyArray<CallGuard>()
 
+/** What runs on the old runtime: it names [named] (null for any data), synchronized around it. */
+private interface Delegation {
+    val named: Set<AbstractDataDefinition>?
+
+    fun resolve(
+        slots: SlotMap,
+        synced: BooleanArray,
+    )
+}
+
 /**
  * A statement the native runtime does not support: it runs on the old one, with the values synchronized. When the
  * data it reaches is known only those native values are synchronized, else all of them.
  */
 private class DelegatedStmt(
     val stmt: Statement,
-    val named: Set<AbstractDataDefinition>?,
+    override val named: Set<AbstractDataDefinition>?,
     /** The procedures [named] counts on: when a call finds another function, every variable is synchronized. */
     val calls: Array<CallGuard> = NO_CALLS,
-) : NativeStmt() {
+) : NativeStmt(),
+    Delegation {
     private val single = listOf(stmt)
 
     /** The slots to synchronize, null for all of them. */
     private var touched: IntArray? = null
 
-    fun resolve(
+    override fun resolve(
         slots: SlotMap,
         synced: BooleanArray,
     ) {
@@ -4987,6 +5019,33 @@ private class StatusCondition(
     val expr: Expression,
 ) : BoolExpr() {
     override fun eval(f: Frame): Boolean = (f.interpreter.eval(expr) as BooleanValue).value
+}
+
+/**
+ * A condition the old runtime evaluates, as its IF, DOW or WHEN does: the native variables it names are written to the
+ * symbol table first. It only reads them (it has no calls), so nothing is read back.
+ */
+private class OldCondition(
+    val expr: Expression,
+    override val named: Set<AbstractDataDefinition>,
+) : BoolExpr(),
+    Delegation {
+    private var touched = IntArray(0)
+
+    override fun resolve(
+        slots: SlotMap,
+        synced: BooleanArray,
+    ) {
+        touched = named.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+    }
+
+    override fun eval(f: Frame): Boolean {
+        f.sync.flush(f, touched)
+        return f.interpreter
+            .eval(expr)
+            .asBoolean()
+            .value
+    }
 }
 
 /** EVAL into an indicator, as InternalInterpreter.assign makes it: the value, then the index, then the map. */

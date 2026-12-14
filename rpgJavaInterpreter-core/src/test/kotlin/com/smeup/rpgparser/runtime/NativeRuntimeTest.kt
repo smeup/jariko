@@ -616,6 +616,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun lengthOfStringExpressions() = assertSameOutput("runtime/NATIVE82", listOf("2 8 4", "13 5 0", "4 abababab"))
 
+    /** DOW, DOU, IF and ELSEIF conditions left to the old runtime, reading variables changed natively. */
+    @Test
+    fun conditionsLeftToTheOldRuntime() = assertSameOutput("runtime/NATIVE83", listOf("10", "13", "<>=><", "OK"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
