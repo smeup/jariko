@@ -534,6 +534,10 @@ open class NativeRuntimeTest : AbstractTest() {
             }.flatten(),
         )
 
+    /** EVAL of string expressions into unlimited string fields of a data structure. */
+    @Test
+    fun evalIntoUnlimitedStringFields() = assertSameOutput("runtime/NATIVE101", listOf("[first1][ab   x]", "[first2][ab   x]"))
+
     /** Indicators read in conditions and %CHAR, and assigned by EVAL, by name and by number. */
     @Test
     fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))

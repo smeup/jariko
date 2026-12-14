@@ -1901,7 +1901,11 @@ private class Compilation(
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
-        if (field != null) return compileFieldEval(stmt, field)
+        if (field !=
+            null
+        ) {
+            return if (field.type is UnlimitedStringType) compileUnlimitedEval(stmt, targetRef) else compileFieldEval(stmt, field)
+        }
         if (targetRef.variable.referred?.type is TimeStampType) return compileTimeStampEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is UnlimitedStringType) return compileUnlimitedEval(stmt, targetRef)
@@ -1910,16 +1914,22 @@ private class Compilation(
     }
 
     /**
-     * EVAL of a string expression into an unlimited string variable of the main program, which the old runtime keeps:
-     * the characters computed natively, assigned as the old runtime assigns them (see [StrToField]). The native
-     * runtime does not read such variables, whose comparisons follow their own rules in the old runtime.
+     * EVAL of a string expression into an unlimited string variable of the main program, or an unlimited string field
+     * of one of its data structures, which the old runtime keeps: the characters computed natively, assigned as the
+     * old runtime assigns them (see [StrToField]). The native runtime does not read such variables, whose comparisons
+     * follow their own rules in the old runtime.
      */
     private fun compileUnlimitedEval(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || scope != null) return null
-        val data = targetRef.variable.referred as? DataDefinition ?: return null
+        val data =
+            when (val referred = targetRef.variable.referred) {
+                is DataDefinition -> referred
+                is FieldDefinition -> referred.parent as? DataDefinition ?: return null
+                else -> return null
+            }
         if (data.const || data !in interpreter.getGlobalSymbolTable()) return null
         val value = compileStr(stmt.expression) ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
