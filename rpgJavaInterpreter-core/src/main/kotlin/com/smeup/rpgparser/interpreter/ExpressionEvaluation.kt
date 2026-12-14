@@ -308,7 +308,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValued.evalWith(this),
@@ -320,7 +320,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupGtExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -332,7 +332,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupGeExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -344,7 +344,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupLtExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -356,7 +356,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupLeExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -1075,128 +1075,6 @@ class ExpressionEvaluation(
         return expression.defaultValue
     }
 
-    private fun lookupLinearSearch(
-        values: List<Value>,
-        target: Value,
-    ): Int {
-        for ((index, value) in values.withIndex()) {
-            if (areEquals(value, target)) {
-                return index
-            }
-        }
-
-        return -1
-    }
-
-    private inline fun lookupBinarySearchWithComparator(
-        values: List<Value>,
-        predicate: (Value) -> Boolean,
-        isAscending: Boolean,
-        searchingForLower: Boolean,
-    ): Int {
-        var (left, right) = Pair(0, values.lastIndex)
-        var bestCandidateIndex = -1
-
-        while (left <= right) {
-            val mid = left + (right - left) / 2
-            val currentValue = values[mid]
-            val matchesCondition = predicate(currentValue)
-            if (matchesCondition) bestCandidateIndex = mid
-
-            /*
-             * Detect if sorting order follows search direction in order to decide which endpoint to move
-             * - if it follows direction: move left on match and move right else-wise
-             * - if it does not follow direction: move right on match and move left else-wise
-             */
-            val shouldSearchRight = if (isAscending == searchingForLower) matchesCondition else !matchesCondition
-            if (shouldSearchRight) left = mid + 1 else right = mid - 1
-        }
-
-        return bestCandidateIndex
-    }
-
-    private inline fun lookupBinarySearchWithCondition(
-        values: List<Value>,
-        predicate: (Value) -> Boolean,
-        target: Value,
-    ): Int {
-        var (left, right) = Pair(0, values.lastIndex)
-
-        while (left <= right) {
-            val mid = left + (right - left) / 2
-            val currentValue = values[mid]
-
-            if (predicate(currentValue)) {
-                return mid
-            }
-
-            if (currentValue < target) {
-                right = mid - 1
-                continue
-            }
-
-            // This means currentValue > target
-            left = mid + 1
-        }
-
-        return -1
-    }
-
-    private fun lookupBinarySearch(
-        values: List<Value>,
-        target: Value,
-        operator: ComparisonOperator,
-        isAscending: Boolean,
-    ): Int =
-        when (operator) {
-            ComparisonOperator.LE ->
-                lookupBinarySearchWithComparator(values, { it <= target }, isAscending, true)
-            ComparisonOperator.LT ->
-                lookupBinarySearchWithComparator(values, { it < target }, isAscending, true)
-            ComparisonOperator.GE ->
-                lookupBinarySearchWithComparator(values, { it >= target }, isAscending, false)
-            ComparisonOperator.GT ->
-                lookupBinarySearchWithComparator(values, { it > target }, isAscending, false)
-            ComparisonOperator.EQ -> lookupBinarySearchWithCondition(values, { areEquals(it, target) }, target)
-            else -> -1
-        }
-
-    private fun lookup(
-        array: ArrayValue,
-        arrayType: ArrayType,
-        searchedValue: Value,
-        start: IntValue?,
-        length: IntValue?,
-        operator: ComparisonOperator,
-    ): IntValue {
-        val arrayLength = arrayType.numberOfElements()
-        val isSequenced = arrayType.ascend != null
-
-        when (operator) {
-            ComparisonOperator.GE, ComparisonOperator.GT, ComparisonOperator.LE, ComparisonOperator.LT -> {
-                if (!isSequenced) {
-                    throw UnsupportedOperationException("Array must be defined with ASCEND or DESCEND keyword")
-                }
-            }
-            else -> {}
-        }
-
-        val computedLength = length?.value?.toInt() ?: arrayLength
-        val lowerBound: Int = start?.value?.let { it - 1 }?.toInt() ?: 0
-        val upperBound = min(lowerBound + computedLength, arrayLength)
-        val searchRange = array.elements().slice(lowerBound until upperBound)
-
-        val index =
-            if (isSequenced) {
-                lookupBinarySearch(searchRange, searchedValue, operator, arrayType.ascend!!)
-            } else {
-                lookupLinearSearch(searchRange, searchedValue)
-            }
-
-        val offsetIndex = if (index == -1) 0 else index + lowerBound + 1
-        return offsetIndex.asValue()
-    }
-
     private fun sum(
         left: ArrayValue,
         right: ArrayValue,
@@ -1250,6 +1128,132 @@ class ExpressionEvaluation(
             } as MutableList<Value>
         return ConcreteArrayValue(listValue, left.elementType)
     }
+}
+
+private fun lookupLinearSearch(
+    values: List<Value>,
+    target: Value,
+): Int {
+    for ((index, value) in values.withIndex()) {
+        if (areEquals(value, target)) {
+            return index
+        }
+    }
+
+    return -1
+}
+
+private inline fun lookupBinarySearchWithComparator(
+    values: List<Value>,
+    predicate: (Value) -> Boolean,
+    isAscending: Boolean,
+    searchingForLower: Boolean,
+): Int {
+    var (left, right) = Pair(0, values.lastIndex)
+    var bestCandidateIndex = -1
+
+    while (left <= right) {
+        val mid = left + (right - left) / 2
+        val currentValue = values[mid]
+        val matchesCondition = predicate(currentValue)
+        if (matchesCondition) bestCandidateIndex = mid
+
+        /*
+         * Detect if sorting order follows search direction in order to decide which endpoint to move
+         * - if it follows direction: move left on match and move right else-wise
+         * - if it does not follow direction: move right on match and move left else-wise
+         */
+        val shouldSearchRight = if (isAscending == searchingForLower) matchesCondition else !matchesCondition
+        if (shouldSearchRight) left = mid + 1 else right = mid - 1
+    }
+
+    return bestCandidateIndex
+}
+
+private inline fun lookupBinarySearchWithCondition(
+    values: List<Value>,
+    predicate: (Value) -> Boolean,
+    target: Value,
+): Int {
+    var (left, right) = Pair(0, values.lastIndex)
+
+    while (left <= right) {
+        val mid = left + (right - left) / 2
+        val currentValue = values[mid]
+
+        if (predicate(currentValue)) {
+            return mid
+        }
+
+        if (currentValue < target) {
+            right = mid - 1
+            continue
+        }
+
+        // This means currentValue > target
+        left = mid + 1
+    }
+
+    return -1
+}
+
+private fun lookupBinarySearch(
+    values: List<Value>,
+    target: Value,
+    operator: ComparisonOperator,
+    isAscending: Boolean,
+): Int =
+    when (operator) {
+        ComparisonOperator.LE ->
+            lookupBinarySearchWithComparator(values, { it <= target }, isAscending, true)
+        ComparisonOperator.LT ->
+            lookupBinarySearchWithComparator(values, { it < target }, isAscending, true)
+        ComparisonOperator.GE ->
+            lookupBinarySearchWithComparator(values, { it >= target }, isAscending, false)
+        ComparisonOperator.GT ->
+            lookupBinarySearchWithComparator(values, { it > target }, isAscending, false)
+        ComparisonOperator.EQ -> lookupBinarySearchWithCondition(values, { areEquals(it, target) }, target)
+        else -> -1
+    }
+
+/**
+ * The index (from 1, 0 when none) %LOOKUP and %LOOKUPxx give: a binary search in an array declared with ASCEND or
+ * DESCEND, a linear one otherwise. Also called by the native runtime.
+ */
+internal fun lookupIndex(
+    array: ArrayValue,
+    arrayType: ArrayType,
+    searchedValue: Value,
+    start: IntValue?,
+    length: IntValue?,
+    operator: ComparisonOperator,
+): IntValue {
+    val arrayLength = arrayType.numberOfElements()
+    val isSequenced = arrayType.ascend != null
+
+    when (operator) {
+        ComparisonOperator.GE, ComparisonOperator.GT, ComparisonOperator.LE, ComparisonOperator.LT -> {
+            if (!isSequenced) {
+                throw UnsupportedOperationException("Array must be defined with ASCEND or DESCEND keyword")
+            }
+        }
+        else -> {}
+    }
+
+    val computedLength = length?.value?.toInt() ?: arrayLength
+    val lowerBound: Int = start?.value?.let { it - 1 }?.toInt() ?: 0
+    val upperBound = min(lowerBound + computedLength, arrayLength)
+    val searchRange = array.elements().slice(lowerBound until upperBound)
+
+    val index =
+        if (isSequenced) {
+            lookupBinarySearch(searchRange, searchedValue, operator, arrayType.ascend!!)
+        } else {
+            lookupLinearSearch(searchRange, searchedValue)
+        }
+
+    val offsetIndex = if (index == -1) 0 else index + lowerBound + 1
+    return offsetIndex.asValue()
 }
 
 /** The integer part of a number written in [s], as %INT reads it: a trailing minus moved first, decimals dropped. */

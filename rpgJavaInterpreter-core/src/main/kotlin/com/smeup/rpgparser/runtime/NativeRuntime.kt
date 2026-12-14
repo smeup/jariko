@@ -70,6 +70,7 @@ import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.line
+import com.smeup.rpgparser.interpreter.lookupIndex
 import com.smeup.rpgparser.interpreter.moveString
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.prepareStaticData
@@ -153,6 +154,10 @@ import com.smeup.rpgparser.parsing.ast.LessThanExpr
 import com.smeup.rpgparser.parsing.ast.LogicalAndExpr
 import com.smeup.rpgparser.parsing.ast.LogicalOrExpr
 import com.smeup.rpgparser.parsing.ast.LookupExpr
+import com.smeup.rpgparser.parsing.ast.LookupGeExpr
+import com.smeup.rpgparser.parsing.ast.LookupGtExpr
+import com.smeup.rpgparser.parsing.ast.LookupLeExpr
+import com.smeup.rpgparser.parsing.ast.LookupLtExpr
 import com.smeup.rpgparser.parsing.ast.LookupStmt
 import com.smeup.rpgparser.parsing.ast.MainBody
 import com.smeup.rpgparser.parsing.ast.MinusExpr
@@ -2331,7 +2336,13 @@ private class Compilation(
             is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
             is ScanExpr -> compileScan(expr)
             is ArrayAccessExpr -> compileNumberElement(expr)
-            is LookupExpr -> compileLookupOf(expr)
+            is LookupExpr ->
+                compileLookupOf(expr)
+                    ?: compileLookupIndex(expr.array, expr.searchedValued, expr.start, expr.length, ComparisonOperator.EQ)
+            is LookupGtExpr -> compileLookupIndex(expr.array, expr.searchedValue, expr.start, expr.length, ComparisonOperator.GT)
+            is LookupGeExpr -> compileLookupIndex(expr.array, expr.searchedValue, expr.start, expr.length, ComparisonOperator.GE)
+            is LookupLtExpr -> compileLookupIndex(expr.array, expr.searchedValue, expr.start, expr.length, ComparisonOperator.LT)
+            is LookupLeExpr -> compileLookupIndex(expr.array, expr.searchedValue, expr.start, expr.length, ComparisonOperator.LE)
             is NumberOfElementsExpr ->
                 (typeOrNull(expr.value) as? ArrayType)?.let {
                     ConstExpr(
@@ -2389,6 +2400,31 @@ private class Compilation(
         return LookupOf(data, value, start?.toInt() ?: 1, length?.toInt() ?: type.numberOfElements())
     }
 
+    /**
+     * %LOOKUP and %LOOKUPxx of a string or a number in an array of the main program, other than those [LookupOf]
+     * searches: the searched value, start and length computed natively, the search made by the old runtime's own
+     * lookupIndex on the array it holds (see [LookupIndexOf]).
+     */
+    private fun compileLookupIndex(
+        array: Expression,
+        searched: Expression,
+        start: Expression?,
+        length: Expression?,
+        operator: ComparisonOperator,
+    ): LongExpr? {
+        val data = globalVariable(array) ?: return null
+        val type = data.type as? ArrayType ?: return null
+        val value: ValueExpr =
+            when (typeOrNull(searched)) {
+                is StringType -> compileStr(searched)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                is NumberType -> withBig { compileLong(searched) }?.let { NumberValueExpr(it) }
+                else -> null
+            } ?: return null
+        val from = start?.let { withBig { compileLong(it) }?.let { e -> NumberValueExpr(e) } ?: return null }
+        val count = length?.let { withBig { compileLong(it) }?.let { e -> NumberValueExpr(e) } ?: return null }
+        return LookupIndexOf(data, type, value, from, count, operator)
+    }
+
     /** A decimal literal whose scaled value fits a long (a DecimalValue for the old runtime). */
     private fun realConstant(value: BigDecimal): LongExpr? {
         val v = if (value.scale() < 0) value.setScale(0) else value
@@ -2411,9 +2447,11 @@ private class Compilation(
     private fun compileBool(expr: Expression): BoolExpr? =
         when (expr) {
             is EqualityExpr ->
-                compare(expr.left, expr.right) { c -> c == 0 } ?: compareStrings(expr.left, expr.right, STR_EQ)
+                compare(expr.left, expr.right, byIntegerPart = true) { c -> c == 0 }
+                    ?: compareStrings(expr.left, expr.right, STR_EQ)
             is DifferentThanExpr ->
-                compare(expr.left, expr.right) { c -> c != 0 } ?: compareStrings(expr.left, expr.right, STR_NE)
+                compare(expr.left, expr.right, byIntegerPart = true) { c -> c != 0 }
+                    ?: compareStrings(expr.left, expr.right, STR_NE)
             is LessThanExpr ->
                 compare(expr.left, expr.right) { c -> c < 0 } ?: compareStrings(expr.left, expr.right, STR_LT)
             is LessEqualThanExpr ->
@@ -2421,7 +2459,8 @@ private class Compilation(
             is GreaterThanExpr ->
                 compare(expr.left, expr.right) { c -> c > 0 } ?: compareStrings(expr.left, expr.right, STR_GT)
             is GreaterEqualThanExpr ->
-                compare(expr.left, expr.right) { c -> c >= 0 } ?: compareStrings(expr.left, expr.right, STR_GE)
+                compare(expr.left, expr.right, byIntegerPart = true) { c -> c >= 0 }
+                    ?: compareStrings(expr.left, expr.right, STR_GE)
             is LogicalAndExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> AndExpr(l, r) } }
             is LogicalOrExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> OrExpr(l, r) } }
             is NotExpr -> compileBool(expr.base)?.let { NotBoolExpr(it) }
@@ -2450,15 +2489,20 @@ private class Compilation(
         return LogicalConditionExpr(condition, ands, ors)
     }
 
+    /**
+     * A numeric comparison (see [CompareExpr]); [byIntegerPart] for =, <> and >=, whose equality the old runtime tests
+     * with areEquals.
+     */
     private fun compare(
         left: Expression,
         right: Expression,
+        byIntegerPart: Boolean = false,
         test: (Int) -> Boolean,
     ): BoolExpr? =
         withBig {
             val l = compileLong(left) ?: return@withBig null
             val r = compileLong(right) ?: return@withBig null
-            CompareExpr(l, r, test)
+            CompareExpr(l, r, test, byIntegerPart && (l.scale > 0 || r.scale > 0))
         }
 
     /**
@@ -2984,6 +3028,7 @@ private class Compilation(
     private fun isIntegerFunction(expr: Expression) =
         when (expr) {
             is LenExpr, is ScanExpr, is LookupExpr, is RemExpr, is DivFunctionExpr -> true
+            is LookupGtExpr, is LookupGeExpr, is LookupLtExpr, is LookupLeExpr -> true
             is NumberOfElementsExpr, is SizeExpr, is CheckExpr, is IntExpr, is InthExpr -> true
             else -> false
         }
@@ -3402,21 +3447,38 @@ private class NegExpr(
     override fun big(f: Frame): BigDecimal = e.big(f).negate()
 }
 
-/** A numeric comparison, as the old runtime compares numbers: by value, whatever the scales. */
+/**
+ * A numeric comparison, as the old runtime compares numbers: by value, whatever the scales. With [byIntegerPart] (=,
+ * <> and >=, for which the old runtime calls areEquals), an integer and a decimal number with the same integer part
+ * are equal, as areEquals makes them (issue #895): only tested when they are not equal by value.
+ */
 private class CompareExpr(
     val l: LongExpr,
     val r: LongExpr,
     val test: (Int) -> Boolean,
+    val byIntegerPart: Boolean,
 ) : BoolExpr() {
     private val scale = maxOf(l.scale, r.scale)
 
     override fun eval(f: Frame): Boolean {
-        val c =
+        var c =
             try {
-                rescale(l.eval(f), l.scale, scale).compareTo(rescale(r.eval(f), r.scale, scale))
+                val lv = rescale(l.eval(f), l.scale, scale)
+                val rv = rescale(r.eval(f), r.scale, scale)
+                val c = lv.compareTo(rv)
+                if (c != 0 && byIntegerPart && lv / TEN_POWERS[scale] == rv / TEN_POWERS[scale]) {
+                    if (l.isDecimal(f) != r.isDecimal(f)) return test(0)
+                }
+                c
             } catch (e: ArithmeticException) {
-                l.big(f).compareTo(r.big(f))
+                null
             }
+        if (c == null) {
+            val lb = l.big(f)
+            val rb = r.big(f)
+            c = lb.compareTo(rb)
+            if (c != 0 && byIntegerPart && lb.toBigInteger() == rb.toBigInteger() && l.isDecimal(f) != r.isDecimal(f)) c = 0
+        }
         return test(c)
     }
 }
@@ -6650,6 +6712,31 @@ private class XFootOf(
     override fun isDecimal(f: Frame) = true
 
     override fun big(f: Frame): BigDecimal = xfoot(oldValueOf(f, array).asArray()).value
+}
+
+/**
+ * %LOOKUP or %LOOKUPxx through the old runtime's own search (lookupIndex), on the array as the old runtime holds it:
+ * the same index, the same errors (an array without ASCEND or DESCEND for %LOOKUPxx), the same bugs (issue #894).
+ */
+private class LookupIndexOf(
+    val array: AbstractDataDefinition,
+    val type: ArrayType,
+    val value: ValueExpr,
+    val start: ValueExpr?,
+    val length: ValueExpr?,
+    val operator: ComparisonOperator,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        val values = oldValueOf(f, array) as ArrayValue
+        val searched = value.value(f)
+        val from = start?.value(f)?.asInt()
+        val count = length?.value(f)?.asInt()
+        return lookupIndex(values, type, searched, from, count, operator).value
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
 /** %INTH of a string: its characters read as a double, rounded (the errors of toDouble are the old ones). */

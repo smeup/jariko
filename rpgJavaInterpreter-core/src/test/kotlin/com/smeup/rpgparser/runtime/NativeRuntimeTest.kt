@@ -550,6 +550,22 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun squareRootOfANegativeValue() = assertSameError("runtime/NATIVE103")
 
+    /** %LOOKUPLT, LE, GE and GT in arrays in order, and %LOOKUP in other arrays, with start and count. */
+    @Test
+    fun lookupsOfAllKinds() =
+        assertSameOutput(
+            "runtime/NATIVE104",
+            listOf("1 1 2 2 / 5 5 4 4", "0 0 1 3 2 4 2", "2 2 3 3 / 4 4 3 3", "0 0 2 0 0 4 3"),
+        )
+
+    /** %LOOKUPGT of an array not in order: the same error on both runtimes. */
+    @Test
+    fun lookupGtOfAnArrayNotInOrder() = assertSameError("runtime/NATIVE105")
+
+    /** An integer compared with a decimal number: =, <> and >= by the integer part, as the old runtime does (#895). */
+    @Test
+    fun integerComparedWithADecimal() = assertSameOutput("runtime/NATIVE106", listOf("=;<;<=;>=;P>=I;IFEQ;", "<>;<;<=;P>=I;I+1=P"))
+
     /** Indicators read in conditions and %CHAR, and assigned by EVAL, by name and by number. */
     @Test
     fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))
