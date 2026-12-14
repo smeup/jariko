@@ -728,6 +728,24 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** %DIFF of timestamps and dates in each unit, and %TIMESTAMP of literals, string variables and the current time. */
+    @Test
+    fun diffAndTimestamps() =
+        assertSameOutput(
+            "runtime/NATIVE94",
+            listOf(
+                "1 25 1501 90061 90061000000",
+                "2024-03-05-10.20.30.500000 63",
+                "2024-03-06-10.20.30.500000 64",
+                "2024-03-07-10.20.30.500000 65",
+                "0",
+            ),
+        )
+
+    /** %TIMESTAMP of a string that is not a timestamp: the same error on both runtimes. */
+    @Test
+    fun timestampOfAStringThatIsNotATimestamp() = assertSameError("runtime/NATIVE95")
+
     /** An error of a statement run through the old runtime (SUBDUR): the same error, reported once. */
     @Test
     fun errorOfAStatementRunThroughTheOldRuntime() = assertSameError("runtime/NATIVE96")

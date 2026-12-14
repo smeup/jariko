@@ -108,6 +108,7 @@ import com.smeup.rpgparser.parsing.ast.DeallocStmt
 import com.smeup.rpgparser.parsing.ast.DecNumericExpr
 import com.smeup.rpgparser.parsing.ast.DefineDataAreaStmt
 import com.smeup.rpgparser.parsing.ast.DefineStmt
+import com.smeup.rpgparser.parsing.ast.DiffExpr
 import com.smeup.rpgparser.parsing.ast.DifferentThanExpr
 import com.smeup.rpgparser.parsing.ast.DisplayStmt
 import com.smeup.rpgparser.parsing.ast.DivExpr
@@ -116,6 +117,7 @@ import com.smeup.rpgparser.parsing.ast.DivStmt
 import com.smeup.rpgparser.parsing.ast.DoStmt
 import com.smeup.rpgparser.parsing.ast.DouStmt
 import com.smeup.rpgparser.parsing.ast.DowStmt
+import com.smeup.rpgparser.parsing.ast.DurationCode
 import com.smeup.rpgparser.parsing.ast.EditcExpr
 import com.smeup.rpgparser.parsing.ast.EditwExpr
 import com.smeup.rpgparser.parsing.ast.EofExpr
@@ -191,6 +193,7 @@ import com.smeup.rpgparser.parsing.ast.SubstExpr
 import com.smeup.rpgparser.parsing.ast.SubstStmt
 import com.smeup.rpgparser.parsing.ast.TagStmt
 import com.smeup.rpgparser.parsing.ast.TestnStmt
+import com.smeup.rpgparser.parsing.ast.TimeStampExpr
 import com.smeup.rpgparser.parsing.ast.TimeStmt
 import com.smeup.rpgparser.parsing.ast.TranslateExpr
 import com.smeup.rpgparser.parsing.ast.TrimExpr
@@ -1517,6 +1520,46 @@ private class Compilation(
 
     private fun isDateLike(type: com.smeup.rpgparser.interpreter.Type) = type is TimeStampType || type is DateType
 
+    /**
+     * EVAL of %TIMESTAMP into a timestamp variable of the main program, which the old runtime holds: the value
+     * computed as the old runtime computes it (see [compileTimeStamp]), assigned as the old runtime assigns it.
+     */
+    private fun compileTimeStampEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val expression = stmt.expression as? TimeStampExpr ?: return null
+        val data = globalVariable(targetRef) ?: return null
+        val value = compileTimeStamp(expression) ?: return null
+        return OldAssign(stmt, data, slotIfAny(data), value)
+    }
+
+    /** %TIMESTAMP: now, or the timestamp a string gives (TimeStampValue.of), as the old runtime computes it. */
+    private fun compileTimeStamp(expr: TimeStampExpr): ValueExpr? {
+        val operand = expr.value ?: return TimeStampNow
+        if (typeOrNull(operand) !is StringType) return null
+        val string = compileStr(operand)?.takeIf { !it.mayFallback } ?: return null
+        return TimeStampOf(StrValueExpr(string))
+    }
+
+    /**
+     * %DIFF of two dates or timestamps, each a variable of the main program (which the old runtime holds) or a
+     * %TIMESTAMP: durationBetween of their values, as the old runtime computes it.
+     */
+    private fun compileDiffOf(expr: DiffExpr): LongExpr? {
+        val first = dateLikeValue(expr.value1) ?: return null
+        val second = dateLikeValue(expr.value2) ?: return null
+        return DiffOf(first, second, expr.durationCode)
+    }
+
+    private fun dateLikeValue(expr: Expression): ValueExpr? =
+        when (expr) {
+            is TimeStampExpr -> compileTimeStamp(expr)
+            is DataRefExpr -> globalVariable(expr)?.takeIf { isDateLike(it.type) }?.let { OldValue(it) }
+            else -> null
+        }
+
     /** DSPLY of strings and numbers computed natively (see [NativeDisplay]). */
     private fun compileDisplay(stmt: DisplayStmt): NativeStmt? {
         val operands = listOfNotNull(stmt.factor1, stmt.response)
@@ -1836,6 +1879,7 @@ private class Compilation(
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
+        if (targetRef.variable.referred?.type is TimeStampType) return compileTimeStampEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is UnlimitedStringType) return compileUnlimitedEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is BooleanType) return compileBooleanEval(stmt, targetRef)
@@ -2262,6 +2306,7 @@ private class Compilation(
             is InthExpr -> compileInthOf(expr)
             is AbsExpr -> compileLong(expr.value)?.let { AbsOf(it) }
             is XFootExpr -> compileXFootOf(expr)
+            is DiffExpr -> compileDiffOf(expr)
             is SizeExpr -> compileSize(expr)
             is CheckExpr -> compileCheckOf(expr)
             is LenExpr -> compileLen(expr)
@@ -3946,6 +3991,48 @@ private class NativeTime(
         assignThroughOld(f, data, slot, timeValue(data.type, TimeStampValue.now()))
         return NORMAL
     }
+}
+
+/** EVAL of [value] into [data], assigned as the old runtime assigns it (see [assignThroughOld]). */
+private class OldAssign(
+    val stmt: Statement,
+    val data: AbstractDataDefinition,
+    val slot: Int,
+    val value: ValueExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        assignThroughOld(f, data, slot, value.value(f))
+        return NORMAL
+    }
+}
+
+/** %TIMESTAMP(): the current timestamp. */
+private object TimeStampNow : ValueExpr() {
+    override fun value(f: Frame): Value = TimeStampValue.now()
+}
+
+/** %TIMESTAMP of a string: the timestamp it gives, as the old runtime parses it. */
+private class TimeStampOf(
+    val string: ValueExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = TimeStampValue.of((string.value(f) as StringValue).value)
+}
+
+/** %DIFF: durationBetween of the two values, an IntValue in every unit, as the old runtime computes it. */
+private class DiffOf(
+    val first: ValueExpr,
+    val second: ValueExpr,
+    val code: DurationCode,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        val v1 = first.value(f)
+        val v2 = second.value(f)
+        return (durationBetween(v1, v2, code) as IntValue).value
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
 /** SUBDUR: durationBetween of the two values, as %DIFF computes it, assigned as the old runtime assigns it. */
