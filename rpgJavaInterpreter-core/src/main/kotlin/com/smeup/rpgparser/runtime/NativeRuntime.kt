@@ -80,6 +80,7 @@ import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
 import com.smeup.rpgparser.parsing.ast.AddStmt
+import com.smeup.rpgparser.parsing.ast.AllExpr
 import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
 import com.smeup.rpgparser.parsing.ast.AssignableExpression
 import com.smeup.rpgparser.parsing.ast.AssignmentExpr
@@ -204,6 +205,7 @@ import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.ComparisonOperator
 import com.smeup.rpgparser.utils.asBigDecimal
 import com.smeup.rpgparser.utils.asLong
+import com.smeup.rpgparser.utils.repeatWithMaxSize
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.ReferenceByName
 import com.strumenta.kolasu.model.ancestor
@@ -2369,8 +2371,18 @@ private class Compilation(
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val target = anyStringSlotOf(targetRef) ?: return null
-        val value = compileStr(stmt.expression) ?: return null
         val type = targetRef.variable.referred!!.type as StringType
+        val expression = stmt.expression
+        val value =
+            if (expression is AllExpr) {
+                // *ALL'x' into a fixed-length string: its characters repeated to the length of the variable, as the old
+                // runtime coerces it
+                val chars = expression.charsToRepeat.value
+                if (type.varying || chars.isEmpty()) return null
+                StrLiteral(chars.repeatWithMaxSize(type.length).toCharArray())
+            } else {
+                compileStr(expression) ?: return null
+            }
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
     }
 

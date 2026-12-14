@@ -572,6 +572,14 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("0 0 Z", "LT", "EQ", "GT", "1 0 1", "0 0 Z", "LT", "EQ", "GT", "0 1 0"),
         )
 
+    /** EVAL of *ALL'x' into fixed-length strings, and into a varying one. */
+    @Test
+    fun evalOfAll() =
+        assertSameOutput(
+            "runtime/NATIVE73",
+            listOf("[ABABA][xyz]", "[-----][QQQQ]", "[ABABA][xyz]", "[-----][QQQQ]"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
