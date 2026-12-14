@@ -632,6 +632,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun inthOfAStringThatIsNotANumber() = assertSameError("runtime/NATIVE86")
 
+    /** %CHAR of built-in functions that give integers. */
+    @Test
+    fun charOfIntegerFunctions() = assertSameOutput("runtime/NATIVE87", listOf("3 3 2 -1 -3 3 5 3 7 8", "3 3 2 -1 -3 3 5 3 7 8"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

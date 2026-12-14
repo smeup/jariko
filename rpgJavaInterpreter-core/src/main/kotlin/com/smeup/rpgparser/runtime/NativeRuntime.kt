@@ -2687,6 +2687,11 @@ private class Compilation(
         val operand = expr.value
         // An indicator: its BooleanValue, represented as the old runtime represents it
         if (operand is IndicatorExpr) return compileIndicator(operand)?.let { StrOfValue(BooleanValueOf(it), expr.format, bufferCount++) }
+        // A built-in function the old runtime computes as an IntValue: its digits
+        if (isIntegerFunction(operand)) {
+            val value = compileLong(operand)?.takeIf { it.scale == 0 } ?: return null
+            return StrOfValue(NumberValueExpr(value), expr.format, bufferCount++)
+        }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
         if (operand.type() !is NumberType) return null
         if (operand is ArrayAccessExpr) {
@@ -2700,6 +2705,14 @@ private class Compilation(
         val value = withBig { compileLong(operand) } ?: return null
         return StrOfValue(NumberValueExpr(value), expr.format, bufferCount++)
     }
+
+    /** Whether the old runtime computes [expr], a built-in function, as an IntValue. */
+    private fun isIntegerFunction(expr: Expression) =
+        when (expr) {
+            is LenExpr, is ScanExpr, is LookupExpr, is RemExpr, is DivFunctionExpr -> true
+            is NumberOfElementsExpr, is SizeExpr, is CheckExpr, is IntExpr, is InthExpr -> true
+            else -> false
+        }
 
     /** A string variable or literal, as a source of characters. */
     private fun charsOf(expr: Expression): CharSource? =
