@@ -777,6 +777,11 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun evalOfTooLargeAValueIntoANumberTheOldRuntimeHolds() = assertSameError("runtime/NATIVE99")
 
+    /** CLEAR of arrays of numbers, through the old runtime's assignment of blanks. */
+    @Test
+    fun clearOfArraysTheOldRuntimeHolds() =
+        assertSameOutput("runtime/NATIVE100", listOf("1.25 -2.50 7", ".00 .00 0", "2.50 -2.50 14", ".00 .00 0"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

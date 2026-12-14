@@ -2511,7 +2511,7 @@ private class Compilation(
     ): NativeStmt? {
         slotOf(ref)?.let { return Clear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
-        if (arrays) compileArrayClear(ref)?.let { return it }
+        if (arrays) (compileArrayClear(ref) ?: compileOldArrayClear(ref, position))?.let { return it }
         compileStructureClear(position, ref)?.let { return it }
         val slot = anyStringSlotOf(ref) ?: return null
         val type = ref.variable.referred!!.type as StringType
@@ -2544,6 +2544,19 @@ private class Compilation(
         val element = type.element as? StringType ?: return null
         if (element.varying || data.const || data !in interpreter.getGlobalSymbolTable()) return null
         return StringArrayClear(data, element, type.numberOfElements(), " ".repeat(element.length))
+    }
+
+    /**
+     * CLEAR of another global array (of numbers, of varying strings...), which the old runtime holds: its own
+     * assignment of blanks, which gives each element the blank value of its type (see [StructureClear]).
+     */
+    private fun compileOldArrayClear(
+        ref: DataRefExpr,
+        position: Position?,
+    ): NativeStmt? {
+        val data = globalVariable(ref) ?: return null
+        if (data.type !is ArrayType || data.const) return null
+        return StructureClear(ref, BlanksRefExpr(position))
     }
 
     /** A comparison of two string expressions (see [StrCompareExpr]); null when one is not a string computed here. */
