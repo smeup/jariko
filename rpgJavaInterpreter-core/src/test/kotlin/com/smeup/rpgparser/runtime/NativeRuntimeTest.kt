@@ -765,6 +765,18 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** EVAL into numbers the old runtime holds: computed natively, coerced by the old runtime's assignment. */
+    @Test
+    fun evalIntoNumbersTheOldRuntimeHolds() =
+        assertSameOutput(
+            "runtime/NATIVE98",
+            listOf("2.50 3.00 1.23 3 13 123456789012345677", "2.50 3.00 2.46 6 14 123456789012345676"),
+        )
+
+    /** EVAL into a number the old runtime holds of a value too large for it: the same error on both runtimes. */
+    @Test
+    fun evalOfTooLargeAValueIntoANumberTheOldRuntimeHolds() = assertSameError("runtime/NATIVE99")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

@@ -1930,7 +1930,7 @@ private class Compilation(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
     ): NativeStmt? {
-        val target = slotOf(targetRef) ?: return null
+        val target = slotOf(targetRef) ?: return compileOldNumericEval(stmt, targetRef)
         val targetScale = slotScale(target)
         val expression = stmt.expression
         val increment =
@@ -2676,6 +2676,26 @@ private class Compilation(
                 compileStr(expression) ?: return null
             }
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * EVAL into a numeric variable of the main program that the old runtime keeps (no slot: see [compileOldStringEval]
+     * for strings): the value computed natively, as the old runtime computes it, assigned through the old runtime's
+     * assign, with its coercion and its errors (see [OldAssign]). Not a division, which the old runtime computes with
+     * the decimals of the target, nor `X = X + n`, which it runs as an increment.
+     */
+    private fun compileOldNumericEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val expression = stmt.expression
+        if (expression.collectByType(DivExpr::class.java).isNotEmpty() || expression is DivExpr) return null
+        if (expression is PlusExpr && expression.left.render() == targetRef.render() && expression.right is IntLiteral) return null
+        val data = globalVariable(targetRef) ?: return null
+        if (data.const || data.type !is NumberType) return null
+        val value = withBig { compileLong(expression) } ?: return null
+        return OldAssign(stmt, data, -1, NumberValueExpr(value))
     }
 
     /**
