@@ -310,21 +310,32 @@ main ones:
 
 - `LOOKUP`: arrays of numbers, of varying strings and fields of data structures;
 - `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
-- `CLEAR`: data structures, their fields, arrays of numbers;
+- `CLEAR`: data structures with occurrences, arrays of numbers;
+- `%CHAR`: of an expression other than a variable, an array element, an indicator or an integer literal (its
+  representation follows the scale of the value the old runtime computes);
 - `%SCAN` with a length;
 - `%XLATE`, `%CHECK`, `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
 - `%LEN`, `%SIZE`: of anything but a variable;
 - `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
 - `DOUxx` of strings or with `ITER` in it, `MONITOR` with profiling annotations;
+- comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
+  native;
 - any statement that names a variable the native runtime does not hold (see below).
 
 ### Data the native runtime does not hold
 
-- **Data structures** as a whole: overlapping fields (`OVERLAY`, positions), arrays in structures, `OCCURS`,
-  `LIKEDS`, externally described structures. They are bytes shared by fields, while the native runtime keeps numbers
-  and strings in separate slots: they need a representation of their own. This is the largest piece of the list.
+- **Data structures**, which stay in the old runtime's storage, the bytes their fields share. In the main program the
+  native statements read and write there the fields of a global structure without occurrences: numbers, strings
+  (fields declared with `A` included) and array fields, by `EVAL`, `EVALR`, `MOVE`, `MOVEL`, `XLATE`, `SUBST` and
+  `CLEAR`, and a whole structure by `CLEAR`. Still with the old runtime: numeric statements into fields (`ADD`,
+  `Z-ADD`, `EVAL +=`…), qualified names (`DS.FIELD`), `LIKEDS`, structures with occurrences, fields in procedures.
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
-- **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there.
+- **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
+  (numbers and fixed-length strings, global arrays and array fields of data structures).
+- **Indicators**, which stay in the old runtime's map (the client API reads it): the native runtime reads them in
+  conditions and `%CHAR`, and writes them by `SETON`, `SETOFF` and `EVAL`, there.
+- **Unlimited strings** (type `0`), which stay in the old runtime's symbol table: an `EVAL` into one is native, the
+  statements that read one are not.
 
 ### Hooks
 
