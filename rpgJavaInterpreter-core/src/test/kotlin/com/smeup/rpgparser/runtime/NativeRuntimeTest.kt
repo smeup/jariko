@@ -22,6 +22,8 @@ import com.smeup.rpgparser.interpreter.FeatureFlag
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** The native runtime must give the same results as the old one. */
 open class NativeRuntimeTest : AbstractTest() {
@@ -643,6 +645,45 @@ open class NativeRuntimeTest : AbstractTest() {
     /** A division by zero in a procedure called by CALLP: the same error on both runtimes. */
     @Test
     fun errorInAProcedureCalledByCallp() = assertSameError("runtime/NATIVE89")
+
+    /** The programs jariko.nativeRuntime.exclude lists: named without folders, extension or case. */
+    @Test
+    fun exclusionListMatchesProgramNames() =
+        withExcluded(" PGM1 , runtime/NATIVE01.rpgle,") {
+            assertTrue(NativeRuntime.isExcluded("NATIVE01"))
+            assertTrue(NativeRuntime.isExcluded("runtime/native01"))
+            assertTrue(NativeRuntime.isExcluded("pgm1.rpgle"))
+            assertFalse(NativeRuntime.isExcluded("PGM2"))
+            assertFalse(NativeRuntime.isExcluded(null))
+        }
+
+    /** An excluded program runs on the old runtime with the flag on, with the same output; the others stay native. */
+    @Test
+    fun excludedProgramRunsOnTheOldRuntime() {
+        val expected = listOf("25", "3", "15", "63")
+        val before = NativeRuntime.nativeRuns.get()
+        withExcluded("NATIVE01") { assertEquals(expected, outputWithNativeRuntime("runtime/NATIVE01", on = true)) }
+        assertEquals(before, NativeRuntime.nativeRuns.get(), "excluded program run natively")
+        withExcluded("OTHER") { assertEquals(expected, outputWithNativeRuntime("runtime/NATIVE01", on = true)) }
+        assertTrue(NativeRuntime.nativeRuns.get() > before, "program not excluded run on the old runtime")
+    }
+
+    private fun withExcluded(
+        programs: String,
+        block: () -> Unit,
+    ) {
+        val previous = System.getProperty(NativeRuntime.EXCLUDE_PROPERTY)
+        System.setProperty(NativeRuntime.EXCLUDE_PROPERTY, programs)
+        try {
+            block()
+        } finally {
+            if (previous == null) {
+                System.clearProperty(NativeRuntime.EXCLUDE_PROPERTY)
+            } else {
+                System.setProperty(NativeRuntime.EXCLUDE_PROPERTY, previous)
+            }
+        }
+    }
 
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test

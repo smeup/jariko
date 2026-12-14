@@ -215,6 +215,7 @@ import com.strumenta.kolasu.model.collectByType
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.nanoseconds
@@ -6522,6 +6523,15 @@ private fun isQuiet(callback: JarikoCallback) =
 
 /** Entry point of the native runtime for the interpreter. */
 object NativeRuntime {
+    /**
+     * The system property listing the programs that always run on the old runtime, separated by commas: the way
+     * back for one program while the others stay native (see docs/native_runtime.md). Read at every program call.
+     */
+    const val EXCLUDE_PROPERTY = "jariko.nativeRuntime.exclude"
+
+    /** How many programs and procedures the native runtime has started, for tests and diagnostics. */
+    internal val nativeRuns = AtomicLong()
+
     /** Runs [main] natively when possible; false when the old runtime has to run it. */
     fun executeMain(
         interpreter: InternalInterpreter,
@@ -6529,9 +6539,48 @@ object NativeRuntime {
     ): Boolean {
         // The cheap checks first: the flag is off by default
         if (!interpreter.nativeRuntimeAllowed()) return false
+        // The program stack is read only when some program is excluded
+        if (System.getProperty(EXCLUDE_PROPERTY) != null && isExcluded(runningProgram())) return false
         val cu = main.ancestor(CompilationUnit::class.java) ?: return false
         if (main !== cu.main) return false
         val program = NativeCompiler.programFor(cu, interpreter) ?: return false
+        nativeRuns.incrementAndGet()
         return program.run(interpreter)
     }
+
+    /** The names [EXCLUDE_PROPERTY] last gave, and the text they came from. */
+    @Volatile
+    private var excluded: Pair<String, Set<String>> = "" to emptySet()
+
+    /**
+     * Whether [program], the program running (its procedures included), is one [EXCLUDE_PROPERTY] lists: compared by
+     * name, without folders, extension or case.
+     */
+    internal fun isExcluded(program: String?): Boolean {
+        val property = System.getProperty(EXCLUDE_PROPERTY)
+        if (property.isNullOrBlank() || program == null) return false
+        val cached = excluded
+        val names =
+            if (cached.first == property) {
+                cached.second
+            } else {
+                property
+                    .split(',')
+                    .map { programKey(it) }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                    .also { excluded = property to it }
+            }
+        return programKey(program) in names
+    }
+
+    /** The program running: its procedures run in its frame, on its stack entry. */
+    private fun runningProgram(): String? = MainExecutionContext.getProgramStack().lastOrNull()?.name
+
+    private fun programKey(name: String) =
+        name
+            .trim()
+            .substringAfterLast('/')
+            .substringBefore('.')
+            .uppercase()
 }
