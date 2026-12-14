@@ -714,6 +714,20 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** %EDITW of decimals and integers, positive, negative and zero, and of a number only the old runtime holds. */
+    @Test
+    fun editwOfNumbers() =
+        assertSameOutput(
+            "runtime/NATIVE93",
+            listOf(
+                "[   1.234,56 ][ 1234,56][ 12:34:56][123456 ][    5,00]",
+                "[   1.234,56-][ 1234,56][ 00:00:45][ 00045-][    5,00]",
+                "[  98.765,43 ][98765,43][ 00:00:00][ 00000 ][    5,00]",
+                "[    3,00]",
+                "[    4,00]",
+            ),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

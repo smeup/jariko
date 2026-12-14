@@ -68,6 +68,7 @@ import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.formatAs
+import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.moveString
 import com.smeup.rpgparser.interpreter.persistStaticData
@@ -116,6 +117,7 @@ import com.smeup.rpgparser.parsing.ast.DoStmt
 import com.smeup.rpgparser.parsing.ast.DouStmt
 import com.smeup.rpgparser.parsing.ast.DowStmt
 import com.smeup.rpgparser.parsing.ast.EditcExpr
+import com.smeup.rpgparser.parsing.ast.EditwExpr
 import com.smeup.rpgparser.parsing.ast.EofExpr
 import com.smeup.rpgparser.parsing.ast.EqualExpr
 import com.smeup.rpgparser.parsing.ast.EqualityExpr
@@ -2150,6 +2152,18 @@ private class Compilation(
         return EditcValue(compileLong(operand) ?: return null, format, type)
     }
 
+    /**
+     * %EDITW of a number variable with a literal edit word, formatted as the old runtime formats it (formatAsWord):
+     * with the decimals of the type of the variable, whatever the scale of its value.
+     */
+    private fun compileEditw(expression: EditwExpr): ValueExpr? {
+        val format = (expression.format as? StringLiteral)?.value ?: return null
+        val operand = expression.value as? DataRefExpr ?: return null
+        val type = operand.type() as? NumberType ?: return null
+        val value = withBig { compileLong(operand) }?.let { NumberValueExpr(it) } ?: oldDisplayValue(operand) ?: return null
+        return EditwValue(value, format, type)
+    }
+
     /** The field [ref] names, when it is a plain field (see [isPlainField]) read in the main program. */
     private fun fieldOf(ref: DataRefExpr): FieldDefinition? {
         if (scope != null) return null
@@ -2746,6 +2760,7 @@ private class Compilation(
                 if (left == null || right == null) null else StrConcat(left, right, bufferCount++)
             }
             is EditcExpr -> withBig { compileEditc(expr) }?.let { StrOfValue(it, null, bufferCount++) }
+            is EditwExpr -> compileEditw(expr)?.let { StrOfValue(it, null, bufferCount++) }
             is CharExpr -> compileChar(expr)
             is TranslateExpr -> compileTranslate(expr)
             is ReplaceExpr -> compileReplace(expr)
@@ -5357,6 +5372,19 @@ private class EditcValue(
             .asDecimal()
             .formatAs(format, type, decedit)
     }
+}
+
+/** %EDITW: [value] formatted with [format], the edit word, as the old runtime formats it. */
+private class EditwValue(
+    val value: ValueExpr,
+    val format: String,
+    val type: NumberType,
+) : ValueExpr() {
+    override fun value(f: Frame): Value =
+        value
+            .value(f)
+            .asDecimal()
+            .formatAsWord(format, type)
 }
 
 /**
