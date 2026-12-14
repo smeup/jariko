@@ -1966,6 +1966,7 @@ private class Compilation(
             is RemExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = true) }
             is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
             is ScanExpr -> compileScan(expr)
+            is ArrayAccessExpr -> compileNumberElement(expr)
             is LookupExpr -> compileLookupOf(expr)
             is NumberOfElementsExpr ->
                 (runCatching { expr.value.type() }.getOrNull() as? ArrayType)?.let {
@@ -2334,9 +2335,9 @@ private class Compilation(
         target: ArrayAccessExpr,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val data = (target.array as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
-        val element = (data.type as? ArrayType)?.element as? StringType ?: return null
-        if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
+        val data = oldArrayOf(target.array) ?: return null
+        val element = (data.type as ArrayType).element as? StringType ?: return null
+        if (element.varying) return null
         val index = compileInt(target.index) ?: return null
         val value = compileStr(stmt.expression) ?: return null
         return StrElementAssign(stmt, data, index, element.length, value, bufferCount++, DelegatedStmt(stmt, null))
@@ -2351,9 +2352,9 @@ private class Compilation(
         target: ArrayAccessExpr,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.flags.halfAdjust || stmt.expression is DivExpr) return null
-        val data = (target.array as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
-        val type = data.type as? ArrayType ?: return null
-        if (type.element !is NumberType || data !in interpreter.getGlobalSymbolTable()) return null
+        val data = oldArrayOf(target.array) ?: return null
+        val type = data.type as ArrayType
+        if (type.element !is NumberType) return null
         val index = compileLong(target.index) ?: return null
         val value = withBig { compileLong(stmt.expression) } ?: return null
         return NumberElementAssign(data, type, index, NumberValueExpr(value))
@@ -2410,11 +2411,42 @@ private class Compilation(
      * the element is read from there.
      */
     private fun compileStringElement(expr: ArrayAccessExpr): StrExpr? {
-        val data = (expr.array as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
-        val element = (data.type as? ArrayType)?.element as? StringType ?: return null
-        if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
+        val data = oldArrayOf(expr.array) ?: return null
+        val element = (data.type as ArrayType).element as? StringType ?: return null
+        if (element.varying) return null
         val index = compileInt(expr.index) ?: return null
         return StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++)
+    }
+
+    /**
+     * An element of a numeric array kept by the old runtime, read as it reads one (see [NumberElement]); one of more
+     * than 18 digits only where [allowBig] is set, as for variables.
+     */
+    private fun compileNumberElement(expr: ArrayAccessExpr): LongExpr? {
+        val data = oldArrayOf(expr.array) ?: return null
+        val type = (data.type as ArrayType).element as? NumberType ?: return null
+        if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
+        val index = compileLong(expr.index) ?: return null
+        return NumberElement(ArrayElementExpr(data, index, expr), type.decimalDigits)
+    }
+
+    /**
+     * The array [expr] names, kept by the old runtime: a global array, or (in the main program) an array field of a
+     * global data structure that has no occurrences, which the old runtime reads and writes in the data structure.
+     */
+    private fun oldArrayOf(expr: Expression): AbstractDataDefinition? {
+        val data = (expr as? DataRefExpr)?.variable?.referred ?: return null
+        if (data.type !is ArrayType) return null
+        return when (data) {
+            is DataDefinition -> data.takeIf { it in interpreter.getGlobalSymbolTable() }
+            is FieldDefinition -> {
+                if (scope != null || data.declaredArrayInLine == null) return null
+                val container = data.parent as? DataDefinition ?: return null
+                if (container.type is OccurableDataStructureType || container.isArray()) return null
+                data.takeIf { container in interpreter.getGlobalSymbolTable() }
+            }
+            else -> null
+        }
     }
 
     /** %CHAR of a numeric variable or an integer, without format: the representation the old runtime gives it. */
@@ -4840,6 +4872,27 @@ private class FieldNumber(
     scale: Int,
 ) : LongExpr(scale) {
     private fun read(f: Frame) = oldValueOf(f, field) as NumberValue
+
+    override fun eval(f: Frame): Long =
+        when (val v = read(f)) {
+            is IntValue -> rescale(v.value, 0, scale)
+            else -> v.bigDecimal.movePointRight(scale).longValueExact()
+        }
+
+    override fun isDecimal(f: Frame) = read(f) is DecimalValue
+
+    override fun big(f: Frame): BigDecimal = read(f).bigDecimal
+}
+
+/**
+ * An element of a numeric array of the old runtime, read as it reads one (getElement, with its errors on an index out
+ * of range): an IntValue or a DecimalValue, read again for each question asked about it, as [FieldNumber].
+ */
+private class NumberElement(
+    val element: ArrayElementExpr,
+    scale: Int,
+) : LongExpr(scale) {
+    private fun read(f: Frame) = element.value(f) as NumberValue
 
     override fun eval(f: Frame): Long =
         when (val v = read(f)) {

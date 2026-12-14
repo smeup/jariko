@@ -493,6 +493,13 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun characterFieldTooLong() = assertSameError("runtime/NATIVE62")
 
+    /** Numeric array elements, and array fields of a data structure, read and written. */
+    @Test
+    fun arrayElementsAndArrayFields() = assertSameOutput(
+            "runtime/NATIVE63",
+            listOf("94.25", "GT", "41.00", "[   ][XY ]", "97.25", "GT", "42.00", "[   ][XY ]"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
