@@ -537,6 +537,13 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun compoundEvalIntoFields() = assertSameOutput("runtime/NATIVE69", listOf("13.25 3.000 194", "16.50 4.500 376", "19.75 6.750 734"))
 
+    /** DSPLY of an unlimited string, a data structure, a field, an indicator and a string left to the old runtime. */
+    @Test
+    fun displayOfOldRuntimeData() = assertSameOutput(
+            "runtime/NATIVE70",
+            listOf("xy1", "[xy1]", "ab  00015", "1.5", "1", "xy2", "[xy2]", "ab  00030", "3.0", "0"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

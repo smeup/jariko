@@ -1351,10 +1351,23 @@ private class Compilation(
                     is StringType -> compileStr(operand)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
                     is NumberType -> withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
                     else -> null
-                } ?: return null
+                } ?: oldDisplayValue(operand) ?: return null
         }
         @Suppress("UNCHECKED_CAST")
         return NativeDisplay(stmt, values as Array<ValueExpr>)
+    }
+
+    /**
+     * An operand of DSPLY the old runtime keeps, read as the value it would display: an indicator, a field of a data
+     * structure, or a variable of the main program the native runtime does not hold (an unlimited string, a data
+     * structure, a string a delegated statement names...).
+     */
+    private fun oldDisplayValue(operand: Expression): ValueExpr? {
+        if (operand is IndicatorExpr) return compileIndicator(operand)?.let { BooleanValueOf(it) }
+        val ref = operand as? DataRefExpr ?: return null
+        fieldOf(ref)?.let { return OldValue(it) }
+        val data = globalVariable(ref) ?: return null
+        return if (slotIfAny(data) < 0) OldValue(data) else null
     }
 
     /**
@@ -4797,6 +4810,13 @@ private class IndicatorAssign(
         f.interpreter.getIndicators()[k] = v
         return NORMAL
     }
+}
+
+/** A variable or field the old runtime keeps, read as it reads it (see [oldValueOf]). */
+private class OldValue(
+    val data: AbstractDataDefinition,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = oldValueOf(f, data)
 }
 
 /** A condition as the BooleanValue the old runtime would give. */
