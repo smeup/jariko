@@ -2811,8 +2811,19 @@ private class Compilation(
             val value = compileLong(operand)?.takeIf { it.scale == 0 } ?: return null
             return StrOfValue(NumberValueExpr(value), expr.format, bufferCount++)
         }
+        val type = typeOrNull(operand)
+        // A string: its characters, no longer varying (a StringValue of them)
+        if (type is StringType) return compileStr(operand)?.let { NotVarying(it) }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
-        if (operand.type() !is NumberType) return null
+        // A timestamp, or a number variable that only the old runtime holds: its value as the old runtime reads it
+        if (operand is DataRefExpr && (type is NumberType || type is TimeStampType)) {
+            val value: ValueExpr =
+                (if (type is NumberType) withBig { compileLong(operand) }?.let { NumberValueExpr(it) } else null)
+                    ?: oldDisplayValue(operand)
+                    ?: return null
+            return StrOfValue(value, expr.format, bufferCount++)
+        }
+        if (type !is NumberType) return null
         if (operand is ArrayAccessExpr) {
             // The element as the old runtime reads it: its scale is not always the one of its type (a blank zoned
             // element gives 0), and the representation follows it
@@ -4925,6 +4936,18 @@ private class StrOfValue(
         val out = f.buffer(buffer, text.length, 0)
         text.toCharArray(out, 0, 0, text.length)
         f.view(out, 0, text.length, text.length, false)
+    }
+}
+
+/** The characters of [value], not varying: %CHAR of a string, a StringValue of its characters for the old runtime. */
+private class NotVarying(
+    val value: StrExpr,
+) : StrExpr() {
+    override val mayFallback get() = value.mayFallback
+
+    override fun eval(f: Frame) {
+        value.eval(f)
+        f.viewVarying = false
     }
 }
 

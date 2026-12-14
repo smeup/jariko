@@ -697,6 +697,23 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun xfootOfArrays() = assertSameOutput("runtime/NATIVE91", listOf("3.75 5.75 -4.5 Y", "7.50 9.50 6.5 Y", "11.25 13.25 28.0 Y"))
 
+    /** %CHAR of fixed, varying and literal strings, of a timestamp, and of a number only the old runtime holds. */
+    @Test
+    fun charOfStringsTimestampsAndOldNumbers() =
+        assertSameOutput(
+            "runtime/NATIVE92",
+            listOf(
+                "(ab   )(cd  )(ef)",
+                "cd  |",
+                "(ab   )(cd  )(ef)",
+                "cd  |",
+                "2024-01-02-03.04.05.000000 20240102030405000000",
+                "N=3.00",
+                "N=4.00",
+                "N=5.00",
+            ),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
