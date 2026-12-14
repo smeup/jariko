@@ -89,6 +89,7 @@ import com.smeup.rpgparser.parsing.ast.BitOffStmt
 import com.smeup.rpgparser.parsing.ast.BitOnStmt
 import com.smeup.rpgparser.parsing.ast.BlanksRefExpr
 import com.smeup.rpgparser.parsing.ast.CabStmt
+import com.smeup.rpgparser.parsing.ast.CallPStmt
 import com.smeup.rpgparser.parsing.ast.CaseStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
 import com.smeup.rpgparser.parsing.ast.CharExpr
@@ -1023,11 +1024,17 @@ private class Compilation(
     }
 
     /** A call of a native procedure: its arguments assigned to slots of the types of its parameters. */
-    private fun compileCall(call: FunctionCall): CallStep? {
+    private fun compileCall(
+        call: FunctionCall,
+        copyOut: IntArray = NO_COPY_OUT,
+    ): CallStep? {
         val procedure = procedureFor(call.function.name) ?: return null
         if (call.args.size != procedure.parameters.size) return null
+        // In an expression, a procedure without a value, or one that gives values back through parameters passed by
+        // reference, stays on the old runtime: only CALLP runs it (see compileCallP)
+        if (copyOut === NO_COPY_OUT && (procedure.void || procedure.byReference)) return null
         // A call of a procedure being compiled, before any of its RETURN statements: the kind of its value is unknown
-        if (procedure.returnScale < 0 && !procedure.returnsString) return null
+        if (!procedure.void && procedure.returnScale < 0 && !procedure.returnsString) return null
         val arguments =
             call.args.mapIndexed { index, arg ->
                 val parameter = procedure.parameters[index]
@@ -1044,12 +1051,12 @@ private class Compilation(
                 assign(slot, value, slotScale(slot), checked = false) to slot
             }
         val result =
-            if (procedure.returnsString) {
-                frameSlot("*RESULT${slots.size}", RAW_STRING)
-            } else {
-                frameSlot("*RESULT${slots.size}", NumberType(RESULT_DIGITS - procedure.returnScale, procedure.returnScale))
+            when {
+                procedure.void -> -1
+                procedure.returnsString -> frameSlot("*RESULT${slots.size}", RAW_STRING)
+                else -> frameSlot("*RESULT${slots.size}", NumberType(RESULT_DIGITS - procedure.returnScale, procedure.returnScale))
             }
-        callResults[call] = result
+        if (result >= 0) callResults[call] = result
         return CallStep(
             procedure,
             call,
@@ -1057,7 +1064,71 @@ private class Compilation(
             arguments.map { it.second }.toIntArray(),
             result,
             procedureData(call.function.name, HashMap()).orEmpty(),
+            copyOut,
+            Array(call.args.size) { k -> oldArgumentData(call.args[k]) },
         )
+    }
+
+    private var zeroAssignedData: Set<AbstractDataDefinition>? = null
+
+    /** The data that a statement with *ZEROS, or an INZ(*ZEROS), of the program of [stmt] may assign *ZEROS to. */
+    private fun zeroAssigned(stmt: Statement): Set<AbstractDataDefinition> =
+        zeroAssignedData ?: run {
+            val cu = stmt.ancestor(CompilationUnit::class.java)
+            val data = HashSet<AbstractDataDefinition>()
+            cu?.collectByType(ZeroExpr::class.java)?.forEach { zero ->
+                val node = zero.ancestor(Statement::class.java) ?: zero.ancestor(AbstractDataDefinition::class.java)
+                when (node) {
+                    is Statement -> node.collectByType(DataRefExpr::class.java).mapNotNullTo(data) { it.variable.referred }
+                    is AbstractDataDefinition -> data += node
+                }
+            }
+            data.also { zeroAssignedData = it }
+        }
+
+    /**
+     * The variable of the main program [arg] names, which the old runtime passes from its symbol table when it makes
+     * the call (see CallStep.runOnOldRuntime): null for any other argument.
+     */
+    private fun oldArgumentData(arg: Expression): AbstractDataDefinition? {
+        if (scope != null || arg !is DataRefExpr) return null
+        val data = arg.variable.referred ?: return null
+        if (data is FieldDefinition) return null
+        return data.takeIf { it in interpreter.getGlobalSymbolTable() && it !in frameOnly }
+    }
+
+    /**
+     * CALLP of an RPG procedure, in the main program and without an error indicator. As the old runtime makes it
+     * (FunctionWrapper), a parameter passed by reference gives its value back after the call to the variable passed,
+     * when the value changed: only to a numeric variable of the type of the parameter, for which the coercion
+     * changes nothing. The procedure must not name the data passed, which the call could see change.
+     */
+    private fun compileCallP(stmt: CallPStmt): NativeStmt? {
+        if (stmt.errorIndicator != null || scope != null) return null
+        val call = stmt.functionCall
+        if (call.args.any { it.collectByType(FunctionCall::class.java).isNotEmpty() }) return null
+        val named = procedureData(call.function.name, HashMap())?.filter { it in interpreter.getGlobalSymbolTable() } ?: return null
+        if (call.args.any { arg -> arg.collectByType(DataRefExpr::class.java).any { it.variable.referred in named } }) return null
+        val parameters = procedureFor(call.function.name)?.parameters ?: return null
+        if (call.args.size != parameters.size) return null
+        val copyOut =
+            IntArray(parameters.size) { k ->
+                val parameter = parameters[k]
+                val arg = call.args[k]
+                if (parameter.paramPassedBy != ParamPassedBy.Reference || arg !is DataRefExpr) return@IntArray -1
+                // *ZEROS kept as a ZeroValue (issue #884) differs from the value the procedure leaves, which the old
+                // runtime then gives back even when the procedure did not change it
+                if (arg.variable.referred in zeroAssigned(stmt)) return null
+                val target = slotOf(arg) ?: return null
+                val argType = arg.variable.referred!!.type as NumberType
+                val type = parameter.type as NumberType
+                if (isBigSlot(target) || argType.numberOfDigits != type.numberOfDigits || argType.decimalDigits != type.decimalDigits) {
+                    return null
+                }
+                target
+            }
+        val step = compileCall(call, copyOut) ?: return null
+        return CallPNative(step)
     }
 
     /**
@@ -1079,20 +1150,21 @@ private class Compilation(
         val returns = cu.collectByType(ReturnStmt::class.java)
         val supported =
             cu.procedureName != null &&
-                parameters.all { it.paramPassedBy == ParamPassedBy.Value && (it.type is NumberType || it.type is StringType) } &&
+                parameters.all {
+                    (it.paramPassedBy == ParamPassedBy.Value && (it.type is NumberType || it.type is StringType)) ||
+                        (it.paramPassedBy == ParamPassedBy.Reference && it.type is NumberType)
+                } &&
                 cu.allDataDefinitions.filter { it.static }.all {
                     it is DataDefinition &&
                         it.type.let { t -> t is NumberType || t is StringType || t is BooleanType }
                 } &&
-                cu.main.stmts
-                    .lastOrNull()
-                    .let { it is ReturnStmt && it.expression != null } &&
-                returns.all { it.expression != null }
+                // A value given by a RETURN that ends it, or no RETURN at all (a procedure without a value)
+                (returns.isEmpty() || (endsWithReturn(cu) && returns.all { it.expression != null }))
         if (!supported) {
             procedures[cu] = null
             return null
         }
-        val procedure = NativeProcedure(name, function, parameters)
+        val procedure = NativeProcedure(name, function, parameters, void = returns.isEmpty())
         // Registered before its statements are compiled: a recursive call finds it
         procedures[cu] = procedure
         val procedureCount = procedures.size
@@ -1113,7 +1185,7 @@ private class Compilation(
             val all = cu.main.stmts.explode(preserveCompositeStatement = true) + cu.subroutines.flatMap { it.stmts.explode(true) }
             if (all.any { it is GotoStmt || it is TagStmt || it is CabStmt }) throw NotNative
             procedure.body = compileBlock(cu.main.stmts)
-            if (procedure.returnScale < 0 && !procedure.returnsString) throw NotNative
+            if (!procedure.void && procedure.returnScale < 0 && !procedure.returnsString) throw NotNative
             procedure.parameterSlots =
                 IntArray(parameters.size) { index -> slots[procedureScope.canonical(parameters[index]) ?: parameters[index]] ?: -1 }
             val locals = procedureScope.locals.filter { it in slots && !it.static }
@@ -1135,6 +1207,12 @@ private class Compilation(
             callResults.putAll(outerResults)
         }
         return procedure
+    }
+
+    /** Whether the last statement of [cu] is a RETURN with a value. */
+    private fun endsWithReturn(cu: CompilationUnit): Boolean {
+        val last = cu.main.stmts.lastOrNull()
+        return last is ReturnStmt && last.expression != null
     }
 
     /** The value [data], a local of a procedure, has at every call: its INZ, or the blank value of its type. */
@@ -1322,6 +1400,7 @@ private class Compilation(
             is LeaveStmt -> Signal(LEAVE)
             is IterStmt -> Signal(ITER)
             is ExecuteSubroutine -> compileExsr(stmt)
+            is CallPStmt -> compileCallP(stmt)
             is ForStmt -> compileFor(stmt)
             is AddStmt -> compileFixed(stmt, stmt.result, stmt.addend1, stmt.right) { l, r -> WrapAddExpr(l, r!!) }
             is SubStmt -> compileFixed(stmt, stmt.result, stmt.minuend, stmt.right) { l, r -> WrapSubExpr(l, r!!) }
@@ -4176,6 +4255,18 @@ private class CallGuard(
 
 private val NO_CALLS = emptyArray<CallGuard>()
 
+private val NO_COPY_OUT = IntArray(0)
+
+/** CALLP run natively (see compileCallP); its value, if the procedure gives one, is not used. */
+private class CallPNative(
+    val step: CallStep,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        step.run(f)
+        return NORMAL
+    }
+}
+
 /** What runs on the old runtime: it names [named] (null for any data), synchronized around it. */
 private interface Delegation {
     val named: Set<AbstractDataDefinition>?
@@ -5815,7 +5906,12 @@ private class NativeProcedure(
     /** The function the calls must find to run natively. */
     val function: RpgFunction,
     val parameters: List<DataDefinition>,
+    /** Whether it gives no value: it has no RETURN. */
+    val void: Boolean,
 ) {
+    /** Whether a parameter is passed by reference, giving its value back to the variable passed (see compileCallP). */
+    val byReference = parameters.any { it.paramPassedBy == ParamPassedBy.Reference }
+
     lateinit var body: Array<NativeStmt>
 
     /** The name its errors give the program, as FunctionInterpreter does. */
@@ -5978,6 +6074,10 @@ private class CallStep(
     val result: Int,
     /** The data of the program the procedure names, synchronized when the old runtime makes the call. */
     val named: Set<AbstractDataDefinition>,
+    /** For each parameter, the slot its value goes back to when it changed, -1 for none (see compileCallP). */
+    val copyOut: IntArray,
+    /** For each argument, the variable of the program it is, passed from the symbol table on the old runtime. */
+    val oldArguments: Array<AbstractDataDefinition?>,
 ) {
     private val name = call.function.name
 
@@ -6017,10 +6117,12 @@ private class CallStep(
                 if (type == null) copyNumber(f, argumentSlots[k], slot) else copyStringArgument(f, argumentSlots[k], slot, type)
             }
             execBlock(procedure.body, f)
+            if (copyOut.isNotEmpty()) copyOut(f, parameterSlots)
             val slot = procedure.returnSlot
-            value = f.longs[slot]
-            decimal = f.decimal[slot]
-            big = if (f.bigs.isEmpty()) null else f.bigs[slot]
+            // A procedure without a value has no return slot
+            value = if (slot < 0) 0 else f.longs[slot]
+            decimal = slot >= 0 && f.decimal[slot]
+            big = if (slot < 0 || f.bigs.isEmpty()) null else f.bigs[slot]
             // Put back with the locals below: copied first
             if (procedure.returnsString) {
                 varying = f.varyingValue[slot]
@@ -6034,6 +6136,7 @@ private class CallStep(
             saved?.restore(f)
         }
         if (first) procedure.persistStatics()
+        if (procedure.void) return
         if (procedure.returnsString) {
             if (string != null) {
                 storeRawString(f, result, string, 0, string.size, varying)
@@ -6046,6 +6149,27 @@ private class CallStep(
         f.longs[result] = value
         f.decimal[result] = decimal
         if (f.bigs.isNotEmpty()) f.bigs[result] = big
+    }
+
+    /**
+     * The parameters passed by reference give their values back to the variables passed, as FunctionWrapper does: when
+     * the value differs from the one passed (an IntValue and a DecimalValue differ), coerced to the variable, of the
+     * same type. Only from the main program, whose variables are not locals the call puts back.
+     */
+    private fun copyOut(
+        f: Frame,
+        parameterSlots: IntArray,
+    ) {
+        for (k in copyOut.indices) {
+            val target = copyOut[k]
+            val slot = parameterSlots[k]
+            if (target < 0 || slot < 0) continue
+            val passed = argumentSlots[k]
+            if (f.longs[slot] == f.longs[passed] && f.decimal[slot] == f.decimal[passed]) continue
+            f.longs[target] = f.longs[slot]
+            f.decimal[target] = f.decimal[slot]
+            f.dirty[target] = true
+        }
     }
 
     /** Whether each argument passes the check of FunctionWrapper: no more digits than its parameter. */
@@ -6071,8 +6195,13 @@ private class CallStep(
         val values =
             call.args.mapIndexed { k, arg ->
                 val slot = argumentSlots[k]
+                // A variable as the old runtime holds it (*ZEROS stays a ZeroValue, issue #884): the slots were written
+                // to the symbol table above, which keeps what they did not change
+                val old = oldArguments[k]
                 val value =
-                    if (stringTypes[k] != null) {
+                    if (old != null) {
+                        oldValueOf(f, old)
+                    } else if (stringTypes[k] != null) {
                         StringValue(String(f.chars[slot]!!, 0, f.lens[slot]), f.varyingValue[slot])
                     } else {
                         numberValue(f, slot)
@@ -6093,6 +6222,7 @@ private class CallStep(
                 ).execute(system, values, interpreter.getStatus())
             }
         f.sync.load(f)
+        if (procedure.void) return
         if (procedure.returnsString) {
             val string = value as? StringValue ?: value.asString()
             val text = string.value
