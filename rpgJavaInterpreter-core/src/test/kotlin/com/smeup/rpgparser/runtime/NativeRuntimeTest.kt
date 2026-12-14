@@ -560,6 +560,10 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("xy1", "[xy1]", "ab  00015", "1.5", "1", "xy2", "[xy2]", "ab  00030", "3.0", "0"),
         )
 
+    /** %ERROR after a CALL(E), %EOF and %EQUAL with no file read, and %FOUND after a SCAN, in conditions. */
+    @Test
+    fun statusConditions() = assertSameOutput("runtime/NATIVE71", listOf("-E--F", "EE---"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

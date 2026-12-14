@@ -113,13 +113,17 @@ import com.smeup.rpgparser.parsing.ast.DoStmt
 import com.smeup.rpgparser.parsing.ast.DouStmt
 import com.smeup.rpgparser.parsing.ast.DowStmt
 import com.smeup.rpgparser.parsing.ast.EditcExpr
+import com.smeup.rpgparser.parsing.ast.EofExpr
+import com.smeup.rpgparser.parsing.ast.EqualExpr
 import com.smeup.rpgparser.parsing.ast.EqualityExpr
+import com.smeup.rpgparser.parsing.ast.ErrorExpr
 import com.smeup.rpgparser.parsing.ast.EvalRStmt
 import com.smeup.rpgparser.parsing.ast.EvalStmt
 import com.smeup.rpgparser.parsing.ast.ExecuteSubroutine
 import com.smeup.rpgparser.parsing.ast.ExpExpr
 import com.smeup.rpgparser.parsing.ast.Expression
 import com.smeup.rpgparser.parsing.ast.ForStmt
+import com.smeup.rpgparser.parsing.ast.FoundExpr
 import com.smeup.rpgparser.parsing.ast.FunctionCall
 import com.smeup.rpgparser.parsing.ast.GotoStmt
 import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
@@ -158,6 +162,7 @@ import com.smeup.rpgparser.parsing.ast.NumberOfElementsExpr
 import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.OffRefExpr
 import com.smeup.rpgparser.parsing.ast.OnRefExpr
+import com.smeup.rpgparser.parsing.ast.OpenExpr
 import com.smeup.rpgparser.parsing.ast.OutStmt
 import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
@@ -2120,6 +2125,9 @@ private class Compilation(
             is LogicalCondition -> compileLogicalCondition(expr)
             is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) }
             is IndicatorExpr -> compileIndicator(expr)
+            // The status of the last file, CALL or search operation, which the old runtime keeps: in the main program,
+            // whose interpreter holds it (a procedure has its own)
+            is FoundExpr, is EofExpr, is EqualExpr, is ErrorExpr, is OpenExpr -> if (scope == null) StatusCondition(expr) else null
             is OnRefExpr -> BooleanConst(true)
             is OffRefExpr -> BooleanConst(false)
             else -> null
@@ -4843,6 +4851,16 @@ private class IndicatorRead(
             .indicator(k)
             .value
     }
+}
+
+/**
+ * %FOUND, %EOF, %EQUAL, %ERROR or %OPEN: the old runtime evaluates it, since it reads only the status it keeps, so
+ * the value, the log and the errors (a file that is not declared, a file name %FOUND does not support) are its own.
+ */
+private class StatusCondition(
+    val expr: Expression,
+) : BoolExpr() {
+    override fun eval(f: Frame): Boolean = (f.interpreter.eval(expr) as BooleanValue).value
 }
 
 /** EVAL into an indicator, as InternalInterpreter.assign makes it: the value, then the index, then the map. */
