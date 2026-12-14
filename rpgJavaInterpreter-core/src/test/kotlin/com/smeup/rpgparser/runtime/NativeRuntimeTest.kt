@@ -620,6 +620,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun conditionsLeftToTheOldRuntime() = assertSameOutput("runtime/NATIVE83", listOf("10", "13", "<>=><", "OK"))
 
+    /** EVALs reading and assigning long strings, which the old runtime keeps. */
+    @Test
+    fun longStringsKeptByTheOldRuntime() = assertSameOutput("runtime/NATIVE84", listOf("9 6 ababab 3 xxx", "7 xababab"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

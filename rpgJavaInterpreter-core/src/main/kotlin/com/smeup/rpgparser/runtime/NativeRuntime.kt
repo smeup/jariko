@@ -2433,7 +2433,7 @@ private class Compilation(
         targetRef: DataRefExpr,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val target = anyStringSlotOf(targetRef) ?: return null
+        val target = anyStringSlotOf(targetRef) ?: return compileOldStringEval(stmt, targetRef)
         val type = targetRef.variable.referred!!.type as StringType
         val expression = stmt.expression
         val value =
@@ -2447,6 +2447,33 @@ private class Compilation(
                 compileStr(expression) ?: return null
             }
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * EVAL of a string variable of the main program that the old runtime keeps (a long one, one a delegated statement
+     * in a loop names...): the characters computed natively, then assigned as the old runtime assigns them (see
+     * [StrToField]).
+     */
+    private fun compileOldStringEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (scope != null || stmt.expression is AllExpr) return null
+        val data = targetRef.variable.referred as? DataDefinition ?: return null
+        if (data.const || data !in interpreter.getGlobalSymbolTable()) return null
+        val value = compileStr(stmt.expression) ?: return null
+        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * A string variable of the main program that the old runtime keeps (see [compileOldStringEval]): read from its
+     * symbol table, as a field of a data structure is (see [StrField]).
+     */
+    private fun oldStringOf(ref: DataRefExpr): StrExpr? {
+        if (scope != null) return null
+        val data = ref.variable.referred as? DataDefinition ?: return null
+        if (data.type !is StringType || data !in interpreter.getGlobalSymbolTable()) return null
+        return StrField(data, bufferCount++)
     }
 
     /** MOVE ([left] false) or MOVEL of a string variable or literal into a fixed-length string variable. */
@@ -2554,6 +2581,7 @@ private class Compilation(
                 anyStringSlotOf(expr)?.let { slot ->
                     if ((expr.variable.referred!!.type as StringType).varying) StrVaryingVar(slot) else StrFixedVar(slot)
                 } ?: fieldOf(expr)?.takeIf { isCharacters(it.type) }?.let { StrField(it, bufferCount++) }
+                    ?: oldStringOf(expr)
             is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
                 if (expr.charactersToTrim !=
@@ -5276,9 +5304,12 @@ private class NumberElement(
     override fun big(f: Frame): BigDecimal = read(f).bigDecimal
 }
 
-/** A string field of a data structure, read as the old runtime reads a variable: its characters, varying or not. */
+/**
+ * A string the old runtime keeps, a field of a data structure or a variable, read as it reads a variable: its
+ * characters, varying or not.
+ */
 private class StrField(
-    val field: FieldDefinition,
+    val field: AbstractDataDefinition,
     val buffer: Int,
 ) : StrExpr() {
     override fun eval(f: Frame) {
