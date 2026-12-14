@@ -624,6 +624,14 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun longStringsKeptByTheOldRuntime() = assertSameOutput("runtime/NATIVE84", listOf("9 6 ababab 3 xxx", "7 xababab"))
 
+    /** %INTH of fixed-length and varying strings and of a decimal number, halves included. */
+    @Test
+    fun inthOfStringsAndDecimals() = assertSameOutput("runtime/NATIVE85", listOf("12346 -2 3 -2", "12346 -2 3 -2"))
+
+    /** %INTH of a string that is not a number: the same error on both runtimes. */
+    @Test
+    fun inthOfAStringThatIsNotANumber() = assertSameError("runtime/NATIVE86")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

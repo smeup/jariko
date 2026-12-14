@@ -136,6 +136,7 @@ import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import com.smeup.rpgparser.parsing.ast.IndicatorType
 import com.smeup.rpgparser.parsing.ast.IntExpr
 import com.smeup.rpgparser.parsing.ast.IntLiteral
+import com.smeup.rpgparser.parsing.ast.InthExpr
 import com.smeup.rpgparser.parsing.ast.IterStmt
 import com.smeup.rpgparser.parsing.ast.KListStmt
 import com.smeup.rpgparser.parsing.ast.LeaveSrStmt
@@ -214,6 +215,7 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.math.pow
+import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.nanoseconds
 
 /*
@@ -1158,6 +1160,19 @@ private class Compilation(
         }
         if (type !is NumberType) return null
         return withBig { compileLong(expr.value) }?.let { IntOfNumber(it) }
+    }
+
+    /**
+     * %INTH of a string or of a decimal variable, rounded as the old runtime rounds it: through a double
+     * (roundToLong). The old runtime holds an integer variable as an IntValue, which its %INTH refuses: that stays
+     * there, with its error.
+     */
+    private fun compileInthOf(expr: InthExpr): LongExpr? {
+        val operand = expr.value
+        val type = runCatching { operand.type() }.getOrNull()
+        if (type is StringType) return compileStr(operand)?.takeIf { !it.mayFallback }?.let { InthOfString(it) }
+        if (operand !is DataRefExpr || type !is NumberType || type.decimalDigits == 0) return null
+        return withBig { compileLong(operand) }?.let { InthOfNumber(it) }
     }
 
     /**
@@ -2113,6 +2128,7 @@ private class Compilation(
                     )
                 }
             is IntExpr -> compileIntOf(expr)
+            is InthExpr -> compileInthOf(expr)
             is SizeExpr -> compileSize(expr)
             is CheckExpr -> compileCheckOf(expr)
             is LenExpr -> compileLen(expr)
@@ -6174,6 +6190,31 @@ private class IntOfString(
         value.eval(f)
         return cleanNumericString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)).asLong()
     }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/** %INTH of a string: its characters read as a double, rounded (the errors of toDouble are the old ones). */
+private class InthOfString(
+    val value: StrExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        value.eval(f)
+        return String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).toDouble().roundToLong()
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/** %INTH of a decimal number: its value as a double, rounded. */
+private class InthOfNumber(
+    val value: LongExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long = value.big(f).toDouble().roundToLong()
 
     override fun isDecimal(f: Frame) = false
 
