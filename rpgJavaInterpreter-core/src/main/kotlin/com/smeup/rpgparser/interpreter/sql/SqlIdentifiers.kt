@@ -85,6 +85,32 @@ private fun isWordPart(c: Char) = c.isLetterOrDigit() || c in "£§@#\$_"
 
 private fun quote(name: String) = "\"" + name.uppercase().replace("\"", "\"\"") + "\""
 
+/*
+ * A numeric host variable is bound as NUMERIC: compared with the BIGINT `__RNN` it makes PostgreSQL cast the column
+ * (`"__RNN"::numeric = $1`) and scan the whole table instead of using its primary key. The marker compared with RRN(t)
+ * is therefore cast to BIGINT, so the comparison stays on the column type and uses the index.
+ */
+private const val BIGINT_MARKER = "CAST(? AS BIGINT)"
+private val MARKER_BEFORE_RRN = Regex("\\?(\\s*(?:=|<>|!=|<=|>=|<|>)\\s*)$")
+private val MARKER_AFTER_RRN = Regex("\\s*(?:=|<>|!=|<=|>=|<|>)\\s*\\?")
+
+/** `? = RRN(t)`: the marker already written to [out] just before RRN becomes a BIGINT one. */
+private fun castMarkerBefore(out: StringBuilder) {
+    val match = MARKER_BEFORE_RRN.find(out) ?: return
+    out.replace(match.range.first, match.range.last + 1, BIGINT_MARKER + match.groupValues[1])
+}
+
+/** `RRN(t) = ?`: writes the comparison with a BIGINT marker and returns the index after it, else returns [from]. */
+private fun castMarkerAfter(
+    sql: String,
+    from: Int,
+    out: StringBuilder,
+): Int {
+    val match = MARKER_AFTER_RRN.matchAt(sql, from) ?: return from
+    out.append(match.value, 0, match.value.length - 1).append(BIGINT_MARKER)
+    return match.range.last + 1
+}
+
 /**
  * Quotes in upper case every unquoted identifier of [sql] (tables, columns, aliases, qualifiers), leaving as they are the
  * keywords, the functions, the literals, the quoted identifiers, the numbers and the `::` casts. `RRN(t)` becomes `"T"."__RNN"`.
@@ -130,8 +156,9 @@ internal fun quoteIdentifiers(sql: String): String {
                         val close = sql.indexOf(')', next)
                         val target = if (close > next) sql.substring(next + 1, close).trim() else ""
                         if (target.isNotEmpty() && target.all { isWordPart(it) }) {
+                            castMarkerBefore(out)
                             out.append(quote(target)).append('.').append(quote(RRN_COLUMN))
-                            end = close + 1
+                            end = castMarkerAfter(sql, close + 1, out)
                         } else {
                             out.append(word)
                         }

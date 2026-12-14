@@ -64,6 +64,27 @@ class SqlIdentifiersTest {
     }
 
     @Test
+    fun aMarkerComparedWithRrnIsCastToBigintSoThePrimaryKeyIsUsed() {
+        assertEquals(
+            "SELECT * FROM \"MUDB040F\" \"T\" WHERE \"T\".\"__RNN\" = CAST(? AS BIGINT)",
+            quoteIdentifiers("SELECT * FROM MUDB040F T WHERE RRN(T) = ?"),
+        )
+        assertEquals(
+            "DELETE FROM \"MUDB040F\" \"T\" WHERE \"T\".\"__RNN\">=CAST(? AS BIGINT) AND \"A\" = ?",
+            quoteIdentifiers("DELETE FROM MUDB040F T WHERE RRN(T)>=? AND A = ?"),
+        )
+        assertEquals(
+            "SELECT * FROM \"T\" WHERE CAST(? AS BIGINT) <> \"T\".\"__RNN\"",
+            quoteIdentifiers("SELECT * FROM T WHERE ? <> RRN(T)"),
+        )
+        // not a comparison with a marker: unchanged
+        assertEquals(
+            "SELECT * FROM \"T\" WHERE \"T\".\"__RNN\" = 5 AND \"B\" = ? ORDER BY \"T\".\"__RNN\"",
+            quoteIdentifiers("SELECT * FROM T WHERE RRN(T) = 5 AND B = ? ORDER BY RRN(T)"),
+        )
+    }
+
+    @Test
     fun qualifiedNamesAndAliasesAreQuotedPartByPart() {
         assertEquals(
             "SELECT \"T\".\"A\", \"T\".* FROM \"LIB\".\"TAB\" AS \"T\" WHERE \"T\".\"B\" > 10",
