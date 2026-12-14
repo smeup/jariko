@@ -189,6 +189,7 @@ import com.smeup.rpgparser.parsing.ast.Statement
 import com.smeup.rpgparser.parsing.ast.StringLiteral
 import com.smeup.rpgparser.parsing.ast.SubDurStmt
 import com.smeup.rpgparser.parsing.ast.SubStmt
+import com.smeup.rpgparser.parsing.ast.SubarrExpr
 import com.smeup.rpgparser.parsing.ast.SubstExpr
 import com.smeup.rpgparser.parsing.ast.SubstStmt
 import com.smeup.rpgparser.parsing.ast.TagStmt
@@ -665,15 +666,31 @@ private fun statementsOf(cu: CompilationUnit): List<Statement> =
     (cu.main.stmts + cu.subroutines.flatMap { it.stmts }).explode(preserveCompositeStatement = true)
 
 /**
- * The type of [expr], null when it cannot be known. Out of an EVAL, the type of a procedure call is not known before
- * the call: asking for it fails, and the failure is also reported to the error callback and kept among the errors of
- * the program (Node.todo), so that the program fails although the failure was caught. Such an expression is not asked.
+ * The type of [expr], null when it cannot be known. Some failures of Expression.type() are also reported to the error
+ * callback and kept among the errors of the program (Node.todo, Node.error), so that the program fails although the
+ * failure was caught: an expression whose type would fail that way is not asked (see [typeFailsLoudly]).
  */
 private fun typeOrNull(expr: Expression): com.smeup.rpgparser.interpreter.Type? {
-    val calls = if (expr is FunctionCall) listOf(expr) else expr.collectByType(FunctionCall::class.java)
-    if (calls.any { it.parent !is EvalStmt }) return null
+    if (typeFailsLoudly(expr)) return null
     return runCatching { expr.type() }.getOrNull()
 }
+
+/**
+ * Whether Expression.type() of [expr] reaches a failure it reports: the type of a procedure call out of an EVAL, which
+ * is not known before the call, or %LEN of an expression without variables. It follows the branches of type() that
+ * ask the type of an operand; the others compute it from the variables in the expression, and stop there.
+ */
+private fun typeFailsLoudly(expr: Expression): Boolean =
+    when (expr) {
+        is FunctionCall -> expr.parent !is EvalStmt
+        is ArrayAccessExpr -> typeFailsLoudly(expr.array)
+        is SubstExpr -> typeFailsLoudly(expr.string)
+        is SubarrExpr -> typeFailsLoudly(expr.array)
+        is PlusExpr -> typeFailsLoudly(expr.left) || typeFailsLoudly(expr.right)
+        is MinusExpr -> typeFailsLoudly(expr.left) || typeFailsLoudly(expr.right)
+        is LenExpr -> expr.value !is DataRefExpr && expr.value.collectByType(DataRefExpr::class.java).isEmpty()
+        else -> false
+    }
 
 /** Compiles programs to their native form. */
 internal object NativeCompiler {
