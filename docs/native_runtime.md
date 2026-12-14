@@ -292,15 +292,15 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Group | Statements |
 |---|---|
 | Data | `MOVEA` (array, data structure and indicator rules written against the old runtime's values: to be split into reading the operands and computing the result, as `TIME` and `%DIFF` were) |
-| Calls | `CALL`, `CALLP` |
+| Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures of the main program (see below) |
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
-### Built-in functions still handed to the old runtime (17 of 39)
+### Built-in functions still handed to the old runtime (16 of 39)
 
 | Group | Functions |
 |---|---|
-| Numbers | `%ABS` (computed through a `double` by the old runtime, so that the decimals of its result depend on the value), `%SQRT`, `%INTH`, `%XFOOT` |
+| Numbers | `%ABS` (computed through a `double` by the old runtime, so that the decimals of its result depend on the value), `%SQRT`, `%XFOOT`; `%INTH` of an integer variable (refused by the old runtime) |
 | Strings | `%EDITW` |
 | Arrays | `%LOOKUPGE`, `%LOOKUPGT`, `%LOOKUPLE`, `%LOOKUPLT`, `%SUBARR` |
 | Dates and times | `%DIFF`, `%DEC` of a date or time, `%TIMESTAMP` |
@@ -315,17 +315,24 @@ main ones:
 - `LOOKUP`: arrays of numbers, of varying strings and fields of data structures;
 - `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
 - `CLEAR`: data structures with occurrences, arrays of numbers;
-- `%CHAR`: of an expression other than a variable, an array element, an indicator or an integer literal (its
-  representation follows the scale of the value the old runtime computes);
+- `%CHAR`: of an expression other than a variable, an array element, an indicator, an integer literal or a built-in
+  function the old runtime computes as an integer (its representation follows the scale of the value the old runtime
+  computes);
+- `CALLP`: with an error indicator, in procedures, of a procedure that names the data passed, with a parameter passed
+  by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
+  procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
+  `VALUE` parameters and a value;
 - `%SCAN` with a length;
 - `%XLATE`, `%CHECK`, `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
-- `%LEN`, `%SIZE`: of anything but a variable;
+- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable or a string expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
 - `DOUxx` of strings or with `ITER` in it, `MONITOR` with profiling annotations;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;
-- any statement that names a variable the native runtime does not hold (see below).
+- any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
+  assigns a string variable kept by the old runtime, and conditions: a condition the native runtime does not compute
+  is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
 
 ### Data the native runtime does not hold
 
