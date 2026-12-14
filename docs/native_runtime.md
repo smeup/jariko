@@ -193,6 +193,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
   have its bugs until they are fixed there: arrays without decimals fail (issue #886), an element assigned a whole
   number is summed at the wrong scale (issue #887), constants to the left of the first significant digit are kept
   (issue #888), dates fail (issue #891).
+- `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`): a
+  varying string gets its whole length of blanks, where IBM i empties it on `CLEAR` (issue #892).
 - Numeric `MOVE` and `MOVEL` work on zero-padded digit strings; a negative value fails with the old error.
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 
@@ -319,7 +321,9 @@ main ones:
 
 - `LOOKUP`: arrays of numbers, of varying strings and fields of data structures;
 - `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
-- `CLEAR`: data structures with occurrences, arrays of numbers;
+- `CLEAR`: data structures with occurrences, fields of data structures that are arrays; `EVAL` of `*BLANKS`: arrays
+  (assigned element by element);
+- `EVAL` into a number the old runtime holds (no slot): a division, `X = X + n`;
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal or a built-in function
   the old runtime computes as an integer (its representation follows the scale of the value the old runtime computes),
   and of an expression with a procedure call;
