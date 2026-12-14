@@ -533,6 +533,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun fixedArithmeticOverflowIntoField() = assertSameError("runtime/NATIVE68")
 
+    /** EVAL with +=, -= and *= into numeric fields of a data structure. */
+    @Test
+    fun compoundEvalIntoFields() = assertSameOutput("runtime/NATIVE69", listOf("13.25 3.000 194", "16.50 4.500 376", "19.75 6.750 734"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

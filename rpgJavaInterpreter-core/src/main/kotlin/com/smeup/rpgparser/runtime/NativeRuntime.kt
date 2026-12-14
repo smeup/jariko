@@ -1878,11 +1878,20 @@ private class Compilation(
         stmt: EvalStmt,
         field: FieldDefinition,
     ): NativeStmt? {
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.flags.halfAdjust) return null
-        if (!isPlainField(field)) return null
-        val expression = stmt.expression
-        val ds = field.parent as? DataDefinition ?: return null
+        if (stmt.flags.halfAdjust || !isPlainField(field)) return null
         val type = field.type
+        // F += X and the others are, in the old runtime, the assignment of F + X and the others (an integer literal
+        // added goes through its increment, which stores what the assignment stores: the same value, or the same error)
+        val expression =
+            when (stmt.operator) {
+                AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
+                AssignmentOperator.PLUS_ASSIGNMENT -> PlusExpr(stmt.target, stmt.expression, stmt.target.position)
+                AssignmentOperator.MINUS_ASSIGNMENT -> MinusExpr(stmt.target, stmt.expression, stmt.target.position)
+                AssignmentOperator.MULT_ASSIGNMENT -> MultExpr(stmt.target, stmt.expression, stmt.target.position)
+                else -> return null
+            }
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT && type !is NumberType) return null
+        val ds = field.parent as? DataDefinition ?: return null
         if (expression !is EditcExpr && type is NumberType) {
             val number = withBig { compileLong(expression) } ?: return null
             val generic = FieldAssign(field, NumberValueExpr(number))
