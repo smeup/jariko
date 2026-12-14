@@ -580,6 +580,38 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("[ABABA][xyz]", "[-----][QQQQ]", "[ABABA][xyz]", "[-----][QQQQ]"),
         )
 
+    /** Increments of a 20-digit integer, and %EDITC of it into an array element. */
+    @Test
+    fun bigIntegerIncrements() = assertSameOutput("runtime/NATIVE74", listOf("E 11,000 E 12,001", "E 13,002", "9223372036854775807"))
+
+    /** An increment of a 20-digit integer beyond a long: the same error on both runtimes. */
+    @Test
+    fun bigIntegerIncrementOverflow() = assertSameError("runtime/NATIVE75")
+
+    /** A sum with more digits than its target, in a loop: the same error on both runtimes. */
+    @Test
+    fun sumTooLongForItsTarget() = assertSameError("runtime/NATIVE76")
+
+    /** X = X + 1 with more digits than X: the same error on both runtimes. */
+    @Test
+    fun incrementTooLongForItsTarget() = assertSameError("runtime/NATIVE77")
+
+    /** A FOR index with more digits than its variable: the same error on both runtimes. */
+    @Test
+    fun forIndexTooLong() = assertSameError("runtime/NATIVE78")
+
+    /** A DO index with more digits than its variable: the same error on both runtimes. */
+    @Test
+    fun doIndexTooLong() = assertSameError("runtime/NATIVE79")
+
+    /** A variable copied into one with fewer digits: the same error on both runtimes. */
+    @Test
+    fun copyTooLongForItsTarget() = assertSameError("runtime/NATIVE80")
+
+    /** A decimal sum with more digits than its target: the same error on both runtimes. */
+    @Test
+    fun decimalSumTooLongForItsTarget() = assertSameError("runtime/NATIVE81")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

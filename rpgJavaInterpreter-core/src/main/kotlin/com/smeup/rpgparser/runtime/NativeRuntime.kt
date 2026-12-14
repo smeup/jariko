@@ -229,7 +229,8 @@ import kotlin.time.Duration.Companion.nanoseconds
  *
  * Fidelity rules, from the existing interpreter:
  * - integer arithmetic fails with ArithmeticException on long overflow (IntValue goes through longValueExact);
- * - an assignment does not check the digits of the target (coerce gives an integer back as it is);
+ * - an assignment does not cut a value to the digits of its target (coerce gives an integer back as it is): one with
+ *   more digits fails in InternalInterpreter.set, an error the native assignments raise the same way (refuseDigits);
  * - an integer variable holds an IntValue or a DecimalValue depending on what was assigned to it: the kind is
  *   tracked and written back the same way; a decimal variable always holds a DecimalValue with the scale of its type,
  *   because the interpreter coerces every value it stores (DecimalValue equality depends on the scale);
@@ -775,6 +776,25 @@ private class Compilation(
 
     private fun isBigSlot(slot: Int) = isBig(slots.keys[slot])
 
+    /**
+     * An assignment: a plain copy when the value is a variable with the decimals of the target and no more digits.
+     * [checked] false for a slot of the frame only, whose value the statement checks itself.
+     */
+    private fun assign(
+        slot: Int,
+        value: LongExpr,
+        targetScale: Int,
+        checked: Boolean = true,
+    ): NativeStmt {
+        val data = slots.keys[slot]
+        val limit = if (checked) digitLimit(data) else Long.MAX_VALUE
+        return if (value is VarExpr && value.scale == targetScale && digitLimit(slots.keys[value.slot]) <= limit) {
+            CopyVar(slot, value.slot, targetScale > 0)
+        } else {
+            Assign(slot, value, targetScale, data, limit)
+        }
+    }
+
     private inline fun <T> repeated(compile: () -> T): T {
         repeatDepth++
         try {
@@ -998,7 +1018,7 @@ private class Compilation(
                 val slot = frameSlot("*ARG${slots.size}", parameter.type)
                 val value = withBig { compileLong(arg) } ?: return null
                 if (isBigSlot(slot)) return null
-                assign(slot, value, slotScale(slot)) to slot
+                assign(slot, value, slotScale(slot), checked = false) to slot
             }
         val result =
             if (procedure.returnsString) {
@@ -1701,7 +1721,9 @@ private class Compilation(
                 stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT && expression is IntLiteral -> expression.value
                 else -> null
             }
-        if (increment != null) return if (isBigSlot(target)) null else Increment(target, increment, targetScale)
+        // A big variable incremented goes through BigAssign: the old runtime's increment stores the same value, and one
+        // that does not fit (an integer beyond a long) runs there, with its error
+        if (increment != null && !isBigSlot(target)) return Increment(target, increment, targetScale, slots.keys[target])
         val value =
             if (stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT && expression is DivExpr) {
                 val l = compileLong(expression.left) ?: return null
@@ -1719,7 +1741,7 @@ private class Compilation(
                 AssignmentOperator.MULT_ASSIGNMENT -> MulExpr.of(targetExpr, value) ?: return null
                 else -> return null
             }
-        if (isBigSlot(target)) return BigAssign(stmt, target, result, targetScale, DelegatedStmt(stmt, null))
+        if (isBigSlot(target)) return BigAssign(stmt, target, result, targetScale, DelegatedStmt(stmt, null), data = slots.keys[target])
         return assign(target, result, targetScale)
     }
 
@@ -1747,7 +1769,7 @@ private class Compilation(
         val body = repeated { compileBlock(stmt.body) }
         if (stmt.index == null) return traced(stmt, DoCount(start, end, body))
         val index = (stmt.index as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
-        return traced(stmt, DoIndex(index, start, end, body))
+        return traced(stmt, DoIndex(index, start, end, body, slots.keys[index]))
     }
 
     /**
@@ -1783,7 +1805,15 @@ private class Compilation(
             val l = compileLong(left) ?: return@withBig null
             val r = right?.let { compileLong(it) ?: return@withBig null }
             val digits = integerDigitsOf(left)?.let { d -> if (right == null) d else integerDigitsOf(right)?.let { maxOf(d, it) + 1 } }
-            BigAssign(stmt, slot, build(l, r), slotScale(slot), DelegatedStmt(stmt, null), digits != null && digits <= LONG_DIGITS)
+            BigAssign(
+                stmt,
+                slot,
+                build(l, r),
+                slotScale(slot),
+                DelegatedStmt(stmt, null),
+                digits != null && digits <= LONG_DIGITS,
+                slots.keys[slot],
+            )
         }
     }
 
@@ -1845,7 +1875,15 @@ private class Compilation(
             val r = compileLong(stmt.right) ?: return@withBig null
             if (l.scale + r.scale > LONG_DIGITS) return@withBig null
             val product = TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)
-            BigAssign(stmt, slot, product, type.decimalDigits, DelegatedStmt(stmt, null), type.entireDigits <= LONG_DIGITS)
+            BigAssign(
+                stmt,
+                slot,
+                product,
+                type.decimalDigits,
+                DelegatedStmt(stmt, null),
+                type.entireDigits <= LONG_DIGITS,
+                slots.keys[slot],
+            )
         }
     }
 
@@ -2010,7 +2048,7 @@ private class Compilation(
         val end = compileIntWithCalls(stmt.endValue) ?: return null
         val step = compileIntWithCalls(stmt.byValue) ?: return null
         val body = repeated { compileBlock(stmt.body) }
-        return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body))
+        return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body, slots.keys[index]))
     }
 
     private fun compileExsr(
@@ -2635,6 +2673,12 @@ private fun integers(
 ) = !l.isDecimal(f) && !r.isDecimal(f)
 
 /**
+ * An integer result as IntValue computes it (BigDecimal, then longValueExact): one beyond a long fails with the same
+ * ArithmeticException, whose message the error of the statement shows.
+ */
+private fun exactLong(v: BigDecimal): BigDecimal = BigDecimal.valueOf(v.longValueExact())
+
+/**
  * %CHECK, as the old runtime computes it: the position of the first character of the base, from [start], that is not
  * in the set (trailing blanks of fixed-length strings included), 0 when there is none.
  */
@@ -2742,7 +2786,13 @@ private class AddExpr(
 
     override fun big(f: Frame): BigDecimal =
         if (integers(l, r, f)) {
-            BigDecimal.valueOf(Math.addExact(l.big(f).longValueExact(), r.big(f).longValueExact()))
+            exactLong(
+                l
+                    .big(f)
+                    .longValueExact()
+                    .toBigDecimal()
+                    .add(r.big(f).longValueExact().toBigDecimal()),
+            )
         } else {
             l.big(f).add(r.big(f))
         }
@@ -2758,7 +2808,13 @@ private class SubExpr(
 
     override fun big(f: Frame): BigDecimal =
         if (integers(l, r, f)) {
-            BigDecimal.valueOf(Math.subtractExact(l.big(f).longValueExact(), r.big(f).longValueExact()))
+            exactLong(
+                l
+                    .big(f)
+                    .longValueExact()
+                    .toBigDecimal()
+                    .subtract(r.big(f).longValueExact().toBigDecimal()),
+            )
         } else {
             l.big(f).subtract(r.big(f))
         }
@@ -2774,7 +2830,13 @@ private class MulExpr private constructor(
 
     override fun big(f: Frame): BigDecimal =
         if (integers(l, r, f)) {
-            BigDecimal.valueOf(Math.multiplyExact(l.big(f).longValueExact(), r.big(f).longValueExact()))
+            exactLong(
+                l
+                    .big(f)
+                    .longValueExact()
+                    .toBigDecimal()
+                    .multiply(r.big(f).longValueExact().toBigDecimal()),
+            )
         } else {
             l.big(f).multiply(r.big(f))
         }
@@ -4082,19 +4144,29 @@ private class Signal(
     override fun exec(f: Frame) = signal
 }
 
-/** An assignment: a plain copy when the value is a variable with the decimals of the target. */
-private fun assign(
-    slot: Int,
-    value: LongExpr,
-    targetScale: Int,
-): NativeStmt =
-    if (value is VarExpr &&
-        value.scale == targetScale
-    ) {
-        CopyVar(slot, value.slot, targetScale > 0)
-    } else {
-        Assign(slot, value, targetScale)
-    }
+/**
+ * The largest unscaled value a numeric variable of [data] holds: InternalInterpreter.set refuses a value with more
+ * digits than its type (see refuseDigits). Beyond 18 digits every long fits.
+ */
+private fun digitLimit(data: AbstractDataDefinition): Long {
+    val digits = (data.type as? NumberType)?.numberOfDigits ?: return Long.MAX_VALUE
+    return if (digits <= LONG_DIGITS) TEN_POWERS[digits] - 1 else Long.MAX_VALUE
+}
+
+/**
+ * Raises the error of the old runtime for [v] (unscaled by [scale]), which has more digits than [data]: the value is
+ * handed to its assign, whose check fails before anything is changed, as [PositionTarget] does.
+ */
+private fun refuseDigits(
+    f: Frame,
+    data: AbstractDataDefinition,
+    v: Long,
+    scale: Int,
+    decimal: Boolean,
+): Nothing {
+    f.interpreter.assign(data, if (decimal || scale > 0) DecimalValue(BigDecimal.valueOf(v, scale)) else IntValue(rescale(v, scale, 0)))
+    throw IllegalStateException("${data.name} accepted $v, which has more digits than its type")
+}
 
 /** Strings longer than this cost more to synchronize than a statement saves by running natively. */
 private const val COSTLY_STRING_LENGTH = 1024
@@ -4162,6 +4234,8 @@ private class BigAssign(
     val fallback: DelegatedStmt,
     /** Whether the value is known to have at most 18 integer digits: an integer target then holds it natively. */
     val fitsLong: Boolean = false,
+    /** The target: a decimal value with more digits than its type is refused as the old runtime refuses it. */
+    val data: AbstractDataDefinition,
 ) : NativeStmt(),
     ReportsOwnErrors {
     // A decimal target holds any value natively
@@ -4190,6 +4264,9 @@ private class BigAssign(
                 val unscaled = number.unscaledValue()
                 if (unscaled.bitLength() >= 64) {
                     if (!decimal) return false
+                    if (number.precision() > (data.type as NumberType).numberOfDigits) {
+                        f.interpreter.assign(data, DecimalValue(number))
+                    }
                     f.bigs[slot] = number
                     f.decimal[slot] = true
                     f.dirty[slot] = true
@@ -4227,11 +4304,16 @@ private class Assign(
     val slot: Int,
     val value: LongExpr,
     val targetScale: Int,
+    val data: AbstractDataDefinition,
+    /** The largest unscaled value the target holds (see digitLimit). */
+    val limit: Long,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         // The kind first: the value may overwrite a variable the expression reads
         val decimal = value.isDecimal(f)
-        f.longs[slot] = value.valueAt(f, targetScale)
+        val v = value.valueAt(f, targetScale)
+        if (v > limit || v < -limit) refuseDigits(f, data, v, targetScale, decimal)
+        f.longs[slot] = v
         f.decimal[slot] = decimal || targetScale > 0
         f.dirty[slot] = true
         return NORMAL
@@ -5308,12 +5390,16 @@ private class NativeDiv(
 private class Increment(
     val slot: Int,
     amount: Long,
-    targetScale: Int,
+    val targetScale: Int,
+    val data: AbstractDataDefinition,
 ) : NativeStmt() {
     private val scaledAmount = rescale(amount, 0, targetScale)
+    private val limit = digitLimit(data)
 
     override fun exec(f: Frame): Int {
-        f.longs[slot] = Math.addExact(f.longs[slot], scaledAmount)
+        val v = Math.addExact(f.longs[slot], scaledAmount)
+        if (v > limit || v < -limit) refuseDigits(f, data, v, targetScale, f.decimal[slot])
+        f.longs[slot] = v
         f.dirty[slot] = true
         return NORMAL
     }
@@ -5357,16 +5443,24 @@ private class DoIndex(
     val start: LongExpr,
     val end: LongExpr,
     val body: Array<NativeStmt>,
+    val data: AbstractDataDefinition,
 ) : NativeStmt() {
+    private val limit = digitLimit(data)
+
     override fun exec(f: Frame): Int {
-        f.decimal[index] = start.isDecimal(f)
-        f.longs[index] = start.eval(f)
+        val decimal = start.isDecimal(f)
+        val first = start.eval(f)
+        if (first > limit || first < -limit) refuseDigits(f, data, first, 0, decimal)
+        f.decimal[index] = decimal
+        f.longs[index] = first
         f.dirty[index] = true
         while (f.longs[index] <= end.eval(f)) {
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
             if (signal == RETURN) return RETURN
-            f.longs[index] = Math.addExact(f.longs[index], 1L)
+            val next = Math.addExact(f.longs[index], 1L)
+            if (next > limit) refuseDigits(f, data, next, 0, f.decimal[index])
+            f.longs[index] = next
             f.dirty[index] = true
         }
         return NORMAL
@@ -5381,11 +5475,16 @@ private class ForLoop(
     val step: LongExpr,
     val downward: Boolean,
     val body: Array<NativeStmt>,
+    val data: AbstractDataDefinition,
 ) : NativeStmt() {
+    private val limit = digitLimit(data)
+
     override fun exec(f: Frame): Int {
         // Evaluated before isDecimal reads its kind: its calls, if any, run in eval (see IntWithCalls)
         val first = start.eval(f)
-        f.decimal[index] = start.isDecimal(f)
+        val decimal = start.isDecimal(f)
+        if (first > limit || first < -limit) refuseDigits(f, data, first, 0, decimal)
+        f.decimal[index] = decimal
         f.longs[index] = first
         f.dirty[index] = true
         val by = if (downward) -step.eval(f) else step.eval(f)
@@ -5393,7 +5492,9 @@ private class ForLoop(
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
             if (signal == RETURN) return RETURN
-            f.longs[index] = Math.addExact(f.longs[index], by)
+            val next = Math.addExact(f.longs[index], by)
+            if (next > limit || next < -limit) refuseDigits(f, data, next, 0, f.decimal[index])
+            f.longs[index] = next
             f.dirty[index] = true
         }
         return NORMAL
