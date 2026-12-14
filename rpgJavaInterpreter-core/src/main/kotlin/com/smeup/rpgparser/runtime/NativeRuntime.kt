@@ -2449,11 +2449,22 @@ private class Compilation(
         }
     }
 
-    /** %CHAR of a numeric variable or an integer, without format: the representation the old runtime gives it. */
+    /**
+     * %CHAR of a numeric variable, array element or integer: the representation the old runtime gives it. Not of other
+     * expressions, whose representation follows the scale of the value the old runtime computes.
+     */
     private fun compileChar(expr: CharExpr): StrExpr? {
         val operand = expr.value
-        if (operand !is DataRefExpr && operand !is IntLiteral) return null
+        if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
         if (operand.type() !is NumberType) return null
+        if (operand is ArrayAccessExpr) {
+            // The element as the old runtime reads it: its scale is not always the one of its type (a blank zoned
+            // element gives 0), and the representation follows it
+            val data = oldArrayOf(operand.array) ?: return null
+            if ((data.type as ArrayType).element !is NumberType) return null
+            val index = compileLong(operand.index) ?: return null
+            return StrOfValue(ArrayElementExpr(data, index, operand), expr.format, bufferCount++)
+        }
         val value = withBig { compileLong(operand) } ?: return null
         return StrOfValue(NumberValueExpr(value), expr.format, bufferCount++)
     }

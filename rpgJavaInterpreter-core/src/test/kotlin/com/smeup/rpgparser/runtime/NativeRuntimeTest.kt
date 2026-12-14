@@ -500,6 +500,15 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("94.25", "GT", "41.00", "[   ][XY ]", "97.25", "GT", "42.00", "[   ][XY ]"),
         )
 
+    /** %CHAR of elements of standalone arrays and of array fields of a data structure. */
+    @Test
+    fun charOfArrayElements() = assertSameOutput(
+            "runtime/NATIVE64",
+            List(2) { k ->
+                listOf("0/-${42 * (k + 1)}/1.500/.00/.000/12345.60/-.125/.00", "9.5/0/-3.25/.0")
+            }.flatten(),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
