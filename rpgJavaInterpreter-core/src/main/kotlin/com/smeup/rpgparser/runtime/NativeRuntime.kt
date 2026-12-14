@@ -659,6 +659,17 @@ private fun execBlock(
 private fun statementsOf(cu: CompilationUnit): List<Statement> =
     (cu.main.stmts + cu.subroutines.flatMap { it.stmts }).explode(preserveCompositeStatement = true)
 
+/**
+ * The type of [expr], null when it cannot be known. Out of an EVAL, the type of a procedure call is not known before
+ * the call: asking for it fails, and the failure is also reported to the error callback and kept among the errors of
+ * the program (Node.todo), so that the program fails although the failure was caught. Such an expression is not asked.
+ */
+private fun typeOrNull(expr: Expression): com.smeup.rpgparser.interpreter.Type? {
+    val calls = if (expr is FunctionCall) listOf(expr) else expr.collectByType(FunctionCall::class.java)
+    if (calls.any { it.parent !is EvalStmt }) return null
+    return runCatching { expr.type() }.getOrNull()
+}
+
 /** Compiles programs to their native form. */
 internal object NativeCompiler {
     /** The native form of [cu], compiled once and kept on it; null when [cu] cannot run natively. */
@@ -1245,7 +1256,7 @@ private class Compilation(
 
     /** %INT of a string (fixed-length, not varying: the old runtime reads its whole value) or of a number. */
     private fun compileIntOf(expr: IntExpr): LongExpr? {
-        val type = runCatching { expr.value.type() }.getOrNull()
+        val type = typeOrNull(expr.value)
         if (type is StringType) {
             if (type.varying) return null
             return compileStr(expr.value)?.let { IntOfString(it) }
@@ -1261,7 +1272,7 @@ private class Compilation(
      */
     private fun compileInthOf(expr: InthExpr): LongExpr? {
         val operand = expr.value
-        val type = runCatching { operand.type() }.getOrNull()
+        val type = typeOrNull(operand)
         if (type is StringType) return compileStr(operand)?.takeIf { !it.mayFallback }?.let { InthOfString(it) }
         if (operand !is DataRefExpr || type !is NumberType || type.decimalDigits == 0) return null
         return withBig { compileLong(operand) }?.let { InthOfNumber(it) }
@@ -1273,7 +1284,7 @@ private class Compilation(
      */
     private fun compileDecOfString(expr: DecNumericExpr): LongExpr? {
         if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
-        val type = runCatching { expr.value.type() }.getOrNull() as? StringType ?: return null
+        val type = typeOrNull(expr.value) as? StringType ?: return null
         if (type.varying) return null
         return compileStr(expr.value)?.let { DecOfString(it) }
     }
@@ -1281,7 +1292,7 @@ private class Compilation(
     /** %DEC of a number with no decimals: the old runtime reads its plain string and keeps the integer part (toLong). */
     private fun compileDecOfNumber(expr: DecNumericExpr): LongExpr? {
         if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
-        if (runCatching { expr.value.type() }.getOrNull() !is NumberType) return null
+        if (typeOrNull(expr.value) !is NumberType) return null
         return withBig { compileLong(expr.value) }?.let { DecOfNumber(it) }
     }
 
@@ -1510,7 +1521,7 @@ private class Compilation(
         val values = arrayOfNulls<ValueExpr>(operands.size)
         for ((k, operand) in operands.withIndex()) {
             values[k] =
-                when (runCatching { operand.type() }.getOrNull()) {
+                when (typeOrNull(operand)) {
                     is StringType -> compileStr(operand)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
                     // %ABS gives a value whose decimals depend on the value (see AbsOf), which DSPLY shows
                     is NumberType ->
@@ -1659,7 +1670,7 @@ private class Compilation(
 
     /** %REPLACE with integer start and length, or none (see [ReplaceOf]). */
     private fun compileReplace(expr: ReplaceExpr): StrExpr? {
-        val type = runCatching { expr.source.type() }.getOrNull() ?: return null
+        val type = typeOrNull(expr.source) ?: return null
         val replacement = compileStr(expr.replacement) ?: return null
         val source = compileStr(expr.source) ?: return null
         if (replacement.mayFallback || source.mayFallback) return null
@@ -1758,8 +1769,8 @@ private class Compilation(
      * DOUxx does not stop (it goes to the loop around it) while [Dou] would.
      */
     private fun compileDouxx(stmt: DOUxxStmt): NativeStmt? {
-        if (runCatching { stmt.factor1.type() }.getOrNull() !is NumberType) return null
-        if (runCatching { stmt.factor2.type() }.getOrNull() !is NumberType) return null
+        if (typeOrNull(stmt.factor1) !is NumberType) return null
+        if (typeOrNull(stmt.factor2) !is NumberType) return null
         if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
         val (l, r) = stmt.factor1 to stmt.factor2
         val until =
@@ -1979,8 +1990,8 @@ private class Compilation(
 
     /** DOWxx with numeric factors, as a DOW of the same comparison; one with ITER stays on the old runtime. */
     private fun compileDowxx(stmt: DOWxxStmt): NativeStmt? {
-        if (runCatching { stmt.factor1.type() }.getOrNull() !is NumberType) return null
-        if (runCatching { stmt.factor2.type() }.getOrNull() !is NumberType) return null
+        if (typeOrNull(stmt.factor1) !is NumberType) return null
+        if (typeOrNull(stmt.factor2) !is NumberType) return null
         if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
         val (l, r) = stmt.factor1 to stmt.factor2
         val cond =
@@ -2226,7 +2237,7 @@ private class Compilation(
             is ArrayAccessExpr -> compileNumberElement(expr)
             is LookupExpr -> compileLookupOf(expr)
             is NumberOfElementsExpr ->
-                (runCatching { expr.value.type() }.getOrNull() as? ArrayType)?.let {
+                (typeOrNull(expr.value) as? ArrayType)?.let {
                     ConstExpr(
                         it.numberOfElements().toLong(),
                         0,
@@ -2637,7 +2648,7 @@ private class Compilation(
         left: Boolean,
     ): NativeStmt? {
         if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
-        val sourceType = runCatching { value.type() }.getOrNull() ?: return null
+        val sourceType = typeOrNull(value) ?: return null
         val source: ValueExpr =
             when (sourceType) {
                 is StringType -> compileStr(value)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
