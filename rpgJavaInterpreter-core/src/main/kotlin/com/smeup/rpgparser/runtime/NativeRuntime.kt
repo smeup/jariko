@@ -1628,8 +1628,25 @@ private class Compilation(
         val field = targetRef.variable.referred as? FieldDefinition
         if (field != null) return compileFieldEval(stmt, field)
         if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
+        if (targetRef.variable.referred?.type is UnlimitedStringType) return compileUnlimitedEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is BooleanType) return compileBooleanEval(stmt, targetRef)
         return withBig { compileNumericEval(stmt, targetRef) }
+    }
+
+    /**
+     * EVAL of a string expression into an unlimited string variable of the main program, which the old runtime keeps:
+     * the characters computed natively, assigned as the old runtime assigns them (see [StrToField]). The native
+     * runtime does not read such variables, whose comparisons follow their own rules in the old runtime.
+     */
+    private fun compileUnlimitedEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || scope != null) return null
+        val data = targetRef.variable.referred as? DataDefinition ?: return null
+        if (data.const || data !in interpreter.getGlobalSymbolTable()) return null
+        val value = compileStr(stmt.expression) ?: return null
+        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
 
     /** EVAL of a numeric variable, big ones included (see [BigAssign]). */
@@ -4492,8 +4509,8 @@ private class StrConcat(
 }
 
 /**
- * A statement that computes a fixed-length string (EVALR, XLATE, SUBST) into a field of a data structure: the value,
- * then the assignment the old runtime makes. A value the native runtime does not model hands the statement to the old
+ * A statement that computes a string (EVALR, XLATE, SUBST, or EVAL into an unlimited string) into a target the old
+ * runtime keeps (a field of a data structure, an unlimited string): the value, then the assignment it makes. A value the native runtime does not model hands the statement to the old
  * runtime before anything changes.
  */
 private class StrToField(

@@ -509,6 +509,15 @@ open class NativeRuntimeTest : AbstractTest() {
             }.flatten(),
         )
 
+    /** EVAL of string expressions into an unlimited string variable. */
+    @Test
+    fun evalIntoUnlimitedString() = assertSameOutput(
+            "runtime/NATIVE65",
+            List(2) { k ->
+                listOf("first", "[ab   x${k + 1}]", "[mid]", "[ab   ab   ab   ab   ab   ab   ab   ab   z]")
+            }.flatten(),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
