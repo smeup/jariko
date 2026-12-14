@@ -189,6 +189,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
 - `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
   and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
+- `%SQRT` is computed through a `double`, as `BigDecimal.valueOf(sqrt(x))`; of a negative value it fails with the
+  error of `BigDecimal.valueOf(NaN)`, as the old runtime does, instead of status 00101 (issue #893).
 - `%XFOOT`, `%EDITW` and `%DIFF` call the old runtime's own `xfoot`, `formatAsWord` and `durationBetween`, so they
   have its bugs until they are fixed there: arrays without decimals fail (issue #886), an element assigned a whole
   number is summed at the wrong scale (issue #887), constants to the left of the first significant digit are kept
@@ -220,7 +222,9 @@ The native runtime reproduces what the old runtime does, including behaviours th
 
 - **Differential tests.** `runtime/NativeRuntimeTest` runs each `runtime/NATIVExx.rpgle` program on both runtimes
   and checks that the output is the same (or that the error is the same). Each program is commented for a reader who
-  does not know RPG.
+  does not know RPG. A test of how native statements work with statements left to the old runtime names those
+  statements (`keepingOnTheOldRuntime`, through the hook `NativeRuntime.keptOnOldRuntime`), instead of relying on a
+  feature the native runtime does not run yet.
 - **Mutation checks.** For each new native feature, its code is broken on purpose (for example the varying flag of a
   returned string forced off): the tests must then fail. This shows that the program really runs natively and does
   not pass through a fallback.
@@ -304,11 +308,11 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
-### Built-in functions still handed to the old runtime (11 of 39)
+### Built-in functions still handed to the old runtime (10 of 39)
 
 | Group | Functions |
 |---|---|
-| Numbers | `%SQRT`; `%INTH` of an integer variable (refused by the old runtime) |
+| Numbers | `%INTH` of an integer variable (refused by the old runtime) |
 | Arrays | `%LOOKUPGE`, `%LOOKUPGT`, `%LOOKUPLE`, `%LOOKUPLT` (used by no delegated statement of the test suites), `%SUBARR` |
 | Dates and times | `%DEC` of a date or time |
 | Status | `%PARMS`; `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
@@ -327,7 +331,7 @@ main ones:
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal or a built-in function
   the old runtime computes as an integer (its representation follows the scale of the value the old runtime computes),
   and of an expression with a procedure call;
-- `%ABS`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
+- `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
 - `%EDITW`: of anything but a variable, or with an edit word that is not a literal;
 - `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
