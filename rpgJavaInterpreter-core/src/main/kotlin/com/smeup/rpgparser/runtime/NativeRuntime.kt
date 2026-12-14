@@ -3807,11 +3807,7 @@ private class NativeSortA(
     val type: ArrayType,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        try {
-            sortA(oldValueOf(f, data), type)
-        } catch (t: Throwable) {
-            throw f.statementError(stmt, t)
-        }
+        sortA(oldValueOf(f, data), type)
         return NORMAL
     }
 }
@@ -3824,11 +3820,7 @@ private class NativeXFoot(
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        try {
-            assignThroughOld(f, result, slot, xfoot(oldValueOf(f, array).asArray()))
-        } catch (t: Throwable) {
-            throw f.statementError(stmt, t)
-        }
+        assignThroughOld(f, result, slot, xfoot(oldValueOf(f, array).asArray()))
         return NORMAL
     }
 }
@@ -3841,11 +3833,7 @@ private class NativeReset(
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        try {
-            assignThroughOld(f, data, slot, initial())
-        } catch (t: Throwable) {
-            throw f.statementError(stmt, t)
-        }
+        assignThroughOld(f, data, slot, initial())
         return NORMAL
     }
 }
@@ -3869,13 +3857,9 @@ private class NativeDisplay(
     val values: Array<ValueExpr>,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        try {
-            val list = ArrayList<Value>(values.size)
-            for (v in values) list.add(v.value(f))
-            f.interpreter.getSystemInterface().display(f.interpreter.rawRender(list))
-        } catch (t: Throwable) {
-            throw f.statementError(stmt, t)
-        }
+        val list = ArrayList<Value>(values.size)
+        for (v in values) list.add(v.value(f))
+        f.interpreter.getSystemInterface().display(f.interpreter.rawRender(list))
         return NORMAL
     }
 }
@@ -3959,11 +3943,7 @@ private class NativeTime(
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        try {
-            assignThroughOld(f, data, slot, timeValue(data.type, TimeStampValue.now()))
-        } catch (t: Throwable) {
-            throw f.statementError(stmt, t)
-        }
+        assignThroughOld(f, data, slot, timeValue(data.type, TimeStampValue.now()))
         return NORMAL
     }
 }
@@ -3977,13 +3957,9 @@ private class NativeSubDur(
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        try {
-            val v1 = oldValueOf(f, minuend)
-            val v2 = oldValueOf(f, subtrahend)
-            assignThroughOld(f, target, slot, durationBetween(v1, v2, stmt.durationCode))
-        } catch (t: Throwable) {
-            throw f.statementError(stmt, t)
-        }
+        val v1 = oldValueOf(f, minuend)
+        val v2 = oldValueOf(f, subtrahend)
+        assignThroughOld(f, target, slot, durationBetween(v1, v2, stmt.durationCode))
         return NORMAL
     }
 }

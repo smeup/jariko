@@ -728,6 +728,10 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
 
+    /** An error of a statement run through the old runtime (SUBDUR): the same error, reported once. */
+    @Test
+    fun errorOfAStatementRunThroughTheOldRuntime() = assertSameError("runtime/NATIVE96")
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
