@@ -647,6 +647,14 @@ private fun execBlock(
     return NORMAL
 }
 
+/**
+ * The statements of [cu] and of its subroutines, nested ones included. Walked from the statements rather than from
+ * [cu]: walking a whole compilation unit reads the derived properties of its data definitions, and those of the fields
+ * fail in a program deserialized from its compiled form, whose fields do not get their data structure back as parent.
+ */
+private fun statementsOf(cu: CompilationUnit): List<Statement> =
+    (cu.main.stmts + cu.subroutines.flatMap { it.stmts }).explode(preserveCompositeStatement = true)
+
 /** Compiles programs to their native form. */
 internal object NativeCompiler {
     /** The native form of [cu], compiled once and kept on it; null when [cu] cannot run natively. */
@@ -686,7 +694,8 @@ internal object NativeCompiler {
     /** The variables that some `EVAL %LEN(X) = n` of [cu] or of its procedures (not children of [cu]) resizes. */
     private fun resizedStrings(cu: CompilationUnit): Set<AbstractDataDefinition> =
         (listOf(cu) + cu.procedures.orEmpty())
-            .flatMap { it.collectByType(EvalStmt::class.java) }
+            .flatMap { statementsOf(it) }
+            .filterIsInstance<EvalStmt>()
             .mapNotNullTo(HashSet()) { ((it.target as? LenExpr)?.value as? DataRefExpr)?.variable?.referred }
 
     /** What a compilation unit keeps: the native program, null when it cannot run natively. */
@@ -915,7 +924,7 @@ private class Compilation(
                     !it.static
                 }.mapTo(HashSet()) { it.name }
         val named = HashSet<AbstractDataDefinition>()
-        for (node in procedure.collectByType(Node::class.java)) {
+        for (node in statementsOf(procedure).flatMap { it.collectByType(Node::class.java) }) {
             when (node) {
                 is FunctionCall -> named += procedureData(node.function.name, calls) ?: return null
                 // RETURN ends the procedure, EXSR runs one of its subroutines, analysed here too
@@ -1076,12 +1085,13 @@ private class Compilation(
         zeroAssignedData ?: run {
             val cu = stmt.ancestor(CompilationUnit::class.java)
             val data = HashSet<AbstractDataDefinition>()
-            cu?.collectByType(ZeroExpr::class.java)?.forEach { zero ->
-                val node = zero.ancestor(Statement::class.java) ?: zero.ancestor(AbstractDataDefinition::class.java)
-                when (node) {
-                    is Statement -> node.collectByType(DataRefExpr::class.java).mapNotNullTo(data) { it.variable.referred }
-                    is AbstractDataDefinition -> data += node
+            if (cu != null) {
+                for (s in statementsOf(cu)) {
+                    if (s.collectByType(ZeroExpr::class.java).isNotEmpty()) {
+                        s.collectByType(DataRefExpr::class.java).mapNotNullTo(data) { it.variable.referred }
+                    }
                 }
+                cu.allDataDefinitions.filterTo(data) { (it as? DataDefinition)?.initializationValue is ZeroExpr }
             }
             data.also { zeroAssignedData = it }
         }
@@ -1147,7 +1157,7 @@ private class Compilation(
         val cu = (function as RpgFunction).compilationUnit
         if (procedures.containsKey(cu)) return procedures[cu]
         val parameters = cu.proceduresParamsDataDefinitions.orEmpty()
-        val returns = cu.collectByType(ReturnStmt::class.java)
+        val returns = statementsOf(cu).filterIsInstance<ReturnStmt>()
         val supported =
             cu.procedureName != null &&
                 parameters.all {
