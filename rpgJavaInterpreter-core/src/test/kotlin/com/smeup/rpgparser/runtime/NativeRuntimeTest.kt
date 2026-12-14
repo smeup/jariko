@@ -612,6 +612,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun decimalSumTooLongForItsTarget() = assertSameError("runtime/NATIVE81")
 
+    /** %LEN of trimmed and joined strings, and a loop on such a length. */
+    @Test
+    fun lengthOfStringExpressions() = assertSameOutput("runtime/NATIVE82", listOf("2 8 4", "13 5 0", "4 abababab"))
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

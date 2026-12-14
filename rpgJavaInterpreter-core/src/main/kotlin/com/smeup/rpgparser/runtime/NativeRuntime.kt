@@ -2390,6 +2390,10 @@ private class Compilation(
      * runtime holds, its declared length or, when varying, its current one.
      */
     private fun compileLen(expr: LenExpr): LongExpr? {
+        // %LEN of a string expression (%TRIM, a concatenation...): the length of its value, as the old runtime gives it
+        if (expr.value !is DataRefExpr && expr.value !is ArrayAccessExpr) {
+            return compileStr(expr.value)?.takeIf { !it.mayFallback }?.let { StrLength(it) }
+        }
         val ref = expr.value as? DataRefExpr ?: return null
         val data = ref.variable.referred ?: return null
         return when (val type = data.type) {
@@ -2677,6 +2681,20 @@ private fun integers(
  * ArithmeticException, whose message the error of the statement shows.
  */
 private fun exactLong(v: BigDecimal): BigDecimal = BigDecimal.valueOf(v.longValueExact())
+
+/** The length of the value of a string expression. */
+private class StrLength(
+    val value: StrExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        value.eval(f)
+        return (f.viewTo - f.viewFrom).toLong()
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
 
 /**
  * %CHECK, as the old runtime computes it: the position of the first character of the base, from [start], that is not
