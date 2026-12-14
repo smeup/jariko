@@ -1,9 +1,9 @@
       * Conditions the native runtime leaves to the old one (here with
-      * %ABS), in loops and IFs whose statements run natively: the old
+      * %SQRT), in loops and IFs whose statements run natively: the old
       * runtime must see the values the native statements give. Run by
       * NativeRuntimeTest, with the native runtime off and on: the output
       * must be the same. RPG notes: fixed format, D = declarations (N,
-      * K, M: numbers; S: varying string), C = code. %ABS = absolute value;
+      * K, M: numbers; S: varying string), C = code. %SQRT = square root;
       * EVAL = assignment; DOW = loop while the condition holds, DOU =
       * loop until it holds; FOR, DO = counted loops; IF/ELSEIF/ELSE =
       * branches; + of strings joins them; DSPLY = displayed output (what
@@ -14,12 +14,12 @@
      DM                S              5  0
       * N grows natively while it is more than 10 away from 20: up to 10
      C                   EVAL      N = 0
-     C                   DOW       %ABS(N - 20) > 10
+     C                   DOW       %SQRT((N - 20) * (N - 20)) > 10
      C                   EVAL      N = N + 1
      C                   ENDDO
      C     N             DSPLY
       * Until N is at least 13 away from 0: from 10 to 13
-     C                   DOU       %ABS(N) >= 13
+     C                   DOU       %SQRT(N * N) >= 13
      C                   EVAL      N = N + 1
      C                   ENDDO
      C     N             DSPLY
@@ -27,9 +27,9 @@
       * is 10, else >: <>=><
      C                   EVAL      S = ''
      C                   FOR       K = 8 TO 12
-     C                   IF        %ABS(K - 10) > 1
+     C                   IF        %SQRT((K - 10) * (K - 10)) > 1
      C                   EVAL      S = S + '<'
-     C                   ELSEIF    %ABS(K - 10) = 0
+     C                   ELSEIF    %SQRT((K - 10) * (K - 10)) = 0
      C                   EVAL      S = S + '='
      C                   ELSE
      C                   EVAL      S = S + '>'
@@ -42,7 +42,7 @@
      C                   DO        7
      C                   EVAL      M = M + 2
      C                   ENDDO
-     C                   IF        %ABS(M - 20) = 6
+     C                   IF        %SQRT((M - 20) * (M - 20)) = 6
      C                   EVAL      S = 'OK'
      C                   ELSE
      C                   EVAL      S = 'KO'

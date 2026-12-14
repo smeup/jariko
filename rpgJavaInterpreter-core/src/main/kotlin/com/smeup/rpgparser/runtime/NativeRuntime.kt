@@ -79,6 +79,7 @@ import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
+import com.smeup.rpgparser.parsing.ast.AbsExpr
 import com.smeup.rpgparser.parsing.ast.AddStmt
 import com.smeup.rpgparser.parsing.ast.AllExpr
 import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
@@ -216,6 +217,7 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.nanoseconds
@@ -1509,7 +1511,13 @@ private class Compilation(
             values[k] =
                 when (runCatching { operand.type() }.getOrNull()) {
                     is StringType -> compileStr(operand)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
-                    is NumberType -> withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
+                    // %ABS gives a value whose decimals depend on the value (see AbsOf), which DSPLY shows
+                    is NumberType ->
+                        if (operand.collectByType(AbsExpr::class.java).isEmpty()) {
+                            withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
+                        } else {
+                            null
+                        }
                     else -> null
                 } ?: oldDisplayValue(operand) ?: return null
         }
@@ -2219,6 +2227,7 @@ private class Compilation(
                 }
             is IntExpr -> compileIntOf(expr)
             is InthExpr -> compileInthOf(expr)
+            is AbsExpr -> compileLong(expr.value)?.let { AbsOf(it) }
             is SizeExpr -> compileSize(expr)
             is CheckExpr -> compileCheckOf(expr)
             is LenExpr -> compileLen(expr)
@@ -6348,6 +6357,36 @@ private class IntOfString(
     override fun isDecimal(f: Frame) = false
 
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/**
+ * %ABS, as the old runtime computes it: through a double, the DecimalValue of BigDecimal.valueOf. Its value is held at
+ * the decimals of the operand: the shortest decimal form of a double has no more decimals than the number it was read
+ * from. Its own decimals depend on the value (5.0 for 5), which only a representation shows: DSPLY leaves it to the old
+ * runtime, %CHAR and %EDITC do not take it.
+ */
+private class AbsOf(
+    val value: LongExpr,
+) : LongExpr(value.scale) {
+    override fun eval(f: Frame): Long =
+        absolute(f)
+            .setScale(scale)
+            .unscaledValue()
+            .longValueExact()
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = absolute(f)
+
+    private fun absolute(f: Frame): BigDecimal {
+        val v =
+            try {
+                BigDecimal.valueOf(value.eval(f), value.scale)
+            } catch (e: ArithmeticException) {
+                value.big(f)
+            }
+        return BigDecimal.valueOf(abs(v.toDouble()))
+    }
 }
 
 /** %INTH of a string: its characters read as a double, rounded (the errors of toDouble are the old ones). */

@@ -685,6 +685,14 @@ open class NativeRuntimeTest : AbstractTest() {
         }
     }
 
+    /** %ABS of integers and decimals, an 18-digit one losing its last digit through a double as in the old runtime. */
+    @Test
+    fun absOfNumbers() =
+        assertSameOutput(
+            "runtime/NATIVE90",
+            listOf("7 2.50 3.50 123456789012345680 123456789012345.67 Y", "7 2.50 3.50 123456789012345680 123456789012345.67 Y"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
