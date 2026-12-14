@@ -178,7 +178,11 @@ The native runtime reproduces what the old runtime does, including behaviours th
 
 - Integer arithmetic fails like `longValueExact` on overflow; decimal arithmetic is exact. When a `long` overflows,
   the expression is computed again with `BigDecimal`, which fails only where the old runtime fails.
-- An assignment does not check the digits of its target (`coerce` gives an integer back as it is).
+- An assignment does not cut a value to the digits of its target (`coerce` gives an integer back as it is): a value
+  with more digits fails in `InternalInterpreter.set`, before anything is stored. Native assignments, increments and
+  `DO` and `FOR` indexes raise that same error, through the old runtime's `assign`.
+- `*ZEROS` assigned is stored as the figurative constant itself, which reads back as `0` where a zero with decimals
+  reads `.00` (issue #884): its direct assignment stays on the old runtime; compared or computed with, it is `0`.
 - An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
   always holds a `DecimalValue` with the scale of its type.
 - `%DEC` with 0 decimals keeps the integer part of the string read as a `BigDecimal`.
@@ -292,7 +296,7 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
-### Built-in functions still handed to the old runtime (22 of 39)
+### Built-in functions still handed to the old runtime (17 of 39)
 
 | Group | Functions |
 |---|---|
@@ -300,7 +304,7 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Strings | `%EDITW` |
 | Arrays | `%LOOKUPGE`, `%LOOKUPGT`, `%LOOKUPLE`, `%LOOKUPLT`, `%SUBARR` |
 | Dates and times | `%DIFF`, `%DEC` of a date or time, `%TIMESTAMP` |
-| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND`, `%OPEN`, `%PARMS` |
+| Status | `%PARMS`; `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 
 ### Statements native only in part
@@ -316,6 +320,7 @@ main ones:
 - `%SCAN` with a length;
 - `%XLATE`, `%CHECK`, `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
 - `%LEN`, `%SIZE`: of anything but a variable;
+- `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
 - `DOUxx` of strings or with `ITER` in it, `MONITOR` with profiling annotations;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
