@@ -1,13 +1,13 @@
-      * Conditions the native runtime leaves to the old one (here with
-      * %SQRT), in loops and IFs whose statements run natively: the old
-      * runtime must see the values the native statements give. Run by
-      * NativeRuntimeTest, with the native runtime off and on: the output
-      * must be the same. RPG notes: fixed format, D = declarations (N,
-      * K, M: numbers; S: varying string), C = code. %SQRT = square root;
-      * EVAL = assignment; DOW = loop while the condition holds, DOU =
-      * loop until it holds; FOR, DO = counted loops; IF/ELSEIF/ELSE =
-      * branches; + of strings joins them; DSPLY = displayed output (what
-      * the test checks); SETON LR = end of program.
+      * Conditions the native runtime leaves to the old one (here those with
+      * %SQRT, which the test keeps on the old runtime), in loops and IFs whose
+      * statements run natively: the old runtime must see the values the native
+      * statements give. Run by NativeRuntimeTest, with the native runtime off
+      * and on: the output must be the same. RPG notes: fixed format, D =
+      * declarations (N, K, M: numbers; S: varying string), C = code. %SQRT =
+      * square root; EVAL = assignment; DOW = loop while the condition holds,
+      * DOU = loop until it holds; FOR, DO = counted loops; IF/ELSEIF/ELSE =
+      * branches; + of strings joins them; DSPLY = displayed output (what the
+      * test checks); SETON LR = end of program.
      DN                S              5  0
      DK                S              5  0
      DS                S             20    VARYING

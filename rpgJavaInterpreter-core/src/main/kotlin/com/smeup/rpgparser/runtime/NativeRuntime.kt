@@ -185,6 +185,7 @@ import com.smeup.rpgparser.parsing.ast.SelectStmt
 import com.smeup.rpgparser.parsing.ast.SetStmt
 import com.smeup.rpgparser.parsing.ast.SizeExpr
 import com.smeup.rpgparser.parsing.ast.SortAStmt
+import com.smeup.rpgparser.parsing.ast.SqrtExpr
 import com.smeup.rpgparser.parsing.ast.Statement
 import com.smeup.rpgparser.parsing.ast.StringLiteral
 import com.smeup.rpgparser.parsing.ast.SubDurStmt
@@ -228,6 +229,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
+import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.nanoseconds
 
 /*
@@ -1363,7 +1365,8 @@ private class Compilation(
     private fun canRunNatively(stmt: Statement) =
         stmt.muteAnnotations.isEmpty() &&
             stmt.profilingAnnotations.isEmpty() &&
-            (stmt !is MockStatement || stmt is BitOnStmt || stmt is BitOffStmt || stmt is DeallocStmt)
+            (stmt !is MockStatement || stmt is BitOnStmt || stmt is BitOffStmt || stmt is DeallocStmt) &&
+            NativeRuntime.keptOnOldRuntime?.invoke(stmt) != true
 
     /**
      * The native form of [stmt]; when there is none, it forgets what compiling it registered (variables and the
@@ -1586,9 +1589,11 @@ private class Compilation(
             values[k] =
                 when (typeOrNull(operand)) {
                     is StringType -> compileStr(operand)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
-                    // %ABS gives a value whose decimals depend on the value (see AbsOf), which DSPLY shows
+                    // %ABS and %SQRT give a value whose decimals depend on the value (see AbsOf), which DSPLY shows
                     is NumberType ->
-                        if (operand.collectByType(AbsExpr::class.java).isEmpty()) {
+                        if (operand.collectByType(AbsExpr::class.java).isEmpty() &&
+                            operand.collectByType(SqrtExpr::class.java).isEmpty()
+                        ) {
                             withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
                         } else {
                             null
@@ -2338,6 +2343,7 @@ private class Compilation(
             is IntExpr -> compileIntOf(expr)
             is InthExpr -> compileInthOf(expr)
             is AbsExpr -> compileLong(expr.value)?.let { AbsOf(it) }
+            is SqrtExpr -> compileLong(expr.value)?.let { SqrtOf(it) }
             is XFootExpr -> compileXFootOf(expr)
             is DiffExpr -> compileDiffOf(expr)
             is SizeExpr -> compileSize(expr)
@@ -6602,6 +6608,36 @@ private class AbsOf(
 }
 
 /**
+ * %SQRT, as the old runtime computes it: the square root of a double, the DecimalValue of BigDecimal.valueOf (which
+ * fails on the NaN of a negative value, as the old runtime fails: issue #893). Its decimals depend on the value, as
+ * those of %ABS do (see [AbsOf]): held at the decimals of the operand when the root has no more, otherwise computed
+ * on the BigDecimal path.
+ */
+private class SqrtOf(
+    val value: LongExpr,
+) : LongExpr(value.scale) {
+    override fun eval(f: Frame): Long =
+        root(f)
+            .setScale(scale)
+            .unscaledValue()
+            .longValueExact()
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = root(f)
+
+    private fun root(f: Frame): BigDecimal {
+        val v =
+            try {
+                BigDecimal.valueOf(value.eval(f), value.scale)
+            } catch (e: ArithmeticException) {
+                value.big(f)
+            }
+        return BigDecimal.valueOf(sqrt(v.toDouble()))
+    }
+}
+
+/**
  * %XFOOT: the sum the old runtime computes (xfoot), of the array as the old runtime holds it, as XFOOT reads it. The
  * sum has the decimals of the elements.
  */
@@ -6794,6 +6830,13 @@ object NativeRuntime {
      * back for one program while the others stay native (see docs/native_runtime.md). Read at every program call.
      */
     const val EXCLUDE_PROPERTY = "jariko.nativeRuntime.exclude"
+
+    /**
+     * For tests: the statements kept on the old runtime, as statements the native runtime cannot run are, so that a test
+     * can check how native statements work with them whatever the native runtime comes to run. Read when compiling.
+     */
+    @Volatile
+    internal var keptOnOldRuntime: ((Statement) -> Boolean)? = null
 
     /** How many programs and procedures the native runtime has started, for tests and diagnostics. */
     internal val nativeRuns = AtomicLong()

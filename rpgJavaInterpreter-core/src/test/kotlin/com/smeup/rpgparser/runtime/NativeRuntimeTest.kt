@@ -538,6 +538,18 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun evalIntoUnlimitedStringFields() = assertSameOutput("runtime/NATIVE101", listOf("[first1][ab   x]", "[first2][ab   x]"))
 
+    /** %SQRT of integers and decimals, exact roots and not, in sums and comparisons. */
+    @Test
+    fun squareRoots() =
+        assertSameOutput(
+            "runtime/NATIVE102",
+            listOf("2.50 4 2.995352 15 1000000000", "exact", "5.00 5 4.236067 22 2000000000", "not exact"),
+        )
+
+    /** %SQRT of a negative value: the same error on both runtimes. */
+    @Test
+    fun squareRootOfANegativeValue() = assertSameError("runtime/NATIVE103")
+
     /** Indicators read in conditions and %CHAR, and assigned by EVAL, by name and by number. */
     @Test
     fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))
@@ -624,11 +636,17 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** DOW, DOU, IF and ELSEIF conditions left to the old runtime, reading variables changed natively. */
     @Test
-    fun conditionsLeftToTheOldRuntime() = assertSameOutput("runtime/NATIVE83", listOf("10", "13", "<>=><", "OK"))
+    fun conditionsLeftToTheOldRuntime() =
+        keepingOnTheOldRuntime("runtime/NATIVE83", "%SQRT") {
+            assertSameOutput("runtime/NATIVE83", listOf("10", "13", "<>=><", "OK"))
+        }
 
     /** EVALs reading and assigning long strings, which the old runtime keeps. */
     @Test
-    fun longStringsKeptByTheOldRuntime() = assertSameOutput("runtime/NATIVE84", listOf("9 6 ababab 3 xxx", "7 xababab"))
+    fun longStringsKeptByTheOldRuntime() =
+        keepingOnTheOldRuntime("runtime/NATIVE84", "%SQRT") {
+            assertSameOutput("runtime/NATIVE84", listOf("9 6 ababab 3 xxx", "7 xababab"))
+        }
 
     /** %INTH of fixed-length and varying strings and of a decimal number, halves included. */
     @Test
@@ -704,33 +722,37 @@ open class NativeRuntimeTest : AbstractTest() {
     /** %CHAR of fixed, varying and literal strings, of a timestamp, and of a number only the old runtime holds. */
     @Test
     fun charOfStringsTimestampsAndOldNumbers() =
-        assertSameOutput(
-            "runtime/NATIVE92",
-            listOf(
-                "(ab   )(cd  )(ef)",
-                "cd  |",
-                "(ab   )(cd  )(ef)",
-                "cd  |",
-                "2024-01-02-03.04.05.000000 20240102030405000000",
-                "N=3.00",
-                "N=4.00",
-                "N=5.00",
-            ),
-        )
+        keepingOnTheOldRuntime("runtime/NATIVE92", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE92",
+                listOf(
+                    "(ab   )(cd  )(ef)",
+                    "cd  |",
+                    "(ab   )(cd  )(ef)",
+                    "cd  |",
+                    "2024-01-02-03.04.05.000000 20240102030405000000",
+                    "N=3.00",
+                    "N=4.00",
+                    "N=5.00",
+                ),
+            )
+        }
 
     /** %EDITW of decimals and integers, positive, negative and zero, and of a number only the old runtime holds. */
     @Test
     fun editwOfNumbers() =
-        assertSameOutput(
-            "runtime/NATIVE93",
-            listOf(
-                "[   1.234,56 ][ 1234,56][ 12:34:56][123456 ][    5,00]",
-                "[   1.234,56-][ 1234,56][ 00:00:45][ 00045-][    5,00]",
-                "[  98.765,43 ][98765,43][ 00:00:00][ 00000 ][    5,00]",
-                "[    3,00]",
-                "[    4,00]",
-            ),
-        )
+        keepingOnTheOldRuntime("runtime/NATIVE93", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE93",
+                listOf(
+                    "[   1.234,56 ][ 1234,56][ 12:34:56][123456 ][    5,00]",
+                    "[   1.234,56-][ 1234,56][ 00:00:45][ 00045-][    5,00]",
+                    "[  98.765,43 ][98765,43][ 00:00:00][ 00000 ][    5,00]",
+                    "[    3,00]",
+                    "[    4,00]",
+                ),
+            )
+        }
 
     /** %DIFF of timestamps and dates in each unit, and %TIMESTAMP of literals, string variables and the current time. */
     @Test
@@ -772,14 +794,17 @@ open class NativeRuntimeTest : AbstractTest() {
     /** EVAL into numbers the old runtime holds: computed natively, coerced by the old runtime's assignment. */
     @Test
     fun evalIntoNumbersTheOldRuntimeHolds() =
-        assertSameOutput(
-            "runtime/NATIVE98",
-            listOf("2.50 3.00 1.23 3 13 123456789012345677", "2.50 3.00 2.46 6 14 123456789012345676"),
-        )
+        keepingOnTheOldRuntime("runtime/NATIVE98", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE98",
+                listOf("2.50 3.00 1.23 3 13 123456789012345677", "2.50 3.00 2.46 6 14 123456789012345676"),
+            )
+        }
 
     /** EVAL into a number the old runtime holds of a value too large for it: the same error on both runtimes. */
     @Test
-    fun evalOfTooLargeAValueIntoANumberTheOldRuntimeHolds() = assertSameError("runtime/NATIVE99")
+    fun evalOfTooLargeAValueIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE99", "%SQRT") { assertSameError("runtime/NATIVE99") }
 
     /** CLEAR of arrays of numbers, through the old runtime's assignment of blanks. */
     @Test
@@ -793,6 +818,30 @@ open class NativeRuntimeTest : AbstractTest() {
     /** %SUBST from position 0: the same error on both runtimes. */
     @Test
     fun substOutOfRange() = assertSameError("runtime/NATIVE20")
+
+    /**
+     * Runs [check] with the statements of [programName] that start on a line containing [text] (comments excluded) kept
+     * on the old runtime (see NativeRuntime.keptOnOldRuntime).
+     */
+    private fun keepingOnTheOldRuntime(
+        programName: String,
+        text: String,
+        check: () -> Unit,
+    ) {
+        val source = javaClass.getResource("/$programName.rpgle")!!.readText().lines()
+        val lines =
+            source.indices
+                .filter { source[it].contains(text) && source[it].getOrNull(6) != '*' }
+                .map { it + 1 }
+                .toSet()
+        assertTrue(lines.isNotEmpty(), "no statement of $programName contains $text")
+        NativeRuntime.keptOnOldRuntime = { it.position?.start?.line in lines }
+        try {
+            check()
+        } finally {
+            NativeRuntime.keptOnOldRuntime = null
+        }
+    }
 
     private fun assertSameError(programName: String) {
         val old = assertFails { outputWithNativeRuntime(programName, on = false) }

@@ -5,13 +5,14 @@
       * before them: the old runtime keeps constants to the left of the first
       * significant digit (issue #888). P is assigned a whole number, which the
       * old runtime holds without decimals: the result must not depend on that.
-      * Q is named by a statement left to the old runtime in the loop (%SQRT),
-      * so the old runtime holds it. Run by NativeRuntimeTest, with the native
-      * runtime off and on: the output must be the same. RPG notes: fixed
-      * format, D = declarations (numbers: digits and decimals; R: varying
-      * string), C = code. %EDITW = edit with an edit word; %SQRT = square root;
-      * + of strings joins them; EVAL = assignment; DO = counted loop; DSPLY =
-      * displayed output (what the test checks); SETON LR = end of program.
+      * Q is named by a statement left to the old runtime in the loop (the one
+      * with %SQRT, which the test keeps there), so the old runtime holds it.
+      * Run by NativeRuntimeTest, with the native runtime off and on: the output
+      * must be the same. RPG notes: fixed format, D = declarations (numbers:
+      * digits and decimals; R: varying string), C = code. %EDITW = edit with an
+      * edit word; %SQRT = square root; + of strings joins them; EVAL =
+      * assignment; DO = counted loop; DSPLY = displayed output (what the test
+      * checks); SETON LR = end of program.
      DN                S              7  2
      DI                S              6  0
      DP                S              7  2
