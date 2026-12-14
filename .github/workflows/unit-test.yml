@@ -21,3 +21,17 @@ jobs:
       run: ./gradlew ktlintCheck
     - name: Compiling and test
       run: ./gradlew check
+
+  # The same suite on the native runtime (docs/native_runtime.md): both runtimes must pass it until the old one is
+  # deleted
+  unit-test-native-runtime:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-java@v6
+      with:
+        java-version: 21
+        distribution: zulu
+    - uses: gradle/actions/setup-gradle@v6.2.0
+    - name: Compiling and test with the native runtime
+      run: ./gradlew check -Djariko.features.NativeRuntimeFlag=true

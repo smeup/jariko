@@ -73,7 +73,7 @@ From the quickest to the broadest:
 | A JVM | `-Djariko.features.NativeRuntimeFlag=false` | at the next program start: the property is read every time a program starts and wins over the callback |
 | A JVM, while it runs | `System.setProperty("jariko.features.NativeRuntimeFlag", "false")` | at the next program call, no restart |
 | Chosen by the client (an environment, a user, a request) | `JarikoCallback.featureFlagIsOn` returning false for `NativeRuntimeFlag` | at the next program call; applies only when the system property is not set |
-| One program (to do before phase 1) | a list of programs that always run on the old runtime, for example `-Djariko.nativeRuntime.exclude=PGM1,PGM2` | at the next call of those programs, the others stay native |
+| One program | the programs that always run on the old runtime, with their procedures: `-Djariko.nativeRuntime.exclude=PGM1,PGM2` (names compared without folders, extension or case) | at the next call of those programs, the others stay native |
 | Everyone | revert the default commit and release, or go back to the previous jariko version | at the next release |
 
 Some runs already use the old runtime by themselves: with logging on, with statement callbacks (jardis' debugger)
@@ -371,5 +371,6 @@ same signatures. The contract tests check them.
 6. the hooks;
 7. then the phases of [Switch-over and rollback](#switch-over-and-rollback).
 
-Before phase 1 of the switch-over: the per-program list of programs that stay on the old runtime, and the CI job
-that runs the suite with the flag on and off.
+Before phase 1 of the switch-over, both are in place: the per-program list of programs that stay on the old runtime
+(`jariko.nativeRuntime.exclude`), and the CI job that runs the suite with the flag on (`unit-test-native-runtime` in
+`.github/workflows/unit-test.yml`) next to the one with the flag off.
