@@ -217,6 +217,7 @@ import com.smeup.rpgparser.utils.asBigDecimal
 import com.smeup.rpgparser.utils.asLong
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import com.strumenta.kolasu.model.Node
+import com.strumenta.kolasu.model.Position
 import com.strumenta.kolasu.model.ReferenceByName
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
@@ -1891,6 +1892,11 @@ private class Compilation(
         // reads back as 0 where a zero with decimals reads .00 (issue #884), so the assignment stays there. Compared or
         // computed with, *ZEROS is the number 0 (see compileLong)
         if (stmt.expression is ZeroExpr) return null
+        // *BLANKS: assigned as CLEAR assigns it, but to an array element by element (see compileBlanking)
+        if (stmt.expression is BlanksRefExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
+            val ref = stmt.target as? DataRefExpr
+            if (ref != null && typeOrNull(ref) !is ArrayType) compileBlanking(ref, stmt.position, arrays = false)?.let { return it }
+        }
         (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
@@ -2491,10 +2497,22 @@ private class Compilation(
      */
     private fun compileClear(stmt: ClearStmt): NativeStmt? {
         val ref = stmt.value as? DataRefExpr ?: return null
+        return compileBlanking(ref, stmt.position, arrays = true)
+    }
+
+    /**
+     * *BLANKS assigned to [ref], as CLEAR and EVAL of *BLANKS assign it (InterpreterCore.assign of a BlanksRefExpr):
+     * see [compileClear]. Arrays only where [arrays] is set: EVAL assigns an array element by element.
+     */
+    private fun compileBlanking(
+        ref: DataRefExpr,
+        position: Position?,
+        arrays: Boolean,
+    ): NativeStmt? {
         slotOf(ref)?.let { return Clear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
-        compileArrayClear(ref)?.let { return it }
-        compileStructureClear(stmt, ref)?.let { return it }
+        if (arrays) compileArrayClear(ref)?.let { return it }
+        compileStructureClear(position, ref)?.let { return it }
         val slot = anyStringSlotOf(ref) ?: return null
         val type = ref.variable.referred!!.type as StringType
         return StrClear(slot, type.varying)
@@ -2505,15 +2523,15 @@ private class Compilation(
      * (see [StructureClear]).
      */
     private fun compileStructureClear(
-        stmt: ClearStmt,
+        position: Position?,
         ref: DataRefExpr,
     ): NativeStmt? {
-        if (fieldOf(ref) != null) return StructureClear(ref, BlanksRefExpr(stmt.position))
+        if (fieldOf(ref) != null) return StructureClear(ref, BlanksRefExpr(position))
         if (scope != null) return null
         val data = ref.variable.referred as? DataDefinition ?: return null
         if (data.type !is DataStructureType || data.type is OccurableDataStructureType || data.const) return null
         if (data !in interpreter.getGlobalSymbolTable()) return null
-        return StructureClear(ref, BlanksRefExpr(stmt.position))
+        return StructureClear(ref, BlanksRefExpr(position))
     }
 
     /**

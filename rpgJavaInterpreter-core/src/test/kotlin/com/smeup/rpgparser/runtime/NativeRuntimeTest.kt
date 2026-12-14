@@ -750,6 +750,21 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun errorOfAStatementRunThroughTheOldRuntime() = assertSameError("runtime/NATIVE96")
 
+    /** EVAL of *BLANKS into strings, numbers, an indicator variable, fields and a data structure, as CLEAR assigns it. */
+    @Test
+    fun evalOfBlanks() =
+        assertSameOutput(
+            "runtime/NATIVE97",
+            listOf(
+                "abcdxyzqrs3.5",
+                "[    ][          ]10 [   ] 3.5 [    ]",
+                "[        ]",
+                "abcdxyzqrs7.0",
+                "[    ][          ]10 [   ] 7.0 [    ]",
+                "[        ]",
+            ),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
