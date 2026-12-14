@@ -564,6 +564,14 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun statusConditions() = assertSameOutput("runtime/NATIVE71", listOf("-E--F", "EE---"))
 
+    /** Z-ADD, EVAL and comparisons with *ZEROS, and MOVE or MOVEL of *ON and *OFF into indicators. */
+    @Test
+    fun zerosAndMovesIntoIndicators() =
+        assertSameOutput(
+            "runtime/NATIVE72",
+            listOf("0 0 Z", "LT", "EQ", "GT", "1 0 1", "0 0 Z", "LT", "EQ", "GT", "0 1 0"),
+        )
+
     /** Reading an array element out of range: the same error on both runtimes. */
     @Test
     fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")

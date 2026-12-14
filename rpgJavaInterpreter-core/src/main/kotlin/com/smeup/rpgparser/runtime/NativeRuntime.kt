@@ -194,6 +194,7 @@ import com.smeup.rpgparser.parsing.ast.XFootStmt
 import com.smeup.rpgparser.parsing.ast.XlateStmt
 import com.smeup.rpgparser.parsing.ast.ZAddStmt
 import com.smeup.rpgparser.parsing.ast.ZSubStmt
+import com.smeup.rpgparser.parsing.ast.ZeroExpr
 import com.smeup.rpgparser.parsing.ast.explode
 import com.smeup.rpgparser.parsing.ast.pos
 import com.smeup.rpgparser.parsing.ast.timeValue
@@ -1649,6 +1650,10 @@ private class Compilation(
         ) {
             return null
         }
+        // *ZEROS assigned: the old runtime stores the figurative constant itself, which the symbol table shows and which
+        // reads back as 0 where a zero with decimals reads .00 (issue #884), so the assignment stays there. Compared or
+        // computed with, *ZEROS is the number 0 (see compileLong)
+        if (stmt.expression is ZeroExpr) return null
         (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
@@ -1755,6 +1760,8 @@ private class Compilation(
         right: Expression?,
         build: (LongExpr, LongExpr?) -> LongExpr,
     ): NativeStmt? {
+        // *ZEROS assigned by Z-ADD or Z-SUB: left to the old runtime, as by EVAL (see compileEval)
+        if (right == null && left is ZeroExpr) return null
         val targetRef = target as? DataRefExpr ?: return null
         // A numeric field of a data structure: the value computed natively, assigned as the old runtime assigns it
         fieldOf(targetRef)?.let { field ->
@@ -2022,6 +2029,8 @@ private class Compilation(
         when (expr) {
             is IntLiteral -> ConstExpr(expr.value, 0, decimal = false)
             is RealLiteral -> realConstant(expr.value)
+            // *ZERO or *ZEROS, as a number
+            is ZeroExpr -> ConstExpr(0, 0, decimal = false)
             is DataRefExpr ->
                 slotOf(expr)?.let { if (isBigSlot(it)) BigVarExpr(it, slotScale(it)) else VarExpr(it, slotScale(it)) }
                     ?: compileFieldNumber(expr)
@@ -2376,6 +2385,11 @@ private class Compilation(
         // *ON or *OFF to an indicator variable: the old runtime assigns the figurative constant
         if ((value is OnRefExpr || value is OffRefExpr) && (target as? DataRefExpr)?.variable?.referred?.type is BooleanType) {
             return booleanSlotOf(target as DataRefExpr)?.let { BooleanAssign(it, BooleanConst(value is OnRefExpr)) }
+        }
+        // *ON or *OFF to an indicator, *INxx or *IN(index): assigned as EVAL assigns it (see IndicatorAssign)
+        if ((value is OnRefExpr || value is OffRefExpr) && target is IndicatorExpr) {
+            val index = target.indexExpression?.let { compileInt(it) ?: return null }
+            return IndicatorAssign(target.index, index, BooleanConst(value is OnRefExpr))
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
