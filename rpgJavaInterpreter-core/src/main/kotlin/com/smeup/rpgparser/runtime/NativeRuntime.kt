@@ -1247,8 +1247,14 @@ private class Compilation(
             is IfStmt -> compileIf(stmt)
             is SelectStmt -> compileSelect(stmt)
             is DoStmt -> compileDo(stmt)
-            is DowStmt -> compileCondition(stmt.endExpression)?.let { cond -> traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) })) }
-            is DouStmt -> compileCondition(stmt.endExpression)?.let { cond -> traced(stmt, Dou(cond, repeated { compileBlock(stmt.body) })) }
+            is DowStmt ->
+                compileCondition(stmt.endExpression)?.let { cond ->
+                    traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) }))
+                }
+            is DouStmt ->
+                compileCondition(stmt.endExpression)?.let { cond ->
+                    traced(stmt, Dou(cond, repeated { compileBlock(stmt.body) }))
+                }
             is LeaveStmt -> Signal(LEAVE)
             is IterStmt -> Signal(ITER)
             is ExecuteSubroutine -> compileExsr(stmt)
@@ -1487,6 +1493,7 @@ private class Compilation(
         val replacement = compileStr(expr.replacement) ?: return null
         val source = compileStr(expr.source) ?: return null
         if (replacement.mayFallback || source.mayFallback) return null
+
         fun integer(e: Expression?): LongExpr? = e?.let { withBig { compileLong(it) }?.takeIf { v -> v.scale == 0 } }
         val start = expr.start?.let { integer(it) ?: return null }
         val length = if (start == null) null else expr.length?.let { integer(it) ?: return null }
@@ -1604,6 +1611,7 @@ private class Compilation(
      */
     private fun compileCase(stmt: CaseStmt): NativeStmt? {
         val cu = stmt.ancestor(CompilationUnit::class.java) ?: return null
+
         fun exsrOf(name: String): NativeStmt? {
             val subroutine = cu.subroutines.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
             return compileExsr(ExecuteSubroutine(ReferenceByName(name, subroutine), subroutine.position), traced = false)
@@ -1917,7 +1925,12 @@ private class Compilation(
         }
         val value =
             (expression as? EditcExpr)?.let { withBig { compileEditc(it) } }
-                ?: type.takeIf { isCharacters(it) }?.let { compileStr(expression)?.takeIf { e -> !e.mayFallback }?.let { e -> StrValueExpr(e) } }
+                ?: type.takeIf { isCharacters(it) }?.let {
+                    compileStr(expression)
+                        ?.takeIf { e ->
+                            !e.mayFallback
+                        }?.let { e -> StrValueExpr(e) }
+                }
                 ?: return null
         val generic = FieldAssign(field, value)
         return if (type is StringType && !type.varying) StringFieldAssign(ds, field.startOffset, type.length, value, generic) else generic
@@ -2166,7 +2179,17 @@ private class Compilation(
         if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
         val value = compileStr(stmt.left) ?: return null
         if (value.mayFallback) return null
-        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, null, null, interpreter.getLocalizationContext().charset, null)
+        if (right !is ArrayAccessExpr) {
+            return NativeLookup(
+                stmt,
+                data,
+                value,
+                null,
+                null,
+                interpreter.getLocalizationContext().charset,
+                null,
+            )
+        }
         val index = compileInt(right.index) ?: return null
         // The index variable gets the index found (see lookUp): a native one is written here
         val indexTarget = (right.index as? DataRefExpr)?.let { positionTargetOf(it) ?: return null }
@@ -3087,7 +3110,10 @@ private class NativeLookup(
                 throw f.statementError(stmt, t)
             }
         }
-        f.interpreter.getStatus().lastFound.set(found)
+        f.interpreter
+            .getStatus()
+            .lastFound
+            .set(found)
         return NORMAL
     }
 
@@ -3258,7 +3284,20 @@ private class NativeCheck(
             // CHECK reads from the start (substring(start - 1)), CHECKR the first start characters (substring(0, start))
             if (if (reverse) start > size else start - 1 > size) return fallback.exec(f)
             val valueSize = f.viewTo - from
-            position = if (reverse) findOutside(array, from, valueSize, setSize, start - 1, -1, -1) else findOutside(array, from, valueSize, setSize, start - 1, size, 1)
+            position =
+                if (reverse) {
+                    findOutside(array, from, valueSize, setSize, start - 1, -1, -1)
+                } else {
+                    findOutside(
+                        array,
+                        from,
+                        valueSize,
+                        setSize,
+                        start - 1,
+                        size,
+                        1,
+                    )
+                }
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
@@ -3644,7 +3683,12 @@ private class MockCall(
     val stmt: MockStatement,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        if (stmt.isMock()) f.interpreter.getConfiguration().jarikoCallback.onMockStatement(stmt)
+        if (stmt.isMock()) {
+            f.interpreter
+                .getConfiguration()
+                .jarikoCallback
+                .onMockStatement(stmt)
+        }
         return NORMAL
     }
 }
@@ -4794,7 +4838,10 @@ private class IndicatorRead(
 ) : BoolExpr() {
     override fun eval(f: Frame): Boolean {
         val k = index?.eval(f)?.toInt() ?: key
-        return f.interpreter.getStatus().indicator(k).value
+        return f.interpreter
+            .getStatus()
+            .indicator(k)
+            .value
     }
 }
 
@@ -5353,7 +5400,14 @@ private class Exsr(
     val trace: JarikoTrace?,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int =
-        if (trace == null) run(f) else f.interpreter.getConfiguration().jarikoCallback.traceBlock(trace) { run(f) }
+        if (trace == null) {
+            run(f)
+        } else {
+            f.interpreter
+                .getConfiguration()
+                .jarikoCallback
+                .traceBlock(trace) { run(f) }
+        }
 
     private fun run(f: Frame): Int {
         val start = System.nanoTime()

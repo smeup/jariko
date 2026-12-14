@@ -328,13 +328,11 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** CLEAR of fixed-length and varying strings, of an indicator variable, and of a variable it defines. */
     @Test
-    fun clearOfStringsAndIndicators() =
-        assertSameOutput("runtime/NATIVE38", listOf("[     ]", "[     ]", "OFF", "ABABA 3"))
+    fun clearOfStringsAndIndicators() = assertSameOutput("runtime/NATIVE38", listOf("[     ]", "[     ]", "OFF", "ABABA 3"))
 
     /** %LOOKUP of a string: start, length, out of range, case, trailing blanks, in a loop and in a condition. */
     @Test
-    fun lookupFunction() =
-        assertSameOutput("runtime/NATIVE39", listOf("1 3 3 0 0 0 0 0", "4 4 5 1", "6-6-6-3"))
+    fun lookupFunction() = assertSameOutput("runtime/NATIVE39", listOf("1 3 3 0 0 0 0 0", "4 4 5 1", "6-6-6-3"))
 
     /** CLEAR of an array of strings: blank elements, each changed on its own afterwards. */
     @Test
@@ -346,8 +344,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** SETON and SETOFF, the DOUxx comparisons and LEAVE, CASxx with CAS, LEAVESR in a loop of a subroutine. */
     @Test
-    fun indicatorsAndControlFlow() =
-        assertSameOutput("runtime/NATIVE41", listOf("10-30", "5 8 3 4 2", "ABXX", "3"))
+    fun indicatorsAndControlFlow() = assertSameOutput("runtime/NATIVE41", listOf("10-30", "5 8 3 4 2", "ABXX", "3"))
 
     /** SCAN with length and start, CHECK and CHECKR with start, a varying string, nothing found, %FOUND. */
     @Test
@@ -367,8 +364,18 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE44",
             listOf(
-                "[cccccc]", "[yybbcc]", "[aaBBCC]", "[aabbcc]", "[AAB]", "[AABBCC]",
-                "[bbXXXX]", "[ccXXXX]", "[cc    ]", "[abb]", "[abbc]", "[abbcZZ]",
+                "[cccccc]",
+                "[yybbcc]",
+                "[aaBBCC]",
+                "[aabbcc]",
+                "[AAB]",
+                "[AABBCC]",
+                "[bbXXXX]",
+                "[ccXXXX]",
+                "[cc    ]",
+                "[abb]",
+                "[abbc]",
+                "[abbcZZ]",
             ),
         )
 
@@ -378,8 +385,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** EVALR shorter and longer, TESTN of numbers, blanks and letters, DIV with MVR, BITON and BITOFF. */
     @Test
-    fun evalrTestnMvrAndBits() =
-        assertSameOutput("runtime/NATIVE46", listOf("[    AB]", "[CDEFGH]", "NN-BL--", "3 2 ."))
+    fun evalrTestnMvrAndBits() = assertSameOutput("runtime/NATIVE46", listOf("[    AB]", "[CDEFGH]", "NN-BL--", "3 2 ."))
 
     /** SORTA ascending and DESCEND, XFOOT into fewer decimals, RESET of numbers, strings and a variable of Z-ADD. */
     @Test
@@ -392,7 +398,10 @@ open class NativeRuntimeTest : AbstractTest() {
     /** DSPLY of negative and decimal numbers, a 25-digit one, fixed and varying strings, with a response. */
     @Test
     fun display() =
-        assertSameOutput("runtime/NATIVE48", List(2) { listOf("42-", "3.50", ".25-", "1234567890120000000000000", "AB", "CD", "XCD") }.flatten())
+        assertSameOutput(
+            "runtime/NATIVE48",
+            List(2) { listOf("42-", "3.50", ".25-", "1234567890120000000000000", "AB", "CD", "XCD") }.flatten(),
+        )
 
     /** SUBDUR in days, hours, months, years, seconds and microseconds, both ways; TIME into a timestamp and a number. */
     @Test
@@ -408,8 +417,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** MONITOR: the ON-ERROR chosen by status code, errors in a subroutine and in a nested MONITOR, LEAVE through it. */
     @Test
-    fun monitor() =
-        assertSameOutput("runtime/NATIVE51", List(2) { listOf("DIV 7", "BAD", "OUTER", "OK 1") }.flatten())
+    fun monitor() = assertSameOutput("runtime/NATIVE51", List(2) { listOf("DIV 7", "BAD", "OUTER", "OK 1") }.flatten())
 
     /** IN and OUT of a data area through the callbacks, and IN of a variable that is no data area. */
     @Test
@@ -456,14 +464,16 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** MOVE and MOVEL, with and without (P), of strings and numbers into string, zoned and packed fields. */
     @Test
-    fun dataStructureFieldMoves() = assertSameOutput(
+    fun dataStructureFieldMoves() =
+        assertSameOutput(
             "runtime/NATIVE57",
             List(2) { listOf("abcdXY-XYcdXY-XY-    XY-    QQ", "12789-72789-100.99", "[ 72789]") }.flatten(),
         )
 
     /** CLEAR of a string, a zoned and a packed field, and of the whole data structure. */
     @Test
-    fun dataStructureClear() = assertSameOutput(
+    fun dataStructureClear() =
+        assertSameOutput(
             "runtime/NATIVE58",
             listOf("[         ] .00", "[abcd12345] 77.50").flatMap { first ->
                 listOf(first, "[    12345] 77.50", "[abcd00000] 77.50", "[abcd12345] .00", "[         ] .00")
@@ -484,7 +494,8 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** Fields declared with a length and A (CharacterType): EVAL, reads, a condition, XLATE and MOVEL. */
     @Test
-    fun characterFields() = assertSameOutput(
+    fun characterFields() =
+        assertSameOutput(
             "runtime/NATIVE61",
             List(2) { listOf("[XY   ][zzz]", "[zzzq ][zzz]", "EQ", "[ZZZ  ][zzz]", "[ZZZ  ][Mzz]") }.flatten(),
         )
@@ -495,14 +506,16 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** Numeric array elements, and array fields of a data structure, read and written. */
     @Test
-    fun arrayElementsAndArrayFields() = assertSameOutput(
+    fun arrayElementsAndArrayFields() =
+        assertSameOutput(
             "runtime/NATIVE63",
             listOf("94.25", "GT", "41.00", "[   ][XY ]", "97.25", "GT", "42.00", "[   ][XY ]"),
         )
 
     /** %CHAR of elements of standalone arrays and of array fields of a data structure. */
     @Test
-    fun charOfArrayElements() = assertSameOutput(
+    fun charOfArrayElements() =
+        assertSameOutput(
             "runtime/NATIVE64",
             List(2) { k ->
                 listOf("0/-${42 * (k + 1)}/1.500/.00/.000/12345.60/-.125/.00", "9.5/0/-3.25/.0")
@@ -511,7 +524,8 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** EVAL of string expressions into an unlimited string variable. */
     @Test
-    fun evalIntoUnlimitedString() = assertSameOutput(
+    fun evalIntoUnlimitedString() =
+        assertSameOutput(
             "runtime/NATIVE65",
             List(2) { k ->
                 listOf("first", "[ab   x${k + 1}]", "[mid]", "[ab   ab   ab   ab   ab   ab   ab   ab   z]")
@@ -524,7 +538,8 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** ADD, SUB, Z-ADD and Z-SUB into numeric fields of a data structure. */
     @Test
-    fun fixedArithmeticIntoFields() = assertSameOutput(
+    fun fixedArithmeticIntoFields() =
+        assertSameOutput(
             "runtime/NATIVE67",
             listOf("9.50 8.25 -1 99", "19.00 -98.75 107 99", "9.50 8.25 -2 98", "19.00 -97.75 106 98"),
         )
@@ -539,7 +554,8 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** DSPLY of an unlimited string, a data structure, a field, an indicator and a string left to the old runtime. */
     @Test
-    fun displayOfOldRuntimeData() = assertSameOutput(
+    fun displayOfOldRuntimeData() =
+        assertSameOutput(
             "runtime/NATIVE70",
             listOf("xy1", "[xy1]", "ab  00015", "1.5", "1", "xy2", "[xy2]", "ab  00030", "3.0", "0"),
         )
