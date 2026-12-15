@@ -346,11 +346,13 @@ open class MULANGT10BaseCodopTest : MULANGTTest() {
      */
     @Test
     fun executeMUDRNRAPU00255() {
+        // 4P 0 value 44 is x'00044F' and 5P 2 value 4.41 is x'00441F', as on IBM i (the packed fields are
+        // right-aligned on all their digits)
         val expected =
             listOf(
-                "A    Dÿ D\u001F 0000771",
-                "A    Dÿ D\u001F 0000771",
-                "A    Dÿ D\u001F 0000771",
+                "A    \u0000\u0004O\u0000D\u001F0000771",
+                "A    \u0000\u0004O\u0000D\u001F0000771",
+                "A    \u0000\u0004O\u0000D\u001F0000771",
             )
         assertEquals(expected, "smeup/MUDRNRAPU00255".outputOf(configuration = smeupConfig))
     }
@@ -391,7 +393,7 @@ open class MULANGT10BaseCodopTest : MULANGTTest() {
      */
     @Test
     fun executeMUDRNRAPU00260() {
-        val expected = List(3) { "A    Dÿ D\u001F 0000771" }
+        val expected = List(3) { "A    \u0000\u0004O\u0000D\u001F0000771" }
         assertEquals(expected, "smeup/MUDRNRAPU00260".outputOf(configuration = smeupConfig))
     }
 
