@@ -977,6 +977,10 @@ fun literalToNumber(
         value.contains(',') -> {
             value.toRealLiteral(position, Locale.ITALIAN)
         }
+        // RPG allows numeric literals up to 63 digits: one that does not fit a Long is a decimal literal with 0 decimals
+        value.toLongOrNull() == null -> {
+            value.toRealLiteral(position, Locale.US)
+        }
         else -> {
             value.toIntLiteral(position)
         }
