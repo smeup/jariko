@@ -158,10 +158,22 @@ private fun makeArrayValue(
  * targets truncate by digits as zoned and packed ones.
  */
 internal fun Value.truncatedToIntegerDigitsOf(targetType: Type): Value {
-    if (this !is NumberValue || targetType !is NumberType || targetType.rpgType in NOT_TRUNCATED_RPG_TYPES) {
+    if (this !is NumberValue || targetType !is NumberType) {
         return this
     }
-    val modulus = BigDecimal.TEN.pow(targetType.entireDigits)
+    val rpgType = targetType.rpgType
+    if (rpgType == RpgType.INTEGER.rpgType || rpgType == RpgType.UNSIGNED.rpgType) {
+        return this
+    }
+    val entireDigits = targetType.entireDigits
+    // Hot path (every fixed-form arithmetic operation): a Long that fits needs neither BigDecimal nor a power of ten
+    if (this is IntValue && entireDigits < LONG_POWERS_OF_TEN.size) {
+        val limit = LONG_POWERS_OF_TEN[entireDigits]
+        if (value > -limit && value < limit) {
+            return this
+        }
+    }
+    val modulus = BIG_POWERS_OF_TEN.getOrElse(entireDigits) { BigDecimal.TEN.pow(entireDigits) }
     val number = bigDecimal
     if (number.abs() < modulus) {
         return this
@@ -169,5 +181,11 @@ internal fun Value.truncatedToIntegerDigitsOf(targetType: Type): Value {
     return DecimalValue(number.remainder(modulus))
 }
 
-private val NOT_TRUNCATED_RPG_TYPES =
-    setOf(RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType)
+// 10^0 .. 10^18 fit a Long
+private val LONG_POWERS_OF_TEN =
+    LongArray(19).also { powers ->
+        powers[0] = 1L
+        for (i in 1 until powers.size) powers[i] = powers[i - 1] * 10
+    }
+
+private val BIG_POWERS_OF_TEN = Array(64) { BigDecimal.TEN.pow(it) }
