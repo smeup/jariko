@@ -90,4 +90,12 @@ open class IbmiDatesTest : AbstractTest() {
             "IBMIDATE3".outputOf(),
         )
     }
+
+    @Test
+    fun dateMovedFromNumberCharAndTimestamp() {
+        assertEquals(
+            listOf("iso num to d 20240131", "iso chr to d 20230615", "move d to ts 2025-12-29-10.30.00.000000", "move ts to d 20240305"),
+            "IBMIDATE4".outputOf(),
+        )
+    }
 }
