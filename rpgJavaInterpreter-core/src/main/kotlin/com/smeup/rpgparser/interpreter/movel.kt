@@ -160,11 +160,7 @@ fun movelFactorAsScalar(
     dataAttributes: Expression?,
     interpreterCore: InterpreterCore,
 ): Value {
-    if (value.type() is DateType) {
-        return interpreterCore.assign(target, dateToString(value, dataAttributes, interpreterCore))
-    }
-
-    val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+    val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
     val valueToMove: String = source.chars
     return when (target.type()) {
         is ArrayType -> {
@@ -383,23 +379,6 @@ private fun move(
         // overwrite valueToMove to valueToApplyMove
         valueToMove.substring(valueToMove.length - valueToApplyMove.length)
     }
-
-private fun dateToString(
-    source: Expression,
-    destinationFormat: Expression?,
-    interpreterCore: InterpreterCore,
-): Value {
-    val sourceEvaluated: DateValue = interpreterCore.eval(source) as DateValue
-    if (destinationFormat == null) {
-        return sourceEvaluated.asString()
-    }
-
-    return when (destinationFormat) {
-        is JulFormatExpr -> StringValue(sourceEvaluated.adapt(DateFormat.JUL))
-        is IsoFormatExpr -> StringValue(sourceEvaluated.adapt(DateFormat.ISO))
-        else -> throw UnsupportedOperationException("Unable to convert to $destinationFormat")
-    }
-}
 
 private fun valueToString(
     value: Value,
