@@ -767,12 +767,12 @@ class ExpressionEvaluation(
                     IntValue(
                         ChronoUnit.MICROS.between(
                             v2
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
                             v1
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
@@ -782,12 +782,12 @@ class ExpressionEvaluation(
                     IntValue(
                         ChronoUnit.DAYS.between(
                             v2
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
                             v1
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
@@ -797,12 +797,12 @@ class ExpressionEvaluation(
                     IntValue(
                         ChronoUnit.SECONDS.between(
                             v2
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
                             v1
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
@@ -812,12 +812,12 @@ class ExpressionEvaluation(
                     IntValue(
                         ChronoUnit.MINUTES.between(
                             v2
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
                             v1
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
@@ -827,12 +827,12 @@ class ExpressionEvaluation(
                     IntValue(
                         ChronoUnit.HOURS.between(
                             v2
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
                             v1
-                                .asTimeStamp()
+                                .asTimeStampForDuration()
                                 .value
                                 .atZone(ZoneId.systemDefault())
                                 .toInstant(),
@@ -841,15 +841,15 @@ class ExpressionEvaluation(
                 is DurationInMonths ->
                     IntValue(
                         ChronoUnit.MONTHS.between(
-                            v2.asTimeStamp().localDate,
-                            v1.asTimeStamp().localDate,
+                            v2.asTimeStampForDuration().localDate,
+                            v1.asTimeStampForDuration().localDate,
                         ),
                     )
                 is DurationInYears ->
                     IntValue(
                         ChronoUnit.YEARS.between(
-                            v2.asTimeStamp().localDate,
-                            v1.asTimeStamp().localDate,
+                            v2.asTimeStampForDuration().localDate,
+                            v1.asTimeStampForDuration().localDate,
                         ),
                     )
             }
@@ -1376,3 +1376,25 @@ class ExpressionEvaluation(
         return ConcreteArrayValue(listValue, left.elementType)
     }
 }
+
+/**
+ * %LEN of a numeric expression is its number of digits, whatever the internal format
+ * (packed, zoned, binary, integer), not the size in bytes.
+ */
+private fun Type.lenOfNumeric(): Int = if (this is NumberType) numberOfDigits else size
+
+/**
+ * %DIFF and SUBDUR accept dates, timestamps and a date with a timestamp: a date is taken as its start of the day.
+ */
+private fun Value.asTimeStampForDuration(): TimeStampValue =
+    if (this is DateValue) {
+        TimeStampValue(
+            java.time.Instant
+                .ofEpochMilli(value)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+                .atStartOfDay(),
+        )
+    } else {
+        asTimeStamp()
+    }
