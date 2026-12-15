@@ -414,6 +414,8 @@ fun coerce(
                 else -> value
             }
         }
+        // a date takes the format of the field it is assigned to: the same day, shown as *JUL or *ISO by the target
+        is DateValue -> if (type is DateType && type.format != value.format) DateValue(value.value, type.format) else value
         is BooleanValue -> coerceBoolean(value, type)
         is UnlimitedStringValue -> coerceString(value.value.asValue(), type)
         is DataStructValue -> coerceDataStruct(value, type)

@@ -755,8 +755,8 @@ data class DateValue(
 
     fun format(formatter: DateTimeFormatter) = formatter.format(LocalDate.parse(isoDate)).asValue()
 
-    fun toDecimal(): DecimalValue =
-        when (format) {
+    fun toDecimal(asFormat: DateFormat = format): DecimalValue =
+        when (asFormat) {
             DateFormat.JUL -> format("yyDDD").asDecimal()
             DateFormat.ISO -> format("yyyyMMdd").asDecimal()
         }
