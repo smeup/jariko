@@ -1405,6 +1405,7 @@ fun replaceString(
     // truncated if length is greater than type.elementSize
     return if (result.length > maxLength) result.substring(0, maxLength) else result
 }
+
 /**
  * %LEN of a numeric expression is its number of digits, whatever the internal format
  * (packed, zoned, binary, integer), not the size in bytes.

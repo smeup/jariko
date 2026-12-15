@@ -231,9 +231,10 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("30 123456", "150124102030 102030 150124 30", "942 420987 456 123", "100987"),
         )
 
-    /** MOVE of a negative number: the same error on both runtimes. */
+    /** MOVE and MOVEL of negative numbers: the sign follows the rightmost digit, zoned into characters (#880). */
     @Test
-    fun moveOfNegativeNumber() = assertSameError("runtime/NATIVE28")
+    fun moveOfNegativeNumber() =
+        assertSameOutput("runtime/NATIVE28", listOf("-905 -50987 -12 -4305 [ab0N]", "-910 -100987 -12 -4310 [ab1I]"))
 
     /** RandNext, RandInt and RandDec of PERFPROC01, run whole by the native runtime. */
     @Test

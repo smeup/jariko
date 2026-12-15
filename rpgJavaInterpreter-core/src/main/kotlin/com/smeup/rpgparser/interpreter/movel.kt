@@ -187,7 +187,14 @@ fun movelFactorAsScalar(
         else -> {
             return interpreterCore.assign(
                 target,
-                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = true, clear = operationExtender != null, negative = source.negative),
+                moveString(
+                    valueToMove,
+                    interpreterCore.eval(target),
+                    target.type(),
+                    left = true,
+                    clear = operationExtender != null,
+                    negative = source.negative,
+                ),
             )
         }
     }
@@ -233,7 +240,14 @@ fun move(
         } else {
             return interpreterCore.assign(
                 target,
-                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = false, clear = operationExtender != null, negative = source.negative),
+                moveString(
+                    valueToMove,
+                    interpreterCore.eval(target),
+                    target.type(),
+                    left = false,
+                    clear = operationExtender != null,
+                    negative = source.negative,
+                ),
             )
         }
     } else {
