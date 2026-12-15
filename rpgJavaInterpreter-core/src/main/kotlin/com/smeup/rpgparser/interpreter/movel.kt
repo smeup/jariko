@@ -152,9 +152,13 @@ fun movelFactorAsScalar(
         return interpreterCore.assign(target, dateToString(value, dataAttributes, interpreterCore))
     }
 
-    val valueToMove: String = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+    val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+    val valueToMove: String = source.chars
     return when (target.type()) {
         is ArrayType -> {
+            if (source.negative) {
+                throw UnsupportedOperationException("MOVEL for a negative number into an array is not supported")
+            }
             // For each element of array apply MOVEL
             val arrayValue: ConcreteArrayValue = interpreterCore.eval(target) as ConcreteArrayValue
             val valueToApplyMoveElementType: Type = (target.type() as ArrayType).element
@@ -170,13 +174,14 @@ fun movelFactorAsScalar(
             interpreterCore.assign(target, arrayValue)
         }
         else -> {
-            val valueToApplyMove: String = valueToString(interpreterCore.eval(target), target.type())
+            val targetValue = interpreterCore.eval(target)
+            val valueToApplyMove: String = valueToString(targetValue, target.type())
             return interpreterCore.assign(
                 target,
                 stringToValue(
-                    movel(valueToMove, valueToApplyMove, target.type(), operationExtender != null),
+                    movel(source.charsFor(target.type()), valueToApplyMove, target.type(), operationExtender != null),
                     target.type(),
-                ),
+                ).withSignOfMove(source, targetValue, isMove = false, targetLength = valueToApplyMove.length),
             )
         }
     }
@@ -194,8 +199,12 @@ fun move(
                 "Not implemented MOVEL/MOVEL(P) statement between Factor 2 as ${value.type()} to Result as ${target.type()}.",
             )
         }
-        val valueToMove: String = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+        val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+        val valueToMove: String = source.chars
         if (target.type() is ArrayType) {
+            if (source.negative) {
+                throw UnsupportedOperationException("MOVE for a negative number into an array is not supported")
+            }
             // for each element of array apply move
             val arrayValue: ConcreteArrayValue = interpreterCore.eval(target) as ConcreteArrayValue
             val valueToApplyMoveElementType: Type = (target.type() as ArrayType).element
@@ -215,13 +224,14 @@ fun move(
             }
             return interpreterCore.assign(target, arrayValue)
         } else {
-            val valueToApplyMove: String = valueToString(interpreterCore.eval(target), target.type())
+            val targetValue = interpreterCore.eval(target)
+            val valueToApplyMove: String = valueToString(targetValue, target.type())
             return interpreterCore.assign(
                 target,
                 stringToValue(
-                    move(valueToMove, valueToApplyMove, target.type(), operationExtender != null),
+                    move(source.charsFor(target.type()), valueToApplyMove, target.type(), operationExtender != null),
                     target.type(),
-                ),
+                ).withSignOfMove(source, targetValue, isMove = true, targetLength = valueToApplyMove.length),
             )
         }
     } else {
@@ -229,26 +239,67 @@ fun move(
     }
 }
 
+/**
+ * What MOVE/MOVEL moves: the characters (for a number its digits, without sign) and, for a negative number,
+ * its sign, which in RPG travels with the rightmost digit.
+ */
+private class MoveSource(
+    val chars: String,
+    val negative: Boolean = false,
+)
+
 private fun getStringOfValueBaseOfTarget(
     target: AssignableExpression,
     interpreterCore: InterpreterCore,
     value: Expression,
-): String =
+): MoveSource =
     when (target.type()) {
         is BooleanType -> {
             val valueInterpreted: String = (interpreterCore.eval(value)).asString().value
-            when {
-                (valueInterpreted.isInt() && valueInterpreted.toInt() in 0..1) -> valueInterpreted
-                (valueInterpreted.isDecimal() && valueInterpreted.toDecimal() in 0.0..1.0) -> "0"
-                valueInterpreted.isBlank() -> "0"
-                else -> throw UnsupportedOperationException("MOVE/MOVEL for ${target.type()} have to be 0, 1 or blank")
-            }
+            MoveSource(
+                when {
+                    (valueInterpreted.isInt() && valueInterpreted.toInt() in 0..1) -> valueInterpreted
+                    (valueInterpreted.isDecimal() && valueInterpreted.toDecimal() in 0.0..1.0) -> "0"
+                    valueInterpreted.isBlank() -> "0"
+                    else -> throw UnsupportedOperationException("MOVE/MOVEL for ${target.type()} have to be 0, 1 or blank")
+                },
+            )
         }
         is DataStructureType -> {
-            value.type().toDataStructureValue(interpreterCore.eval(value)).value
+            MoveSource(value.type().toDataStructureValue(interpreterCore.eval(value)).value)
         }
-        else -> valueToString(interpreterCore.eval(value), value.type())
+        else -> {
+            val evaluated = interpreterCore.eval(value)
+            MoveSource(valueToString(evaluated, value.type()), evaluated is NumberValue && evaluated.isNegative())
+        }
     }
+
+/**
+ * A negative number moved into a character field is moved in zoned form: the sign is in the last character,
+ * the same encoding used for the zoned fields of a data structure.
+ */
+private fun MoveSource.charsFor(targetType: Type): String =
+    if (negative && chars.isNotEmpty() && (targetType is StringType || targetType is CharacterType)) {
+        chars.dropLast(1) + (chars.last() + (0x0049 - 0x030))
+    } else {
+        chars
+    }
+
+/**
+ * The sign of the numeric result of a MOVE/MOVEL: the one of the source when its rightmost digit is moved
+ * (MOVE always, MOVEL when the source covers the whole target), otherwise the one the target already had.
+ */
+private fun Value.withSignOfMove(
+    source: MoveSource,
+    target: Value,
+    isMove: Boolean,
+    targetLength: Int,
+): Value {
+    if (this !is NumberValue) return this
+    val coversRightmostDigit = isMove || source.chars.length >= targetLength
+    val negative = if (coversRightmostDigit) source.negative else (target is NumberValue && target.isNegative())
+    return if (negative) negate() else this
+}
 
 private fun movel(
     valueToMove: String,
@@ -317,7 +368,8 @@ private fun valueToString(
     value: Value,
     type: Type,
 ): String {
-    var s = value.asString().value
+    // the sign of a number is not part of its digits, MOVE/MOVEL handle it apart
+    var s = (if (value is NumberValue && value.isNegative()) value.negate() else value).asString().value
     return when (type) {
         is StringType -> {
             return if (type.varying) {
@@ -333,9 +385,6 @@ private fun valueToString(
 
         is NumberType -> {
             if (value is NumberValue) {
-                if (value.isNegative()) {
-                    throw UnsupportedOperationException("MOVEL/MOVE for negative numbers not supported")
-                }
                 if (value is IntValue) {
                     val zeros = "0".repeat(type.numberOfDigits - s.length)
                     zeros + s
