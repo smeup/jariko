@@ -466,3 +466,15 @@ fun Expression.type(): Type {
 }
 
 fun baseType(type: Type): Type = if (type is ArrayType) type.element else type
+
+/**
+ * Integer (I) and unsigned (U) fields hold only their real byte range (3 digits = 1 byte ... 20 digits = 8 bytes),
+ * verified on IBM i: a value beyond it raises status 00103. Other numeric types are limited by their digits only.
+ */
+fun NumberType.holdsIntegerPartOf(value: BigDecimal): Boolean {
+    val kind = rpgType
+    if (kind != RpgType.INTEGER.rpgType && kind != RpgType.UNSIGNED.rpgType) return true
+    val bits = size * 8
+    val magnitudeBits = value.toBigInteger().bitLength()
+    return if (kind == RpgType.INTEGER.rpgType) magnitudeBits < bits else value.signum() >= 0 && magnitudeBits <= bits
+}

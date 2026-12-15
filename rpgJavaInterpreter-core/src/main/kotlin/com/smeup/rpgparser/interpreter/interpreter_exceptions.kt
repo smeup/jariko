@@ -157,3 +157,15 @@ data class InterpreterProgramStatusErrorException(
 ) : RuntimeException(
         additionalInformation?.let { "${statusCode.description} - $it" } ?: statusCode.description,
     )
+
+/** A numeric value that does not fit its numeric target is the RPG status 00103 (catchable by MONITOR). */
+fun notAssignable(
+    name: String,
+    type: Type,
+    value: Value,
+): Throwable =
+    if (value is NumberValue && type is NumberType) {
+        ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable("${value.render()} does not fit in $name of type $type")
+    } else {
+        IllegalArgumentException("${value.render()} cannot be assigned to $name of type $type")
+    }
