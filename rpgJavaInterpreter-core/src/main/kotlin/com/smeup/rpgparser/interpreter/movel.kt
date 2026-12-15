@@ -65,7 +65,7 @@ fun movel(
             movelFactorAsScalar(operationExtender, target, value, dataAttributes, interpreterCore)
         }
     } else {
-        interpreterCore.assign(target, interpreterCore.eval(value))
+        interpreterCore.assign(target, figurativeConstantFor(target, value, interpreterCore))
     }
 
 /**
@@ -247,8 +247,33 @@ fun move(
             )
         }
     } else {
-        return interpreterCore.assign(target, interpreterCore.eval(value))
+        return interpreterCore.assign(target, figurativeConstantFor(target, value, interpreterCore))
     }
+}
+
+/**
+ * The value of a figurative constant moved into `target`. MOVE and MOVEL of *ZEROS into a varying character field
+ * keep its current length, as on IBM i (EVAL fills the whole declared length instead).
+ */
+private fun figurativeConstantFor(
+    target: AssignableExpression,
+    value: Expression,
+    interpreterCore: InterpreterCore,
+): Value {
+    val figurative = interpreterCore.eval(value)
+    val targetType = target.type()
+    if (figurative is ZeroValue && targetType is StringType && targetType.varying) {
+        return StringValue(
+            "0".repeat(
+                interpreterCore
+                    .eval(target)
+                    .asString()
+                    .value.length,
+            ),
+            true,
+        )
+    }
+    return figurative
 }
 
 /**

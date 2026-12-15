@@ -286,6 +286,14 @@ fun coerce(
         is BlanksValue -> {
             coerceBlanks(type)
         }
+        is ZeroValue -> {
+            // *ZEROS is the zero of the target: .00 for a number with decimals, a string of zeros for a character
+            when (type) {
+                is NumberType -> coerce(DecimalValue.ZERO, type)
+                is StringType -> StringValue("0".repeat(type.length), type.varying)
+                else -> value
+            }
+        }
         is StringValue -> {
             coerceString(value, type)
         }
