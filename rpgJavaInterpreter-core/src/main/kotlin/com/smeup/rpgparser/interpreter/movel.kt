@@ -572,12 +572,22 @@ private fun dateOfDigits(
             is JulFormatExpr -> DateFormat.JUL
             else -> throw UnsupportedOperationException("Unable to convert to $dataAttributes")
         }
+    val expectedDigits = if (format == DateFormat.ISO) 8 else 5
     val digits =
-        source
-            .asString()
-            .value
-            .trim()
-            .filter { it.isDigit() }
+        if (source is NumberValue) {
+            // the leading zeros of a number are those of its field: 5001 in *JUL is 05001
+            source.bigDecimal
+                .abs()
+                .toBigInteger()
+                .toString()
+                .padStart(expectedDigits, '0')
+        } else {
+            source
+                .asString()
+                .value
+                .trim()
+                .filter { it.isDigit() }
+        }
     return when (format) {
         DateFormat.ISO -> {
             require(digits.length == 8) { "A date in *ISO format needs 8 digits, got '$digits'" }
