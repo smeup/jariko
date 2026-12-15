@@ -859,7 +859,11 @@ fun encodeToPacked(
     scale: Int,
 ): String {
     // get just the digits from BigDecimal, "normalize" away sign, decimal place etc.
-    val inChars = absoluteDigits(inValue, scale).toCharArray()
+    // A packed field holds its digits right-aligned, with zero nibbles on the left: the value is encoded on all the
+    // digits of the field (plus one when their number is even, so that digits and sign nibble fill whole bytes).
+    // The encoded value has then always the size of the field and needs no padding, which could be mistaken
+    // for part of the value.
+    val inChars = absoluteDigits(inValue, scale).padStart(if (digits % 2 == 0) digits + 1 else digits, '0').toCharArray()
     val buffer = IntArray(inChars.size / 2 + 1)
 
     // read the sign
