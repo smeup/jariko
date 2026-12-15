@@ -38,4 +38,9 @@ open class Ibmi883Test : AbstractTest() {
     fun issue883SubZaddZsubOverflowTruncates() {
         assertEquals(listOf("sub -.01", "zadd 345.67", "zsub -234.50", "add packed .99", "add dspacked .99"), "IBMI883A".outputOf())
     }
+
+    @Test
+    fun issue883ZaddOverflowIntoBinaryTruncates() {
+        assertEquals(listOf("stored 9999"), "IBMI883X".outputOf())
+    }
 }
