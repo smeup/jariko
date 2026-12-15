@@ -64,6 +64,7 @@ import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.asValue
 import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.cleanNumericString
+import com.smeup.rpgparser.interpreter.clearFields
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.durationBetween
@@ -1905,7 +1906,7 @@ private class Compilation(
         // *BLANKS: assigned as CLEAR assigns it, but to an array element by element (see compileBlanking)
         if (stmt.expression is BlanksRefExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
             val ref = stmt.target as? DataRefExpr
-            if (ref != null && typeOrNull(ref) !is ArrayType) compileBlanking(ref, stmt.position, arrays = false)?.let { return it }
+            if (ref != null && typeOrNull(ref) !is ArrayType) compileBlanking(ref, stmt.position, clear = false)?.let { return it }
         }
         (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
@@ -2557,22 +2558,23 @@ private class Compilation(
      */
     private fun compileClear(stmt: ClearStmt): NativeStmt? {
         val ref = stmt.value as? DataRefExpr ?: return null
-        return compileBlanking(ref, stmt.position, arrays = true)
+        return compileBlanking(ref, stmt.position, clear = true)
     }
 
     /**
      * *BLANKS assigned to [ref], as CLEAR and EVAL of *BLANKS assign it (InterpreterCore.assign of a BlanksRefExpr):
-     * see [compileClear]. Arrays only where [arrays] is set: EVAL assigns an array element by element.
+     * see [compileClear]. Arrays, and the zeros of the numeric subfields of a data structure, only for CLEAR ([clear]
+     * set): EVAL assigns an array element by element, and blanks a data structure whole.
      */
     private fun compileBlanking(
         ref: DataRefExpr,
         position: Position?,
-        arrays: Boolean,
+        clear: Boolean,
     ): NativeStmt? {
         slotOf(ref)?.let { return Clear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
-        if (arrays) (compileArrayClear(ref) ?: compileOldArrayClear(ref, position))?.let { return it }
-        compileStructureClear(position, ref)?.let { return it }
+        if (clear) (compileArrayClear(ref) ?: compileOldArrayClear(ref, position))?.let { return it }
+        compileStructureClear(position, ref, clear)?.let { return it }
         val slot = anyStringSlotOf(ref) ?: return null
         val type = ref.variable.referred!!.type as StringType
         return StrClear(slot, type.varying)
@@ -2580,18 +2582,20 @@ private class Compilation(
 
     /**
      * CLEAR of a plain field of a data structure, or of a whole data structure without OCCURS, of the main program
-     * (see [StructureClear]).
+     * (see [StructureClear]); CLEAR ([clear] set) of a whole one zeroes its numeric subfields too (see
+     * [DataStructureClear]).
      */
     private fun compileStructureClear(
         position: Position?,
         ref: DataRefExpr,
+        clear: Boolean,
     ): NativeStmt? {
         if (fieldOf(ref) != null) return StructureClear(ref, BlanksRefExpr(position))
         if (scope != null) return null
         val data = ref.variable.referred as? DataDefinition ?: return null
         if (data.type !is DataStructureType || data.type is OccurableDataStructureType || data.const) return null
         if (data !in interpreter.getGlobalSymbolTable()) return null
-        return StructureClear(ref, BlanksRefExpr(position))
+        return if (clear) DataStructureClear(ref, BlanksRefExpr(position), data.fields) else StructureClear(ref, BlanksRefExpr(position))
     }
 
     /**
@@ -5771,6 +5775,21 @@ private class StructureClear(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         f.interpreter.assign(target, blanks)
+        return NORMAL
+    }
+}
+
+/**
+ * CLEAR of a whole data structure, as the old runtime makes it: blanks over the structure, then each numeric subfield
+ * gets the zero of its encoding (see clearFields).
+ */
+private class DataStructureClear(
+    val target: DataRefExpr,
+    val blanks: BlanksRefExpr,
+    val fields: List<FieldDefinition>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        (f.interpreter.assign(target, blanks) as? DataStructValue)?.clearFields(fields)
         return NORMAL
     }
 }
