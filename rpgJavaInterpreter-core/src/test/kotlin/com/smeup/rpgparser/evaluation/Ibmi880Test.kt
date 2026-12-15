@@ -44,4 +44,17 @@ open class Ibmi880Test : AbstractTest() {
             "IBMI880M".outputOf(),
         )
     }
+
+    @Test
+    fun issue880MoveAndMovelOfNegativeNumberIntoArray() {
+        assertEquals(listOf("move1 -12045", "move3 -12045", "movel1 4545", "movel3 4545"), "IBMI880A".outputOf())
+    }
+
+    @Test
+    fun issue879ClearOfMultipleOccurrenceDataStructureFollowsTheOrderOfDefinition() {
+        assertEquals(
+            listOf("last 1 [123]", "first 1 [123]", "last 2 [   ]", "first 2 [000]", "last 3 [123]", "first 3 [123]"),
+            "IBMI879P".outputOf(),
+        )
+    }
 }
