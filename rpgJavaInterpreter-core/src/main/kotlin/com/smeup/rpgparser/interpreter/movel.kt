@@ -203,6 +203,7 @@ fun move(
     target: AssignableExpression,
     value: Expression,
     interpreterCore: InterpreterCore,
+    dataAttributes: Expression? = null,
 ): Value {
     if (value !is FigurativeConstantRef) {
         if (value.type() is ArrayType) {
@@ -214,7 +215,7 @@ fun move(
                 "Not implemented MOVE/MOVE(P) statement between Factor 2 as ${value.type()} to Result as ${target.type()}.",
             )
         }
-        val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+        val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
         val valueToMove: String = source.chars
         if (target.type() is ArrayType) {
             // for each element of array apply move
@@ -264,6 +265,7 @@ private fun getStringOfValueBaseOfTarget(
     target: AssignableExpression,
     interpreterCore: InterpreterCore,
     value: Expression,
+    dataAttributes: Expression? = null,
 ): MoveSource =
     when (target.type()) {
         is BooleanType -> {
@@ -282,9 +284,32 @@ private fun getStringOfValueBaseOfTarget(
         }
         else -> {
             val evaluated = interpreterCore.eval(value)
-            MoveSource(valueToString(evaluated, value.type()), evaluated is NumberValue && evaluated.isNegative())
+            if (evaluated is DateValue) {
+                MoveSource(dateCharsToMove(evaluated, dataAttributes, target.type()))
+            } else {
+                MoveSource(valueToString(evaluated, value.type()), evaluated is NumberValue && evaluated.isNegative())
+            }
         }
     }
+
+/**
+ * The characters of a date moved by MOVE/MOVEL: in the format given by factor 1 (*ISO, *JUL) or in the one of the
+ * date, and, into a number, only its digits: 2024-12-31 gives 20241231 and 24/366 gives 24366.
+ */
+private fun dateCharsToMove(
+    date: DateValue,
+    dataAttributes: Expression?,
+    targetType: Type,
+): String {
+    val chars =
+        when (dataAttributes) {
+            null -> date.adapt(date.format)
+            is IsoFormatExpr -> date.adapt(DateFormat.ISO)
+            is JulFormatExpr -> date.adapt(DateFormat.JUL)
+            else -> throw UnsupportedOperationException("Unable to convert to $dataAttributes")
+        }
+    return if (targetType is NumberType) chars.filter { it.isDigit() } else chars
+}
 
 /**
  * A negative number moved into a character field is moved in zoned form: the sign is in the last character,

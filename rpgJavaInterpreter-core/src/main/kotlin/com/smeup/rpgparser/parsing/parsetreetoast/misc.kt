@@ -2067,6 +2067,7 @@ internal fun CsMOVEContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
         expression = expression,
         dataDefinition = dataDefinition,
         position = position,
+        dataAttributes = leftExpr(conf),
     )
 }
 
