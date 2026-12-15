@@ -109,8 +109,8 @@ open class InternalInterpreter(
         data: AbstractDataDefinition,
         value: Value,
     ) {
-        require(data.canBeAssigned(value)) {
-            "${value.render()} cannot be assigned to ${data.name} of type ${data.type}"
+        if (!data.canBeAssigned(value)) {
+            throw notAssignable(data.name, data.type, value)
         }
 
         renderLog {

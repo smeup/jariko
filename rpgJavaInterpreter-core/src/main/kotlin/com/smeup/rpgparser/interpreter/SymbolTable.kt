@@ -99,8 +99,8 @@ class SymbolTable : ISymbolTable {
         // replaced "data.name in this" with "data.name in names" because I must search for local name
         // whereas "data.name in this" search for name also in parent symbol table
         // remember that this function set a local scope variable
-        require(data.type.canBeAssigned(value)) {
-            "Value $value cannot be assigned to data: $data"
+        if (!data.type.canBeAssigned(value)) {
+            throw notAssignable(data.name, data.type, value)
         }
 
         if (data is FieldDefinition) {

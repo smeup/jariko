@@ -2603,7 +2603,7 @@ Test 6
         assertEquals(listOf("A"), outputOf("SUBST_06"))
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test(expected = RuntimeException::class)
     fun executeASSIGNERR01() {
         executePgm("ASSIGNERR01")
     }
