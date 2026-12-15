@@ -846,10 +846,10 @@ data class ConcreteArrayValue(
         value: Value,
     ) {
         if (index < 1) {
-            ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $index")
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $index")
         }
         if (index > arrayLength()) {
-            ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable(
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable(
                 "Indexes should be less than array length. Index asked: $index, Array length: ${arrayLength()}.",
             )
         }
@@ -885,10 +885,10 @@ data class ConcreteArrayValue(
 
     override fun getElement(index: Int): Value {
         if (index < 1) {
-            ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $index")
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $index")
         }
         if (index > arrayLength()) {
-            ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable(
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable(
                 "Indexes should be less than array length. Index asked: $index, Array length: ${arrayLength()}.",
             )
         }
