@@ -1561,7 +1561,7 @@ class JarikoCallbackTest : AbstractTest() {
             SourceReferenceType.Program,
             "ERROR48",
             mapOf(
-                7 to "241122 cannot be assigned to RES of type NumberType(entireDigits=4, decimalDigits=0, rpgType=)",
+                8 to "241122 cannot be assigned to RES of type NumberType(entireDigits=4, decimalDigits=0, rpgType=S)",
             ),
         )
     }

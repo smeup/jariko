@@ -82,7 +82,7 @@ fun zadd(
 
             interpreterCore.assign(target, DecimalValue(BigDecimal(stringValueTruncated)))
         }
-        else -> interpreterCore.assign(target, valueCoerced)
+        else -> interpreterCore.assign(target, valueCoerced.truncatedToIntegerDigitsOf(target.type()))
     }
 }
 
