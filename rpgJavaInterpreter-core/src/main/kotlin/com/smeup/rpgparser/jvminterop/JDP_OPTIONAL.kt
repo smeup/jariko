@@ -40,9 +40,10 @@ class JDP_OPTIONAL : JavaFunction {
                     n1
                 }
                 2 -> {
-                    var n1 = params.filter { fv -> fv.variableName == "N1" }.first().value as IntValue
+                    val n1 =
+                        (params.filter { fv -> fv.variableName == "N1" }.first().value as IntValue) +
+                            (params.filter { fv -> fv.variableName == "N2" }.first().value as IntValue)
                     val n2 = params.filter { fv -> fv.variableName == "N2" }.first().value as IntValue
-                    n1 += n2
                     params.filter { fv -> fv.variableName == "N1" }.first().value = n1
                     params.filter { fv -> fv.variableName == "N2" }.first().value = n2
                     n1
