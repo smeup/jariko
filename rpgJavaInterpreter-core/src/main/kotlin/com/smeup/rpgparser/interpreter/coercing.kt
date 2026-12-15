@@ -226,7 +226,10 @@ private fun coerceString(
             }
         }
         is CharacterType -> {
-            return StringValue(value.value)
+            // fixed length, as a not varying StringType: a longer value is cut, a shorter one is padded with blanks
+            return StringValue(
+                if (value.value.length > type.nChars) value.value.substring(0, type.nChars) else value.value.padWithBlanks(type.nChars),
+            )
         }
         is UnlimitedStringType -> {
             return UnlimitedStringValue(value.value)
