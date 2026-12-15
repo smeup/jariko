@@ -65,4 +65,24 @@ open class Ibmi880Test : AbstractTest() {
             "IBMI880B".outputOf(),
         )
     }
+
+    @Test
+    fun issue880MoveBetweenArrays() {
+        assertEquals(
+            listOf(
+                "B1 -12045",
+                "B2 12007",
+                "B3 -12123",
+                "C1 -12045",
+                "C3 -12123",
+                "D1 ab04N",
+                "D3 ab12L",
+                "E1 -12045",
+                "E2 12007",
+                "F3 -11123",
+                "F4 11111",
+            ),
+            "IBMI880C".outputOf(),
+        )
+    }
 }
