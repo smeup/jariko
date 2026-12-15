@@ -105,18 +105,22 @@ fun movelFactorAsArray(
 
             val maxSize = min(arraySourceValue.arrayLength(), arrayTargetValue.arrayLength())
             for (i in 1 until maxSize + 1) {
-                // the sign rules of MOVEL between two arrays are not verified on IBM i: no silent loss of the sign
-                listOf(arraySourceValue.getElement(i), arrayTargetValue.getElement(i)).forEach {
-                    if (it is NumberValue && it.isNegative()) {
-                        throw UnsupportedOperationException("MOVEL between arrays containing negative numbers is not supported")
-                    }
-                }
+                val sourceElement = arraySourceValue.getElement(i)
+                val targetElement = arrayTargetValue.getElement(i)
+                // each element follows the sign rules of a scalar MOVEL
+                val moveSource =
+                    MoveSource(
+                        valueToString(sourceElement, arraySourceType),
+                        sourceElement is NumberValue && sourceElement.isNegative(),
+                    )
                 arrayTargetValue.setElement(
                     i,
-                    valueToString(arraySourceValue.getElement(i), arraySourceType),
-                    valueToString(arrayTargetValue.getElement(i), arrayTargetType),
+                    moveSource.charsFor(arrayTargetType),
+                    valueToString(targetElement, arrayTargetType),
                     arrayTargetType,
                     operationExtender,
+                    moveSource,
+                    targetElement,
                 )
             }
             interpreterCore.assign(target, arrayTargetValue)
