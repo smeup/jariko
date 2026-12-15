@@ -105,6 +105,12 @@ fun movelFactorAsArray(
 
             val maxSize = min(arraySourceValue.arrayLength(), arrayTargetValue.arrayLength())
             for (i in 1 until maxSize + 1) {
+                // the sign rules of MOVEL between two arrays are not verified on IBM i: no silent loss of the sign
+                listOf(arraySourceValue.getElement(i), arrayTargetValue.getElement(i)).forEach {
+                    if (it is NumberValue && it.isNegative()) {
+                        throw UnsupportedOperationException("MOVEL between arrays containing negative numbers is not supported")
+                    }
+                }
                 arrayTargetValue.setElement(
                     i,
                     valueToString(arraySourceValue.getElement(i), arraySourceType),
@@ -156,19 +162,18 @@ fun movelFactorAsScalar(
     val valueToMove: String = source.chars
     return when (target.type()) {
         is ArrayType -> {
-            if (source.negative) {
-                throw UnsupportedOperationException("MOVEL for a negative number into an array is not supported")
-            }
             // For each element of array apply MOVEL
             val arrayValue: ConcreteArrayValue = interpreterCore.eval(target) as ConcreteArrayValue
             val valueToApplyMoveElementType: Type = (target.type() as ArrayType).element
             arrayValue.elements.forEachIndexed { index, el ->
                 arrayValue.setElement(
                     index + 1,
-                    valueToMove,
+                    source.charsFor(valueToApplyMoveElementType),
                     valueToString(el, valueToApplyMoveElementType),
                     valueToApplyMoveElementType,
                     operationExtender,
+                    source,
+                    el,
                 )
             }
             interpreterCore.assign(target, arrayValue)
@@ -202,9 +207,6 @@ fun move(
         val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
         val valueToMove: String = source.chars
         if (target.type() is ArrayType) {
-            if (source.negative) {
-                throw UnsupportedOperationException("MOVE for a negative number into an array is not supported")
-            }
             // for each element of array apply move
             val arrayValue: ConcreteArrayValue = interpreterCore.eval(target) as ConcreteArrayValue
             val valueToApplyMoveElementType: Type = (target.type() as ArrayType).element
@@ -213,13 +215,13 @@ fun move(
                     index + 1,
                     stringToValue(
                         move(
-                            valueToMove,
+                            source.charsFor(valueToApplyMoveElementType),
                             valueToString(el, valueToApplyMoveElementType),
                             valueToApplyMoveElementType,
                             operationExtender != null,
                         ),
                         valueToApplyMoveElementType,
-                    ),
+                    ).withSignOfMove(source, el, isMove = true, targetLength = valueToString(el, valueToApplyMoveElementType).length),
                 )
             }
             return interpreterCore.assign(target, arrayValue)
@@ -473,9 +475,10 @@ private fun ArrayValue.setElement(
     targetValueAsString: String,
     targetType: Type,
     operationExtender: String?,
+    source: MoveSource? = null,
+    current: Value? = null,
 ) {
-    this.setElement(
-        index,
+    val moved =
         stringToValue(
             movel(
                 sourceValueAsString,
@@ -484,6 +487,13 @@ private fun ArrayValue.setElement(
                 operationExtender != null,
             ),
             targetType,
-        ),
+        )
+    this.setElement(
+        index,
+        if (source != null && current != null) {
+            moved.withSignOfMove(source, current, isMove = false, targetLength = targetValueAsString.length)
+        } else {
+            moved
+        },
     )
 }
