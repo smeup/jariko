@@ -2,20 +2,17 @@ package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.parsing.ast.XFootStmt
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 fun xfoot(array: ArrayValue): DecimalValue {
     val type: NumberType = array.elementType as NumberType
-    // list of DecimalValue
-    val searchedArray: List<Value> = array.elements()
     // Summed as BigDecimal: a Double accumulator turns 11473.3 + -2294.67 into 9178.629999...
     var sum = BigDecimal.ZERO
-    for (value in searchedArray) {
-        // scale value
-        val bd = (value as DecimalValue).value
-        val newDecimalValue = BigDecimal(bd.unscaledValue(), type.decimalDigits).asValue()
-        sum = sum.add(newDecimalValue.asDecimal().value)
+    for (value in array.elements()) {
+        // the elements of an array without decimals hold IntValue, the others DecimalValue
+        sum = sum.add(value.asDecimal().value)
     }
-    return sum.asValue()
+    return sum.setScale(type.decimalDigits, RoundingMode.DOWN).asValue()
 }
 
 fun xfoot(
