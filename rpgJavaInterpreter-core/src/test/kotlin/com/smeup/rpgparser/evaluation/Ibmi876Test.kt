@@ -28,4 +28,9 @@ open class Ibmi876Test : AbstractTest() {
     fun issue876LenOfNumericIsItsNumberOfDigits() {
         assertEquals(listOf("7", "10", "9"), "IBMI876".outputOf())
     }
+
+    @Test
+    fun issue876LenOfIntegerUnsignedAndBinaryFields() {
+        assertEquals(listOf("20", "20", "5", "5", "3", "4"), "IBMI876B".outputOf())
+    }
 }
