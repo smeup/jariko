@@ -35,12 +35,22 @@ fun Value.stringRepresentation(format: String? = null): String =
         is NumberValue -> render()
         is ArrayValue -> "[${elements().joinToString(", ") { it.render() }}]"
         is TimeStampValue -> timestampFormatting(format)
+        is DateValue -> dateFormatting(format)
         is DataStructValue -> value.toString().trimEnd()
         is ZeroValue -> STRING_REPRESENTATION
         is AllValue -> charsToRepeat
         is OccurableDataStructValue -> value().value.toString().trimEnd()
         is UnlimitedStringValue -> value.trimEnd()
         else -> TODO("Unable to render value $this (${this.javaClass.canonicalName})")
+    }
+
+// %CHAR(date{:format}): the date in the format named (*ISO, *JUL) or in its own format
+private fun DateValue.dateFormatting(formatName: String?): String =
+    when (formatName) {
+        null -> adapt(format)
+        "*ISO" -> adapt(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.ISO)
+        "*JUL" -> adapt(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.JUL)
+        else -> throw UnsupportedOperationException("Date format $formatName is not supported by %CHAR")
     }
 
 private fun TimeStampValue.timestampFormatting(format: String?): String =

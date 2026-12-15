@@ -722,7 +722,7 @@ data class DateValue(
     val format: DateFormat,
 ) : Value {
     private val isoDate: String by lazy {
-        SimpleDateFormat("YYYY-MM-dd").format(Date(value))
+        SimpleDateFormat("yyyy-MM-dd").format(Date(value))
     }
 
     override fun assignableTo(expectedType: Type): Boolean = expectedType is DateType
@@ -755,8 +755,8 @@ data class DateValue(
 
     fun format(formatter: DateTimeFormatter) = formatter.format(LocalDate.parse(isoDate)).asValue()
 
-    fun toDecimal(): DecimalValue =
-        when (format) {
+    fun toDecimal(asFormat: DateFormat = format): DecimalValue =
+        when (asFormat) {
             DateFormat.JUL -> format("yyDDD").asDecimal()
             DateFormat.ISO -> format("yyyyMMdd").asDecimal()
         }
