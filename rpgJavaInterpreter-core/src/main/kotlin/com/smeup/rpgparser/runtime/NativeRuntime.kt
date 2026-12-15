@@ -80,6 +80,7 @@ import com.smeup.rpgparser.interpreter.replaceString
 import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.traceBlock
+import com.smeup.rpgparser.interpreter.truncatedToIntegerDigitsOf
 import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
@@ -230,6 +231,7 @@ import com.strumenta.kolasu.model.ReferenceByName
 import com.strumenta.kolasu.model.ancestor
 import com.strumenta.kolasu.model.collectByType
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
 import java.util.concurrent.atomic.AtomicLong
@@ -2021,8 +2023,9 @@ private class Compilation(
     }
 
     /**
-     * ADD, SUB, Z-ADD and Z-SUB: the old runtime computes them on longs that wrap on overflow (where EVAL fails) and
-     * assigns the result without checking the digits of the target; into a field of a data structure, through its
+     * ADD, SUB, Z-ADD and Z-SUB: the old runtime computes them on longs that wrap on overflow (where EVAL fails), and a
+     * result with more integer digits than the target loses the high-order ones (truncatedToIntegerDigitsOf), except
+     * in an integer or unsigned target, which refuses it as EVAL does; into a field of a data structure, through its
      * assignment (see [FieldAssign]).
      */
     private inline fun compileFixed(
@@ -2040,12 +2043,23 @@ private class Compilation(
             if (field.type !is NumberType) return null
             val l = compileLong(left) ?: return null
             val r = right?.let { compileLong(it) ?: return null }
-            return FieldAssign(field, NumberValueExpr(build(l, r)))
+            return FieldAssign(field, TruncatedValueExpr(NumberValueExpr(build(l, r)), field.type))
         }
+        val truncates = (targetRef.variable.referred?.type as? NumberType)?.let { truncatesOverflow(it) } ?: false
         slotOf(targetRef)?.let { slot ->
             val l = compileLong(left)
             val r = right?.let { compileLong(it) }
-            if (l != null && (right == null || r != null)) return assign(slot, build(l, r), slotScale(slot))
+            if (l != null && (right == null || r != null)) {
+                val value = build(l, r)
+                val limit = digitLimit(slots.keys[slot])
+                return if (truncates &&
+                    limit < Long.MAX_VALUE
+                ) {
+                    FixedAssign(slot, value, slotScale(slot), limit)
+                } else {
+                    assign(slot, value, slotScale(slot))
+                }
+            }
         }
         // A big target or operand: the value is assigned as EVAL assigns it (see BigAssign)
         return withBig {
@@ -2061,9 +2075,13 @@ private class Compilation(
                 DelegatedStmt(stmt, null),
                 digits != null && digits <= LONG_DIGITS,
                 slots.keys[slot],
+                truncates,
             )
         }
     }
+
+    /** Whether ADD, SUB, Z-ADD and Z-SUB cut an overflowing result in [type]: all but integer and unsigned fields. */
+    private fun truncatesOverflow(type: NumberType) = type.rpgType != RpgType.INTEGER.rpgType && type.rpgType != RpgType.UNSIGNED.rpgType
 
     /** The most integer digits [expr] can have, when it is a numeric variable or literal; null otherwise. */
     private fun integerDigitsOf(expr: Expression): Int? =
@@ -4713,6 +4731,8 @@ private class BigAssign(
     val fitsLong: Boolean = false,
     /** The target: a decimal value with more digits than its type is refused as the old runtime refuses it. */
     val data: AbstractDataDefinition,
+    /** ADD, SUB, Z-ADD or Z-SUB into a target that loses the high-order digits of a result too large for it. */
+    val truncate: Boolean = false,
 ) : NativeStmt(),
     ReportsOwnErrors {
     private val low = lowLimit(data)
@@ -4739,11 +4759,13 @@ private class BigAssign(
             try {
                 rescale(value.eval(f), value.scale, targetScale)
             } catch (e: ArithmeticException) {
-                val number = value.big(f).setScale(targetScale, RoundingMode.DOWN)
+                val type = data.type as NumberType
+                val exact = value.big(f).setScale(targetScale, RoundingMode.DOWN)
+                // An integer beyond a long: the old runtime computes it (a DecimalValue), cut if it cuts it
+                if (!decimal && exact.unscaledValue().bitLength() >= 64) return false
+                val number = if (truncate) exact.remainder(BigDecimal.TEN.pow(type.entireDigits)) else exact
                 val unscaled = number.unscaledValue()
                 if (unscaled.bitLength() >= 64) {
-                    if (!decimal) return false
-                    val type = data.type as NumberType
                     if (number.precision() > type.numberOfDigits || !type.holdsIntegerPartOf(number)) {
                         f.interpreter.assign(data, DecimalValue(number))
                     }
@@ -4776,6 +4798,55 @@ private class CopyVar(
         f.dirty[slot] = true
         return NORMAL
     }
+}
+
+/**
+ * ADD, SUB, Z-ADD and Z-SUB into a numeric variable of at most 18 digits that is neither integer nor unsigned: a result
+ * with more integer digits than the target loses the high-order ones, and is then a DecimalValue, as
+ * truncatedToIntegerDigitsOf gives it, where EVAL raises status 00103 (see Assign).
+ */
+private class FixedAssign(
+    val slot: Int,
+    val value: LongExpr,
+    val targetScale: Int,
+    /** The largest unscaled value the target holds (see digitLimit): 10^digits - 1. */
+    val limit: Long,
+) : NativeStmt() {
+    private val modulus = limit + 1
+
+    override fun exec(f: Frame): Int {
+        // The kind first: the value may overwrite a variable the expression reads
+        val decimal = value.isDecimal(f)
+        var truncated = false
+        var v =
+            try {
+                value.valueAt(f, targetScale)
+            } catch (e: ArithmeticException) {
+                truncated = true
+                value
+                    .big(f)
+                    .setScale(targetScale, RoundingMode.DOWN)
+                    .unscaledValue()
+                    .remainder(BigInteger.valueOf(modulus))
+                    .toLong()
+            }
+        if (v > limit || v < -limit) {
+            v %= modulus
+            truncated = true
+        }
+        f.longs[slot] = v
+        f.decimal[slot] = decimal || truncated || targetScale > 0
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/** A number for a field of a data structure, cut to its integer digits as ADD, SUB, Z-ADD and Z-SUB cut it. */
+private class TruncatedValueExpr(
+    val value: ValueExpr,
+    val type: com.smeup.rpgparser.interpreter.Type,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = value.value(f).truncatedToIntegerDigitsOf(type)
 }
 
 /**

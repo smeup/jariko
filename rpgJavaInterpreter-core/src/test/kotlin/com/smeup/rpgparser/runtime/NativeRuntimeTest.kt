@@ -596,9 +596,16 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("9.50 8.25 -1 99", "19.00 -98.75 107 99", "9.50 8.25 -2 98", "19.00 -97.75 106 98"),
         )
 
-    /** ADD of a result too large for a field of a data structure: the same error on both runtimes. */
+    /** ADD, SUB, Z-ADD and Z-SUB drop the high-order digits of a result too large, but not into an I field (#883). */
     @Test
-    fun fixedArithmeticOverflowIntoField() = assertSameError("runtime/NATIVE68")
+    fun fixedArithmeticOverflowIntoField() =
+        assertSameOutput(
+            "runtime/NATIVE68",
+            listOf(
+                ".99 .99 -.99 9991 Y 99999999999999999999999.99 -991.00",
+                "1.99 1.99 -1.99 9992 N .99 -992.00",
+            ),
+        )
 
     /** EVAL with +=, -= and *= into numeric fields of a data structure. */
     @Test
