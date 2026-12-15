@@ -16,12 +16,14 @@
 
 package com.smeup.rpgparser.interpreter
 
+import com.smeup.rpgparser.parsing.parsetreetoast.DateFormat
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.parsing.parsetreetoast.isFloatingPointNumber
 import com.smeup.rpgparser.parsing.parsetreetoast.isNumber
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Date
 
 /**
  * CLEAR of a data structure sets each subfield to its default, in the order of definition: blanks for characters,
@@ -79,6 +81,11 @@ private fun coerceBlanks(type: Type): Value =
         }
         is TimeStampType -> {
             TimeStampValue.LOVAL
+        }
+        is DateType -> {
+            // the lowest date of the format, as for a timestamp: 0001-01-01 for *ISO, 1940-01-01 for *JUL (range 1940-2039)
+            val year = if (type.format == DateFormat.JUL) 1940 else 1
+            DateValue(Date(year - 1900, 0, 1).time, type.format)
         }
         else -> TODO("Converting BlanksValue to $type")
     }
