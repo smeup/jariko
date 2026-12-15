@@ -18,7 +18,9 @@
 package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.parsing.ast.Expression
+import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.strumenta.kolasu.model.Position
+import java.math.BigDecimal
 
 /**
  * Adds two numerical expressions and returns the resulting value.
@@ -148,3 +150,42 @@ private fun makeArrayValue(
 
     return newArrayValue
 }
+
+/**
+ * Fixed-form arithmetic operations (ADD, SUB, Z-ADD, Z-SUB) do not raise an error when the result has more integer
+ * digits than the target: on IBM i the high-order digits are dropped (only EVAL raises a status error).
+ * Integer and unsigned targets are left alone: there an overflow is an error on IBM i too (MCH1210), while binary
+ * targets truncate by digits as zoned and packed ones.
+ */
+internal fun Value.truncatedToIntegerDigitsOf(targetType: Type): Value {
+    if (this !is NumberValue || targetType !is NumberType) {
+        return this
+    }
+    val rpgType = targetType.rpgType
+    if (rpgType == RpgType.INTEGER.rpgType || rpgType == RpgType.UNSIGNED.rpgType) {
+        return this
+    }
+    val entireDigits = targetType.entireDigits
+    // Hot path (every fixed-form arithmetic operation): a Long that fits needs neither BigDecimal nor a power of ten
+    if (this is IntValue && entireDigits < LONG_POWERS_OF_TEN.size) {
+        val limit = LONG_POWERS_OF_TEN[entireDigits]
+        if (value > -limit && value < limit) {
+            return this
+        }
+    }
+    val modulus = BIG_POWERS_OF_TEN.getOrElse(entireDigits) { BigDecimal.TEN.pow(entireDigits) }
+    val number = bigDecimal
+    if (number.abs() < modulus) {
+        return this
+    }
+    return DecimalValue(number.remainder(modulus))
+}
+
+// 10^0 .. 10^18 fit a Long
+private val LONG_POWERS_OF_TEN =
+    LongArray(19).also { powers ->
+        powers[0] = 1L
+        for (i in 1 until powers.size) powers[i] = powers[i - 1] * 10
+    }
+
+private val BIG_POWERS_OF_TEN = Array(64) { BigDecimal.TEN.pow(it) }
