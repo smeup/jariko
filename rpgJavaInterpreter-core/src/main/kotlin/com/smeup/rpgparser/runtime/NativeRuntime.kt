@@ -1317,7 +1317,7 @@ private class Compilation(
         if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
         val type = typeOrNull(expr.value) as? StringType ?: return null
         if (type.varying) return null
-        return compileStr(expr.value)?.let { DecOfString(it) }
+        return compileStr(expr.value)?.let { DecOfString(it, expr.position) }
     }
 
     /** %DEC of a number with no decimals: the old runtime reads its plain string and keeps the integer part (toLong). */
@@ -6820,13 +6820,23 @@ private class Power(
     private fun exact(f: Frame) = BigDecimal(base.eval(f).toDouble().pow(exponent.eval(f).toDouble()))
 }
 
-/** %DEC of a string with no decimals (see Compilation.compileDecOfString); a bad string fails as there. */
+/**
+ * %DEC of a string with no decimals (see Compilation.compileDecOfString); a string that is not a number raises status
+ * 00105, as there.
+ */
 private class DecOfString(
     val value: StrExpr,
+    val position: Position?,
 ) : LongExpr(0) {
     override fun eval(f: Frame): Long {
         value.eval(f)
-        return String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).asBigDecimal()!!.toLong()
+        val string = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)
+        val number =
+            string.asBigDecimal() ?: throw com.smeup.rpgparser.interpreter.ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
+                additionalInformation = "value: $string",
+                position = position,
+            )
+        return number.toLong()
     }
 
     override fun isDecimal(f: Frame) = false

@@ -566,6 +566,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun integerComparedWithADecimal() = assertSameOutput("runtime/NATIVE106", listOf("=;<;<=;>=;P>=I;IFEQ;", "<>;<;<=;P>=I;I+1=P"))
 
+    /** %DEC of a string: a number is converted, one that is not raises status 00105, caught by MONITOR (#875). */
+    @Test
+    fun decOfAStringCaughtByMonitor() = assertSameOutput("runtime/NATIVE107", listOf("43", "CAUGHT"))
+
     /** Indicators read in conditions and %CHAR, and assigned by EVAL, by name and by number. */
     @Test
     fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))
@@ -862,9 +866,12 @@ open class NativeRuntimeTest : AbstractTest() {
     private fun assertSameError(programName: String) {
         val old = assertFails { outputWithNativeRuntime(programName, on = false) }
         val native = assertFails { outputWithNativeRuntime(programName, on = true) }
-        assertEquals(old.message, native.message)
-        assertEquals(old.cause?.message, native.cause?.message)
+        assertEquals(causes(old), causes(native))
     }
+
+    /** The class and the message of an error and of each of its causes, the status code of the program included. */
+    private fun causes(error: Throwable): List<String> =
+        generateSequence(error) { it.cause.takeIf { cause -> cause !== it } }.map { "${it::class.simpleName}: ${it.message}" }.toList()
 
     /** An argument with more digits than its parameter: the same error on both runtimes. */
     @Test
