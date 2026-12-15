@@ -646,7 +646,8 @@ class ExpressionEvaluation(
                     expression.specificProcess(DataRefExpr::class.java) {
                         totalSize +=
                             it.variable.referred!!
-                                .type.size
+                                .type
+                                .lenOfNumeric()
                                 .toLong()
                     }
                     if (totalSize == 0L) {
@@ -662,7 +663,8 @@ class ExpressionEvaluation(
                     expression.specificProcess(DataRefExpr::class.java) {
                         totalSize +=
                             it.variable.referred!!
-                                .type.size
+                                .type
+                                .lenOfNumeric()
                                 .toLong()
                     }
                     if (totalSize == 0L) {
