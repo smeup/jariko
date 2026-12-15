@@ -106,4 +106,9 @@ open class IbmiDatesTest : AbstractTest() {
             "IBMIDATE6".outputOf(),
         )
     }
+
+    @Test
+    fun dateMoveFromNumberKeepsLeadingZeros() {
+        assertEquals(listOf("jul 5001 20050101", "iso 1020304 1020304"), "IBMIDATE7".outputOf())
+    }
 }
