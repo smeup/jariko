@@ -98,4 +98,12 @@ open class IbmiDatesTest : AbstractTest() {
             "IBMIDATE4".outputOf(),
         )
     }
+
+    @Test
+    fun dateMovelOfDateIntoDateAndTimestamp() {
+        assertEquals(
+            listOf("movel d to d 20241231", "movel dj to d 20241231", "movel d to ts 2024-12-31-10.30.00.000000"),
+            "IBMIDATE6".outputOf(),
+        )
+    }
 }
