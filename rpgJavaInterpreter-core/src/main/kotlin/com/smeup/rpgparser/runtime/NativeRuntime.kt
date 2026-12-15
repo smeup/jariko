@@ -70,6 +70,7 @@ import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
+import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.lookupIndex
 import com.smeup.rpgparser.interpreter.moveString
@@ -250,9 +251,11 @@ import kotlin.time.Duration.Companion.nanoseconds
  * parameters and memory slices see the same values as before.
  *
  * Fidelity rules, from the existing interpreter:
- * - integer arithmetic fails with ArithmeticException on long overflow (IntValue goes through longValueExact);
+ * - integer arithmetic beyond a long gives a DecimalValue (IntValue.plus, minus and times), whose target decides
+ *   whether it holds it;
  * - an assignment does not cut a value to the digits of its target (coerce gives an integer back as it is): one with
- *   more digits fails in InternalInterpreter.set, an error the native assignments raise the same way (refuseDigits);
+ *   more digits, or beyond the byte range of an integer (I) or unsigned (U) field, raises status 00103 in
+ *   InternalInterpreter.set, an error the native assignments raise the same way (refuseDigits, refuseBig);
  * - an integer variable holds an IntValue or a DecimalValue depending on what was assigned to it: the kind is
  *   tracked and written back the same way; a decimal variable always holds a DecimalValue with the scale of its type,
  *   because the interpreter coerces every value it stores (DecimalValue equality depends on the scale);
@@ -846,10 +849,12 @@ private class Compilation(
     ): NativeStmt {
         val data = slots.keys[slot]
         val limit = if (checked) digitLimit(data) else Long.MAX_VALUE
-        return if (value is VarExpr && value.scale == targetScale && digitLimit(slots.keys[value.slot]) <= limit) {
+        val low = if (checked) lowLimit(data) else Long.MIN_VALUE
+        val source = (value as? VarExpr)?.let { slots.keys[it.slot] }
+        return if (value is VarExpr && value.scale == targetScale && digitLimit(source!!) <= limit && lowLimit(source) >= low) {
             CopyVar(slot, value.slot, targetScale > 0)
         } else {
-            Assign(slot, value, targetScale, data, limit)
+            Assign(slot, value, targetScale, data, limit, low)
         }
     }
 
@@ -3077,12 +3082,6 @@ private fun integers(
     f: Frame,
 ) = !l.isDecimal(f) && !r.isDecimal(f)
 
-/**
- * An integer result as IntValue computes it (BigDecimal, then longValueExact): one beyond a long fails with the same
- * ArithmeticException, whose message the error of the statement shows.
- */
-private fun exactLong(v: BigDecimal): BigDecimal = BigDecimal.valueOf(v.longValueExact())
-
 /** The length of the value of a string expression. */
 private class StrLength(
     val value: StrExpr,
@@ -3194,7 +3193,7 @@ private class VarExpr(
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(f.longs[slot], scale)
 }
 
-/** EVAL addition: IntValue + IntValue fails on long overflow, any DecimalValue makes it exact. */
+/** EVAL addition: exact, an integer result beyond a long being a DecimalValue (see big). */
 private class AddExpr(
     val l: LongExpr,
     val r: LongExpr,
@@ -3203,18 +3202,8 @@ private class AddExpr(
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
 
-    override fun big(f: Frame): BigDecimal =
-        if (integers(l, r, f)) {
-            exactLong(
-                l
-                    .big(f)
-                    .longValueExact()
-                    .toBigDecimal()
-                    .add(r.big(f).longValueExact().toBigDecimal()),
-            )
-        } else {
-            l.big(f).add(r.big(f))
-        }
+    // Exact: an integer result beyond a long is a DecimalValue, as IntValue computes it
+    override fun big(f: Frame): BigDecimal = l.big(f).add(r.big(f))
 }
 
 private class SubExpr(
@@ -3225,18 +3214,8 @@ private class SubExpr(
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
 
-    override fun big(f: Frame): BigDecimal =
-        if (integers(l, r, f)) {
-            exactLong(
-                l
-                    .big(f)
-                    .longValueExact()
-                    .toBigDecimal()
-                    .subtract(r.big(f).longValueExact().toBigDecimal()),
-            )
-        } else {
-            l.big(f).subtract(r.big(f))
-        }
+    // Exact: an integer result beyond a long is a DecimalValue, as IntValue computes it
+    override fun big(f: Frame): BigDecimal = l.big(f).subtract(r.big(f))
 }
 
 private class MulExpr private constructor(
@@ -3247,18 +3226,8 @@ private class MulExpr private constructor(
 
     override fun isDecimal(f: Frame) = l.isDecimal(f) || r.isDecimal(f)
 
-    override fun big(f: Frame): BigDecimal =
-        if (integers(l, r, f)) {
-            exactLong(
-                l
-                    .big(f)
-                    .longValueExact()
-                    .toBigDecimal()
-                    .multiply(r.big(f).longValueExact().toBigDecimal()),
-            )
-        } else {
-            l.big(f).multiply(r.big(f))
-        }
+    // Exact: an integer result beyond a long is a DecimalValue, as IntValue computes it
+    override fun big(f: Frame): BigDecimal = l.big(f).multiply(r.big(f))
 
     companion object {
         /** The product, null when its scale does not fit a long. */
@@ -4623,11 +4592,31 @@ private class Signal(
 
 /**
  * The largest unscaled value a numeric variable of [data] holds: InternalInterpreter.set refuses a value with more
- * digits than its type (see refuseDigits). Beyond 18 digits every long fits.
+ * digits than its type, or, for an integer (I) or unsigned (U) field, beyond its byte range (see refuseDigits and
+ * NumberType.holdsIntegerPartOf). Beyond 18 digits every long fits the digits.
  */
 private fun digitLimit(data: AbstractDataDefinition): Long {
-    val digits = (data.type as? NumberType)?.numberOfDigits ?: return Long.MAX_VALUE
-    return if (digits <= LONG_DIGITS) TEN_POWERS[digits] - 1 else Long.MAX_VALUE
+    val type = data.type as? NumberType ?: return Long.MAX_VALUE
+    val digits = type.numberOfDigits
+    val byDigits = if (digits <= LONG_DIGITS) TEN_POWERS[digits] - 1 else Long.MAX_VALUE
+    val bits = type.size * 8
+    return when {
+        bits >= 64 -> byDigits
+        type.rpgType == RpgType.INTEGER.rpgType -> minOf(byDigits, (1L shl (bits - 1)) - 1)
+        type.rpgType == RpgType.UNSIGNED.rpgType -> minOf(byDigits, (1L shl bits) - 1)
+        else -> byDigits
+    }
+}
+
+/** The smallest unscaled value a numeric variable of [data] holds (see [digitLimit]): 0 for an unsigned field. */
+private fun lowLimit(data: AbstractDataDefinition): Long {
+    val type = data.type as? NumberType ?: return Long.MIN_VALUE
+    if (type.rpgType == RpgType.UNSIGNED.rpgType) return 0
+    val digits = type.numberOfDigits
+    val byDigits = if (digits <= LONG_DIGITS) -(TEN_POWERS[digits] - 1) else Long.MIN_VALUE
+    val bits = type.size * 8
+    // An integer field holds one more negative value than positive ones, as a two's complement
+    return if (type.rpgType == RpgType.INTEGER.rpgType && bits < 64) maxOf(byDigits, -(1L shl (bits - 1))) else byDigits
 }
 
 /**
@@ -4642,6 +4631,17 @@ private fun refuseDigits(
     decimal: Boolean,
 ): Nothing {
     f.interpreter.assign(data, if (decimal || scale > 0) DecimalValue(BigDecimal.valueOf(v, scale)) else IntValue(rescale(v, scale, 0)))
+    throw IllegalStateException("${data.name} accepted $v, which has more digits than its type")
+}
+
+/** As [refuseDigits], for a value beyond a long. */
+private fun refuseBig(
+    f: Frame,
+    data: AbstractDataDefinition,
+    v: BigDecimal,
+    scale: Int,
+): Nothing {
+    f.interpreter.assign(data, DecimalValue(v.setScale(scale, RoundingMode.DOWN)))
     throw IllegalStateException("${data.name} accepted $v, which has more digits than its type")
 }
 
@@ -4715,6 +4715,8 @@ private class BigAssign(
     val data: AbstractDataDefinition,
 ) : NativeStmt(),
     ReportsOwnErrors {
+    private val low = lowLimit(data)
+
     // A decimal target holds any value natively
     override fun canFallBack() = targetScale == 0 && !fitsLong
 
@@ -4741,7 +4743,8 @@ private class BigAssign(
                 val unscaled = number.unscaledValue()
                 if (unscaled.bitLength() >= 64) {
                     if (!decimal) return false
-                    if (number.precision() > (data.type as NumberType).numberOfDigits) {
+                    val type = data.type as NumberType
+                    if (number.precision() > type.numberOfDigits || !type.holdsIntegerPartOf(number)) {
                         f.interpreter.assign(data, DecimalValue(number))
                     }
                     f.bigs[slot] = number
@@ -4751,6 +4754,8 @@ private class BigAssign(
                 }
                 unscaled.toLong()
             }
+        // An unsigned target refuses a negative value (see lowLimit)
+        if (v < low) refuseDigits(f, data, v, targetScale, decimal)
         f.longs[slot] = v
         f.bigs[slot] = null
         f.decimal[slot] = decimal
@@ -4784,12 +4789,20 @@ private class Assign(
     val data: AbstractDataDefinition,
     /** The largest unscaled value the target holds (see digitLimit). */
     val limit: Long,
+    /** The smallest (see lowLimit). */
+    val low: Long,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         // The kind first: the value may overwrite a variable the expression reads
         val decimal = value.isDecimal(f)
-        val v = value.valueAt(f, targetScale)
-        if (v > limit || v < -limit) refuseDigits(f, data, v, targetScale, decimal)
+        val v =
+            try {
+                value.valueAt(f, targetScale)
+            } catch (e: ArithmeticException) {
+                // Beyond a long, which no target of a long holds; big fails first where the old runtime fails
+                refuseBig(f, data, value.big(f), targetScale)
+            }
+        if (v > limit || v < low) refuseDigits(f, data, v, targetScale, decimal)
         f.longs[slot] = v
         f.decimal[slot] = decimal || targetScale > 0
         f.dirty[slot] = true
@@ -5557,7 +5570,8 @@ private class NumberValueExpr(
             if (e.isDecimal(f)) DecimalValue(BigDecimal.valueOf(v, e.scale)) else IntValue(rescale(v, e.scale, 0))
         } catch (x: ArithmeticException) {
             val big = e.big(f)
-            if (e.isDecimal(f)) DecimalValue(big) else IntValue(big.longValueExact())
+            // An integer beyond a long is a DecimalValue, as IntValue computes it
+            if (e.isDecimal(f) || big.unscaledValue().bitLength() >= 64) DecimalValue(big) else IntValue(big.longValueExact())
         }
 }
 
@@ -5949,10 +5963,17 @@ private class Increment(
 ) : NativeStmt() {
     private val scaledAmount = rescale(amount, 0, targetScale)
     private val limit = digitLimit(data)
+    private val low = lowLimit(data)
 
     override fun exec(f: Frame): Int {
-        val v = Math.addExact(f.longs[slot], scaledAmount)
-        if (v > limit || v < -limit) refuseDigits(f, data, v, targetScale, f.decimal[slot])
+        val current = f.longs[slot]
+        val v =
+            try {
+                Math.addExact(current, scaledAmount)
+            } catch (e: ArithmeticException) {
+                refuseBig(f, data, BigDecimal.valueOf(current, targetScale).add(BigDecimal.valueOf(scaledAmount, targetScale)), targetScale)
+            }
+        if (v > limit || v < low) refuseDigits(f, data, v, targetScale, f.decimal[slot])
         f.longs[slot] = v
         f.dirty[slot] = true
         return NORMAL
@@ -6000,11 +6021,12 @@ private class DoIndex(
     val data: AbstractDataDefinition,
 ) : NativeStmt() {
     private val limit = digitLimit(data)
+    private val low = lowLimit(data)
 
     override fun exec(f: Frame): Int {
         val decimal = start.isDecimal(f)
         val first = start.eval(f)
-        if (first > limit || first < -limit) refuseDigits(f, data, first, 0, decimal)
+        if (first > limit || first < low) refuseDigits(f, data, first, 0, decimal)
         f.decimal[index] = decimal
         f.longs[index] = first
         f.dirty[index] = true
@@ -6032,12 +6054,13 @@ private class ForLoop(
     val data: AbstractDataDefinition,
 ) : NativeStmt() {
     private val limit = digitLimit(data)
+    private val low = lowLimit(data)
 
     override fun exec(f: Frame): Int {
         // Evaluated before isDecimal reads its kind: its calls, if any, run in eval (see IntWithCalls)
         val first = start.eval(f)
         val decimal = start.isDecimal(f)
-        if (first > limit || first < -limit) refuseDigits(f, data, first, 0, decimal)
+        if (first > limit || first < low) refuseDigits(f, data, first, 0, decimal)
         f.decimal[index] = decimal
         f.longs[index] = first
         f.dirty[index] = true
@@ -6047,7 +6070,7 @@ private class ForLoop(
             if (signal == LEAVE) break
             if (signal == RETURN) return RETURN
             val next = Math.addExact(f.longs[index], by)
-            if (next > limit || next < -limit) refuseDigits(f, data, next, 0, f.decimal[index])
+            if (next > limit || next < low) refuseDigits(f, data, next, 0, f.decimal[index])
             f.longs[index] = next
             f.dirty[index] = true
         }

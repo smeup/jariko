@@ -571,6 +571,19 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun decOfAStringCaughtByMonitor() = assertSameOutput("runtime/NATIVE107", listOf("43", "CAUGHT"))
 
+    /** I and U fields hold their byte range, status 00103 beyond it; integers beyond a long are decimals (#878, #913). */
+    @Test
+    fun integerByteRangesAndBigProducts() =
+        assertSameOutput(
+            "runtime/NATIVE108",
+            listOf(
+                "YYYYYYNYY",
+                "25000000000000000000 9223372036854775807 0",
+                "NNNNNNYNN",
+                "50000000000000000000 9223372036854775807 0",
+            ),
+        )
+
     /** Indicators read in conditions and %CHAR, and assigned by EVAL, by name and by number. */
     @Test
     fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))
