@@ -646,7 +646,8 @@ class ExpressionEvaluation(
                     expression.specificProcess(DataRefExpr::class.java) {
                         totalSize +=
                             it.variable.referred!!
-                                .type.size
+                                .type
+                                .lenOfNumeric()
                                 .toLong()
                     }
                     if (totalSize == 0L) {
@@ -662,7 +663,8 @@ class ExpressionEvaluation(
                     expression.specificProcess(DataRefExpr::class.java) {
                         totalSize +=
                             it.variable.referred!!
-                                .type.size
+                                .type
+                                .lenOfNumeric()
                                 .toLong()
                     }
                     if (totalSize == 0L) {
@@ -1398,3 +1400,9 @@ private fun Value.asTimeStampForDuration(): TimeStampValue =
     } else {
         asTimeStamp()
     }
+
+/**
+ * %LEN of a numeric expression is its number of digits, whatever the internal format
+ * (packed, zoned, binary, integer), not the size in bytes.
+ */
+private fun Type.lenOfNumeric(): Int = if (this is NumberType) numberOfDigits else size
