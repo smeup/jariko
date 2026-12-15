@@ -95,6 +95,7 @@ fun movelFactorAsArray(
     source: Expression,
     dataAttributes: Expression?,
     interpreterCore: InterpreterCore,
+    isMove: Boolean = false,
 ): Value =
     when (target.type()) {
         is ArrayType -> {
@@ -121,6 +122,7 @@ fun movelFactorAsArray(
                     operationExtender,
                     moveSource,
                     targetElement,
+                    isMove,
                 )
             }
             interpreterCore.assign(target, arrayTargetValue)
@@ -204,8 +206,12 @@ fun move(
 ): Value {
     if (value !is FigurativeConstantRef) {
         if (value.type() is ArrayType) {
+            if (target.type() is ArrayType) {
+                // element by element, up to the length of the shorter array
+                return movelFactorAsArray(operationExtender, target, value, null, interpreterCore, isMove = true)
+            }
             throw UnsupportedOperationException(
-                "Not implemented MOVEL/MOVEL(P) statement between Factor 2 as ${value.type()} to Result as ${target.type()}.",
+                "Not implemented MOVE/MOVE(P) statement between Factor 2 as ${value.type()} to Result as ${target.type()}.",
             )
         }
         val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
@@ -481,21 +487,21 @@ private fun ArrayValue.setElement(
     operationExtender: String?,
     source: MoveSource? = null,
     current: Value? = null,
+    isMove: Boolean = false,
 ) {
     val moved =
         stringToValue(
-            movel(
-                sourceValueAsString,
-                targetValueAsString,
-                targetType,
-                operationExtender != null,
-            ),
+            if (isMove) {
+                move(sourceValueAsString, targetValueAsString, targetType, operationExtender != null)
+            } else {
+                movel(sourceValueAsString, targetValueAsString, targetType, operationExtender != null)
+            },
             targetType,
         )
     this.setElement(
         index,
         if (source != null && current != null) {
-            moved.withSignOfMove(source, current, isMove = false, targetLength = targetValueAsString.length)
+            moved.withSignOfMove(source, current, isMove = isMove, targetLength = targetValueAsString.length)
         } else {
             moved
         },
