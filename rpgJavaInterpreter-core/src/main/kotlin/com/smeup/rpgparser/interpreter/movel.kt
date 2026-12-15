@@ -95,6 +95,7 @@ fun movelFactorAsArray(
     source: Expression,
     dataAttributes: Expression?,
     interpreterCore: InterpreterCore,
+    isMove: Boolean = false,
 ): Value =
     when (target.type()) {
         is ArrayType -> {
@@ -105,12 +106,23 @@ fun movelFactorAsArray(
 
             val maxSize = min(arraySourceValue.arrayLength(), arrayTargetValue.arrayLength())
             for (i in 1 until maxSize + 1) {
+                val sourceElement = arraySourceValue.getElement(i)
+                val targetElement = arrayTargetValue.getElement(i)
+                // each element follows the sign rules of a scalar MOVEL
+                val moveSource =
+                    MoveSource(
+                        valueToString(sourceElement, arraySourceType),
+                        sourceElement is NumberValue && sourceElement.isNegative(),
+                    )
                 arrayTargetValue.setElement(
                     i,
-                    valueToString(arraySourceValue.getElement(i), arraySourceType),
-                    valueToString(arrayTargetValue.getElement(i), arrayTargetType),
+                    moveSource.charsFor(arrayTargetType),
+                    valueToString(targetElement, arrayTargetType),
                     arrayTargetType,
                     operationExtender,
+                    moveSource,
+                    targetElement,
+                    isMove,
                 )
             }
             interpreterCore.assign(target, arrayTargetValue)
@@ -152,7 +164,8 @@ fun movelFactorAsScalar(
         return interpreterCore.assign(target, dateToString(value, dataAttributes, interpreterCore))
     }
 
-    val valueToMove: String = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+    val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+    val valueToMove: String = source.chars
     return when (target.type()) {
         is ArrayType -> {
             // For each element of array apply MOVEL
@@ -161,10 +174,12 @@ fun movelFactorAsScalar(
             arrayValue.elements.forEachIndexed { index, el ->
                 arrayValue.setElement(
                     index + 1,
-                    valueToMove,
+                    source.charsFor(valueToApplyMoveElementType),
                     valueToString(el, valueToApplyMoveElementType),
                     valueToApplyMoveElementType,
                     operationExtender,
+                    source,
+                    el,
                 )
             }
             interpreterCore.assign(target, arrayValue)
@@ -172,7 +187,7 @@ fun movelFactorAsScalar(
         else -> {
             return interpreterCore.assign(
                 target,
-                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = true, clear = operationExtender != null),
+                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = true, clear = operationExtender != null, negative = source.negative),
             )
         }
     }
@@ -186,11 +201,16 @@ fun move(
 ): Value {
     if (value !is FigurativeConstantRef) {
         if (value.type() is ArrayType) {
+            if (target.type() is ArrayType) {
+                // element by element, up to the length of the shorter array
+                return movelFactorAsArray(operationExtender, target, value, null, interpreterCore, isMove = true)
+            }
             throw UnsupportedOperationException(
-                "Not implemented MOVEL/MOVEL(P) statement between Factor 2 as ${value.type()} to Result as ${target.type()}.",
+                "Not implemented MOVE/MOVE(P) statement between Factor 2 as ${value.type()} to Result as ${target.type()}.",
             )
         }
-        val valueToMove: String = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+        val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+        val valueToMove: String = source.chars
         if (target.type() is ArrayType) {
             // for each element of array apply move
             val arrayValue: ConcreteArrayValue = interpreterCore.eval(target) as ConcreteArrayValue
@@ -200,20 +220,20 @@ fun move(
                     index + 1,
                     stringToValue(
                         move(
-                            valueToMove,
+                            source.charsFor(valueToApplyMoveElementType),
                             valueToString(el, valueToApplyMoveElementType),
                             valueToApplyMoveElementType,
                             operationExtender != null,
                         ),
                         valueToApplyMoveElementType,
-                    ),
+                    ).withSignOfMove(source, el, isMove = true, targetLength = valueToString(el, valueToApplyMoveElementType).length),
                 )
             }
             return interpreterCore.assign(target, arrayValue)
         } else {
             return interpreterCore.assign(
                 target,
-                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = false, clear = operationExtender != null),
+                moveString(valueToMove, interpreterCore.eval(target), target.type(), left = false, clear = operationExtender != null, negative = source.negative),
             )
         }
     } else {
@@ -223,8 +243,9 @@ fun move(
 
 /**
  * The value a MOVE ([left] false) or a MOVEL of a scalar gives a target of [targetType] that holds [current]:
- * [valueToMove], the source as a string, written over the right (MOVE) or the left (MOVEL) of the string of the
- * target, cleared first when [clear] (the P extender), then converted back to the target type.
+ * [valueToMove], the digits or characters of the source, written over the right (MOVE) or the left (MOVEL) of the
+ * string of the target, cleared first when [clear] (the P extender), then converted back to the target type. A
+ * [negative] source moves its sign as RPG does (see charsFor and withSignOfMove).
  */
 fun moveString(
     valueToMove: String,
@@ -232,37 +253,81 @@ fun moveString(
     targetType: Type,
     left: Boolean,
     clear: Boolean,
+    negative: Boolean = false,
 ): Value {
+    val source = MoveSource(valueToMove, negative)
     val valueToApplyMove: String = valueToString(current, targetType)
+    val chars = source.charsFor(targetType)
     val moved =
         if (left) {
-            movel(valueToMove, valueToApplyMove, targetType, clear)
+            movel(chars, valueToApplyMove, targetType, clear)
         } else {
-            move(valueToMove, valueToApplyMove, targetType, clear)
+            move(chars, valueToApplyMove, targetType, clear)
         }
-    return stringToValue(moved, targetType)
+    return stringToValue(moved, targetType).withSignOfMove(source, current, isMove = !left, targetLength = valueToApplyMove.length)
 }
+
+/**
+ * What MOVE/MOVEL moves: the characters (for a number its digits, without sign) and, for a negative number,
+ * its sign, which in RPG travels with the rightmost digit.
+ */
+private class MoveSource(
+    val chars: String,
+    val negative: Boolean = false,
+)
 
 private fun getStringOfValueBaseOfTarget(
     target: AssignableExpression,
     interpreterCore: InterpreterCore,
     value: Expression,
-): String =
+): MoveSource =
     when (target.type()) {
         is BooleanType -> {
             val valueInterpreted: String = (interpreterCore.eval(value)).asString().value
-            when {
-                (valueInterpreted.isInt() && valueInterpreted.toInt() in 0..1) -> valueInterpreted
-                (valueInterpreted.isDecimal() && valueInterpreted.toDecimal() in 0.0..1.0) -> "0"
-                valueInterpreted.isBlank() -> "0"
-                else -> throw UnsupportedOperationException("MOVE/MOVEL for ${target.type()} have to be 0, 1 or blank")
-            }
+            MoveSource(
+                when {
+                    (valueInterpreted.isInt() && valueInterpreted.toInt() in 0..1) -> valueInterpreted
+                    (valueInterpreted.isDecimal() && valueInterpreted.toDecimal() in 0.0..1.0) -> "0"
+                    valueInterpreted.isBlank() -> "0"
+                    else -> throw UnsupportedOperationException("MOVE/MOVEL for ${target.type()} have to be 0, 1 or blank")
+                },
+            )
         }
         is DataStructureType -> {
-            value.type().toDataStructureValue(interpreterCore.eval(value)).value
+            MoveSource(value.type().toDataStructureValue(interpreterCore.eval(value)).value)
         }
-        else -> valueToString(interpreterCore.eval(value), value.type())
+        else -> {
+            val evaluated = interpreterCore.eval(value)
+            MoveSource(valueToString(evaluated, value.type()), evaluated is NumberValue && evaluated.isNegative())
+        }
     }
+
+/**
+ * A negative number moved into a character field is moved in zoned form: the sign is in the last character,
+ * the same encoding used for the zoned fields of a data structure.
+ */
+private fun MoveSource.charsFor(targetType: Type): String =
+    if (negative && chars.isNotEmpty() && (targetType is StringType || targetType is CharacterType)) {
+        chars.dropLast(1) + (chars.last() + (0x0049 - 0x030))
+    } else {
+        chars
+    }
+
+/**
+ * The sign of the numeric result of a MOVE/MOVEL: the one of the source when its rightmost digit is moved
+ * (MOVE always, MOVEL when the source covers the whole target), otherwise the one the target already had.
+ */
+private fun Value.withSignOfMove(
+    source: MoveSource,
+    target: Value,
+    isMove: Boolean,
+    targetLength: Int,
+): Value {
+    if (this !is NumberValue) return this
+    val coversRightmostDigit = isMove || source.chars.length >= targetLength
+    val negative = if (coversRightmostDigit) source.negative else (target is NumberValue && target.isNegative())
+    return if (negative) negate() else this
+}
 
 private fun movel(
     valueToMove: String,
@@ -331,7 +396,8 @@ internal fun valueToString(
     value: Value,
     type: Type,
 ): String {
-    var s = value.asString().value
+    // the sign of a number is not part of its digits, MOVE/MOVEL handle it apart
+    var s = (if (value is NumberValue && value.isNegative()) value.negate() else value).asString().value
     return when (type) {
         is StringType -> {
             return if (type.varying) {
@@ -347,9 +413,6 @@ internal fun valueToString(
 
         is NumberType -> {
             if (value is NumberValue) {
-                if (value.isNegative()) {
-                    throw UnsupportedOperationException("MOVEL/MOVE for negative numbers not supported")
-                }
                 if (value is IntValue) {
                     val zeros = "0".repeat(type.numberOfDigits - s.length)
                     zeros + s
@@ -438,17 +501,25 @@ private fun ArrayValue.setElement(
     targetValueAsString: String,
     targetType: Type,
     operationExtender: String?,
+    source: MoveSource? = null,
+    current: Value? = null,
+    isMove: Boolean = false,
 ) {
+    val moved =
+        stringToValue(
+            if (isMove) {
+                move(sourceValueAsString, targetValueAsString, targetType, operationExtender != null)
+            } else {
+                movel(sourceValueAsString, targetValueAsString, targetType, operationExtender != null)
+            },
+            targetType,
+        )
     this.setElement(
         index,
-        stringToValue(
-            movel(
-                sourceValueAsString,
-                targetValueAsString,
-                targetType,
-                operationExtender != null,
-            ),
-            targetType,
-        ),
+        if (source != null && current != null) {
+            moved.withSignOfMove(source, current, isMove = isMove, targetLength = targetValueAsString.length)
+        } else {
+            moved
+        },
     )
 }

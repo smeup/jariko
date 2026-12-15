@@ -4806,11 +4806,12 @@ private class NumberMove(
     val left: Boolean,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val v = f.longs[source]
-        val t = f.longs[target]
-        // The old runtime reads the source, then the target, as strings of digits: neither can be negative
-        if (v < 0 || t < 0) throw UnsupportedOperationException("MOVEL/MOVE for negative numbers not supported")
-        f.longs[target] =
+        val sv = f.longs[source]
+        val tv = f.longs[target]
+        // The digits move without sign, as the old runtime moves them (see moveString)
+        val v = abs(sv)
+        val t = abs(tv)
+        val digits =
             if (left) {
                 if (sourceDigits <= targetDigits) {
                     val kept = TEN_POWERS[targetDigits - sourceDigits]
@@ -4826,6 +4827,10 @@ private class NumberMove(
                     v % TEN_POWERS[targetDigits]
                 }
             }
+        // The sign of the source when its rightmost digit is moved (MOVE always, MOVEL when the source covers the
+        // whole target), otherwise the one the target had
+        val negative = if (!left || sourceDigits >= targetDigits) sv < 0 else tv < 0
+        f.longs[target] = if (negative) -digits else digits
         f.decimal[target] = false
         f.dirty[target] = true
         return NORMAL
@@ -5758,8 +5763,10 @@ private class FieldMove(
     val clear: Boolean,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val valueToMove = valueToString(source.value(f), sourceType)
-        val moved = moveString(valueToMove, oldValueOf(f, field), field.type, left, clear)
+        val value = source.value(f)
+        val valueToMove = valueToString(value, sourceType)
+        val negative = value is NumberValue && value.isNegative()
+        val moved = moveString(valueToMove, oldValueOf(f, field), field.type, left, clear, negative)
         f.interpreter.assign(field, moved)
         return NORMAL
     }
