@@ -460,11 +460,22 @@ data class IntValue(
 
     override fun asBoolean(): BooleanValue = BooleanValue(value > 0)
 
-    operator fun plus(other: IntValue) = IntValue(this.bigDecimal.plus(other.bigDecimal).longValueExact())
+    operator fun plus(other: IntValue) = fromExact(this.bigDecimal.plus(other.bigDecimal))
 
-    operator fun minus(other: IntValue) = IntValue(this.bigDecimal.minus(other.bigDecimal).longValueExact())
+    operator fun minus(other: IntValue) = fromExact(this.bigDecimal.minus(other.bigDecimal))
 
-    operator fun times(other: IntValue) = IntValue(this.bigDecimal.times(other.bigDecimal).longValueExact())
+    operator fun times(other: IntValue) = fromExact(this.bigDecimal.times(other.bigDecimal))
+
+    /**
+     * RPG computes intermediate results with up to 63 digits: when the result does not fit a Long it is
+     * a DecimalValue with 0 decimals, and the target decides whether it can hold it.
+     */
+    private fun fromExact(result: BigDecimal): NumberValue =
+        try {
+            IntValue(result.longValueExact())
+        } catch (e: ArithmeticException) {
+            DecimalValue(result)
+        }
 }
 
 @Serializable
