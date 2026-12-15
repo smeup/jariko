@@ -154,7 +154,8 @@ private fun makeArrayValue(
 /**
  * Fixed-form arithmetic operations (ADD, SUB, Z-ADD, Z-SUB) do not raise an error when the result has more integer
  * digits than the target: on IBM i the high-order digits are dropped (only EVAL raises a status error).
- * Integer and binary targets are left alone: there an overflow is an error on IBM i too.
+ * Integer and unsigned targets are left alone: there an overflow is an error on IBM i too (MCH1210), while binary
+ * targets truncate by digits as zoned and packed ones.
  */
 internal fun Value.truncatedToIntegerDigitsOf(targetType: Type): Value {
     if (this !is NumberValue || targetType !is NumberType || targetType.rpgType in NOT_TRUNCATED_RPG_TYPES) {
@@ -169,4 +170,4 @@ internal fun Value.truncatedToIntegerDigitsOf(targetType: Type): Value {
 }
 
 private val NOT_TRUNCATED_RPG_TYPES =
-    setOf(RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType, RpgType.BINARY.rpgType)
+    setOf(RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType)
