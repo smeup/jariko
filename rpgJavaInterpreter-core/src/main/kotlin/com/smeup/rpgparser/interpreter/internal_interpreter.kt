@@ -1298,9 +1298,6 @@ open class InternalInterpreter(
                     val element =
                         when {
                             value is ArrayValue -> value.getElement(j)
-                            // coerce() leaves *ZEROS as it is, so we build the zero of the element type here
-                            value is ZeroValue && elementType is NumberType -> DecimalValue.ZERO
-                            value is ZeroValue && elementType is StringType -> StringValue("0".repeat(elementType.length))
                             else -> value
                         }
                     array.setElement(i, coerce(element, elementType))
