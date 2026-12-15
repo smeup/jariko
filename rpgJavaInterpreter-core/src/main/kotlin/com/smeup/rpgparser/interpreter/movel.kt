@@ -163,6 +163,7 @@ fun movelFactorAsScalar(
     dataAttributes: Expression?,
     interpreterCore: InterpreterCore,
 ): Value {
+    moveIntoDateOrTimestamp(target, value, dataAttributes, interpreterCore, temporalSourceOnly = true)?.let { return it }
     val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
     val valueToMove: String = source.chars
     return when (target.type()) {
@@ -519,16 +520,21 @@ private fun ArrayValue.setElement(
 /**
  * MOVE into a date, from a number, a string (as the digits of the date in the format of Factor 1, or of the date),
  * another date or a timestamp, and MOVE of a date into a timestamp, which replaces its date and keeps its time.
- * Returns null when the target is neither a date nor a timestamp, or the source is not one of these.
+ * Returns null when the target is neither a date nor a timestamp, or the source is not one of these. MOVEL only
+ * accepts a date or a timestamp as source: the others were not checked on IBM i.
  */
 private fun moveIntoDateOrTimestamp(
     target: AssignableExpression,
     value: Expression,
     dataAttributes: Expression?,
     interpreterCore: InterpreterCore,
+    temporalSourceOnly: Boolean = false,
 ): Value? {
+    // decided on the declared types, before evaluating: the source is evaluated once, by the path that uses it
+    val sourceType = value.type()
+    val sourceIsTemporal = sourceType is DateType || sourceType is TimeStampType
     val targetType = target.type()
-    if (targetType is DateType) {
+    if (targetType is DateType && (sourceIsTemporal || !temporalSourceOnly)) {
         val source = interpreterCore.eval(value)
         val date =
             when (source) {
@@ -538,12 +544,10 @@ private fun moveIntoDateOrTimestamp(
             }
         return interpreterCore.assign(target, DateValue(date.asMillisOfDateType(), targetType.format))
     }
-    if (targetType is TimeStampType) {
-        val source = interpreterCore.eval(value)
-        if (source is DateValue) {
-            val current = interpreterCore.eval(target) as TimeStampValue
-            return interpreterCore.assign(target, TimeStampValue(LocalDateTime.of(source.localDate(), current.value.toLocalTime())))
-        }
+    if (targetType is TimeStampType && sourceType is DateType) {
+        val source = interpreterCore.eval(value) as DateValue
+        val current = interpreterCore.eval(target) as TimeStampValue
+        return interpreterCore.assign(target, TimeStampValue(LocalDateTime.of(source.localDate(), current.value.toLocalTime())))
     }
     return null
 }
