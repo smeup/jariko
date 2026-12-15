@@ -503,9 +503,9 @@ open class NativeRuntimeTest : AbstractTest() {
             List(2) { listOf("[XY   ][zzz]", "[zzzq ][zzz]", "EQ", "[ZZZ  ][zzz]", "[ZZZ  ][Mzz]") }.flatten(),
         )
 
-    /** A value longer than a field declared with a length and A: the same error on both runtimes. */
+    /** A value longer than a field declared with a length and A is cut, a shorter one padded (#881). */
     @Test
-    fun characterFieldTooLong() = assertSameError("runtime/NATIVE62")
+    fun characterFieldTooLong() = assertSameOutput("runtime/NATIVE62", listOf("[ABCDE]", "[XY   ]"))
 
     /** Numeric array elements, and array fields of a data structure, read and written. */
     @Test
