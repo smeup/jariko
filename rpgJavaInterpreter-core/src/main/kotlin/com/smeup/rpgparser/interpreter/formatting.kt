@@ -690,13 +690,16 @@ internal fun DecimalValue.formatAsWord(
             else -> true
         }
 
-    fun CharArray.cleanZeroesUntil(lastPosition: Int): CharArray {
-        loop@ for (i in 0..lastPosition) {
-            if (this[i] == '0') {
-                this[i] = ' '
-            } else if (this[i] in '1'..'9') {
-                break@loop
+    // Zero suppression: every position to the left of the first significant digit is blank, edit word constants
+    // included. It ends at the zero of the edit word (included: the digit there is blank too when it is a leading
+    // zero) or, without a zero in the edit word, it applies to the whole word: the value zero is all blanks.
+    fun CharArray.suppressLeadingZeroesAndConstants(stopPosition: Int): CharArray {
+        val lastPosition = if (stopPosition > -1) stopPosition else lastIndex
+        for (i in 0..lastPosition) {
+            if (this[i] in '1'..'9') {
+                break
             }
+            this[i] = ' '
         }
         return this
     }
@@ -730,7 +733,7 @@ internal fun DecimalValue.formatAsWord(
     val result =
         reversedResult
             .reversedArray()
-            .cleanZeroesUntil(firstZeroInFormat)
+            .suppressLeadingZeroesAndConstants(firstZeroInFormat)
             .joinToString(separator = "")
             .handleSignum(this)
 
