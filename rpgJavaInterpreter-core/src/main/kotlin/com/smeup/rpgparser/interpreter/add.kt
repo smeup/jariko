@@ -18,7 +18,9 @@
 package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.parsing.ast.Expression
+import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.strumenta.kolasu.model.Position
+import java.math.BigDecimal
 
 /**
  * Adds two numerical expressions and returns the resulting value.
@@ -148,3 +150,23 @@ private fun makeArrayValue(
 
     return newArrayValue
 }
+
+/**
+ * Fixed-form arithmetic operations (ADD, SUB, Z-ADD, Z-SUB) do not raise an error when the result has more integer
+ * digits than the target: on IBM i the high-order digits are dropped (only EVAL raises a status error).
+ * Integer and binary targets are left alone: there an overflow is an error on IBM i too.
+ */
+internal fun Value.truncatedToIntegerDigitsOf(targetType: Type): Value {
+    if (this !is NumberValue || targetType !is NumberType || targetType.rpgType in NOT_TRUNCATED_RPG_TYPES) {
+        return this
+    }
+    val modulus = BigDecimal.TEN.pow(targetType.entireDigits)
+    val number = bigDecimal
+    if (number.abs() < modulus) {
+        return this
+    }
+    return DecimalValue(number.remainder(modulus))
+}
+
+private val NOT_TRUNCATED_RPG_TYPES =
+    setOf(RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType, RpgType.BINARY.rpgType)

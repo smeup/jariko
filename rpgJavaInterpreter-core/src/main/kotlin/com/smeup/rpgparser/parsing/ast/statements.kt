@@ -2295,7 +2295,7 @@ data class AddStmt(
         get() = left ?: result
 
     override fun execute(interpreter: InterpreterCore) {
-        interpreter.assign(result, add(this.addend1, this.right, interpreter, position))
+        interpreter.assign(result, add(this.addend1, this.right, interpreter, position).truncatedToIntegerDigitsOf(result.type()))
     }
 }
 
@@ -2322,7 +2322,7 @@ data class ZSubStmt(
         require(value is NumberValue) {
             "$value should be a number"
         }
-        interpreter.assign(target, value.negate())
+        interpreter.assign(target, value.negate().truncatedToIntegerDigitsOf(target.type()))
     }
 }
 
@@ -2350,7 +2350,7 @@ data class SubStmt(
         get() = left ?: result
 
     override fun execute(interpreter: InterpreterCore) {
-        interpreter.assign(result, sub(minuend, right, interpreter, position))
+        interpreter.assign(result, sub(minuend, right, interpreter, position).truncatedToIntegerDigitsOf(result.type()))
     }
 }
 
