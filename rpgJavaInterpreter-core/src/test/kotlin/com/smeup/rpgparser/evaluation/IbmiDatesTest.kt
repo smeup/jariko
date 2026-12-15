@@ -33,4 +33,23 @@ open class IbmiDatesTest : AbstractTest() {
     fun dateWithoutInzIsTheLowestDate() {
         assertEquals(listOf("dec dx 10101", "dec dj 40001", "dt 0001-01-01-00.00.00.000000"), "IBMIDATE5".outputOf())
     }
+
+    @Test
+    fun dateCharAndDecOfDates() {
+        assertEquals(
+            listOf(
+                "char 2024-12-31",
+                "char iso 2024-12-31",
+                "char jul 24/366",
+                "char dj 24/366",
+                "char dj iso 2024-12-31",
+                "dec 20241231",
+                "dec iso 20241231",
+                "dec jul 24366",
+                "dec dj 24366",
+                "dec dj iso 20241231",
+            ),
+            "IBMIDATE1".outputOf(),
+        )
+    }
 }
