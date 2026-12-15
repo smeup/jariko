@@ -722,7 +722,7 @@ data class DateValue(
     val format: DateFormat,
 ) : Value {
     private val isoDate: String by lazy {
-        SimpleDateFormat("YYYY-MM-dd").format(Date(value))
+        SimpleDateFormat("yyyy-MM-dd").format(Date(value))
     }
 
     override fun assignableTo(expectedType: Type): Boolean = expectedType is DateType
