@@ -57,4 +57,12 @@ open class Ibmi880Test : AbstractTest() {
             "IBMI879P".outputOf(),
         )
     }
+
+    @Test
+    fun issue880MovelBetweenArraysWithNegativeNumbers() {
+        assertEquals(
+            listOf("B1 4545", "B2 745", "B3 12345", "C1 -4545", "C2 -745", "C3 -12345", "D1 04Nde", "D3 12Lde"),
+            "IBMI880B".outputOf(),
+        )
+    }
 }
