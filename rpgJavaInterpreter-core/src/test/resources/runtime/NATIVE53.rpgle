@@ -33,9 +33,9 @@
      C                   EVAL      N = %LEN(V)
      C                   EXSR      APPEND
      C     R             DSPLY
-      * %LEN of numbers gives their bytes, as jariko does (on IBM i, their
-      * digits: 7 for P); %SIZE: S 7, V 9 + 2 for its length, P 4, Z 5,
-      * A 3 x 4, DS1 3 + 3: -4-5-7-11-4-5-12-6
+      * %LEN of numbers gives their digits (7 for P, 5 for Z); %SIZE: S 7,
+      * V 9 + 2 for its length, P 4, Z 5, A 3 x 4, DS1 3 + 3:
+      * -7-5-7-11-4-5-12-6
      C                   EVAL      R = ''
      C                   EVAL      N = %LEN(P)
      C                   EXSR      APPEND

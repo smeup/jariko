@@ -439,7 +439,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** %LEN of fixed and varying strings and of numbers, %SIZE of strings, numbers, an array and a data structure. */
     @Test
-    fun lenAndSize() = assertSameOutput("runtime/NATIVE53", List(2) { listOf("-7-0-2-5", "-4-5-7-11-4-5-12-6") }.flatten())
+    fun lenAndSize() = assertSameOutput("runtime/NATIVE53", List(2) { listOf("-7-0-2-5", "-7-5-7-11-4-5-12-6") }.flatten())
 
     /** %XLATE (from a position, chained), %REPLACE (at the start, from a position, inserting, deleting), %CHECK. */
     @Test

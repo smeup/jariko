@@ -2713,8 +2713,8 @@ private class Compilation(
     }
 
     /**
-     * %LEN of a variable, as the old runtime gives it: for a number the size of its type; for a string the native
-     * runtime holds, its declared length or, when varying, its current one.
+     * %LEN of a variable, as the old runtime gives it: for a number its digits; for a string the native runtime holds,
+     * its declared length or, when varying, its current one.
      */
     private fun compileLen(expr: LenExpr): LongExpr? {
         // %LEN of a string expression (%TRIM, a concatenation...): the length of its value, as the old runtime gives it
@@ -2724,7 +2724,7 @@ private class Compilation(
         val ref = expr.value as? DataRefExpr ?: return null
         val data = ref.variable.referred ?: return null
         return when (val type = data.type) {
-            is NumberType -> ConstExpr(type.size.toLong(), 0, decimal = false)
+            is NumberType -> ConstExpr(type.numberOfDigits.toLong(), 0, decimal = false)
             is StringType -> {
                 val slot = anyStringSlotOf(ref) ?: return null
                 if (type.varying) VaryingLength(slot) else ConstExpr(type.length.toLong(), 0, decimal = false)
