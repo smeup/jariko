@@ -387,7 +387,15 @@ fun coerce(
             when (type) {
                 is StringType -> StringValue(value.value.toString(), varying = type.varying)
                 is DateType -> DateValue(value.value, type.format)
-                is NumberType -> if (type.decimalDigits > 0) value.asDecimal() else value
+                // a whole number gets the decimals of the type, as a DecimalValue does: 20 in a 7 1 field is 20.0
+                is NumberType ->
+                    if (type.decimalDigits >
+                        0
+                    ) {
+                        DecimalValue(value.value.toBigDecimal().setScale(type.decimalDigits))
+                    } else {
+                        value
+                    }
                 is ArrayType -> {
                     val coercedValue = coerce(value, type.element)
                     ConcreteArrayValue(MutableList(type.nElements) { coercedValue }, type.element)
