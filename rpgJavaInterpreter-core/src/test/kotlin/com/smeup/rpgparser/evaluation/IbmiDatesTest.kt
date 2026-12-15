@@ -28,4 +28,9 @@ open class IbmiDatesTest : AbstractTest() {
     fun issue892DateAtYearBoundaryIsNotShiftedToTheWeekYear() {
         assertEquals(listOf("dec 1 20241231", "dec 2 20251229", "dec 3 20230101", "dec 4 20261231", "dec 5 20210102"), "IBMI892".outputOf())
     }
+
+    @Test
+    fun dateWithoutInzIsTheLowestDate() {
+        assertEquals(listOf("dec dx 10101", "dec dj 40001", "dt 0001-01-01-00.00.00.000000"), "IBMIDATE5".outputOf())
+    }
 }
