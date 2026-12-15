@@ -647,13 +647,15 @@ data class MoveStmt(
     var expression: Expression,
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
+    // factor 1: the format (*ISO, *JUL) in which a date is moved
+    val dataAttributes: Expression? = null,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "MOVE"
 
     override fun execute(interpreter: InterpreterCore) {
-        move(operationExtender, target, expression, interpreter)
+        move(operationExtender, target, expression, interpreter, dataAttributes)
     }
 
     override fun dataDefinition() = dataDefinition?.let { listOf(it) } ?: emptyList()

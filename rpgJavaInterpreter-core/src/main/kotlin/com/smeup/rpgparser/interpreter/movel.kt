@@ -6,6 +6,9 @@ import com.smeup.rpgparser.parsing.parsetreetoast.isDecimal
 import com.smeup.rpgparser.parsing.parsetreetoast.isInt
 import com.smeup.rpgparser.parsing.parsetreetoast.toDecimal
 import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.Date
 import kotlin.math.min
 
 private fun clear(
@@ -160,11 +163,8 @@ fun movelFactorAsScalar(
     dataAttributes: Expression?,
     interpreterCore: InterpreterCore,
 ): Value {
-    if (value.type() is DateType) {
-        return interpreterCore.assign(target, dateToString(value, dataAttributes, interpreterCore))
-    }
-
-    val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+    moveIntoDateOrTimestamp(target, value, dataAttributes, interpreterCore, temporalSourceOnly = true)?.let { return it }
+    val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
     val valueToMove: String = source.chars
     return when (target.type()) {
         is ArrayType -> {
@@ -205,6 +205,7 @@ fun move(
     target: AssignableExpression,
     value: Expression,
     interpreterCore: InterpreterCore,
+    dataAttributes: Expression? = null,
 ): Value {
     if (value !is FigurativeConstantRef) {
         if (value.type() is ArrayType) {
@@ -216,7 +217,8 @@ fun move(
                 "Not implemented MOVE/MOVE(P) statement between Factor 2 as ${value.type()} to Result as ${target.type()}.",
             )
         }
-        val source = getStringOfValueBaseOfTarget(target, interpreterCore, value)
+        moveIntoDateOrTimestamp(target, value, dataAttributes, interpreterCore)?.let { return it }
+        val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
         val valueToMove: String = source.chars
         if (target.type() is ArrayType) {
             // for each element of array apply move
@@ -319,6 +321,7 @@ private fun getStringOfValueBaseOfTarget(
     target: AssignableExpression,
     interpreterCore: InterpreterCore,
     value: Expression,
+    dataAttributes: Expression? = null,
 ): MoveSource =
     when (target.type()) {
         is BooleanType -> {
@@ -337,9 +340,32 @@ private fun getStringOfValueBaseOfTarget(
         }
         else -> {
             val evaluated = interpreterCore.eval(value)
-            MoveSource(valueToString(evaluated, value.type()), evaluated is NumberValue && evaluated.isNegative())
+            if (evaluated is DateValue) {
+                MoveSource(dateCharsToMove(evaluated, dataAttributes, target.type()))
+            } else {
+                MoveSource(valueToString(evaluated, value.type()), evaluated is NumberValue && evaluated.isNegative())
+            }
         }
     }
+
+/**
+ * The characters of a date moved by MOVE/MOVEL: in the format given by factor 1 (*ISO, *JUL) or in the one of the
+ * date, and, into a number, only its digits: 2024-12-31 gives 20241231 and 24/366 gives 24366.
+ */
+private fun dateCharsToMove(
+    date: DateValue,
+    dataAttributes: Expression?,
+    targetType: Type,
+): String {
+    val chars =
+        when (dataAttributes) {
+            null -> date.adapt(date.format)
+            is IsoFormatExpr -> date.adapt(DateFormat.ISO)
+            is JulFormatExpr -> date.adapt(DateFormat.JUL)
+            else -> throw UnsupportedOperationException("Unable to convert to $dataAttributes")
+        }
+    return if (targetType is NumberType) chars.filter { it.isDigit() } else chars
+}
 
 /**
  * A negative number moved into a character field is moved in zoned form: the sign is in the last character,
@@ -413,23 +439,6 @@ private fun move(
         // overwrite valueToMove to valueToApplyMove
         valueToMove.substring(valueToMove.length - valueToApplyMove.length)
     }
-
-private fun dateToString(
-    source: Expression,
-    destinationFormat: Expression?,
-    interpreterCore: InterpreterCore,
-): Value {
-    val sourceEvaluated: DateValue = interpreterCore.eval(source) as DateValue
-    if (destinationFormat == null) {
-        return sourceEvaluated.asString()
-    }
-
-    return when (destinationFormat) {
-        is JulFormatExpr -> StringValue(sourceEvaluated.adapt(DateFormat.JUL))
-        is IsoFormatExpr -> StringValue(sourceEvaluated.adapt(DateFormat.ISO))
-        else -> throw UnsupportedOperationException("Unable to convert to $destinationFormat")
-    }
-}
 
 internal fun valueToString(
     value: Value,
@@ -561,4 +570,89 @@ private fun ArrayValue.setElement(
             moved
         },
     )
+}
+
+/**
+ * MOVE into a date, from a number, a string (as the digits of the date in the format of Factor 1, or of the date),
+ * another date or a timestamp, and MOVE of a date into a timestamp, which replaces its date and keeps its time.
+ * Returns null when the target is neither a date nor a timestamp, or the source is not one of these. MOVEL only
+ * accepts a date or a timestamp as source: the others were not checked on IBM i.
+ */
+private fun moveIntoDateOrTimestamp(
+    target: AssignableExpression,
+    value: Expression,
+    dataAttributes: Expression?,
+    interpreterCore: InterpreterCore,
+    temporalSourceOnly: Boolean = false,
+): Value? {
+    // decided on the declared types, before evaluating: the source is evaluated once, by the path that uses it
+    val sourceType = value.type()
+    val sourceIsTemporal = sourceType is DateType || sourceType is TimeStampType
+    val targetType = target.type()
+    if (targetType is DateType && (sourceIsTemporal || !temporalSourceOnly)) {
+        val source = interpreterCore.eval(value)
+        val date =
+            when (source) {
+                is DateValue -> source.localDate()
+                is TimeStampValue -> source.localDate
+                else -> dateOfDigits(source, dataAttributes, targetType.format)
+            }
+        return interpreterCore.assign(target, DateValue(date.asMillisOfDateType(), targetType.format))
+    }
+    if (targetType is TimeStampType && sourceType is DateType) {
+        val source = interpreterCore.eval(value) as DateValue
+        val current = interpreterCore.eval(target) as TimeStampValue
+        return interpreterCore.assign(target, TimeStampValue(LocalDateTime.of(source.localDate(), current.value.toLocalTime())))
+    }
+    return null
+}
+
+private fun DateValue.localDate(): LocalDate {
+    val date = Date(value)
+    return LocalDate.of(date.year + 1900, date.month + 1, date.date)
+}
+
+// the millis of a date are those of java.util.Date(y, m, d), as for a date literal
+private fun LocalDate.asMillisOfDateType(): Long = Date(year - 1900, monthValue - 1, dayOfMonth).time
+
+private fun dateOfDigits(
+    source: Value,
+    dataAttributes: Expression?,
+    targetFormat: DateFormat,
+): LocalDate {
+    val format =
+        when (dataAttributes) {
+            null -> targetFormat
+            is IsoFormatExpr -> DateFormat.ISO
+            is JulFormatExpr -> DateFormat.JUL
+            else -> throw UnsupportedOperationException("Unable to convert to $dataAttributes")
+        }
+    val expectedDigits = if (format == DateFormat.ISO) 8 else 5
+    val digits =
+        if (source is NumberValue) {
+            // the leading zeros of a number are those of its field: 5001 in *JUL is 05001
+            source.bigDecimal
+                .abs()
+                .toBigInteger()
+                .toString()
+                .padStart(expectedDigits, '0')
+        } else {
+            source
+                .asString()
+                .value
+                .trim()
+                .filter { it.isDigit() }
+        }
+    return when (format) {
+        DateFormat.ISO -> {
+            require(digits.length == 8) { "A date in *ISO format needs 8 digits, got '$digits'" }
+            LocalDate.of(digits.substring(0, 4).toInt(), digits.substring(4, 6).toInt(), digits.substring(6, 8).toInt())
+        }
+        DateFormat.JUL -> {
+            require(digits.length == 5) { "A date in *JUL format needs 5 digits, got '$digits'" }
+            val yy = digits.substring(0, 2).toInt()
+            // the range of *JUL is 1940-2039
+            LocalDate.ofYearDay(if (yy >= 40) 1900 + yy else 2000 + yy, digits.substring(2, 5).toInt())
+        }
+    }
 }

@@ -211,8 +211,7 @@ class ExpressionEvaluation(
                     value.toDecimal()
                 }
                 is DateValue -> {
-                    if (format != null) TODO("%DEC(time{:format}) with custom format is not implemented yet")
-                    value.toDecimal()
+                    value.toDecimalIn(format)
                 }
                 else -> error("%DEC(time{:format}) is allowed only when time is TimeStampValue or DateValue")
             }
@@ -1428,4 +1427,16 @@ private fun Value.asTimeStampForDuration(): TimeStampValue =
         )
     } else {
         asTimeStamp()
+    }
+
+/**
+ * %DEC(date : format): the digits of the date in the format given, or in its own format without one.
+ * The import of DateFormat is avoided on purpose: the ktlint baseline of this file is keyed by line number.
+ */
+private fun DateValue.toDecimalIn(format: Expression?): DecimalValue =
+    when (format) {
+        null -> toDecimal()
+        is IsoFormatExpr -> toDecimal(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.ISO)
+        is JulFormatExpr -> toDecimal(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.JUL)
+        else -> TODO("%DEC(date:format) with the format ${format.render()} is not implemented yet")
     }
