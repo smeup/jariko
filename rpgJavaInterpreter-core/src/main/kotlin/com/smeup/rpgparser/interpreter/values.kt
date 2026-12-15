@@ -372,7 +372,7 @@ data class IntValue(
         // TODO check decimals
         return when (expectedType) {
             is NumberType -> {
-                expectedType.entireDigits >= bigDecimal.precision()
+                expectedType.entireDigits >= bigDecimal.precision() && expectedType.holdsIntegerPartOf(bigDecimal)
             }
             is ArrayType -> {
                 expectedType.element is NumberType
@@ -546,7 +546,7 @@ data class DecimalValue(
         when (expectedType) {
             is NumberType -> {
                 val expectedTypePrecision = expectedType.entireDigits + expectedType.decimalDigits
-                expectedTypePrecision >= value.precision()
+                expectedTypePrecision >= value.precision() && expectedType.holdsIntegerPartOf(value)
             }
             is ArrayType -> {
                 expectedType.element is NumberType

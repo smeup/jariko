@@ -1544,7 +1544,8 @@ class JarikoCallbackTest : AbstractTest() {
             SourceReferenceType.Program,
             "ERROR47",
             mapOf(
-                9 to "10 cannot be assigned to I of type NumberType(entireDigits=1, decimalDigits=0, rpgType=)",
+                9 to "An intermediate result is not large enough to contain the result. - " +
+                    "10 does not fit in I of type NumberType(entireDigits=1, decimalDigits=0, rpgType=)",
             ),
         )
     }
@@ -1561,7 +1562,8 @@ class JarikoCallbackTest : AbstractTest() {
             SourceReferenceType.Program,
             "ERROR48",
             mapOf(
-                8 to "241122 cannot be assigned to RES of type NumberType(entireDigits=4, decimalDigits=0, rpgType=S)",
+                8 to "An intermediate result is not large enough to contain the result. - " +
+                    "241122 does not fit in RES of type NumberType(entireDigits=4, decimalDigits=0, rpgType=S)",
             ),
         )
     }
