@@ -52,4 +52,23 @@ open class IbmiDatesTest : AbstractTest() {
             "IBMIDATE1".outputOf(),
         )
     }
+
+    @Test
+    fun dateMoveToCharAndNumber() {
+        assertEquals(
+            listOf(
+                "move d1 c10 [2024-12-31]",
+                "move d1 c12 [  2024-12-31]",
+                "move dj c8 [  24/366]",
+                "move dj c10 [    24/366]",
+                "move iso d1 c10 [2024-12-31]",
+                "move jul d1 c10 [    24/366]",
+                "move d1 n8 20241231",
+                "move d1 p8 20241231",
+                "move dj n6 24366",
+                "move dj n8 24366",
+            ),
+            "IBMIDATE2".outputOf(),
+        )
+    }
 }
