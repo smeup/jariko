@@ -25,8 +25,9 @@ import kotlin.test.assertEquals
  */
 open class IbmiDatesTest : AbstractTest() {
     @Test
-    fun issue892DateAtYearBoundaryIsNotShiftedToTheWeekYear() {
-        assertEquals(listOf("dec 1 20241231", "dec 2 20251229", "dec 3 20230101", "dec 4 20261231", "dec 5 20210102"), "IBMI892".outputOf())
+    fun dateAtYearBoundaryIsNotShiftedToTheWeekYear() {
+        val expected = listOf("dec 1 20241231", "dec 2 20251229", "dec 3 20230101", "dec 4 20261231", "dec 5 20210102")
+        assertEquals(expected, "IBMIWEEKYEAR".outputOf())
     }
 
     @Test
