@@ -23,6 +23,27 @@ import com.smeup.rpgparser.utils.repeatWithMaxSize
 import java.math.BigDecimal
 import java.math.RoundingMode
 
+/**
+ * CLEAR of a data structure sets each subfield to its default, in the order of definition: blanks for characters,
+ * zeros for numbers. A character subfield defined after a numeric one that it overlays blanks it again, as on IBM i.
+ * The structure has already been filled with blanks, so only the numeric subfields (and arrays of numbers) need to be
+ * written, with a zero in their own encoding (zoned, packed, binary, integer), and the character subfields that
+ * follow them to restore the blanks of the overlay.
+ */
+internal fun DataStructValue.clearFields(fields: List<FieldDefinition>) {
+    var zeroed = false
+    fields.forEach { field ->
+        val type = field.type
+        when {
+            type is NumberType || (type is ArrayType && type.element is NumberType) -> {
+                set(field, coerceBlanks(type))
+                zeroed = true
+            }
+            zeroed && ((type is StringType && !type.varying) || type is CharacterType) -> set(field, coerceBlanks(type))
+        }
+    }
+}
+
 private fun coerceBlanks(type: Type): Value =
     when (type) {
         is StringType -> {

@@ -1820,19 +1820,22 @@ data class ClearStmt(
     override fun execute(interpreter: InterpreterCore) {
         when (value) {
             is DataRefExpr -> {
-                val newValue: Value
                 /*
-                 If DataRef is referred to an OccurableDataStructureType read the
-                 last cursor position and assisgn it to new blanck object
+                 If DataRef is referred to an OccurableDataStructureType only the current occurrence is cleared
                  */
                 if (this.value.variable.referred
                         ?.type is OccurableDataStructureType
                 ) {
-                    val origValue = interpreter.eval(value) as OccurableDataStructValue
-                    newValue = interpreter.assign(value, BlanksRefExpr(this.position)) as OccurableDataStructValue
-                    newValue.pos(origValue.occurrence)
+                    // On IBM i CLEAR of a multiple occurrence data structure clears the current occurrence only
+                    val occurable = interpreter.eval(value) as OccurableDataStructValue
+                    val current = occurable.value()
+                    current.setSubstring(0, current.len, StringValue(" ".repeat(current.len)))
+                    current.clearFields((this.value.variable.referred as? DataDefinition)?.fields.orEmpty())
                 } else {
-                    interpreter.assign(value, BlanksRefExpr(this.position))
+                    val assigned = interpreter.assign(value, BlanksRefExpr(this.position))
+                    if (assigned is DataStructValue) {
+                        assigned.clearFields((this.value.variable.referred as? DataDefinition)?.fields.orEmpty())
+                    }
                 }
             }
 
