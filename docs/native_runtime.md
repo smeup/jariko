@@ -176,13 +176,18 @@ The native runtime reproduces what the old runtime does, including behaviours th
 
 **Numbers**
 
-- Integer arithmetic fails like `longValueExact` on overflow; decimal arithmetic is exact. When a `long` overflows,
-  the expression is computed again with `BigDecimal`, which fails only where the old runtime fails.
+- Integer arithmetic beyond a `long` gives a decimal value, as `IntValue` computes it (issue #878); decimal arithmetic
+  is exact. When a `long` overflows, the expression is computed again with `BigDecimal`, which fails only where the
+  old runtime fails.
 - An assignment does not cut a value to the digits of its target (`coerce` gives an integer back as it is): a value
-  with more digits fails in `InternalInterpreter.set`, before anything is stored. Native assignments, increments and
-  `DO` and `FOR` indexes raise that same error, through the old runtime's `assign`.
-- `*ZEROS` assigned is stored as the figurative constant itself, which reads back as `0` where a zero with decimals
-  reads `.00` (issue #884): its direct assignment stays on the old runtime; compared or computed with, it is `0`.
+  with more digits, or beyond the byte range of an integer (`I`) or unsigned (`U`) field (an unsigned one refuses
+  negative values), raises status 00103 in `InternalInterpreter.set`, before anything is stored (issue #913). Native
+  assignments, increments and `DO` and `FOR` indexes raise that same status, through the old runtime's `assign`.
+- `ADD`, `SUB`, `Z-ADD` and `Z-SUB` instead drop the high-order digits of a result too large for the target, which then
+  holds a decimal value, except in an integer or unsigned field, which refuses it as `EVAL` does (issue #883).
+- `*ZEROS` assigned directly stays on the old runtime, which gives the zero of the target's type (issue #884);
+  compared or computed with, it is `0`.
+- `%LEN` of a number is its number of digits (issue #876).
 - An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
   always holds a `DecimalValue` with the scale of its type.
 - `%DEC` with 0 decimals keeps the integer part of the string read as a `BigDecimal`.
@@ -197,13 +202,16 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - A `VARYING` left operand of `+` loses its trailing blanks, as in the old runtime (issue #896).
 - `%SQRT` is computed through a `double`, as `BigDecimal.valueOf(sqrt(x))`; of a negative value it fails with the
   error of `BigDecimal.valueOf(NaN)`, as the old runtime does, instead of status 00101 (issue #893).
-- `%XFOOT`, `%EDITW` and `%DIFF` call the old runtime's own `xfoot`, `formatAsWord` and `durationBetween`, so they
-  have its bugs until they are fixed there: arrays without decimals fail (issue #886), an element assigned a whole
-  number is summed at the wrong scale (issue #887), constants to the left of the first significant digit are kept
-  (issue #888), dates fail (issue #891).
+- `%XFOOT`, `%EDITW` and `%DIFF` call the old runtime's own `xfoot`, `formatAsWord` and `durationBetween`, so a fix
+  there applies to both runtimes (issues #886, #887, #888 and #891).
 - `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`): a
-  varying string gets its whole length of blanks, where IBM i empties it on `CLEAR` (issue #892).
-- Numeric `MOVE` and `MOVEL` work on zero-padded digit strings; a negative value fails with the old error.
+  varying string gets its whole length of blanks, where IBM i empties it on `CLEAR` (issue #892). `CLEAR` of a data
+  structure then zeroes its numeric subfields (`clearFields`, issue #879).
+- `%DEC` of a string that is not a number raises status 00105 (issue #875).
+- Numeric `MOVE` and `MOVEL` work on zero-padded digit strings without sign, through the old runtime's `moveString`:
+  the result takes the sign of the source when its rightmost digit is moved (`MOVE` always, `MOVEL` when the source
+  is as long as the target), the target's otherwise, and a negative number moved into characters has its sign in its
+  last character (issue #880).
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 
 **Strings**
@@ -235,7 +243,9 @@ The native runtime reproduces what the old runtime does, including behaviours th
   returned string forced off): the tests must then fail. This shows that the program really runs natively and does
   not pass through a fallback.
 - **The whole suite on both runtimes**:
-  `./gradlew :rpgJavaInterpreter-core:test -Djariko.features.NativeRuntimeFlag=true` (and `=false`).
+  `./gradlew :rpgJavaInterpreter-core:test -Djariko.features.NativeRuntimeFlag=true`, and without the property. The
+  property wins over the switch the differential tests use, so with it set they run the native runtime twice: they
+  compare the two runtimes in the run without the property.
 - **Clients**: `scripts/check-clients.sh` and the contract tests.
 - **Performance**: `./gradlew :rpgJavaInterpreter-core:testPerformance -Djariko.features.NativeRuntimeFlag=true`,
   and `performance/ProcedureCallBenchmark`, which reports the CPU time and the memory of PERFPROC01 in
