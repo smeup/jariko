@@ -30,6 +30,8 @@ import java.io.InputStream
 private val json =
     Json {
         prettyPrint = true
+        // the metadata may carry attributes of the file jariko does not use (e.g. unique, joinFile, implicitWhere)
+        ignoreUnknownKeys = true
     }
 
 /**
@@ -63,7 +65,8 @@ data class DbField(
  * @param tableName Physical file name - The name of the table
  * @param recordFormat The record format
  * @param fields Fields related this file
- * @param accessFields Primary key
+ * @param accessFields Primary key: the key fields in key order. A key declared `DESCEND` in the DDS is written as the
+ * field name followed by `DESC` (e.g. `"F§D04C DESC"`); `ASC` may be written for an ascending key.
  * NB: In native access, name, tableName and recordFormat can be used as alias
  * */
 @Serializable
@@ -78,9 +81,20 @@ data class FileMetadata(
     private val fieldsByName: Map<String, DbField> = fields.map { it.fieldName to it }.toMap()
 
     @Transient
+    private val parsedAccessFields: List<Pair<String, Boolean>> = accessFields.map { it.parseAccessField(name) }
+
+    /** The key fields of [accessFields], without their direction. */
+    @Transient
+    val accessFieldNames: List<String> = parsedAccessFields.map { it.first }
+
+    /** The key fields of [accessFields] declared `DESC`. */
+    @Transient
+    val descendingAccessFields: Set<String> = parsedAccessFields.filter { it.second }.map { it.first }.toSet()
+
+    @Transient
     val accessFieldsType: List<Type> =
-        accessFields.map { fieldName ->
-            fieldsByName[fieldName]!!.type
+        accessFieldNames.map { fieldName ->
+            requireNotNull(fieldsByName[fieldName]) { "Key field $fieldName of file $name is not among its fields" }.type
         }
 
     fun toJson(): String = json.encodeToString(this)
@@ -131,6 +145,19 @@ data class FileMetadata(
     }
 }
 
+/**
+ * An entry of [FileMetadata.accessFields]: the field name and whether the key is descending (`"F§D04C DESC"`).
+ */
+private fun String.parseAccessField(fileName: String): Pair<String, Boolean> {
+    val parts = trim().split(Regex("\\s+"))
+    require(parts.size <= 2 && parts[0].isNotEmpty()) { "Invalid key field \"$this\" of file $fileName" }
+    return when (parts.getOrNull(1)?.uppercase()) {
+        null, "ASC" -> parts[0] to false
+        "DESC" -> parts[0] to true
+        else -> throw IllegalArgumentException("Invalid direction of key field \"$this\" of file $fileName: ASC or DESC expected")
+    }
+}
+
 fun FileMetadata.toReloadMetadata(): com.smeup.dbnative.model.FileMetadata {
     val fileMetadata =
         com.smeup.dbnative.model.FileMetadata(
@@ -140,7 +167,8 @@ fun FileMetadata.toReloadMetadata(): com.smeup.dbnative.model.FileMetadata {
                 fields.map {
                     Field(it.fieldName, numeric = it.type.isNumeric())
                 },
-            fileKeys = accessFields,
+            fileKeys = accessFieldNames,
+            descendingKeys = descendingAccessFields,
         )
     return fileMetadata
 }
