@@ -112,6 +112,35 @@ open class DescendingKeysDBTest : AbstractTest() {
         val reload = metadata.toReloadMetadata()
         assertEquals(listOf("F§D04C", "F§D04A"), reload.fileKeys)
         assertEquals(setOf("F§D04C"), reload.descendingKeys)
+        assertEquals(emptyList(), metadata.notAppliedAttributes)
+    }
+
+    /**
+     * Select/omit (`implicitWhere`) and join attributes are not applied yet: the file is read without them, and they
+     * are reported, so that the records a logical file should exclude are not returned unnoticed.
+     */
+    @Test
+    open fun metadataWithSelectOmitAndJoinReportsThemAsNotApplied() {
+        val selectOmit =
+            FileMetadata.createInstance(
+                """
+                {"name": "MUDB045L", "tableName": "MUDB040F", "recordFormat": "MUDB04R", "unique": false,
+                "joinFile": "", "joinType": "", "joinFields": [],
+                "fields": [{ "fieldName": "F§D04B", "type":{"type":"com.smeup.rpgparser.interpreter.StringType","length":1, "varying":false}}],
+                "accessFields": [ "F§D04B"], "implicitWhere": "\"F§D04B\" IN ('A', 'Z')"}
+                """.trimIndent(),
+            )
+        assertEquals(listOf("implicitWhere"), selectOmit.notAppliedAttributes)
+        val join =
+            FileMetadata.createInstance(
+                """
+                {"name": "MUDB040J", "tableName": "MUDB040F", "recordFormat": "MUDB04J", "unique": false,
+                "joinFile": "MUDB050F", "joinType": "INNER", "joinFields": ["F§D04A=F§D05A"],
+                "fields": [{ "fieldName": "F§D04A", "type":{"type":"com.smeup.rpgparser.interpreter.NumberType","entireDigits":10, "decimalDigits":0, "rpgType":"S"}}],
+                "accessFields": [ "F§D04A"], "implicitWhere": ""}
+                """.trimIndent(),
+            )
+        assertEquals(listOf("joinFile", "joinType", "joinFields"), join.notAppliedAttributes)
     }
 
     private fun createMetadata(
