@@ -76,6 +76,7 @@ import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.lookupIndex
 import com.smeup.rpgparser.interpreter.moveString
+import com.smeup.rpgparser.interpreter.movea
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
@@ -1583,6 +1584,7 @@ private class Compilation(
             is EvalRStmt -> compileEvalR(stmt)
             is TestnStmt -> compileTestn(stmt)
             is SortAStmt -> compileSortA(stmt)
+            is MoveAStmt -> compileMoveA(stmt)
             is XFootStmt -> compileXFoot(stmt)
             is ResetStmt -> compileReset(stmt)
             is DisplayStmt -> compileDisplay(stmt)
@@ -1749,6 +1751,19 @@ private class Compilation(
         val data = globalVariable(stmt.target) ?: return null
         val type = data.type as? ArrayType ?: return null
         return NativeSortA(stmt, data, type)
+    }
+
+    /**
+     * MOVEA of the main program (see [NativeMoveA]); its operands must not call procedures, which could reach data it
+     * does not name.
+     */
+    private fun compileMoveA(stmt: MoveAStmt): NativeStmt? {
+        if (scope != null) return null
+        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val named = HashSet<AbstractDataDefinition>()
+        for (ref in stmt.collectByType(DataRefExpr::class.java)) named += ref.variable.referred ?: return null
+        val target = (stmt.target as? DataRefExpr)?.variable?.referred
+        return NativeMoveA(stmt, named, target).also { delegated += it }
     }
 
     /** XFOOT of a numeric array of the main program into a variable of it (see [NativeXFoot]). */
@@ -4082,6 +4097,40 @@ private class NativeSortA(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         sortA(oldValueOf(f, data), type)
+        return NORMAL
+    }
+}
+
+/**
+ * MOVEA: movea, the old runtime's own code, on the values it keeps: the arrays, data structures and indicators MOVEA
+ * moves between live there. The native variables MOVEA names are written there first, and its target, when the native
+ * runtime holds it (a string), is read back after. Unlike a statement handed to the old runtime, it does not keep its
+ * variables there when it runs in a loop.
+ */
+private class NativeMoveA(
+    val stmt: MoveAStmt,
+    override val named: Set<AbstractDataDefinition>,
+    val target: AbstractDataDefinition?,
+) : NativeStmt(),
+    Delegation {
+    private var touched = IntArray(0)
+    private var targetSlot = IntArray(0)
+
+    override fun resolve(
+        slots: SlotMap,
+        synced: BooleanArray,
+    ) {
+        touched = named.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+        targetSlot = listOfNotNull(target?.let { slots[it] }).filter { synced[it] }.toIntArray()
+    }
+
+    override fun exec(f: Frame): Int {
+        f.sync.flush(f, touched)
+        try {
+            movea(stmt.operationExtender, stmt.target, stmt.expression, f.interpreter)
+        } finally {
+            f.sync.load(f, targetSlot)
+        }
         return NORMAL
     }
 }

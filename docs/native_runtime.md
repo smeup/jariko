@@ -212,6 +212,9 @@ The native runtime reproduces what the old runtime does, including behaviours th
   is as long as the target), the target's otherwise, and a negative number moved into characters has its sign in its
   last character (issue #880).
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
+- `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
+  there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` it gives
+  every indicator from `nn` on the whole value, where IBM i moves one character per indicator (issue #919).
 
 **Jumps**
 
@@ -330,11 +333,10 @@ The old runtime can go when nothing is left in this list. `scripts/native-covera
 statements and built-in functions compiled natively and those handed to the old runtime; the groups below are its
 output of December 2026, sorted for the work, updated as the batches land.
 
-### Statements still handed to the old runtime (22 of 79)
+### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
 |---|---|
-| Data | `MOVEA` (array, data structure and indicator rules written against the old runtime's values: to be split into reading the operands and computing the result, as `TIME` and `%DIFF` were) |
 | Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures of the main program (see below) |
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |

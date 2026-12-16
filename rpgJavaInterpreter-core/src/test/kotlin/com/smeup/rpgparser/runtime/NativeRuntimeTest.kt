@@ -1008,6 +1008,16 @@ open class NativeRuntimeTest : AbstractTest() {
     fun gotoFromTheMainBodyToASubroutineTag() = assertSameError("runtime/NATIVE111")
 
     /**
+     * MOVEA between native strings, arrays, numbers and indicators, in a loop too; no statement is delegated. Into
+     * indicators it gives each one the whole value, on both runtimes (issue #919).
+     */
+    @Test
+    fun movea() {
+        assertSameOutput("runtime/NATIVE112", listOf("VXZ", "VQXYZ!", "VQMNZ", "VQAB |", "123B |", "389", "[]"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE112"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
