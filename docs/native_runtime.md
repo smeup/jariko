@@ -231,8 +231,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
   runtime, which reports it.
 - A jump thrown by a statement left to the old runtime is resumed natively in the same way.
 - `CABxx` compares as `COMP` does and sets the same indicators; without an operator it always jumps.
-- A procedure that runs natively in the frame of its caller has no jumps yet: one with `GOTO`, `TAG` or `CABxx` runs
-  on the old runtime (with a native program of its own when it has native statements).
+- A procedure that runs natively in the frame of its caller jumps in its body and its subroutines in the same way, as
+  `FunctionInterpreter` does; a jump to a `TAG` it does not have raises the old runtime's error ("Cannot find TAG").
 
 **Strings**
 
@@ -373,7 +373,7 @@ main ones:
 - `%XFOOT`: in procedures;
 - `CALLP`: with an error indicator, in procedures, of a procedure that names the data passed, with a parameter passed
   by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
-  procedure that does not run natively (strings by reference, data structures, `GOTO`, `TAG` or `CABxx`…); calls in expressions still need
+  procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
   `VALUE` parameters and a value;
 - `%SCAN` with a length;
 - `%XLATE`, `%CHECK`, `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;

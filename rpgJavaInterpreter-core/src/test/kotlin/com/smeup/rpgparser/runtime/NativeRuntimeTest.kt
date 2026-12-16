@@ -1042,6 +1042,20 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * GOTO, TAG and CABxx in a procedure that runs in the frame of its caller, a jump from its subroutine to its body
+     * included; nothing of the program is delegated, so the procedure runs natively.
+     */
+    @Test
+    fun jumpsInProcedures() {
+        assertSameOutput("runtime/NATIVE115", listOf("-15 210"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE115"))
+    }
+
+    /** A GOTO in a procedure to a TAG it does not have: the same error. */
+    @Test
+    fun gotoToAMissingTagInAProcedure() = assertSameError("runtime/NATIVE116")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

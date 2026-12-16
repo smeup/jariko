@@ -251,6 +251,7 @@ import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.nanoseconds
+import com.smeup.rpgparser.parsing.parsetreetoast.error as nodeError
 
 /*
  * A runtime that keeps variables as native JVM values instead of RPG-shaped Value objects, enabled by
@@ -952,9 +953,12 @@ private class Compilation(
      */
     private fun jumpsOf(cu: CompilationUnit): Jumps {
         val main = jumpsOf(cu.main.stmts, null)
-        // Compiling a statement can compile a subroutine more: until every one has its table
+        // Its own subroutines only: those of a procedure compiled with it jump in the procedure. Compiling a statement
+        // can compile a subroutine more: until every one has its table
+        val own = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<com.smeup.rpgparser.parsing.ast.Subroutine, Boolean>())
+        own.addAll(cu.subroutines)
         while (true) {
-            val (subroutine, body) = subroutines.entries.firstOrNull { it.value.jumps == null }?.toPair() ?: break
+            val (subroutine, body) = subroutines.entries.firstOrNull { it.key in own && it.value.jumps == null }?.toPair() ?: break
             body.main = main
             body.tag = subroutine.tag
             body.jumps = repeated { jumpsOf(subroutine.stmts, main) }
@@ -1329,9 +1333,9 @@ private class Compilation(
         allowBig = false
         repeatDepth = 0
         try {
-            val all = cu.main.stmts.explode(preserveCompositeStatement = true) + cu.subroutines.flatMap { it.stmts.explode(true) }
-            if (all.any { it is GotoStmt || it is TagStmt || it is CabStmt }) throw NotNative
             procedure.body = compileBlock(cu.main.stmts)
+            // GOTO, TAG and CABxx: as in the main body of a program (see Jumps)
+            if (statementsOf(cu).any { it is GotoStmt || it is TagStmt || it is CabStmt }) procedure.jumps = jumpsOf(cu)
             if (!procedure.void && procedure.returnScale < 0 && !procedure.returnsString) throw NotNative
             procedure.parameterSlots =
                 IntArray(parameters.size) { index -> slots[procedureScope.canonical(parameters[index]) ?: parameters[index]] ?: -1 }
@@ -4780,6 +4784,10 @@ private val TRANSPARENT =
         CheckStmt::class,
         CheckrStmt::class,
         LookupStmt::class,
+        // Jumps: CABxx names its factors, and its indicators are not data
+        TagStmt::class,
+        GotoStmt::class,
+        CabStmt::class,
         // When it clears a variable or an array (see clearsOnlyItself)
         ClearStmt::class,
     )
@@ -6652,6 +6660,32 @@ private class NativeProcedure(
 
     lateinit var body: Array<NativeStmt>
 
+    /** Where a GOTO resumes in its body; null when it has no GOTO, TAG or CABxx. */
+    var jumps: Jumps? = null
+
+    /**
+     * The body, resumed at its TAG after every GOTO, as InternalInterpreter.execute(MainBody) does on FunctionInterpreter;
+     * a TAG it does not have raises the error the old runtime raises there.
+     */
+    fun run(f: Frame) {
+        val jumps = jumps
+        if (jumps == null) {
+            execBlock(body, f)
+            return
+        }
+        var index = -1
+        while (true) {
+            try {
+                if (index < 0) execBlock(body, f) else jumps.runFrom(index, f)
+                return
+            } catch (e: ControlFlowException) {
+                val tag = tagOf(e) ?: throw e
+                index = jumps.indexOf(tag)
+                if (index < 0) function.compilationUnit.main.nodeError("GOTO offset $index is not valid. Cannot find TAG '$tag'")
+            }
+        }
+    }
+
     /** The name its errors give the program, as FunctionInterpreter does. */
     val programName = "FunctionInterpreter.${function.compilationUnit.procedureName}.static"
 
@@ -6854,7 +6888,7 @@ private class CallStep(
                 val type = stringTypes[k]
                 if (type == null) copyNumber(f, argumentSlots[k], slot) else copyStringArgument(f, argumentSlots[k], slot, type)
             }
-            execBlock(procedure.body, f)
+            procedure.run(f)
             if (copyOut.isNotEmpty()) copyOut(f, parameterSlots)
             val slot = procedure.returnSlot
             // A procedure without a value has no return slot
