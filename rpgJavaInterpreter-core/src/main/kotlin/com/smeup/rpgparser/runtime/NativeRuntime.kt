@@ -35,6 +35,8 @@ import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
 import com.smeup.rpgparser.interpreter.FunctionValue
 import com.smeup.rpgparser.interpreter.FunctionWrapper
+import com.smeup.rpgparser.interpreter.GotoException
+import com.smeup.rpgparser.interpreter.GotoTopLevelException
 import com.smeup.rpgparser.interpreter.ISymbolTable
 import com.smeup.rpgparser.interpreter.InStatementDataDefinition
 import com.smeup.rpgparser.interpreter.IndicatorMap
@@ -209,6 +211,7 @@ import com.smeup.rpgparser.parsing.ast.TranslateExpr
 import com.smeup.rpgparser.parsing.ast.TrimExpr
 import com.smeup.rpgparser.parsing.ast.TrimlExpr
 import com.smeup.rpgparser.parsing.ast.TrimrExpr
+import com.smeup.rpgparser.parsing.ast.WithRightIndicators
 import com.smeup.rpgparser.parsing.ast.XFootExpr
 import com.smeup.rpgparser.parsing.ast.XFootStmt
 import com.smeup.rpgparser.parsing.ast.XlateStmt
@@ -219,6 +222,7 @@ import com.smeup.rpgparser.parsing.ast.explode
 import com.smeup.rpgparser.parsing.ast.pos
 import com.smeup.rpgparser.parsing.ast.timeValue
 import com.smeup.rpgparser.parsing.ast.toIndicatorKey
+import com.smeup.rpgparser.parsing.ast.unwrap
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.ComparisonOperator
@@ -441,10 +445,33 @@ internal class NativeProgram(
     /** False for the slots that exist only in the frame: the locals of native procedures and the call results. */
     private val synced: BooleanArray,
     private val procedureCount: Int,
+    /** Where a GOTO resumes in the main body; null when the program has no GOTO, TAG or CABxx. */
+    private val jumps: Jumps?,
 ) {
     /** The variables of more than 18 digits, whose value may not fit a long. */
     private val bigSlots = BooleanArray(slots.size) { isBig(slots[it]) }
     private val hasBigSlots = bigSlots.any { it }
+
+    /**
+     * The main body, resumed at its TAG after every GOTO, as InternalInterpreter.execute(MainBody) does. A TAG it does
+     * not have is left to the old runtime, which reports it, with the values written back.
+     */
+    private fun runWithJumps(
+        f: Frame,
+        jumps: Jumps,
+    ) {
+        var index = -1
+        while (true) {
+            try {
+                if (index < 0) execBlock(main, f) else jumps.runFrom(index, f)
+                return
+            } catch (e: ControlFlowException) {
+                val tag = tagOf(e) ?: throw e
+                index = jumps.indexOf(tag)
+                if (index < 0) throw e
+            }
+        }
+    }
 
     /**
      * Runs the program; false, before running anything, when a variable it holds has no value (a parameter not
@@ -455,7 +482,7 @@ internal class NativeProgram(
         val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots, procedureCount)
         if (!sync.loadFirst(frame)) return false
         try {
-            execBlock(main, frame)
+            if (jumps == null) execBlock(main, frame) else runWithJumps(frame, jumps)
         } finally {
             sync.flush(frame)
         }
@@ -739,6 +766,7 @@ internal object NativeCompiler {
         }
         val compiled = compilation.program
         cu.nativeProgram = CompiledProgram(zaddLegacy, compiled)
+        NativeRuntime.compiled?.invoke(cu, if (compiled == null) null else compilation.delegatedStatements())
         return compiled
     }
 
@@ -776,6 +804,13 @@ private class Compilation(
 
     /** How many loop or subroutine bodies the statement being compiled is in. */
     private var repeatDepth = 0
+
+    /**
+     * The statements compiled, in order, with their native form: a GOTO resumes at any of them (see [jumpsOf]).
+     * Truncated by [undo] with the slots they may use.
+     */
+    private val compiledStmts = ArrayList<Statement>()
+    private val compiledNatives = ArrayList<NativeStmt>()
 
     /** Loops compiled natively: without any, nothing runs often enough to repay the synchronizations. */
     private var nativeLoops = 0
@@ -869,6 +904,9 @@ private class Compilation(
         }
     }
 
+    /** The statements handed whole to the old runtime, for tests (see NativeRuntime.compiled). */
+    fun delegatedStatements(): List<Statement> = delegated.mapNotNull { (it as? DelegatedStmt)?.stmt }
+
     /** The native variables that delegated statements name. */
     fun namedByDelegated(): Set<AbstractDataDefinition> =
         repeatedDelegated.flatMapTo(HashSet()) { d ->
@@ -883,11 +921,10 @@ private class Compilation(
     }
 
     private fun compile(cu: CompilationUnit): NativeProgram? {
-        // GOTO, TAG and CABxx jump across statements: the native runtime keeps its own structure, so it leaves them
-        // to the old one
-        val all = cu.main.stmts.explode(preserveCompositeStatement = true) + cu.subroutines.flatMap { it.stmts.explode(true) }
-        if (all.any { it is GotoStmt || it is TagStmt || it is CabStmt }) return null
         val main = compileBlock(cu.main.stmts)
+        // GOTO, TAG and CABxx jump across statements, as in the old runtime: the main body and each subroutine resume
+        // at the TAG in their statements flattened (see Jumps)
+        val jumps = if (statementsOf(cu).any { it is GotoStmt || it is TagStmt || it is CabStmt }) jumpsOf(cu) else null
         // Nothing runs natively: the old runtime does it all, without the cost of the synchronizations
         if (slots.isEmpty()) return null
         // A procedure without a native loop runs each statement once per call: the frame and the synchronizations of
@@ -898,12 +935,51 @@ private class Compilation(
         for (d in delegated) d.resolve(slots, synced)
         val compiled = procedures.values.filterNotNull()
         compiled.forEachIndexed { index, procedure -> procedure.resolve(index, slots, synced) }
-        return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main, bufferCount, synced, compiled.size)
+        return NativeProgram(data, IntArray(data.size) { scaleOf(data[it]) }, main, bufferCount, synced, compiled.size, jumps)
+    }
+
+    /**
+     * The jump tables of the main body of [cu] and of its subroutines, as the old runtime unwraps them. A statement
+     * that has no native form yet (one in a statement left to the old runtime) is compiled on its own here, since a
+     * GOTO can resume at it.
+     */
+    private fun jumpsOf(cu: CompilationUnit): Jumps {
+        val main = jumpsOf(cu.main.stmts, null)
+        // Compiling a statement can compile a subroutine more: until every one has its table
+        while (true) {
+            val (subroutine, body) = subroutines.entries.firstOrNull { it.value.jumps == null }?.toPair() ?: break
+            body.main = main
+            body.tag = subroutine.tag
+            body.jumps = repeated { jumpsOf(subroutine.stmts, main) }
+        }
+        return main
+    }
+
+    private fun jumpsOf(
+        stmts: List<Statement>,
+        main: Jumps?,
+    ): Jumps {
+        val unwrapped = stmts.unwrap()
+        val compiled = java.util.IdentityHashMap<Statement, NativeStmt>()
+        for (i in compiledStmts.indices) compiled[compiledStmts[i]] = compiledNatives[i]
+        val natives = Array(unwrapped.size) { compiled[unwrapped[it].statement] ?: compileStmt(unwrapped[it].statement) }
+        val tags = HashMap<String, Int>()
+        unwrapped.forEachIndexed { index, data ->
+            val stmt = data.statement
+            if (stmt is TagStmt) tags.putIfAbsent(stmt.tag.lowercase(), index)
+        }
+        return Jumps(natives, IntArray(unwrapped.size) { unwrapped[it].nextOperationOffset }, tags, main == null)
     }
 
     private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = stmts.map { compileStmt(it) }.toTypedArray()
 
-    private fun compileStmt(stmt: Statement): NativeStmt {
+    private fun compileStmt(stmt: Statement): NativeStmt =
+        compileStmtOnce(stmt).also {
+            compiledStmts += stmt
+            compiledNatives += it
+        }
+
+    private fun compileStmtOnce(stmt: Statement): NativeStmt {
         val native = if (canRunNatively(stmt)) compileNativeOrUndo(stmt) else null
         // A native procedure has no symbol table for the old runtime to run its statements on
         if (scope != null && (native == null || (native is ReportsOwnErrors && native.canFallBack()))) throw NotNative
@@ -1236,6 +1312,7 @@ private class Compilation(
         val repeatedCount = repeatedDelegated.size
         val subroutineCount = subroutines.size
         val loopCount = nativeLoops
+        val compiledCount = compiledStmts.size
         val outer = scope
         val outerBig = allowBig
         val outerRepeat = repeatDepth
@@ -1258,7 +1335,7 @@ private class Compilation(
             // FunctionInterpreter gives every STATIC data its initial value, used or not
             procedure.staticInitialValues = cu.allDataDefinitions.filter { it.static }.associateWith { initialValue(it) }
         } catch (e: NotNative) {
-            undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount)
+            undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount, compiledCount)
             nativeLoops = loopCount
             procedures[cu] = null
             return null
@@ -1392,20 +1469,21 @@ private class Compilation(
         val subroutineCount = subroutines.size
         val procedureCount = procedures.size
         val loopCount = nativeLoops
+        val compiledCount = compiledStmts.size
         val native =
             try {
                 compileNative(stmt)
             } catch (e: NotNative) {
                 // A statement of a procedure being compiled cannot run natively: so neither can the procedure, which
                 // undoes what its statements registered (see procedureFor)
-                undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount)
+                undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount, compiledCount)
                 nativeLoops = loopCount
                 throw e
             }
         if (native != null && (stmt is DoStmt || stmt is DowStmt || stmt is DouStmt || stmt is ForStmt)) nativeLoops++
         if (native == null) {
             nativeLoops = loopCount
-            undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount)
+            undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount, compiledCount)
         }
         return native
     }
@@ -1417,7 +1495,12 @@ private class Compilation(
         repeatedCount: Int,
         subroutineCount: Int,
         procedureCount: Int,
+        compiledCount: Int,
     ) {
+        while (compiledStmts.size > compiledCount) {
+            compiledStmts.removeAt(compiledStmts.size - 1)
+            compiledNatives.removeAt(compiledNatives.size - 1)
+        }
         // A subroutine or a procedure compiled here may use the slots removed below: it is compiled again when needed
         if (subroutines.size > subroutineCount) {
             subroutines.keys
@@ -1482,6 +1565,9 @@ private class Compilation(
             is DOUxxStmt -> compileDouxx(stmt)
             is CaseStmt -> compileCase(stmt)
             is LeaveSrStmt -> LeaveSr
+            is TagStmt -> Nop
+            is GotoStmt -> Goto(GotoException(stmt.tag))
+            is CabStmt -> compileComparison(stmt.factor1, stmt.factor2)?.let { Cab(stmt, it, stmt.comparison, GotoException(stmt.tag)) }
             is ScanStmt -> compileScanStmt(stmt)
             is CheckStmt -> compileCheck(stmt, stmt.comparatorString, stmt.baseString, stmt.startPosition, stmt.wrongCharPosition, false)
             is CheckrStmt -> compileCheck(stmt, stmt.comparatorString, stmt.baseString, stmt.startPosition, stmt.wrongCharPosition, true)
@@ -2533,17 +2619,23 @@ private class Compilation(
      * COMP: the factors compared as the old runtime compares them (numbers by value, strings as they are, see
      * [orderedChars]), then its HI, LO and EQ indicators set.
      */
-    private fun compileComp(stmt: CompStmt): NativeStmt? {
+    private fun compileComp(stmt: CompStmt): NativeStmt? = compileComparison(stmt.left, stmt.right)?.let { Comp(stmt, it) }
+
+    /** [left] compared to [right] as InterpreterCore.compareExpressions compares them (COMP, CABxx). */
+    private fun compileComparison(
+        left: Expression,
+        right: Expression,
+    ): Comparison? {
         withBig {
-            val l = compileLong(stmt.left)
-            val r = compileLong(stmt.right)
-            if (l != null && r != null) return Comp(stmt, NumberComparison(l, r))
+            val l = compileLong(left)
+            val r = compileLong(right)
+            if (l != null && r != null) return NumberComparison(l, r)
         }
-        val l = compileStr(stmt.left) ?: return null
-        val r = compileStr(stmt.right) ?: return null
+        val l = compileStr(left) ?: return null
+        val r = compileStr(right) ?: return null
         if (l.mayFallback || r.mayFallback) return null
         val buffer = if (l.stable) -1 else bufferCount++
-        return Comp(stmt, StringComparison(l, r, interpreter.getLocalizationContext().charset, buffer))
+        return StringComparison(l, r, interpreter.getLocalizationContext().charset, buffer)
     }
 
     /**
@@ -4341,21 +4433,134 @@ private class StringComparison(
 
 /** COMP: HI when factor 1 is greater, LO when it is smaller, EQ otherwise, as CompStmt sets them. */
 private class Comp(
-    val stmt: CompStmt,
+    val stmt: WithRightIndicators,
     val comparison: Comparison,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val c = comparison.compare(f)
-        val t = BooleanValue.TRUE
-        val n = BooleanValue.FALSE
-        when {
-            c > 0 -> f.interpreter.setIndicators(stmt, t, n, n)
-            c < 0 -> f.interpreter.setIndicators(stmt, n, t, n)
-            else -> f.interpreter.setIndicators(stmt, n, n, t)
+        compareAndSet(f, stmt, comparison)
+        return NORMAL
+    }
+}
+
+/** Compares, sets the HI, LO and EQ indicators of [stmt] as COMP and CABxx do, and gives the comparison. */
+private fun compareAndSet(
+    f: Frame,
+    stmt: WithRightIndicators,
+    comparison: Comparison,
+): Int {
+    val c = comparison.compare(f)
+    val t = BooleanValue.TRUE
+    val n = BooleanValue.FALSE
+    when {
+        c > 0 -> f.interpreter.setIndicators(stmt, t, n, n)
+        c < 0 -> f.interpreter.setIndicators(stmt, n, t, n)
+        else -> f.interpreter.setIndicators(stmt, n, n, t)
+    }
+    return c
+}
+
+/** GOTO: the exception the old runtime throws, which the main body or the subroutine around it stops (see Jumps). */
+private class Goto(
+    val jump: GotoException,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int = throw jump
+}
+
+/**
+ * CABxx: compares and sets the indicators as COMP, then jumps as GOTO when the comparison holds (always without
+ * operator), as ComparisonOperator.verify decides.
+ */
+private class Cab(
+    val stmt: WithRightIndicators,
+    val comparison: Comparison,
+    operator: ComparisonOperator?,
+    val jump: GotoException,
+) : NativeStmt() {
+    private val whenEqual =
+        operator == null || operator == ComparisonOperator.EQ || operator == ComparisonOperator.GE || operator == ComparisonOperator.LE
+    private val whenSmaller =
+        operator == null || operator == ComparisonOperator.LE || operator == ComparisonOperator.LT || operator == ComparisonOperator.NE
+    private val whenGreater =
+        operator == null || operator == ComparisonOperator.GE || operator == ComparisonOperator.GT || operator == ComparisonOperator.NE
+
+    override fun exec(f: Frame): Int {
+        val c = compareAndSet(f, stmt, comparison)
+        if (if (c == 0) {
+                whenEqual
+            } else if (c < 0) {
+                whenSmaller
+            } else {
+                whenGreater
+            }
+        ) {
+            throw jump
         }
         return NORMAL
     }
 }
+
+/**
+ * The statements of a main body or of a subroutine flattened as the old runtime's unwrap() flattens them, where a
+ * GOTO resumes: from the TAG on, each statement runs whole (a nested block with all its statements), then the one
+ * after it in the flat order (the statement after the block, for the last one of a block), as executeUnwrappedAt runs
+ * them. So a GOTO into a loop runs the rest of its body once, and goes on after the loop.
+ */
+internal class Jumps(
+    val stmts: Array<NativeStmt>,
+    val next: IntArray,
+    /** The index of the first TAG of each name, lowercase as indexOfTag compares them. */
+    val tags: HashMap<String, Int>,
+    /** Whether this is the main body: LEAVE and ITER out of a loop go on as the exceptions of the old runtime. */
+    val isMain: Boolean,
+) {
+    /**
+     * The last tag looked up, with its index: a GOTO throws the same exception, so the same tag string, at every pass
+     * of a loop made of jumps. One immutable object, since the program may run on several threads at once.
+     */
+    private var last = TagIndex("", -1)
+
+    fun indexOf(tag: String): Int {
+        val hit = last
+        if (hit.tag === tag) return hit.index
+        val index = tags[tag.lowercase()] ?: -1
+        last = TagIndex(tag, index)
+        return index
+    }
+
+    fun runFrom(
+        index: Int,
+        f: Frame,
+    ): Int {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        var i = index
+        while (i < stmts.size) {
+            val signal = stmts[i].exec(f)
+            if (signal != NORMAL) {
+                if (!isMain) return signal
+                when (signal) {
+                    LEAVE -> throw LeaveException()
+                    ITER -> throw IterException()
+                    else -> return signal
+                }
+            }
+            i += next[i] + 1
+        }
+        return NORMAL
+    }
+}
+
+private class TagIndex(
+    val tag: String,
+    val index: Int,
+)
+
+/** The tag a GOTO goes to: [t] is a GotoException or a GotoTopLevelException, null otherwise. */
+private fun tagOf(t: Throwable): String? =
+    when (t) {
+        is GotoException -> t.tag
+        is GotoTopLevelException -> t.tag
+        else -> null
+    }
 
 /** Whether the two ranges are the same characters once their trailing whitespace is removed (trimEnd). */
 private fun trimmedEquals(
@@ -6180,6 +6385,15 @@ private class Dou(
 /** The compiled statements of a subroutine, set once compiled. */
 private class SubroutineBody {
     lateinit var stmts: Array<NativeStmt>
+
+    /** Where a GOTO resumes in the subroutine; null when the program has no GOTO, TAG or CABxx. */
+    var jumps: Jumps? = null
+
+    /** The jump table of the main body of the program, whose TAGs come first. */
+    var main: Jumps? = null
+
+    /** The TAG of its ENDSR, a GOTO to which ends it. */
+    var tag: String? = null
 }
 
 /**
@@ -6206,7 +6420,8 @@ private class Exsr(
         val start = System.nanoTime()
         MainExecutionContext.getSubroutineStack().push(subroutine)
         try {
-            return execBlock(body.stmts, f)
+            val jumps = body.jumps ?: return execBlock(body.stmts, f)
+            return runWithJumps(f, jumps)
         } catch (e: LeaveSrException) {
             // LEAVESR ends the subroutine
             return NORMAL
@@ -6216,6 +6431,28 @@ private class Exsr(
                 subroutine.name,
                 (System.nanoTime() - start).nanoseconds,
             )
+        }
+    }
+
+    /**
+     * The subroutine, resumed after a GOTO as ExecuteSubroutine.execute does: a GOTO to the TAG of its ENDSR ends it,
+     * one to a TAG of the main body goes there (GotoTopLevelException), one to a TAG of its own resumes there.
+     */
+    private fun runWithJumps(
+        f: Frame,
+        jumps: Jumps,
+    ): Int {
+        var index = -1
+        while (true) {
+            try {
+                return if (index < 0) execBlock(body.stmts, f) else jumps.runFrom(index, f)
+            } catch (e: GotoException) {
+                if (e.tag.equals(body.tag, true)) return NORMAL
+                // The old runtime finds the main body from the first statement: an empty subroutine has none
+                if (body.stmts.isNotEmpty() && body.main!!.indexOf(e.tag) >= 0) throw GotoTopLevelException(e.tag)
+                index = jumps.indexOf(e.tag)
+                require(index >= 0) { "Offset $index is not valid." }
+            }
         }
     }
 }
@@ -7054,6 +7291,13 @@ object NativeRuntime {
      */
     @Volatile
     internal var keptOnOldRuntime: ((Statement) -> Boolean)? = null
+
+    /**
+     * For tests: called after compiling a program, with the statements it hands whole to the old runtime, or null when
+     * the program cannot run natively.
+     */
+    @Volatile
+    internal var compiled: ((CompilationUnit, List<Statement>?) -> Unit)? = null
 
     /** How many programs and procedures the native runtime has started, for tests and diagnostics. */
     internal val nativeRuns = AtomicLong()

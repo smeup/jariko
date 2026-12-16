@@ -982,7 +982,56 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun decimals() = assertSameOutput("runtime/NATIVE03", EXPECTED_NATIVE03)
 
+    /**
+     * GOTO, TAG and CABxx: at the top level, out of nested loops, into an IF and a DO, in and out of subroutines; they
+     * run natively, with no statement of the program handed to the old runtime.
+     */
+    @Test
+    fun jumps() {
+        assertSameOutput("runtime/NATIVE109", EXPECTED_NATIVE109)
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE109"))
+    }
+
+    /** The GOTOs, then the CABxx, run by the old runtime: the native main body and subroutines resume at their TAG. */
+    @Test
+    fun jumpsThrownByTheOldRuntime() {
+        keepingOnTheOldRuntime("runtime/NATIVE109", "GOTO") { assertSameOutput("runtime/NATIVE109", EXPECTED_NATIVE109) }
+        keepingOnTheOldRuntime("runtime/NATIVE109", "CAB") { assertSameOutput("runtime/NATIVE109", EXPECTED_NATIVE109) }
+    }
+
+    /** A GOTO from a subroutine to a TAG of another subroutine: the same error. */
+    @Test
+    fun gotoToATagOfAnotherSubroutine() = assertSameError("runtime/NATIVE110")
+
+    /** A GOTO from the main body to a TAG only a subroutine has: the same error. */
+    @Test
+    fun gotoFromTheMainBodyToASubroutineTag() = assertSameError("runtime/NATIVE111")
+
+    /**
+     * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
+     * NativeRuntime.compiled); null when it does not run natively.
+     */
+    private fun delegatedStatements(programName: String): List<String>? {
+        var compiled = false
+        var delegated: List<String>? = null
+        NativeRuntime.compiled = { cu, statements ->
+            if (cu.procedureName == null) {
+                compiled = true
+                delegated = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
+            }
+        }
+        try {
+            outputWithNativeRuntime(programName, on = true)
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        assertTrue(compiled, "$programName not compiled by the native runtime")
+        return delegated
+    }
+
     private companion object {
+        val EXPECTED_NATIVE109 = listOf("5", "13", "BD", "YZ", "3", "PSR", "NL", "JE", "K")
+
         val EXPECTED_NATIVE03 =
             listOf(
                 "10.75",

@@ -163,7 +163,6 @@ old runtime:
   a variable that a delegated statement inside a loop names (it would be synchronized at every iteration), and a
   string whose length `%LEN(X) = n` changes while the program runs.
 - **A whole program** runs on the old runtime when:
-  - it uses `GOTO`, `TAG` or `CABxx`;
   - nothing in it runs natively;
   - a variable it holds has no value, such as a parameter that was not passed (the old runtime reports
     "Void value for ..." where the program reads it);
@@ -213,6 +212,22 @@ The native runtime reproduces what the old runtime does, including behaviours th
   is as long as the target), the target's otherwise, and a negative number moved into characters has its sign in its
   last character (issue #880).
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
+
+**Jumps**
+
+- `GOTO`, `TAG` and `CABxx` jump as in the old runtime (`InternalInterpreter.execute(MainBody)` and
+  `ExecuteSubroutine.execute`): the main body and each subroutine are flattened as `unwrap()` flattens them, and a
+  jump resumes at the first `TAG` of that name (case ignored) in the flat list. From there each statement runs whole,
+  then the next one of the flat list, as `executeUnwrappedAt` runs them: a `GOTO` into an `IF` or a loop runs the rest
+  of that block once and goes on after it, without testing a condition or looping again.
+- In a subroutine, a jump to the label of its `ENDSR` ends it; one to a `TAG` of the main body (looked up first)
+  leaves it, and the subroutines that called it, for the main body; one to a `TAG` of neither raises the old
+  runtime's error (`Offset -1 is not valid.`). In the main body, a jump to a `TAG` it does not have is left to the old
+  runtime, which reports it.
+- A jump thrown by a statement left to the old runtime is resumed natively in the same way.
+- `CABxx` compares as `COMP` does and sets the same indicators; without an operator it always jumps.
+- A procedure that runs natively in the frame of its caller has no jumps yet: one with `GOTO`, `TAG` or `CABxx` runs
+  on the old runtime (with a native program of its own when it has native statements).
 
 **Strings**
 
@@ -315,7 +330,7 @@ The old runtime can go when nothing is left in this list. `scripts/native-covera
 statements and built-in functions compiled natively and those handed to the old runtime; the groups below are its
 output of December 2026, sorted for the work, updated as the batches land.
 
-### Statements still handed to the old runtime (23 of 79)
+### Statements still handed to the old runtime (22 of 79)
 
 | Group | Statements |
 |---|---|
@@ -354,7 +369,7 @@ main ones:
 - `%XFOOT`: in procedures;
 - `CALLP`: with an error indicator, in procedures, of a procedure that names the data passed, with a parameter passed
   by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
-  procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
+  procedure that does not run natively (strings by reference, data structures, `GOTO`, `TAG` or `CABxx`…); calls in expressions still need
   `VALUE` parameters and a value;
 - `%SCAN` with a length;
 - `%XLATE`, `%CHECK`, `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
