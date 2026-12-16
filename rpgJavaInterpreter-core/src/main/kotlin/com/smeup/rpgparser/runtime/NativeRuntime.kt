@@ -183,6 +183,7 @@ import com.smeup.rpgparser.parsing.ast.OffRefExpr
 import com.smeup.rpgparser.parsing.ast.OnRefExpr
 import com.smeup.rpgparser.parsing.ast.OpenExpr
 import com.smeup.rpgparser.parsing.ast.OutStmt
+import com.smeup.rpgparser.parsing.ast.ParmsExpr
 import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
@@ -2487,6 +2488,8 @@ private class Compilation(
             is LenExpr -> compileLen(expr)
             is DecNumericExpr -> compileDecOfString(expr) ?: compileDecOfNumber(expr)
             is ExpExpr -> compilePower(expr)
+            // The arguments of the call of the program, which a native procedure does not know: it is left to its own
+            is ParmsExpr -> if (scope == null) ParmsOf else null
             // A result holds any value its procedure returns; one that does not fit a long fails with
             // ArithmeticException where the statement has no path beyond a long, as the old runtime fails on such values
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) >= 0 }?.let { BigVarExpr(it, slotScale(it)) }
@@ -4282,6 +4285,19 @@ private class OldAssign(
         assignThroughOld(f, data, slot, value.value(f))
         return NORMAL
     }
+}
+
+/** %PARMS: the arguments passed to the program (or procedure) the interpreter runs, kept in its status. */
+private object ParmsOf : LongExpr(0) {
+    override fun eval(f: Frame): Long =
+        f.interpreter
+            .getStatus()
+            .callerParams
+            .toLong()
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
 /** %TIMESTAMP(): the current timestamp. */

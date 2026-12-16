@@ -19,6 +19,8 @@ package com.smeup.rpgparser.runtime
 import com.smeup.rpgparser.AbstractTest
 import com.smeup.rpgparser.execution.Configuration
 import com.smeup.rpgparser.interpreter.FeatureFlag
+import com.smeup.rpgparser.interpreter.IntValue
+import com.smeup.rpgparser.interpreter.Value
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -30,6 +32,7 @@ open class NativeRuntimeTest : AbstractTest() {
     private fun outputWithNativeRuntime(
         programName: String,
         on: Boolean,
+        initialValues: Map<String, Value> = mapOf(),
         configure: (Configuration) -> Unit = {},
     ): List<String> {
         val configuration = Configuration()
@@ -38,7 +41,7 @@ open class NativeRuntimeTest : AbstractTest() {
         configuration.jarikoCallback.featureFlagIsOn = { flag ->
             if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
         }
-        return outputOf(programName, configuration = configuration)
+        return outputOf(programName, initialValues = initialValues, configuration = configuration)
     }
 
     private fun assertSameOutput(
@@ -1015,6 +1018,20 @@ open class NativeRuntimeTest : AbstractTest() {
     fun movea() {
         assertSameOutput("runtime/NATIVE112", listOf("VXZ", "VQXYZ!", "VQMNZ", "VQAB |", "123B |", "389", "[]"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE112"))
+    }
+
+    /** %PARMS with 0, 1 and 2 parameters passed, in an expression and in conditions; the program runs natively. */
+    @Test
+    fun parms() {
+        val expected = listOf("0 NONE", "10 ONE", "20 TWO")
+        for (count in 0..2) {
+            val parameters = listOf("P1", "P2").take(count).associateWith { IntValue(count.toLong()) as Value }
+            assertEquals(expected[count], outputWithNativeRuntime("runtime/NATIVE113", on = false, initialValues = parameters).single())
+            val before = NativeRuntime.nativeRuns.get()
+            assertEquals(expected[count], outputWithNativeRuntime("runtime/NATIVE113", on = true, initialValues = parameters).single())
+            assertTrue(NativeRuntime.nativeRuns.get() > before, "NATIVE113 with $count parameters not run natively")
+        }
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE113"))
     }
 
     /**

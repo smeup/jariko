@@ -341,14 +341,14 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
-### Built-in functions still handed to the old runtime (6 of 39)
+### Built-in functions still handed to the old runtime (4 of 39, and 2 in part)
 
 | Group | Functions |
 |---|---|
 | Numbers | `%INTH` of an integer variable (refused by the old runtime) |
 | Arrays | `%SUBARR` |
 | Dates and times | `%DEC` of a date or time |
-| Status | `%PARMS`; `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
+| Status | `%PARMS` in a procedure that runs natively in the frame of its caller (native in the main program); `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 
 ### Statements native only in part
