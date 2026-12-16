@@ -207,6 +207,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
   varying string gets its whole length of blanks, where IBM i empties it on `CLEAR` (issue #892). `CLEAR` of a data
   structure then zeroes its numeric subfields (`clearFields`, issue #879).
 - `%DEC` of a string that is not a number raises status 00105 (issue #875).
+- `%DEC` of a date or timestamp calls the old runtime's own `toDecimal` and `toDecimalIn`; a timestamp gives 20
+  digits, computed on `BigDecimal`.
 - Numeric `MOVE` and `MOVEL` work on zero-padded digit strings without sign, through the old runtime's `moveString`:
   the result takes the sign of the source when its rightmost digit is moved (`MOVE` always, `MOVEL` when the source
   is as long as the target), the target's otherwise, and a negative number moved into characters has its sign in its
@@ -341,13 +343,13 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
-### Built-in functions still handed to the old runtime (4 of 39, and 2 in part)
+### Built-in functions still handed to the old runtime (3 of 39, and 3 in part)
 
 | Group | Functions |
 |---|---|
 | Numbers | `%INTH` of an integer variable (refused by the old runtime) |
 | Arrays | `%SUBARR` |
-| Dates and times | `%DEC` of a date or time |
+| Dates and times | `%DEC` of a date or time other than `%TIMESTAMP` or a variable of the main program, or with a format other than `*ISO` and `*JUL` |
 | Status | `%PARMS` in a procedure that runs natively in the frame of its caller (native in the main program); `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 

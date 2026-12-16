@@ -30,6 +30,7 @@ import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DataStructValue
 import com.smeup.rpgparser.interpreter.DataStructureType
 import com.smeup.rpgparser.interpreter.DateType
+import com.smeup.rpgparser.interpreter.DateValue
 import com.smeup.rpgparser.interpreter.DecEdit
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
@@ -82,6 +83,7 @@ import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
 import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
+import com.smeup.rpgparser.interpreter.toDecimalIn
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.truncatedToIntegerDigitsOf
 import com.smeup.rpgparser.interpreter.type
@@ -113,6 +115,7 @@ import com.smeup.rpgparser.parsing.ast.DOWxxStmt
 import com.smeup.rpgparser.parsing.ast.DataRefExpr
 import com.smeup.rpgparser.parsing.ast.DeallocStmt
 import com.smeup.rpgparser.parsing.ast.DecNumericExpr
+import com.smeup.rpgparser.parsing.ast.DecTimeExpr
 import com.smeup.rpgparser.parsing.ast.DefineDataAreaStmt
 import com.smeup.rpgparser.parsing.ast.DefineStmt
 import com.smeup.rpgparser.parsing.ast.DiffExpr
@@ -150,7 +153,9 @@ import com.smeup.rpgparser.parsing.ast.IndicatorType
 import com.smeup.rpgparser.parsing.ast.IntExpr
 import com.smeup.rpgparser.parsing.ast.IntLiteral
 import com.smeup.rpgparser.parsing.ast.InthExpr
+import com.smeup.rpgparser.parsing.ast.IsoFormatExpr
 import com.smeup.rpgparser.parsing.ast.IterStmt
+import com.smeup.rpgparser.parsing.ast.JulFormatExpr
 import com.smeup.rpgparser.parsing.ast.KListStmt
 import com.smeup.rpgparser.parsing.ast.LeaveSrStmt
 import com.smeup.rpgparser.parsing.ast.LeaveStmt
@@ -1406,6 +1411,16 @@ private class Compilation(
         return compileStr(expr.value)?.let { DecOfString(it, expr.position) }
     }
 
+    /**
+     * %DEC of %TIMESTAMP or of a date, time or timestamp variable of the main program, with no format, *ISO or *JUL (see
+     * [DecOfTime]); another format is left to the old runtime, which refuses it.
+     */
+    private fun compileDecOfTime(expr: DecTimeExpr): LongExpr? {
+        val format = expr.format
+        if (format != null && format !is IsoFormatExpr && format !is JulFormatExpr) return null
+        return dateLikeValue(expr.timestamp)?.let { DecOfTime(it, format) }
+    }
+
     /** %DEC of a number with no decimals: the old runtime reads its plain string and keeps the integer part (toLong). */
     private fun compileDecOfNumber(expr: DecNumericExpr): LongExpr? {
         if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
@@ -2487,6 +2502,7 @@ private class Compilation(
             is CheckExpr -> compileCheckOf(expr)
             is LenExpr -> compileLen(expr)
             is DecNumericExpr -> compileDecOfString(expr) ?: compileDecOfNumber(expr)
+            is DecTimeExpr -> compileDecOfTime(expr)
             is ExpExpr -> compilePower(expr)
             // The arguments of the call of the program, which a native procedure does not know: it is left to its own
             is ParmsExpr -> if (scope == null) ParmsOf else null
@@ -7245,6 +7261,31 @@ private class DecOfString(
     override fun isDecimal(f: Frame) = false
 
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/**
+ * %DEC of a date, time or timestamp: the decimal value the old evaluator gives (TimeStampValue.toDecimal, a number of
+ * 20 digits, beyond a long: computed again on BigDecimal; DateValue.toDecimalIn), with its errors.
+ */
+private class DecOfTime(
+    val value: ValueExpr,
+    val format: Expression?,
+) : LongExpr(0) {
+    private fun decimal(f: Frame): BigDecimal =
+        when (val v = value.value(f)) {
+            is TimeStampValue -> {
+                if (format != null) error("%DEC(time:format) is allowed only when time is DateValue")
+                v.toDecimal().value
+            }
+            is DateValue -> v.toDecimalIn(format).value
+            else -> error("%DEC(time{:format}) is allowed only when time is TimeStampValue or DateValue")
+        }
+
+    override fun eval(f: Frame): Long = decimal(f).longValueExact()
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = decimal(f)
 }
 
 /**

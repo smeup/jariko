@@ -1034,6 +1034,13 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE113"))
     }
 
+    /** %DEC of a date (plain, *JUL, *ISO) and of a timestamp (20 digits), in a condition too; nothing is delegated. */
+    @Test
+    fun decOfDatesAndTimestamps() {
+        assertSameOutput("runtime/NATIVE114", listOf("20241231", "24366", "20241231", "20240315102030123456", "AFTER"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE114"))
+    }
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.

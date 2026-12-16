@@ -1433,7 +1433,7 @@ private fun Value.asTimeStampForDuration(): TimeStampValue =
  * %DEC(date : format): the digits of the date in the format given, or in its own format without one.
  * The import of DateFormat is avoided on purpose: the ktlint baseline of this file is keyed by line number.
  */
-private fun DateValue.toDecimalIn(format: Expression?): DecimalValue =
+internal fun DateValue.toDecimalIn(format: Expression?): DecimalValue =
     when (format) {
         null -> toDecimal()
         is IsoFormatExpr -> toDecimal(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.ISO)
