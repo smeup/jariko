@@ -116,11 +116,12 @@ open class DescendingKeysDBTest : AbstractTest() {
     }
 
     /**
-     * Select/omit (`implicitWhere`) and join attributes are not applied yet: the file is read without them, and they
-     * are reported, so that the records a logical file should exclude are not returned unnoticed.
+     * Join attributes are not applied yet: the file is read without them, and they are reported, so that the records
+     * of a join logical file are not returned wrong unnoticed. Select/omit (`implicitWhere`) is applied (see
+     * SelectOmitDBTest) and passed to reload.
      */
     @Test
-    open fun metadataWithSelectOmitAndJoinReportsThemAsNotApplied() {
+    open fun metadataWithSelectOmitAndJoinReportsOnlyTheJoinAsNotApplied() {
         val selectOmit =
             FileMetadata.createInstance(
                 """
@@ -130,7 +131,8 @@ open class DescendingKeysDBTest : AbstractTest() {
                 "accessFields": [ "F§D04B"], "implicitWhere": "\"F§D04B\" IN ('A', 'Z')"}
                 """.trimIndent(),
             )
-        assertEquals(listOf("implicitWhere"), selectOmit.notAppliedAttributes)
+        assertEquals(emptyList(), selectOmit.notAppliedAttributes)
+        assertEquals("\"F§D04B\" IN ('A', 'Z')", selectOmit.toReloadMetadata().implicitWhere)
         val join =
             FileMetadata.createInstance(
                 """
