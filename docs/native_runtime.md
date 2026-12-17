@@ -130,8 +130,12 @@ The symbol table stays the source of truth whenever something outside the native
 start of a program the frame loads its slots from the symbol table; at the end it writes back the slots that changed.
 In between, a statement the native runtime does not support runs on the old runtime (`DelegatedStmt`): the slots it
 can reach are written to the symbol table before it, and read again after it. When the statement names its data
-(`EVAL`, `MOVE`, `LOOKUP`, ...), only those slots are synchronized; when it can reach any data (a `CALL`, a file
-operation, SQL), all of them are. Callbacks, parameters and memory slices therefore see the same values as before.
+(`EVAL`, `MOVE`, `LOOKUP`, ...), only those slots are synchronized; when it can reach any data (a `CALL`, SQL), all
+of them are. A statement on a database file (`CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`,
+`UPDATE`, `DELETE`, `OPEN`, `CLOSE`) synchronizes the data it names, the fields of its record (by their names in the
+program and in the database), the fields of its `KLIST` and its `INFDS`; when its file has no fields related to its
+data, or its `KLIST` is not found, all of them. A name matching no file of the program (the format name of a renamed
+file) counts the fields of all its database files. Callbacks, parameters and memory slices therefore see the same values as before.
 
 ### Procedures
 
@@ -346,7 +350,7 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Group | Statements |
 |---|---|
 | Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures of the main program (see below) |
-| Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` |
+| Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` (those on database files synchronize only the data they reach, see [Synchronization](#synchronization-with-the-symbol-table)) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
 ### Built-in functions still handed to the old runtime (3 of 39, and 3 in part)

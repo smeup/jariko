@@ -224,6 +224,9 @@ data class FileDefinition(
     fun getDataDefinitionName(dbFieldName: String) = fieldNameToDataDefinitionName[dbFieldName]
 
     fun getDbFieldName(dataDefinitionName: String) = dataDefinitionNameToFieldName[dataDefinitionName]
+
+    /** The names of the record fields: those of the data definitions and those in the database (with a prefix, they differ). */
+    fun dataDefinitionNames(): Set<String> = fieldNameToDataDefinitionName.keys + fieldNameToDataDefinitionName.values
 }
 
 @Serializable

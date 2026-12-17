@@ -35,6 +35,7 @@ import com.smeup.rpgparser.interpreter.DateValue
 import com.smeup.rpgparser.interpreter.DecEdit
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FieldDefinition
+import com.smeup.rpgparser.interpreter.FileType
 import com.smeup.rpgparser.interpreter.FunctionValue
 import com.smeup.rpgparser.interpreter.FunctionWrapper
 import com.smeup.rpgparser.interpreter.GotoException
@@ -50,6 +51,7 @@ import com.smeup.rpgparser.interpreter.InterpreterProgramStatusErrorException
 import com.smeup.rpgparser.interpreter.IterException
 import com.smeup.rpgparser.interpreter.JarikoTrace
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
+import com.smeup.rpgparser.interpreter.KListType
 import com.smeup.rpgparser.interpreter.LeaveException
 import com.smeup.rpgparser.interpreter.LeaveSrException
 import com.smeup.rpgparser.interpreter.LowValValue
@@ -94,6 +96,10 @@ import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
 import com.smeup.rpgparser.parsing.ast.AbsExpr
+import com.smeup.rpgparser.parsing.ast.AbstractReadEqualStmt
+import com.smeup.rpgparser.parsing.ast.AbstractReadStmt
+import com.smeup.rpgparser.parsing.ast.AbstractSetStmt
+import com.smeup.rpgparser.parsing.ast.AbstractStoreStmt
 import com.smeup.rpgparser.parsing.ast.AddStmt
 import com.smeup.rpgparser.parsing.ast.AllExpr
 import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
@@ -112,6 +118,7 @@ import com.smeup.rpgparser.parsing.ast.CheckExpr
 import com.smeup.rpgparser.parsing.ast.CheckStmt
 import com.smeup.rpgparser.parsing.ast.CheckrStmt
 import com.smeup.rpgparser.parsing.ast.ClearStmt
+import com.smeup.rpgparser.parsing.ast.CloseStmt
 import com.smeup.rpgparser.parsing.ast.CompStmt
 import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.smeup.rpgparser.parsing.ast.DOUxxStmt
@@ -143,6 +150,7 @@ import com.smeup.rpgparser.parsing.ast.EvalStmt
 import com.smeup.rpgparser.parsing.ast.ExecuteSubroutine
 import com.smeup.rpgparser.parsing.ast.ExpExpr
 import com.smeup.rpgparser.parsing.ast.Expression
+import com.smeup.rpgparser.parsing.ast.FeodStmt
 import com.smeup.rpgparser.parsing.ast.ForStmt
 import com.smeup.rpgparser.parsing.ast.FoundExpr
 import com.smeup.rpgparser.parsing.ast.FunctionCall
@@ -193,6 +201,7 @@ import com.smeup.rpgparser.parsing.ast.OccurStmt
 import com.smeup.rpgparser.parsing.ast.OffRefExpr
 import com.smeup.rpgparser.parsing.ast.OnRefExpr
 import com.smeup.rpgparser.parsing.ast.OpenExpr
+import com.smeup.rpgparser.parsing.ast.OpenStmt
 import com.smeup.rpgparser.parsing.ast.OutStmt
 import com.smeup.rpgparser.parsing.ast.ParmsExpr
 import com.smeup.rpgparser.parsing.ast.PlistStmt
@@ -225,6 +234,7 @@ import com.smeup.rpgparser.parsing.ast.TranslateExpr
 import com.smeup.rpgparser.parsing.ast.TrimExpr
 import com.smeup.rpgparser.parsing.ast.TrimlExpr
 import com.smeup.rpgparser.parsing.ast.TrimrExpr
+import com.smeup.rpgparser.parsing.ast.UnlockStmt
 import com.smeup.rpgparser.parsing.ast.WithRightIndicators
 import com.smeup.rpgparser.parsing.ast.XFootExpr
 import com.smeup.rpgparser.parsing.ast.XFootStmt
@@ -242,6 +252,7 @@ import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.ComparisonOperator
 import com.smeup.rpgparser.utils.asBigDecimal
 import com.smeup.rpgparser.utils.asLong
+import com.smeup.rpgparser.utils.getContainingCompilationUnit
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.Position
@@ -1037,11 +1048,65 @@ private class Compilation(
         for (node in stmt.collectByType(Node::class.java)) {
             when (node) {
                 is FunctionCall -> named += procedureData(node.function.name, calls) ?: return null
-                is Statement -> if (!isTransparent(node)) return null
+                is Statement -> if (!isTransparent(node)) named += fileData(node) ?: return null
                 is DataRefExpr -> named += node.variable.referred ?: return null
             }
         }
         return named
+    }
+
+    /**
+     * The data a statement on a database file reaches besides the data it names: the fields of the record it reads
+     * or writes, the fields of its KLIST and its INFDS. Null for any other statement, and when that data is not
+     * known (a file whose fields were not related to its data, a KLIST not found).
+     */
+    private fun fileData(stmt: Statement): Set<AbstractDataDefinition>? =
+        when (stmt) {
+            is OpenStmt, is CloseStmt, is UnlockStmt, is FeodStmt -> emptySet()
+            is AbstractReadEqualStmt -> recordData(stmt, stmt.name)?.let { record -> kListData(stmt, stmt.searchArg)?.let { record + it } }
+            is AbstractReadStmt -> recordData(stmt, stmt.name)
+            is AbstractStoreStmt -> recordData(stmt, stmt.name)
+            is AbstractSetStmt -> kListData(stmt, stmt.searchArg)
+            else -> null
+        }
+
+    /**
+     * The fields of the record of the file or format [name], and its INFDS. A name matching no file of the program
+     * (the native format name of a RENAME'd file) means the fields of all its database files.
+     */
+    private fun recordData(
+        stmt: Statement,
+        name: String,
+    ): Set<AbstractDataDefinition>? {
+        val files = stmt.getContainingCompilationUnit()?.fileDefinitions?.filter { it.fileType == FileType.DB } ?: return null
+        val matching = files.filter { it.name.equals(name, ignoreCase = true) || it.internalFormatName.equals(name, ignoreCase = true) }
+        val data = HashSet<AbstractDataDefinition>()
+        for (file in matching.ifEmpty { files }) {
+            val names = file.dataDefinitionNames()
+            if (names.isEmpty()) return null
+            // WRITE and UPDATE look the fields up by their name in the database
+            for (field in names) interpreter.dataDefinitionByName(field)?.let { data += it }
+            file.infdsName?.let { infds -> interpreter.dataDefinitionByName(infds)?.let { data += it } }
+        }
+        return data
+    }
+
+    /** The KLIST statements of each compilation unit, for [kListData]. */
+    private val kLists = java.util.IdentityHashMap<CompilationUnit, List<KListStmt>>()
+
+    /** The fields of the KLIST [searchArg] names (they are read by name), empty when it names no KLIST. */
+    private fun kListData(
+        stmt: Statement,
+        searchArg: Expression?,
+    ): Set<AbstractDataDefinition>? {
+        if (searchArg == null || searchArg.type() !is KListType) return emptySet()
+        val name = searchArg.render()
+        val cu = stmt.getContainingCompilationUnit() ?: return null
+        val fields = kLists.getOrPut(cu) { cu.collectByType(KListStmt::class.java) }.filter { it.name.equals(name, ignoreCase = true) }
+        if (fields.isEmpty()) return null
+        val data = HashSet<AbstractDataDefinition>()
+        for (field in fields.flatMap { it.fields }) data += interpreter.dataDefinitionByName(field) ?: return null
+        return data
     }
 
     private fun isTransparent(stmt: Statement) = stmt::class in TRANSPARENT && (stmt !is ClearStmt || clearsOnlyItself(stmt))

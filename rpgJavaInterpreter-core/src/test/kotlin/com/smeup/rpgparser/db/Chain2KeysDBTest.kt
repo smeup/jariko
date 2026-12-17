@@ -28,7 +28,8 @@ open class Chain2KeysDBTest : AbstractTest() {
         @BeforeClass
         @JvmStatic
         fun init() {
-            execute(listOf(sqlCreateTestTable(), insertRecords()))
+            // Chain2KeysDBTestCompiled creates the same table on the suite's shared database
+            execute(listOf("DROP TABLE MYFILE2 IF EXISTS", sqlCreateTestTable(), insertRecords()))
         }
 
         private fun sqlCreateTestTable() =
@@ -55,6 +56,18 @@ open class Chain2KeysDBTest : AbstractTest() {
                 emptyList(),
                 mapOf("toFind1" to StringValue("ABC"), "toFind2" to StringValue("12")),
             ),
+        )
+    }
+
+    /**
+     * CHAIN, SETLL, READE and READ in loops: on the native runtime they synchronize only the record fields and the
+     * KLIST fields, and the loop counters stay native.
+     */
+    @Test
+    open fun fileStatementsInLoops() {
+        assertEquals(
+            listOf("Chain 1: ABC1", "Chain 2: ABC12", "Chain 3: not found", "Reade: 2 13", "Read: 4 AAAX"),
+            outputOfDBPgm("db/NATIVEFILE", listOf(createMetadata()), emptyList()),
         )
     }
 
