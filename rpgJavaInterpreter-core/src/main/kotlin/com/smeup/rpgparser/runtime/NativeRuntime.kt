@@ -2583,8 +2583,9 @@ private class Compilation(
             is DecNumericExpr -> compileDecOfString(expr) ?: compileDecOfNumber(expr)
             is DecTimeExpr -> compileDecOfTime(expr)
             is ExpExpr -> compilePower(expr)
-            // The arguments of the call of the program, which a native procedure does not know: it is left to its own
-            is ParmsExpr -> if (scope == null) ParmsOf else null
+            // The arguments of the call of the program; in a procedure, all its parameters: it runs natively only when
+            // a call passes all of them (see compileCall), and the old runtime counts the arguments it received
+            is ParmsExpr -> scope?.let { parmsOf(it) } ?: ParmsOf
             // A result holds any value its procedure returns; one that does not fit a long fails with
             // ArithmeticException where the statement has no path beyond a long, as the old runtime fails on such values
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) >= 0 }?.let { BigVarExpr(it, slotScale(it)) }
@@ -2646,6 +2647,12 @@ private class Compilation(
         val from = start?.let { withBig { compileLong(it) }?.let { e -> NumberValueExpr(e) } ?: return null }
         val count = length?.let { withBig { compileLong(it) }?.let { e -> NumberValueExpr(e) } ?: return null }
         return LookupIndexOf(data, type, value, from, count, operator)
+    }
+
+    /** %PARMS in [procedure]: the number of its parameters, a constant. */
+    private fun parmsOf(procedure: ProcedureScope): LongExpr {
+        val count = procedure.procedure.parameters.size
+        return ConstExpr(count.toLong(), 0, decimal = false)
     }
 
     /** A decimal literal whose scaled value fits a long (a DecimalValue for the old runtime). */

@@ -211,6 +211,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
   an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
   errors.
 - `%DEC` of a string that is not a number raises status 00105 (issue #875).
+- `%PARMS` in a procedure that runs natively is the number of its parameters: a call runs it natively only when it
+  passes all of them, and the old runtime gives the number of arguments the procedure received.
 - `%DEC` of a date or timestamp calls the old runtime's own `toDecimal` and `toDecimalIn`; a timestamp gives 20
   digits, computed on `BigDecimal`.
 - Numeric `MOVE` and `MOVEL` work on zero-padded digit strings without sign, through the old runtime's `moveString`:
@@ -353,7 +355,7 @@ output of December 2026, sorted for the work, updated as the batches land.
 |---|---|
 | Numbers | `%INTH` of an integer variable (refused by the old runtime) |
 | Dates and times | `%DEC` of a date or time other than `%TIMESTAMP` or a variable of the main program, or with a format other than `*ISO` and `*JUL` |
-| Status | `%PARMS` in a procedure that runs natively in the frame of its caller (native in the main program); `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
+| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 
 ### Statements native only in part

@@ -1081,6 +1081,13 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE117"))
     }
 
+    /** %PARMS in procedures that run natively: the number of their parameters, which every native call passes. */
+    @Test
+    fun parmsInProcedures() {
+        assertSameOutput("runtime/NATIVE119", listOf("207 3 X"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE119"))
+    }
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")
