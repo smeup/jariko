@@ -1141,6 +1141,19 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun scanStartZero() = assertSameError("runtime/NATIVE127")
 
+    /**
+     * LOOKUP of a number in arrays of integers, decimals and numbers beyond a long: from an index, the search before
+     * the start, backwards with LO, HI, numbers equal by value with other decimals, in a loop; nothing delegated.
+     */
+    @Test
+    fun numericLookups() {
+        assertSameOutput(
+            "runtime/NATIVE128",
+            listOf("E0", "E4", "-1", "E1", "H5", "L3", "E3", "H2", "E2", "E3", "E2", "L3", "YYYYYN"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE128"))
+    }
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")

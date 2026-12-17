@@ -2907,32 +2907,36 @@ private class Compilation(
     }
 
     /**
-     * LOOKUP of a string in a global array of fixed-length strings, from its first element or from an index (see
-     * [NativeLookup]). The array stays in the old runtime, which alone writes it: its elements are read there.
+     * LOOKUP of a string in a global array of fixed-length strings, or of a number in a global numeric array, from its
+     * first element or from an index (see [NativeLookup]). The array stays in the old runtime, which alone writes it:
+     * its elements are read there.
      */
     private fun compileLookup(stmt: LookupStmt): NativeStmt? {
         val right = stmt.right
         val arrayRef = (if (right is ArrayAccessExpr) right.array else right) as? DataRefExpr ?: return null
         val data = arrayRef.variable.referred as? DataDefinition ?: return null
-        val element = (data.type as? ArrayType)?.element as? StringType ?: return null
-        if (element.varying || data !in interpreter.getGlobalSymbolTable()) return null
-        val value = compileStr(stmt.left) ?: return null
-        if (value.mayFallback) return null
-        if (right !is ArrayAccessExpr) {
-            return NativeLookup(
-                stmt,
-                data,
-                value,
-                null,
-                null,
-                interpreter.getLocalizationContext().charset,
-                null,
-            )
+        if (data !in interpreter.getGlobalSymbolTable()) return null
+        var value: StrExpr? = null
+        var number: LongExpr? = null
+        when (val element = (data.type as? ArrayType)?.element) {
+            is StringType -> {
+                if (element.varying) return null
+                value = compileStr(stmt.left) ?: return null
+                if (value.mayFallback) return null
+            }
+            // The old runtime compares numbers by value (compareTo of IntValue and DecimalValue), whatever the scales
+            is NumberType -> {
+                if (typeOrNull(stmt.left) !is NumberType) return null
+                number = withBig { compileLong(stmt.left) } ?: return null
+            }
+            else -> return null
         }
+        val charset = interpreter.getLocalizationContext().charset
+        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, number, null, null, charset, null)
         val index = compileInt(right.index) ?: return null
         // The index variable gets the index found (see lookUp): a native one is written here
         val indexTarget = (right.index as? DataRefExpr)?.let { positionTargetOf(it) ?: return null }
-        return NativeLookup(stmt, data, value, index, indexTarget, interpreter.getLocalizationContext().charset, DelegatedStmt(stmt, null))
+        return NativeLookup(stmt, data, value, number, index, indexTarget, charset, DelegatedStmt(stmt, null))
     }
 
     /**
@@ -3944,7 +3948,7 @@ private fun orderedChars(
 
 /**
  * LOOKUP as lookUp does it (see ArraySearchingParameters): each element, from the starting one, compared with the
- * value (stringComparison, the element on the left) until the first that satisfies an indicator of the statement,
+ * value (stringComparison for a string, compareTo by value for a number, the element on the left) until the first that satisfies an indicator of the statement,
  * looked for in the order EQ, LO, HI; backwards when there is a LO indicator. Without a match for EQ and from the
  * second or the last element, the elements before the start are searched too. Then the indicators, the index variable
  * (1 when nothing is found) and %FOUND. A start before the first element, where lookUp fails, runs on the old runtime.
@@ -3952,7 +3956,10 @@ private fun orderedChars(
 private class NativeLookup(
     override val stmt: LookupStmt,
     val data: AbstractDataDefinition,
-    val value: StrExpr,
+    /** The string searched, null when a number is searched. */
+    val value: StrExpr?,
+    /** The number searched, null when a string is searched. */
+    val number: LongExpr?,
     /** The one-based starting index, null for the first element. */
     val index: LongExpr?,
     /** The index variable, null when the index is not a variable. */
@@ -3970,13 +3977,20 @@ private class NativeLookup(
     private var foundLo = -1
     private var foundHi = -1
 
+    // The number searched, set by exec: its value scaled by numberScale when it fits a long (numberBig null), else
+    // numberBig only; numberBig is also made, once per search, for a decimal element
+    private var numberLong = 0L
+    private var numberScale = 0
+    private var numberBig: BigDecimal? = null
+    private var numberFitsLong = false
+
     override fun canFallBack() = fallback != null
 
     override fun exec(f: Frame): Int {
         val oneBased: Int
         val array: ArrayValue
         try {
-            value.eval(f)
+            if (number != null) evalNumber(f) else value!!.eval(f)
             oneBased = if (index == null) 1 else intOf(index, f)
             array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue
         } catch (t: Throwable) {
@@ -4059,11 +4073,37 @@ private class NativeLookup(
         }
     }
 
+    private fun evalNumber(f: Frame) {
+        val n = number!!
+        numberBig = null
+        try {
+            numberLong = n.eval(f)
+            numberScale = n.scale
+            numberFitsLong = true
+        } catch (e: ArithmeticException) {
+            numberBig = n.big(f)
+            numberFitsLong = false
+        }
+    }
+
+    /** The number searched as a BigDecimal, made at most once per search. */
+    private fun searchedBig(): BigDecimal = numberBig ?: BigDecimal.valueOf(numberLong, numberScale).also { numberBig = it }
+
+    /** compare of [element] and the number searched: IntValue and DecimalValue compare by value. */
+    private fun compareNumber(element: Value): Int =
+        when {
+            element is IntValue && numberFitsLong && numberScale == 0 -> element.value.compareTo(numberLong)
+            element is IntValue -> element.bigDecimal.compareTo(searchedBig())
+            element is DecimalValue -> element.value.compareTo(searchedBig())
+            else -> compare(element, DecimalValue(searchedBig()), charset)
+        }
+
     /** stringComparison of [element] and the value: 0 for the same characters, else the sign of compare. */
     private fun compareElement(
         f: Frame,
         element: Value,
     ): Int {
+        if (number != null) return compareNumber(element)
         val from = f.viewFrom
         val to = f.viewTo
         if (element is StringValue) {
