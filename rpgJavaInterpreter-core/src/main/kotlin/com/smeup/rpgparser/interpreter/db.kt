@@ -70,7 +70,8 @@ data class DbField(
  * @param fields Fields related this file
  * @param accessFields Primary key: the key fields in key order. A key declared `DESCEND` in the DDS is written as the
  * field name followed by `DESC` (e.g. `"F§D04C DESC"`); `ASC` may be written for an ascending key.
- * @param implicitWhere Select/omit of a logical file, as an SQL condition. NOT APPLIED yet: see [notAppliedAttributes]
+ * @param implicitWhere Select/omit of a logical file (the DDS `S`/`O` rules), as an SQL condition on the columns of
+ * [tableName]: reload reads only the records that meet it, as on IBM i. Empty: no select/omit.
  * @param joinFile The file joined by a join logical file. NOT APPLIED yet, as [joinType] and [joinFields]
  * NB: In native access, name, tableName and recordFormat can be used as alias
  * */
@@ -107,13 +108,12 @@ data class FileMetadata(
         }
 
     /**
-     * The attributes with a value that jariko does not apply yet: the file is read without its select/omit and
-     * without its join, so it may return records that the logical file excludes on IBM i.
+     * The attributes with a value that jariko does not apply yet: the file is read without its join, so it may return
+     * records that the join logical file does not have on IBM i.
      */
     @Transient
     val notAppliedAttributes: List<String> =
         listOfNotNull(
-            "implicitWhere".takeIf { implicitWhere.isNotBlank() },
             "joinFile".takeIf { joinFile.isNotBlank() },
             "joinType".takeIf { joinType.isNotBlank() },
             "joinFields".takeIf { joinFields.isNotEmpty() },
@@ -127,7 +127,7 @@ data class FileMetadata(
         if (notAppliedAttributes.isNotEmpty() && warnedFiles.add(name)) {
             val message =
                 "File $name: ${notAppliedAttributes.joinToString()} not applied, the file is read without its " +
-                    "select/omit or join and may return records that the logical file excludes"
+                    "join and may return records that the logical file does not have"
             MainExecutionContext.log(
                 LazyLogEntry.produceMessage(LogEntry({ LogSourceData(name, "") }, LogChannel.ERROR.getPropertyName()), message),
             )
@@ -208,6 +208,7 @@ fun FileMetadata.toReloadMetadata(): com.smeup.dbnative.model.FileMetadata {
                 },
             fileKeys = accessFieldNames,
             descendingKeys = descendingAccessFields,
+            implicitWhere = implicitWhere,
         )
     return fileMetadata
 }
