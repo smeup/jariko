@@ -2719,17 +2719,17 @@ private class Compilation(
         }
 
     /**
-     * %SCAN without length (with a length, cutting the source can fail in the old runtime, which a numeric expression
-     * cannot leave to it): the position of the first occurrence, 0 when there is none.
+     * %SCAN: the position of the first occurrence, 0 when there is none. With a length, the source is cut as the old
+     * runtime cuts it, failing as it fails when the cut does not fit the source (see [ScanLongExpr]).
      */
     private fun compileScan(expr: ScanExpr): LongExpr? {
-        if (expr.length != null) return null
         val start = expr.start?.let { compileInt(it) ?: return null }
         val value = compileStr(expr.value) ?: return null
+        val length = expr.length?.let { compileInt(it) ?: return null }
         val source = compileStr(expr.source) ?: return null
         // A numeric expression cannot hand its statement to the old runtime
         if (value.mayFallback || source.mayFallback) return null
-        return ScanLongExpr(value, source, start)
+        return ScanLongExpr(value, source, start, length)
     }
 
     /**
@@ -5740,34 +5740,51 @@ private class StrSubst(
 private val ONE_BLANK = charArrayOf(' ')
 
 /**
- * %SCAN without length, as the old runtime computes it: String.indexOf of the searched value (trailing blanks of a
- * fixed-length variable included) in the source from the start (minus 1 when positive), plus 1; 0 when not found.
+ * %SCAN as the old runtime computes it: String.indexOf of the searched value (trailing blanks of a fixed-length variable
+ * included) in the source from the start (minus 1 when positive), plus 1; 0 when not found. The start, the value, the
+ * length and the source are computed in this order; with a length, only the first start - 1 + length characters of the
+ * source are searched, and a cut that does not fit the source fails with the exception String.substring raises there.
  */
 private class ScanLongExpr(
     val value: StrExpr,
     val source: StrExpr,
     val start: LongExpr?,
+    val length: LongExpr?,
 ) : LongExpr(0) {
-    override fun eval(f: Frame): Long = scan(f, start?.eval(f))
+    override fun eval(f: Frame): Long = scan(f, start?.eval(f), false)
 
     override fun isDecimal(f: Frame) = false
 
-    // The start is an integer the old runtime reads with asInt: its long
-    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(scan(f, start?.big(f)?.toLong()))
+    // The start and the length are integers the old runtime reads with asInt: their long
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(scan(f, start?.big(f)?.toLong(), true))
 
     private fun scan(
         f: Frame,
         startValue: Long?,
+        big: Boolean,
     ): Long {
         var from = startValue?.toInt() ?: 0
         if (from > 0) from -= 1
         value.eval(f)
-        // The searched value stays valid while the source is computed: no expression writes variables or its buffer
+        // The searched value stays valid while the length and the source are computed: no expression writes variables
+        // or its buffer
         val needle = f.viewArray
         val needleFrom = f.viewFrom
         val needleSize = f.viewTo - needleFrom
+        val cut =
+            when {
+                length == null -> -1
+                big -> length.big(f).toLong().toInt()
+                else -> length.eval(f).toInt()
+            }
         source.eval(f)
-        val found = indexOf(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom, needle, needleFrom, needleSize, from)
+        var size = f.viewTo - f.viewFrom
+        if (length != null) {
+            val end = from + cut
+            if (end < 0 || end > size) String(f.viewArray, f.viewFrom, size).substring(0, end)
+            size = end
+        }
+        val found = indexOf(f.viewArray, f.viewFrom, size, needle, needleFrom, needleSize, from)
         return if (found == -1) 0 else found.toLong() + 1
     }
 }

@@ -1098,6 +1098,17 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE120"))
     }
 
+    /** %SCAN with a length: literal, from variables in a loop, computed; no statement is delegated. */
+    @Test
+    fun scanWithLength() {
+        assertSameOutput("runtime/NATIVE121", listOf("6", "0", "0 3", "3", "7 4"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE121"))
+    }
+
+    /** %SCAN with a length past the end of the source: the same error. */
+    @Test
+    fun scanLengthOutOfRange() = assertSameError("runtime/NATIVE122")
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")
