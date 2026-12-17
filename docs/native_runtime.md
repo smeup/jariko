@@ -388,7 +388,9 @@ main ones:
   by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
   procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
   `VALUE` parameters and a value;
-- `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
+- `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
+  (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
+  a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST`;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable or a string expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;

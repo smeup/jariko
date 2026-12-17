@@ -1123,6 +1123,24 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun checkNegativeStart() = assertSameError("runtime/NATIVE124")
 
+    /** SCAN, CHECK, CHECKR, XLATE and SUBST with a start or a length from variables, in loops; nothing delegated. */
+    @Test
+    fun positionsFromVariables() {
+        assertSameOutput(
+            "runtime/NATIVE125",
+            listOf("3-3-3-6-", "3 7", "3-3-3-4-", "8 3 0 0", "ABcAB-aBcAB-abcAB-ABcAB", "A-BC-CAB-", "[BCABCABC Z]"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE125"))
+    }
+
+    /** XLATE with a start that does not fit an Int: the same error. */
+    @Test
+    fun xlateStartTooBig() = assertSameError("runtime/NATIVE126")
+
+    /** SCAN with a start of 0 from a variable: the same error. */
+    @Test
+    fun scanStartZero() = assertSameError("runtime/NATIVE127")
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")
