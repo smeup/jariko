@@ -1109,6 +1109,20 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun scanLengthOutOfRange() = assertSameError("runtime/NATIVE122")
 
+    /** %CHECK and %XLATE with a start from variables in loops, 0, negative, past the end; no statement is delegated. */
+    @Test
+    fun checkAndXlateStart() {
+        assertSameOutput(
+            "runtime/NATIVE123",
+            listOf("3-3-3-4-", "3 0", "8", "ABCABC-aBCABC-abCABC-", "ABC ABC abc abc"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE123"))
+    }
+
+    /** %CHECK with a negative start: the same error. */
+    @Test
+    fun checkNegativeStart() = assertSameError("runtime/NATIVE124")
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")

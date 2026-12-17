@@ -2000,11 +2000,12 @@ private class Compilation(
         return stringTarget(stmt, ref, XlateValue(from, to, string, start))
     }
 
-    /** %CHECK with a literal start, or none (see [CheckOf]). */
+    /** %CHECK, with an integer start or none (see [CheckOf]). */
     private fun compileCheckOf(expr: CheckExpr): LongExpr? {
-        val start = expr.start?.let { literalPosition(it)?.takeIf { v -> v >= 1 } ?: return null } ?: 1
+        val start = expr.start?.let { compileInt(it) ?: return null }
         val set = compileStr(expr.value) ?: return null
         val base = compileStr(expr.source) ?: return null
+        // A numeric expression cannot hand its statement to the old runtime
         if (set.mayFallback || base.mayFallback) return null
         return CheckOf(set, base, start)
     }
@@ -2022,14 +2023,18 @@ private class Compilation(
         return ReplaceOf(replacement, source, start, length, type.elementSize(), type.hasVariableSize())
     }
 
-    /** %XLATE with a literal start: the same translation as XLATE (see [XlateValue]), a fixed-length string. */
+    /**
+     * %XLATE: the same translation as XLATE (see [XlateValue]), a fixed-length string; a start that is not a literal
+     * is an integer computed after from and to, as the old runtime computes it.
+     */
     private fun compileTranslate(expr: TranslateExpr): StrExpr? {
-        val start = literalPosition(expr.startPos)?.takeIf { it >= 1 } ?: return null
+        val literal = literalPosition(expr.startPos)?.takeIf { it >= 1 }
+        val startExpr = if (literal == null) compileInt(expr.startPos) ?: return null else null
         val from = compileStr(expr.from) ?: return null
         val to = compileStr(expr.to) ?: return null
         val string = compileStr(expr.string) ?: return null
         if (from.mayFallback || to.mayFallback || string.mayFallback) return null
-        return XlateValue(from, to, string, start)
+        return XlateValue(from, to, string, literal ?: 1, startExpr)
     }
 
     /** SUBST into a string variable, with literal start and length (see [SubstValue]). */
@@ -3464,16 +3469,30 @@ private class StrLength(
 
 /**
  * %CHECK, as the old runtime computes it: the position of the first character of the base, from [start], that is not
- * in the set (trailing blanks of fixed-length strings included), 0 when there is none.
+ * in the set (trailing blanks of fixed-length strings included), 0 when there is none. The start, the set and the base
+ * are computed in this order; a start below 1 searches from the first character, except a negative one, with which
+ * the old runtime reads the base out of its bounds and fails as reading this array there fails.
  */
 private class CheckOf(
     val set: StrExpr,
     val base: StrExpr,
-    val start: Int,
+    val start: LongExpr?,
 ) : LongExpr(0) {
     private var chars = CharArray(16)
 
-    override fun eval(f: Frame): Long {
+    override fun eval(f: Frame): Long = check(f, start?.eval(f))
+
+    override fun isDecimal(f: Frame) = false
+
+    // The start is an integer the old runtime reads with asInt: its long
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(check(f, start?.big(f)?.toLong()))
+
+    private fun check(
+        f: Frame,
+        startValue: Long?,
+    ): Long {
+        var first = startValue?.toInt() ?: 0
+        if (first > 0) first -= 1
         set.eval(f)
         // Copied: computing the base may reuse the buffer the set is in
         val n = f.viewTo - f.viewFrom
@@ -3483,7 +3502,9 @@ private class CheckOf(
         val array = f.viewArray
         val from = f.viewFrom
         val to = f.viewTo
-        var i = from + start - 1
+        if (first < 0) CharArray(to - from)[first]
+        if (first >= to - from) return 0
+        var i = from + first
         while (i < to) {
             val c = array[i]
             var found = false
@@ -3498,10 +3519,6 @@ private class CheckOf(
         }
         return 0
     }
-
-    override fun isDecimal(f: Frame) = false
-
-    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
 /** %REPLACE: replaceString, the function the old runtime computes it with, on the two strings. */
@@ -4214,13 +4231,15 @@ private class NativeCheck(
  * The value XLATE assigns, as the old runtime computes it: the string split at start - 1 by divideAtIndex, which
  * leaves nothing to translate when that is the last character or beyond; the characters of from paired with those
  * of to (a character given twice keeps its first place and its last replacement); then each pair replaced in that
- * order in the whole second part, so that a replacement can be replaced again by a later pair.
+ * order in the whole second part, so that a replacement can be replaced again by a later pair. With [startExpr]
+ * (%XLATE), the start is that integer, computed after from and to; below 1 the whole string is translated.
  */
 private class XlateValue(
     val from: StrExpr,
     val to: StrExpr,
     val string: StrExpr,
     val start: Int,
+    val startExpr: LongExpr? = null,
 ) : StrExpr() {
     private var keys = CharArray(16)
     private var values = CharArray(16)
@@ -4249,13 +4268,13 @@ private class XlateValue(
             values[at] = toArray[toFrom + k]
             if (at == n) n++
         }
+        val first = (if (startExpr == null) start else intOf(startExpr, f)) - 1
         string.eval(f)
         val size = f.viewTo - f.viewFrom
         if (out.size < size) out = CharArray(size)
         System.arraycopy(f.viewArray, f.viewFrom, out, 0, size)
-        val first = start - 1
         if (first + 1 < size) {
-            for (i in first until size) {
+            for (i in maxOf(first, 0) until size) {
                 var c = out[i]
                 for (k in 0 until n) if (c == keys[k]) c = values[k]
                 out[i] = c

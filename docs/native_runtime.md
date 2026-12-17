@@ -368,7 +368,8 @@ A statement listed as native still goes to the old runtime in the cases its comp
 main ones:
 
 - `LOOKUP`: arrays of numbers, of varying strings and fields of data structures;
-- `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
+- `%LOOKUP` and `%LOOKUPxx`: in procedures, of arrays that are fields of data structures, of a value other than a
+  string or a number;
 - `CLEAR`: data structures with occurrences, fields of data structures that are arrays;
 - `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=`, of an array of a procedure or of a
   structure with occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
@@ -387,7 +388,7 @@ main ones:
   by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
   procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
   `VALUE` parameters and a value;
-- `%XLATE`, `%CHECK`, `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
+- `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not a literal;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable or a string expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
