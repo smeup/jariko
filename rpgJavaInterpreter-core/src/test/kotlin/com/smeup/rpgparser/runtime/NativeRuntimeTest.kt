@@ -1088,6 +1088,16 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE119"))
     }
 
+    /**
+     * Qualified names of data structure fields (DS.FIELD), numbers and strings, read, assigned, in conditions and in a
+     * loop, a LIKEDS copy with its own storage included; no statement is delegated.
+     */
+    @Test
+    fun qualifiedFields() {
+        assertSameOutput("runtime/NATIVE120", listOf("8", "3.25", "12.34", "[ABC|ABC]", "8 16", "23 BIG", "SAME"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE120"))
+    }
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")

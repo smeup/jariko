@@ -197,6 +197,7 @@ import com.smeup.rpgparser.parsing.ast.OutStmt
 import com.smeup.rpgparser.parsing.ast.ParmsExpr
 import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
+import com.smeup.rpgparser.parsing.ast.QualifiedAccessExpr
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
 import com.smeup.rpgparser.parsing.ast.ReplaceExpr
@@ -2113,6 +2114,7 @@ private class Compilation(
         }
         (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
+        (stmt.target as? QualifiedAccessExpr)?.let { return compileQualifiedEval(stmt, it) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
         if (field !=
@@ -2479,6 +2481,64 @@ private class Compilation(
     }
 
     /**
+     * The data structure and the field `DS.FIELD` names, in the main program: a global data structure without
+     * occurrences that is not an array, and a numeric or string field that is not an array. The old runtime reads and
+     * assigns it through the data structure named (a structure declared LIKEDS has its own storage).
+     */
+    private fun qualifiedOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? {
+        if (scope != null) return null
+        val ds = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        if (ds.type !is DataStructureType || ds.isArray()) return null
+        if (ds !in interpreter.getGlobalSymbolTable()) return null
+        val field = expr.field.referred ?: return null
+        if (field.declaredArrayInLine != null || field.type is ArrayType) return null
+        if (field.type !is NumberType && field.type !is StringType) return null
+        return ds to field
+    }
+
+    /** A numeric `DS.FIELD`, read as the old runtime reads it (see [QualifiedFieldNumber]). */
+    private fun compileQualifiedNumber(expr: QualifiedAccessExpr): LongExpr? {
+        val (ds, field) = qualifiedOf(expr) ?: return null
+        val type = field.type as? NumberType ?: return null
+        if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
+        return QualifiedFieldNumber(ds, field, type.decimalDigits)
+    }
+
+    /**
+     * EVAL to `DS.FIELD` (see [qualifiedOf]): the value computed natively, assigned as the old runtime assigns a
+     * qualified field (see [QualifiedFieldAssign]); `+=`, `-=` and `*=` are the assignment of the sum and the others,
+     * as for a field (see compileFieldEval).
+     */
+    private fun compileQualifiedEval(
+        stmt: EvalStmt,
+        target: QualifiedAccessExpr,
+    ): NativeStmt? {
+        if (stmt.flags.halfAdjust) return null
+        val (ds, field) = qualifiedOf(target) ?: return null
+        val expression =
+            when (stmt.operator) {
+                AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
+                AssignmentOperator.PLUS_ASSIGNMENT -> PlusExpr(target, stmt.expression, target.position)
+                AssignmentOperator.MINUS_ASSIGNMENT -> MinusExpr(target, stmt.expression, target.position)
+                AssignmentOperator.MULT_ASSIGNMENT -> MultExpr(target, stmt.expression, target.position)
+                else -> return null
+            }
+        val value: ValueExpr =
+            when (field.type) {
+                is NumberType -> {
+                    // *ZEROS stays with the old runtime, as for a variable (see compileEval)
+                    if (expression is ZeroExpr) return null
+                    withBig { compileLong(expression) }?.let { NumberValueExpr(it) }
+                }
+                else -> {
+                    if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+                    compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                }
+            } ?: return null
+        return QualifiedFieldAssign(ds, field, value)
+    }
+
+    /**
      * A numeric field, read from the data structure as the old runtime reads it (see [FieldNumber]); one of more than
      * 18 digits only where [allowBig] is set, as for variables.
      */
@@ -2556,6 +2616,7 @@ private class Compilation(
             is DivFunctionExpr -> binary(expr.dividend, expr.divisor) { l, r -> IntDivExpr(l, r, remainder = false) }
             is ScanExpr -> compileScan(expr)
             is ArrayAccessExpr -> compileNumberElement(expr)
+            is QualifiedAccessExpr -> compileQualifiedNumber(expr)
             is LookupExpr ->
                 compileLookupOf(expr)
                     ?: compileLookupIndex(expr.array, expr.searchedValued, expr.start, expr.length, ComparisonOperator.EQ)
@@ -3177,6 +3238,10 @@ private class Compilation(
             is TranslateExpr -> compileTranslate(expr)
             is ReplaceExpr -> compileReplace(expr)
             is ArrayAccessExpr -> compileStringElement(expr)
+            is QualifiedAccessExpr ->
+                qualifiedOf(expr)
+                    ?.takeIf { (it.second.type as? StringType)?.varying == false }
+                    ?.let { (ds, field) -> StrOfValue(QualifiedFieldValue(ds, field), null, bufferCount++) }
             // The value its procedure returned, as it is
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) < 0 }?.let { StrVaryingVar(it) }
             else -> null
@@ -3241,6 +3306,12 @@ private class Compilation(
         val type = typeOrNull(operand)
         // A string: its characters, no longer varying (a StringValue of them)
         if (type is StringType) return compileStr(operand)?.let { NotVarying(it) }
+        // A numeric DS.FIELD: the value read from the data structure named, represented as the old runtime represents it
+        if (operand is QualifiedAccessExpr) {
+            val (ds, field) = qualifiedOf(operand) ?: return null
+            if (field.type !is NumberType) return null
+            return StrOfValue(QualifiedFieldValue(ds, field), expr.format, bufferCount++)
+        }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
         // A timestamp, or a number variable that only the old runtime holds: its value as the old runtime reads it
         if (operand is DataRefExpr && (type is NumberType || type is TimeStampType)) {
@@ -6357,6 +6428,63 @@ private class DataStructureClear(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         (f.interpreter.assign(target, blanks) as? DataStructValue)?.clearFields(fields)
+        return NORMAL
+    }
+}
+
+/** The data structure [ds], as the old runtime evaluates the container of `DS.FIELD`. */
+private fun qualifiedContainer(
+    f: Frame,
+    ds: DataDefinition,
+): DataStructValue =
+    when (val value = f.interpreter.getGlobalSymbolTable()[ds]) {
+        is DataStructValue -> value
+        else -> throw ClassCastException(value::class.java.name)
+    }
+
+/** `DS.FIELD`, read as ExpressionEvaluator.eval(QualifiedAccessExpr) reads it: the field of the data structure named. */
+private class QualifiedFieldValue(
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = qualifiedContainer(f, ds)[field]
+}
+
+/** A numeric `DS.FIELD`, read as [QualifiedFieldValue] reads it, and asked about as [FieldNumber] is. */
+private class QualifiedFieldNumber(
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+    scale: Int,
+) : LongExpr(scale) {
+    private fun read(f: Frame) = qualifiedContainer(f, ds)[field] as NumberValue
+
+    override fun eval(f: Frame): Long =
+        when (val v = read(f)) {
+            is IntValue -> rescale(v.value, 0, scale)
+            else -> v.bigDecimal.movePointRight(scale).longValueExact()
+        }
+
+    override fun isDecimal(f: Frame) = read(f) is DecimalValue
+
+    override fun big(f: Frame): BigDecimal = read(f).bigDecimal
+}
+
+/**
+ * EVAL to `DS.FIELD`, as InternalInterpreter.assign does it: the value, then the data structure named, and the value
+ * coerced to the field set in it.
+ */
+private class QualifiedFieldAssign(
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+    val value: ValueExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v = value.value(f)
+        qualifiedContainer(f, ds).set(
+            field,
+            com.smeup.rpgparser.interpreter
+                .coerce(v, field.type),
+        )
         return NORMAL
     }
 }

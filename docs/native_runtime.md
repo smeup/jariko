@@ -399,9 +399,12 @@ main ones:
 
 - **Data structures**, which stay in the old runtime's storage, the bytes their fields share. In the main program the
   native statements read and write there the fields of a global structure without occurrences: numbers, strings
-  (fields declared with `A` included) and array fields, by `EVAL`, `EVALR`, `MOVE`, `MOVEL`, `XLATE`, `SUBST` and
-  `CLEAR`, and a whole structure by `CLEAR`. Still with the old runtime: numeric statements into fields (`ADD`,
-  `Z-ADD`, `EVAL +=`…), qualified names (`DS.FIELD`), `LIKEDS`, structures with occurrences, fields in procedures.
+  (fields declared with `A` included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`,
+  `SUB`, `Z-ADD`, `Z-SUB`, `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and a whole structure by `CLEAR`. Qualified
+  names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
+  by `EVAL` through the structure named, for numeric and fixed-length string fields. Still with the old runtime:
+  other statements on qualified names (`MOVE`, `ADD`…), qualified varying strings and arrays, structures with
+  occurrences or declared as arrays, fields in procedures.
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
   (numbers and fixed-length strings, global arrays and array fields of data structures).
