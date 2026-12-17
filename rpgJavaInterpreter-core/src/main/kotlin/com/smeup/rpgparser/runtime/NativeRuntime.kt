@@ -21,6 +21,7 @@ import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
 import com.smeup.rpgparser.interpreter.ArrayType
 import com.smeup.rpgparser.interpreter.ArrayValue
+import com.smeup.rpgparser.interpreter.BlanksValue
 import com.smeup.rpgparser.interpreter.BooleanType
 import com.smeup.rpgparser.interpreter.BooleanValue
 import com.smeup.rpgparser.interpreter.CharacterType
@@ -38,6 +39,7 @@ import com.smeup.rpgparser.interpreter.FunctionValue
 import com.smeup.rpgparser.interpreter.FunctionWrapper
 import com.smeup.rpgparser.interpreter.GotoException
 import com.smeup.rpgparser.interpreter.GotoTopLevelException
+import com.smeup.rpgparser.interpreter.HiValValue
 import com.smeup.rpgparser.interpreter.ISymbolTable
 import com.smeup.rpgparser.interpreter.InStatementDataDefinition
 import com.smeup.rpgparser.interpreter.IndicatorMap
@@ -50,6 +52,7 @@ import com.smeup.rpgparser.interpreter.JarikoTrace
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.LeaveException
 import com.smeup.rpgparser.interpreter.LeaveSrException
+import com.smeup.rpgparser.interpreter.LowValValue
 import com.smeup.rpgparser.interpreter.NullValue
 import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.NumberValue
@@ -63,6 +66,7 @@ import com.smeup.rpgparser.interpreter.TimeStampType
 import com.smeup.rpgparser.interpreter.TimeStampValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.interpreter.ZeroValue
 import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.asValue
 import com.smeup.rpgparser.interpreter.blank
@@ -145,6 +149,7 @@ import com.smeup.rpgparser.parsing.ast.FunctionCall
 import com.smeup.rpgparser.parsing.ast.GotoStmt
 import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
+import com.smeup.rpgparser.parsing.ast.HiValExpr
 import com.smeup.rpgparser.parsing.ast.IfStmt
 import com.smeup.rpgparser.parsing.ast.InStmt
 import com.smeup.rpgparser.parsing.ast.IndicatorExpr
@@ -170,6 +175,7 @@ import com.smeup.rpgparser.parsing.ast.LookupGtExpr
 import com.smeup.rpgparser.parsing.ast.LookupLeExpr
 import com.smeup.rpgparser.parsing.ast.LookupLtExpr
 import com.smeup.rpgparser.parsing.ast.LookupStmt
+import com.smeup.rpgparser.parsing.ast.LowValExpr
 import com.smeup.rpgparser.parsing.ast.MainBody
 import com.smeup.rpgparser.parsing.ast.MinusExpr
 import com.smeup.rpgparser.parsing.ast.MockStatement
@@ -1766,8 +1772,75 @@ private class Compilation(
         return XFootOf(array, element.decimalDigits)
     }
 
-    /** SORTA of an array of the main program (see [NativeSortA]). */
+    /**
+     * EVAL into a whole array the old runtime keeps (see [oldArrayOf]), or into %SUBARR of one, with `=`: the value
+     * computed here, assigned as EvalStmt.execute assigns it. A value an element can take, not an array, goes to each
+     * element (assignEachElement); an array or a slice of one is assigned whole (see [WholeArrayAssign] and
+     * [SubarrAssign]).
+     */
+    private fun compileArrayEval(stmt: EvalStmt): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val target = stmt.target
+        val targetType = typeOrNull(target) as? ArrayType ?: return null
+        val expressionType = typeOrNull(stmt.expression) ?: return null
+        // The choice EvalStmt.execute makes, on the types alone
+        val eachElement = targetType.element.canBeAssigned(expressionType) && expressionType !is ArrayType
+        val value = compileArrayOperand(stmt.expression) ?: return null
+        return when (target) {
+            is DataRefExpr -> oldArrayOf(target)?.let { WholeArrayAssign(target, it, value, eachElement) }
+            is SubarrExpr -> {
+                val data = oldArrayOf(target.array) ?: return null
+                val start = compileInt(target.start) ?: return null
+                val count = target.numberOfElements?.let { compileInt(it) ?: return null }
+                SubarrAssign(data, targetType, start, count, value, eachElement)
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * The value of an EVAL into an array (see [compileArrayEval]): %SUBARR of an array the old runtime keeps, such an
+     * array, a figurative constant, or a string or a number computed here, which the old runtime's assignment gives to
+     * the elements.
+     */
+    private fun compileArrayOperand(expr: Expression): ValueExpr? =
+        when (expr) {
+            is SubarrExpr -> compileSubarr(expr)
+            is BlanksRefExpr -> ConstantValue(BlanksValue)
+            is ZeroExpr -> ConstantValue(ZeroValue)
+            is HiValExpr -> ConstantValue(HiValValue)
+            is LowValExpr -> ConstantValue(LowValValue)
+            is DataRefExpr ->
+                if (typeOrNull(expr) is ArrayType) {
+                    oldArrayOf(expr)?.let { OldArrayValue(it) }
+                } else {
+                    scalarOperand(expr)
+                }
+            else -> scalarOperand(expr)
+        }
+
+    /**
+     * A string or a number computed here, tried in this order: Expression.type() does not tell them apart (it gives
+     * %CHAR(N) the type of a number).
+     */
+    private fun scalarOperand(expr: Expression): ValueExpr? =
+        compileStr(expr)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+            ?: withBig { compileLong(expr) }?.let { NumberValueExpr(it) }
+
+    /** %SUBARR of an array the old runtime keeps, its start and number of elements computed here (see [SubarrOf]). */
+    private fun compileSubarr(expr: SubarrExpr): ValueExpr? {
+        val data = oldArrayOf(expr.array) ?: return null
+        val start = compileInt(expr.start) ?: return null
+        val count = expr.numberOfElements?.let { compileInt(it) ?: return null }
+        return SubarrOf(data, start, count)
+    }
+
+    /** SORTA of an array of the main program (see [NativeSortA]), or of %SUBARR of one (see [SubarrSortA]). */
     private fun compileSortA(stmt: SortAStmt): NativeStmt? {
+        if (stmt.target is SubarrExpr) {
+            val type = typeOrNull(stmt.target) as? ArrayType ?: return null
+            return compileSubarr(stmt.target)?.let { SubarrSortA(it, type) }
+        }
         val data = globalVariable(stmt.target) ?: return null
         val type = data.type as? ArrayType ?: return null
         return NativeSortA(stmt, data, type)
@@ -2027,6 +2100,8 @@ private class Compilation(
         ) {
             return null
         }
+        // A whole array or %SUBARR of one: its elements, which the old runtime keeps (see compileArrayEval)
+        if (stmt.target is SubarrExpr || typeOrNull(stmt.target) is ArrayType) compileArrayEval(stmt)?.let { return it }
         // *ZEROS assigned: the old runtime stores the figurative constant itself, which the symbol table shows and which
         // reads back as 0 where a zero with decimals reads .00 (issue #884), so the assignment stays there. Compared or
         // computed with, *ZEROS is the number 0 (see compileLong)
@@ -4120,6 +4195,105 @@ private class NativeSortA(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         sortA(oldValueOf(f, data), type)
+        return NORMAL
+    }
+}
+
+/**
+ * %SUBARR of [data], an array the old runtime keeps, as ExpressionEvaluator.eval(SubarrExpr) computes it: the start,
+ * the number of elements, then the array, and take on it (on an array of values, a view of its elements, which SORTA
+ * sorts in place; take raises the old errors for a slice out of range).
+ */
+private class SubarrOf(
+    val data: AbstractDataDefinition,
+    val start: LongExpr,
+    val count: LongExpr?,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val from = intOf(start, f) - 1
+        val n = count?.let { intOf(it, f) }
+        val array = f.interpreter.getGlobalSymbolTable()[data].asArray()
+        return array.take(from, if (n == null) array.arrayLength() else from + n)
+    }
+}
+
+/** An array the old runtime keeps, read whole as it reads it. */
+private class OldArrayValue(
+    val data: AbstractDataDefinition,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = f.interpreter.getGlobalSymbolTable()[data]
+}
+
+/** A value that never changes, a figurative constant. */
+private class ConstantValue(
+    val constant: Value,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = constant
+}
+
+/**
+ * EVAL into a whole array the old runtime keeps, as the old runtime makes it: assignEachElement, which gives [value]
+ * to every element, or assign, which coerces an array and keeps the elements it does not cover.
+ */
+private class WholeArrayAssign(
+    val target: DataRefExpr,
+    val data: AbstractDataDefinition,
+    val value: ValueExpr,
+    val eachElement: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v = value.value(f)
+        if (eachElement) f.interpreter.assignEachElement(target, v) else f.interpreter.assign(data, v)
+        return NORMAL
+    }
+}
+
+/**
+ * EVAL into %SUBARR of an array the old runtime keeps, as InternalInterpreter.assign does it: the value (made an array
+ * of the whole array's size when given to each element, as assignEachElement does), the start, the number of elements,
+ * a copy of the array, each element of the slice set to the value or to the next element of the value, coerced, and
+ * the copy assigned to the array.
+ */
+private class SubarrAssign(
+    val data: AbstractDataDefinition,
+    val type: ArrayType,
+    val start: LongExpr,
+    val count: LongExpr?,
+    val value: ValueExpr,
+    val eachElement: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v = value.value(f).let { if (eachElement) it.toArray(type.nElements, type.element) else it }
+        val from = intOf(start, f)
+        val n = count?.let { intOf(it, f) }
+        val array =
+            f.interpreter
+                .getGlobalSymbolTable()[data]
+                .asArray()
+                .copy() as ArrayValue
+        val to = if (n == null) array.arrayLength() else from + n - 1
+        var j = 1
+        for (i in from..to) {
+            val element = if (v is ArrayValue) v.getElement(j) else v
+            array.setElement(
+                i,
+                com.smeup.rpgparser.interpreter
+                    .coerce(element, type.element),
+            )
+            j++
+        }
+        f.interpreter.assign(data, array)
+        return NORMAL
+    }
+}
+
+/** SORTA of %SUBARR: sortA on the slice, which sorts the array in place, as the old runtime runs it. */
+private class SubarrSortA(
+    val slice: ValueExpr,
+    val type: ArrayType,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        sortA(slice.value(f), type)
         return NORMAL
     }
 }

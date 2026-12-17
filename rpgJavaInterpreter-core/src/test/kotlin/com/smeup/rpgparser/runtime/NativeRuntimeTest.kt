@@ -1056,6 +1056,36 @@ open class NativeRuntimeTest : AbstractTest() {
     fun gotoToAMissingTagInAProcedure() = assertSameError("runtime/NATIVE116")
 
     /**
+     * %SUBARR read, assigned (a slice, a figurative constant, a computed value, in a loop too) and sorted, EVAL of whole
+     * arrays, a slice of an array field of a data structure; no statement is delegated. Case 12 meets issue #896.
+     */
+    @Test
+    fun subarr() {
+        assertSameOutput(
+            "runtime/NATIVE117",
+            listOf(
+                "5,16,13,7,7,7,7,7,",
+                "5 16 13",
+                "5,16,13,3,7,7,7,7,",
+                "5,16,13,3,7,60,60,7,",
+                "5,16,13,3,7,60,0,0,",
+                "3,5,7,13,16,60,0,0,",
+                "3,5,7,13,16,",
+                "AB|  |  |AB|AB|",
+                "AB|  |  |X |X |",
+                "  |AB|QQ|X |X |",
+                "1 |2 |3 |X |X |",
+                "[  KZKZ]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE117"))
+    }
+
+    /** %SUBARR past the end of the array: the same error. */
+    @Test
+    fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

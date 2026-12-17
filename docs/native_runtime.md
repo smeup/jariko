@@ -206,6 +206,10 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`): a
   varying string gets its whole length of blanks, where IBM i empties it on `CLEAR` (issue #892). `CLEAR` of a data
   structure then zeroes its numeric subfields (`clearFields`, issue #879).
+- `EVAL` into a whole array or into `%SUBARR`, and `SORTA` of `%SUBARR`, compute the start and the number of elements
+  natively, then use the old runtime's own `take`, `assign`, `assignEachElement` and `sortA` on the arrays it keeps:
+  an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
+  errors.
 - `%DEC` of a string that is not a number raises status 00105 (issue #875).
 - `%DEC` of a date or timestamp calls the old runtime's own `toDecimal` and `toDecimalIn`; a timestamp gives 20
   digits, computed on `BigDecimal`.
@@ -348,7 +352,6 @@ output of December 2026, sorted for the work, updated as the batches land.
 | Group | Functions |
 |---|---|
 | Numbers | `%INTH` of an integer variable (refused by the old runtime) |
-| Arrays | `%SUBARR` |
 | Dates and times | `%DEC` of a date or time other than `%TIMESTAMP` or a variable of the main program, or with a format other than `*ISO` and `*JUL` |
 | Status | `%PARMS` in a procedure that runs natively in the frame of its caller (native in the main program); `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
@@ -360,8 +363,11 @@ main ones:
 
 - `LOOKUP`: arrays of numbers, of varying strings and fields of data structures;
 - `%LOOKUP`: a start or length that is not a literal, arrays declared `ASCEND` or `DESCEND`, arrays of numbers;
-- `CLEAR`: data structures with occurrences, fields of data structures that are arrays; `EVAL` of `*BLANKS`: arrays
-  (assigned element by element);
+- `CLEAR`: data structures with occurrences, fields of data structures that are arrays;
+- `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=`, of an array of a procedure or of a
+  structure with occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
+  number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
+  `SORTA` (in array arithmetic, for example);
 - `EVAL` into a number the old runtime holds (no slot): a division, `X = X + n`;
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal or a built-in function
   the old runtime computes as an integer (its representation follows the scale of the value the old runtime computes),
