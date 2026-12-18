@@ -399,7 +399,8 @@ main ones:
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array or a string
   expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
-- `SUBDUR`, `IN`, `OUT`: in procedures; `TIME` in a procedure into a local other than a number of 6, 12 or 14
+- `IN`, `OUT`: in procedures; `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
+  of the program or one of its locals; `TIME` in a procedure into a local other than a number of 6, 12 or 14
   digits; `RESET` in a procedure of anything but one of its locals (not a parameter nor `STATIC`), which the old
   runtime looks up by name in the data of the caller;
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`

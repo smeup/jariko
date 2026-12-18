@@ -1260,6 +1260,18 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun timeIntoWrongLocal() = assertSameError("runtime/NATIVE142")
 
+    /** SUBDUR in a procedure, in a loop: of dates of the program, into its locals and into a variable of the program. */
+    @Test
+    fun subDurInProcedures() {
+        val line = "396 9506 13 1 -396 34223415000250 1023 /"
+        assertSameOutput("runtime/NATIVE143", listOf("$line$line", "34223415000250"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE143"))
+    }
+
+    /** SUBDUR into a local of a procedure too short for the result: the same error. */
+    @Test
+    fun subDurIntoShortLocal() = assertSameError("runtime/NATIVE144")
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.

@@ -84,6 +84,7 @@ import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.lookupIndex
 import com.smeup.rpgparser.interpreter.moveString
 import com.smeup.rpgparser.interpreter.movea
+import com.smeup.rpgparser.interpreter.notAssignable
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
@@ -1734,15 +1735,22 @@ private class Compilation(
     }
 
     /**
-     * SUBDUR of two dates or timestamps of the main program into a numeric variable of it (see [NativeSubDur]); the
-     * minuend is the target when factor 1 is missing.
+     * SUBDUR of two dates or timestamps of the program, in the main program or in a procedure, into a numeric variable
+     * of the program (see [NativeSubDur]) or into a numeric local of the procedure (see [SubDurIntoLocal]); the
+     * minuend is the target when factor 1 is missing. Dates a procedure declares stay with the old runtime.
      */
     private fun compileSubDur(stmt: SubDurStmt): NativeStmt? {
-        val target = globalVariable(stmt.target) ?: return null
-        if (target.type !is NumberType) return null
-        val minuend = globalVariable(stmt.factor1 ?: stmt.target) ?: return null
-        val subtrahend = globalVariable(stmt.factor2) ?: return null
+        val minuend = programVariable(stmt.factor1 ?: stmt.target) ?: return null
+        val subtrahend = programVariable(stmt.factor2) ?: return null
         if (!isDateLike(minuend.type) || !isDateLike(subtrahend.type)) return null
+        val ref = stmt.target as? DataRefExpr ?: return null
+        val local = ref.variable.referred ?: return null
+        if (scope?.canonical(local) != null) {
+            if (local.type !is NumberType) return null
+            return withBig { slotOf(ref) }?.let { SubDurIntoLocal(stmt, minuend, subtrahend, local, it) }
+        }
+        val target = programVariable(ref) ?: return null
+        if (target.type !is NumberType) return null
         return NativeSubDur(stmt, minuend, subtrahend, target, slotIfAny(target))
     }
 
@@ -4939,6 +4947,30 @@ private class NativeSubDur(
         val v1 = oldValueOf(f, minuend)
         val v2 = oldValueOf(f, subtrahend)
         assignThroughOld(f, target, slot, durationBetween(v1, v2, stmt.durationCode))
+        return NORMAL
+    }
+}
+
+/**
+ * SUBDUR into a numeric local of a native procedure, which only its slot holds: durationBetween of the two values of
+ * the program, coerced to the type of the local and checked as the old runtime's assign does it (a value too long for
+ * the local fails with the same error), then stored.
+ */
+private class SubDurIntoLocal(
+    val stmt: SubDurStmt,
+    val minuend: AbstractDataDefinition,
+    val subtrahend: AbstractDataDefinition,
+    val local: AbstractDataDefinition,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val v1 = oldValueOf(f, minuend)
+        val v2 = oldValueOf(f, subtrahend)
+        val value =
+            com.smeup.rpgparser.interpreter
+                .coerce(durationBetween(v1, v2, stmt.durationCode), local.type)
+        if (!local.canBeAssigned(value)) throw notAssignable(local.name, local.type, value)
+        f.sync.loadValue(f, slot, value)
         return NORMAL
     }
 }
