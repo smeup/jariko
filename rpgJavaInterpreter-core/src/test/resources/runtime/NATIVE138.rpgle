@@ -6,8 +6,9 @@
       *
       * RPG notes: fixed format; D = declarations (S = standalone variable;
       * 3 0 = number of 3 digits with 0 decimals, 5 = 5 characters; DIM(n)
-      * = array of n elements; VARYING = string of varying length, whose
-      * trailing blanks count: 'AB' and 'AB ' differ); C = code. V LOOKUP
+      * = array of n elements; VARYING = string of varying length; two
+      * strings are compared with the shorter padded with blanks, so
+      * 'AB' equals 'AB '); C = code. V LOOKUP
       * ARR searches ARR for V; ARR(I) starts from element I and sets I to
       * the element found (1 when none). Its indicators (columns 71-76):
       * HI (20) = the first element greater than V, LO (21) = smaller
@@ -38,8 +39,9 @@
      C                   EVAL      I = 1
      C     'A'           LOOKUP    VAR(I)                                 22
      C                   EXSR      SHOW
-      * F = 'AB ' (fixed length, with a trailing blank) is not 'AB', and
-      * no element equals it: I becomes 1: -1
+      * F = 'AB ' (fixed length, with a trailing blank) from the 2nd: no
+      * element after it equals it; searched before the 2nd too, 'AB'
+      * padded with a blank does: E1
      C                   SETOFF                                       202122
      C                   EVAL      F = 'AB'
      C                   EVAL      I = 2
@@ -73,8 +75,8 @@
      C     V             LOOKUP    VAR                                    22
      C                   EXSR      SHOW
       * In a loop: 'A', 'B', 'ABC' cut from ALL into the fixed P, then
-      * trimmed into V; P (with trailing blanks) is not found, V is;
-      * %FOUND gives Y or N: NYNYNY
+      * trimmed into V; P (with trailing blanks) and V are both found;
+      * %FOUND gives Y or N: YYYYYY
      C                   EVAL      R = ''
      C                   DO        3             K
      C                   EVAL      P = %SUBST(ALL:K * 5 - 4:5)

@@ -19,8 +19,7 @@
      C     X             DSPLY
      C     N             DSPLY
       * Counts K from 1 to 100: skips 1 to 9 with ITER, stops at 15 with
-      * LEAVE and adds 10 to 14 to N, which ends at 63. (A DO loop: the
-      * old runtime does not support ITER in DOW and DOU loops.)
+      * LEAVE and adds 10 to 14 to N, which ends at 63.
      C                   DO        100           K
      C                   IF        K < 10
      C                   ITER

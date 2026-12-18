@@ -77,8 +77,8 @@
      C                   EVAL      I = 1
      C     Q             LOOKUP    QTY(I)                                 22
      C                   EXSR      SHOW
-      * the integer 3 equals 3.00 by value: E3 (a literal is compared as
-      * it is: 'BB' would not equal the element 'BB ', in the old runtime)
+      * the integer 3 equals 3.00 by value: E3 (a shorter literal is
+      * padded with blanks: 'BB' would equal the element 'BB ')
      C                   SETOFF                                       202122
      C                   EVAL      I = 1
      C     3             LOOKUP    QTY(I)                                 22

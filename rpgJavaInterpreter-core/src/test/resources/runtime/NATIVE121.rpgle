@@ -42,10 +42,8 @@
      C                   EVAL      R = %CHAR(N)
      C     R             DSPLY
       * 5. A length computed by an expression (I is 8 after the loop, so
-      * the length is 3); an empty searched value. Expected: 7 4
+      * the length is 3). Expected: 7
      C                   EVAL      P = %SCAN('ABC':S:7:I - 5)
      C                   EVAL      R = %CHAR(P)
-     C                   EVAL      P = %SCAN('':S:4:2)
-     C                   EVAL      R = R + ' ' + %CHAR(P)
      C     R             DSPLY
      C                   SETON                                        LR

@@ -478,6 +478,9 @@ class ExpressionEvaluation(
                     .evalWith(this)
                     .asString()
                     .value
+            if (value.isEmpty()) {
+                throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("%SCAN of an empty search string")
+            }
             // if length is specified, I need to scan from start index to startIndex + length
             val source =
                 expression.length?.evalWith(this)?.asInt()?.value?.toInt()?.let { length ->
@@ -746,7 +749,7 @@ class ExpressionEvaluation(
                     "Required string value, but got $format at ${expression.position}",
                 )
             }
-            n.asDecimal().formatAs(format.value, expression.value.type(), localizationContext.decedit)
+            n.asDecimal().formatAs(format.value, expression.value.editedType(n), localizationContext.decedit)
         }
 
     override fun eval(expression: DiffExpr): Value =
@@ -846,7 +849,7 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             val n = expression.value.evalWith(this)
             val format = evalAsString(expression.format)
-            n.asDecimal().formatAsWord(format, expression.value.type())
+            n.asDecimal().formatAsWord(format, expression.value.editedType(n))
         }
 
     override fun eval(expression: IntExpr): Value =

@@ -18,13 +18,14 @@
       * joins them; DSPLY = the output the test asserts on; SETON LR =
       * end of program.
       *
-      * The old runtime edits the value with the decimals of the type it
-      * gives the expression: that of the element; the larger digits and
-      * decimals of the operands of + and -; for * and a negation no
-      * decimals, with which it edits all the digits of the value, its
-      * decimals too (N * 3 = 3703.68 gives 370368); for a literal, its
-      * own digits. Zero suppression blanks the position of the 0 of the
-      * edit word too (0 edited as '   0,  ' gives '    ,00').
+      * The value is edited with the decimals of the precision IBM i
+      * gives the expression: that of the element; for + and - those of
+      * the larger operand; for * the decimals of the operands added; a
+      * negation those of its operand; for a literal, its own digits. An
+      * edit word without a decimal point edits all the digits of the
+      * value, its decimals too (N * 3 = 3703.68 gives 370368). Zero
+      * suppression blanks the position of the 0 of the edit word too (0
+      * edited as '   0,  ' gives '    ,00').
      DA                S              5  2 DIM(3)
      DN                S              7  2 INZ(1234.56)
      DADS              DS

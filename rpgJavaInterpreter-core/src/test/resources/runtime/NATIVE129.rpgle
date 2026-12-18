@@ -10,8 +10,9 @@
       * A DOWxx F2 ... ENDDO loop (factor 1 in columns 12-25) runs while
       * "factor 1 xx factor 2" holds; DOUxx runs its body at least once,
       * then until it holds. xx is EQ, NE, GT, GE, LT or LE. Strings are
-      * compared character by character in the job's character set, so
-      * a fixed string keeps its trailing blanks. EVAL = assignment,
+      * compared character by character in the job's character set, the
+      * shorter padded with blanks to the length of the longer one (a
+      * fixed string keeps its trailing blanks). EVAL = assignment,
       * %SUBST(S:P:L) = L characters of S from P, %LEN = length, LEAVE =
       * exit the loop, DSPLY = the output the test asserts on, SETON LR =
       * end of program.
@@ -42,8 +43,8 @@
      C                   ENDDO
      C     V             DSPLY
       * 3. DOUEQ of a varying string and a fixed one: V is A, AB, ABC...
-      * until V = F, at most 5 times. F holds 'ABC' and two blanks, which
-      * V = 'ABC' lacks: they are never equal. Expected: [ABCDE] 5
+      * until V = F, at most 5 times. F holds 'ABC' and two blanks: V =
+      * 'ABC', padded with blanks to 5, equals it. Expected: [ABC] 3
      C                   EVAL      F = 'ABC'
      C                   EVAL      I = 0
      C     V             DOUEQ     F

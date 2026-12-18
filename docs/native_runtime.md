@@ -227,9 +227,6 @@ The native runtime reproduces what the old runtime does, including behaviours th
   the result takes the sign of the source when its rightmost digit is moved (`MOVE` always, `MOVEL` when the source
   is as long as the target), the target's otherwise, and a negative number moved into characters has its sign in its
   last character (issue #880).
-- `ITER` in a `DOW`, `DOU`, `DOWxx` or `DOUxx` loop leaves it and goes on with the next pass of the `DO` or `FOR`
-  loop around it, as in the old runtime, which catches `LEAVE` but not `ITER` in these loops; on IBM i it goes on with
-  the loop itself.
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 - `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
   there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` it gives
@@ -375,7 +372,8 @@ A statement listed as native still goes to the old runtime in the cases its comp
 main ones:
 
 - `LOOKUP`: arrays a procedure declares, array fields of data structures varying or of structures with occurrences,
-  a number searched in a string array or a string in a numeric one;
+  a number searched in a string array or a string in a numeric one; at run time, in the main program, a starting
+  index out of the array (status 00121, which a procedure raises itself);
 - `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of array fields of data structures
   with occurrences or declared as arrays; of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
@@ -401,7 +399,7 @@ main ones:
   does and `%ABS` or a division does not); `DSPLY` of a call (in fixed format, the parser reads factor 1 as an array element and fails);
 - `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
 - `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
-  expression the old runtime gives no type (a product of literals, a procedure call), or with an edit word that is
+  expression the old runtime gives no type (a procedure call), or with an edit word that is
   neither a literal nor a string the native runtime computes;
 - `%EDITC`: of a number the native runtime does not compute, of an expression the old runtime gives no type, with an
   edit code that is neither a literal nor a string the native runtime computes, and with the code `Y` (whose digits
@@ -418,9 +416,8 @@ main ones:
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
-  procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN` of
-  anything but a literal or a fixed-length string variable, or with a length that is not a literal above 0 (the old
-  runtime looks for an empty value endlessly);
+  procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
+  with a length that is not a literal;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array or a string
   expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;

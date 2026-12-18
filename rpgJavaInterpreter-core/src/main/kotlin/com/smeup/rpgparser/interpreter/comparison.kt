@@ -67,13 +67,23 @@ fun stringComparison(
     value2: StringValue,
     charset: Charset,
 ): Comparison {
-    if (value1.value == value2.value) {
+    val s1 = value1.value
+    val s2 = value2.value
+    if (s1 == s2) {
         return EQUAL
     }
-    if (value1.compare(value2, charset) < 0) {
-        return SMALLER
+    // The shorter string is padded with blanks to the length of the longer one
+    val cmp =
+        when {
+            s1.length < s2.length -> StringValue(s1.padEnd(s2.length)).compare(value2, charset)
+            s1.length > s2.length -> value1.compare(StringValue(s2.padEnd(s1.length)), charset)
+            else -> value1.compare(value2, charset)
+        }
+    return when {
+        cmp < 0 -> SMALLER
+        cmp > 0 -> GREATER
+        else -> EQUAL
     }
-    return GREATER
 }
 
 data class ComparisonResult(

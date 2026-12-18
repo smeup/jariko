@@ -22,12 +22,14 @@
       * joins them; DSPLY = the output the test asserts on; SETON LR =
       * end of program.
       *
-      * The old runtime edits the value with the type it gives the
-      * expression: that of the element; the larger digits and decimals
-      * of the operands of + and -; for * and a negation no decimals,
-      * with which it rounds the value (N * 3 = 3703.68 gives 3704);
-      * %ABS too (2.5 gives 2, half to even). The decimal format here
-      * is the dot.
+      * The value is edited with the precision IBM i gives the
+      * expression: that of the element; for + and - one integer digit
+      * more than the larger operand, with its decimals; for * the
+      * digits and decimals of the operands added (N * 3 = 3703.68 has
+      * 8 digits, 2 decimals: Z gives 370368); a negation those of its
+      * operand. %ABS of an array element has no decimals in the old
+      * runtime, which rounds the value (2.5 gives 2, half to even).
+      * The decimal format here is the dot.
      DA                S              5  2 DIM(3)
      DN                S              7  2 INZ(1234.56)
      DD                S              6  0 INZ(181226)
@@ -44,9 +46,9 @@
       * One line per element, each value in brackets: the element (1),
       * the element plus N (J), plus FLD (4), N minus the element (X),
       * N times 3 (Z), minus N (1), %ABS of the element (2) and K - 1 (Z):
-      * [  1.25][ 1,235.81 ][  11.75][0123331][3704][1,235][  1][   ]
-      * [  2.50][ 1,232.06 ][   8.00][0123706][3704][1,235][  2][  1]
-      * [   .00][ 1,234.56 ][  10.50][0123456][3704][1,235][   ][  2]
+      * [  1.25][ 1,235.81 ][  11.75][0123331][  370368][ 1,234.56][  1][    ]
+      * [  2.50][ 1,232.06 ][   8.00][0123706][  370368][ 1,234.56][  2][   1]
+      * [   .00][ 1,234.56 ][  10.50][0123456][  370368][ 1,234.56][   ][   2]
      C                   DO        3             K
      C                   EVAL      R = '[' + %EDITC(A(K) : '1') +
      C                             '][' + %EDITC(A(K) + N : 'J') +
@@ -66,7 +68,7 @@
      C                   SETON                                        LR
       * ED(n): for L from 1 to n, the local V (2.5 more at each turn)
       * plus the parameter, edited with 1, each in brackets:
-      * [            5.50][            8.00][           10.50]
+      * [             5.50][             8.00][            10.50]
      PED               B
      DED               PI            80    VARYING
      DpN                             10I 0 VALUE

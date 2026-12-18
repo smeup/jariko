@@ -77,8 +77,10 @@ import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.clearFields
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
+import com.smeup.rpgparser.interpreter.compareCharsPadded
 import com.smeup.rpgparser.interpreter.divideValues
 import com.smeup.rpgparser.interpreter.durationBetween
+import com.smeup.rpgparser.interpreter.editedType
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
@@ -2266,29 +2268,19 @@ private class Compilation(
     /**
      * SCAN of a string in a string (see [NativeScan]), with a length and a start as [positionOf], into nothing or a
      * numeric variable: an array of positions stays with the old runtime. In a procedure, which has no fallback, a
-     * start the old runtime rejects raises its error, and the searched value must be one that cannot be
-     * empty (the old runtime looks for an empty one endlessly): a literal, or a fixed-length string variable, cut to
-     * no length or to a literal one.
+     * start the old runtime rejects raises its error, and the length must be a literal.
      */
     private fun compileScanStmt(stmt: ScanStmt): NativeStmt? {
         val (length, lengthExpr) = positionOf(stmt.leftLengthExpression, 0) ?: return null
         val (start, startExpr) = positionOf(stmt.startPosition, 1) ?: return null
         val target = stmt.target?.let { (it as? DataRefExpr)?.let { ref -> positionTargetOf(ref) } ?: return null }
-        if (scope != null && (lengthExpr != null || length == 0 || !neverEmpty(stmt.left))) return null
+        if (scope != null && lengthExpr != null) return null
         val needle = compileStr(stmt.left) ?: return null
         val source = compileStr(stmt.right) ?: return null
         if (needle.mayFallback || source.mayFallback) return null
         val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
         return NativeScan(stmt, needle, length, lengthExpr, source, start ?: 1, startExpr, target, fallback)
     }
-
-    /** Whether [expr] is a string that is never empty: a literal that is not, or a fixed-length string variable. */
-    private fun neverEmpty(expr: Expression): Boolean =
-        when (expr) {
-            is StringLiteral -> expr.value.isNotEmpty()
-            is DataRefExpr -> (expr.variable.referred?.type as? StringType)?.let { !it.varying && it.length > 0 } ?: false
-            else -> false
-        }
 
     /**
      * CHECK ([reverse] false) or CHECKR of a string against a set of characters (see [NativeCheck]), with a start as
@@ -2326,7 +2318,7 @@ private class Compilation(
 
     /**
      * DOUxx: the parser keeps the opposite comparison (DOUEQ is NE), and the old runtime runs the body again while it
-     * holds: [Dou] runs it until its negation holds. As for DOWxx, numeric or string factors; an ITER leaves the loop.
+     * holds: [Dou] runs it until its negation holds. As for DOWxx, numeric or string factors; an ITER ends the pass.
      */
     private fun compileDouxx(stmt: DOUxxStmt): NativeStmt? {
         val until =
@@ -2616,7 +2608,7 @@ private class Compilation(
             else -> null
         }
 
-    /** DOWxx with numeric or string factors, as a DOW of the same comparison (an ITER leaves the loop, see [Dow]). */
+    /** DOWxx with numeric or string factors, as a DOW of the same comparison (an ITER ends the pass, see [Dow]). */
     private fun compileDowxx(stmt: DOWxxStmt): NativeStmt? {
         val cond =
             when (stmt.comparisonOperator) {
@@ -2819,21 +2811,35 @@ private class Compilation(
     }
 
     /**
-     * %EDITC of a number, formatted as the old runtime formats it (formatAs): with the type the old runtime gives the
-     * operand (Expression.type(), as for %EDITW). Every edit code but Y depends only on the value of the number, not on
-     * its scale; Y writes its unscaled digits, so it (or a code that is not a literal, which may be Y) stays native
-     * only for a variable or an integer literal, whose scale the native runtime gives as the old one does. A type the
-     * old runtime cannot give leaves it to the old runtime, which fails there.
+     * %EDITC of a number, formatted as the old runtime formats it (formatAs): with the type the old runtime edits the
+     * operand with (Expression.editedType, as for %EDITW: see [EditedType]). Every edit code but Y depends only on the
+     * value of the number, not on its scale; Y writes its unscaled digits, so it (or a code that is not a literal,
+     * which may be Y) stays native only for a variable or an integer literal, whose scale the native runtime gives as
+     * the old one does. A type the old runtime cannot give leaves it to the old runtime, which fails there.
      */
     private fun compileEditc(expression: EditcExpr): ValueExpr? {
         val format = (expression.format as? StringLiteral)?.value
         val operand = expression.value
         // an edit code computed at run time may be Y
         if ((format == null || format == "Y") && operand !is DataRefExpr && operand !is IntLiteral) return null
-        val type = typeOrNull(operand) as? NumberType ?: return null
+        val type = editedTypeOf(operand) ?: return null
         val number = compileLong(operand) ?: return null
         if (format != null) return EditcValue(number, format, type)
         return EditcComputedValue(number, compileEditFormat(expression.format) ?: return null, type)
+    }
+
+    /**
+     * The type %EDITC and %EDITW edit [operand] with in the old runtime (Expression.editedType), null when the old
+     * runtime cannot give it: fixed, or, for an expression of literals only, computed from its value.
+     */
+    private fun editedTypeOf(operand: Expression): EditedType? {
+        // editedType asks type() of an operand it has no precision for
+        if (typeFailsLoudly(operand)) return null
+        val type = runCatching { operand.editedType(IntValue.ZERO) }.getOrNull() as? NumberType ?: return null
+        val literalsOnly =
+            (operand is MultExpr || operand is NegationExpr || operand is AbsExpr) &&
+                operand.collectByType(DataRefExpr::class.java).isEmpty()
+        return EditedType(type, if (literalsOnly) operand else null)
     }
 
     /**
@@ -2853,14 +2859,13 @@ private class Compilation(
 
     /**
      * %EDITW of a number with an edit word (a literal or a string computed natively, see [compileEditFormat]), formatted as the old runtime formats it (formatAsWord): with the
-     * decimals of the type the old runtime gives the operand (Expression.type(): that of a variable or an array
-     * element, the larger digits and decimals of the operands of + and -, integers for the others), whatever the
-     * scale of its value. A type the old runtime cannot give leaves it to the old runtime, which fails there.
+     * decimals of the type the old runtime edits the operand with (Expression.editedType, see [EditedType]), whatever
+     * the scale of its value. A type the old runtime cannot give leaves it to the old runtime, which fails there.
      */
     private fun compileEditw(expression: EditwExpr): ValueExpr? {
         val format = (expression.format as? StringLiteral)?.value
         val operand = expression.value
-        val type = typeOrNull(operand) as? NumberType ?: return null
+        val type = editedTypeOf(operand) ?: return null
         val value =
             withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
                 ?: (operand as? DataRefExpr)?.let { oldDisplayValue(it) }
@@ -3255,7 +3260,7 @@ private class Compilation(
         var value: StrExpr? = null
         var number: LongExpr? = null
         when (val element = (data.type as ArrayType).element) {
-            // A varying element is compared as it is, its length included: as stringComparison compares it
+            // A varying element is compared with the shorter of the two padded with blanks, as stringComparison does
             is StringType -> {
                 if (element.varying && data is FieldDefinition) return null
                 value = compileStr(stmt.left) ?: return null
@@ -3269,13 +3274,15 @@ private class Compilation(
             else -> return null
         }
         val charset = interpreter.getLocalizationContext().charset
-        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, number, null, null, charset, null)
+        // The sequence the old runtime sees: of the type of the array expression (none on a DS array field)
+        val ascend = ((if (right is ArrayAccessExpr) right.array else right).type() as? ArrayType)?.ascend
+        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, number, null, null, charset, null, ascend)
         val index = compileInt(right.index) ?: return null
         // The index variable gets the index found (see lookUp): a native one is written here
         val indexTarget = (right.index as? DataRefExpr)?.let { positionTargetOf(it) ?: return null }
-        // A procedure has no fallback: there the search runs from any start, and fails as lookUp fails
+        // A procedure has no fallback: there a start out of the array fails here as lookUp fails
         val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
-        return NativeLookup(stmt, data, value, number, index, indexTarget, charset, fallback)
+        return NativeLookup(stmt, data, value, number, index, indexTarget, charset, fallback, ascend)
     }
 
     /**
@@ -4528,7 +4535,10 @@ private class StrCompareExpr(
     ) = orderedChars(a, aFrom, aTo, b, bFrom, bTo, charset)
 }
 
-/** As stringComparison: 0 for the same characters, else the sign of StringValue.compare in [charset]. */
+/**
+ * As stringComparison: 0 for the same characters, else the sign of StringValue.compare in [charset], the shorter
+ * padded with blanks to the length of the longer one.
+ */
 private fun orderedChars(
     a: CharArray,
     aFrom: Int,
@@ -4538,6 +4548,7 @@ private fun orderedChars(
     bTo: Int,
     charset: java.nio.charset.Charset,
 ): Int {
+    if (aTo - aFrom != bTo - bFrom) return compareCharsPadded(a, aFrom, aTo, b, bFrom, bTo, charset)
     if (java.util.Arrays.equals(a, aFrom, aTo, b, bFrom, bTo)) return 0
     return compareChars(a, aFrom, aTo, b, bFrom, bTo, charset)
 }
@@ -4546,9 +4557,10 @@ private fun orderedChars(
  * LOOKUP as lookUp does it (see ArraySearchingParameters): each element, from the starting one, compared with the
  * value (stringComparison for a string, compareTo by value for a number, the element on the left) until the first that satisfies an indicator of the statement,
  * looked for in the order EQ, LO, HI; backwards when there is a LO indicator. Without a match for EQ and from the
- * second or the last element, the elements before the start are searched too. Then the indicators, the index variable
- * (1 when nothing is found) and %FOUND. A start before the first element, where lookUp fails, runs on the old runtime;
- * in a procedure, which has no [fallback], the search runs from it as lookUp runs it: getElement fails as there.
+ * second or the last element, the elements before the start are searched too. With HI or LO (not both) on an ASCEND or
+ * DESCEND array, the search follows the sequence instead (see [searchInSequence]). Then the indicators, the index
+ * variable (1 when nothing is found) and %FOUND. A start out of the array, where lookUp fails with status 00121, runs on
+ * the old runtime; in a procedure, which has no [fallback], the same error is thrown here.
  */
 private class NativeLookup(
     override val stmt: LookupStmt,
@@ -4563,11 +4575,16 @@ private class NativeLookup(
     val indexTarget: PositionTarget?,
     val charset: java.nio.charset.Charset,
     val fallback: DelegatedStmt?,
+    /** true: ASCEND, false: DESCEND, null: no sequence (as the old runtime sees it). */
+    val ascend: Boolean?,
 ) : NativeStmt(),
     ReportsOwnErrors {
     private val hasEq = stmt.eq != null
     private val hasLo = stmt.lo != null
     private val hasHi = stmt.hi != null
+
+    // HI or LO alone (EQ aside) on an ASCEND or DESCEND array: lookupInSequence
+    private val inSequence = ascend != null && hasHi != hasLo
 
     // The kind of the element found: what the first search loop met, as FoundIndexes keeps it
     private var foundEq = -1
@@ -4593,9 +4610,12 @@ private class NativeLookup(
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
-        if (oneBased < 1 && fallback != null) return fallback.exec(f)
+        if (oneBased < 1 || oneBased > array.arrayLength()) {
+            if (fallback != null) return fallback.exec(f)
+            throw f.statementError(stmt, indexOutOfRange(oneBased, array.arrayLength()))
+        }
         try {
-            search(f, array, oneBased - 1)
+            if (inSequence) searchInSequence(f, array, oneBased - 1) else search(f, array, oneBased - 1)
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
@@ -4642,6 +4662,54 @@ private class NativeLookup(
         if (hasEq && foundEq == -1 && (start == 1 || start == last)) {
             if (hasLo) searchIn(f, array, last, start + 1, -1) else searchIn(f, array, 0, start - 1, 1)
         }
+    }
+
+    /** The error of arraySearchingParameters for a starting index out of the array. */
+    private fun indexOutOfRange(
+        oneBased: Int,
+        length: Int,
+    ): Throwable =
+        if (oneBased < 1) {
+            com.smeup.rpgparser.interpreter.ProgramStatusCode.ARRAY_INDEX_NOT_VALID
+                .toThrowable("Indexes should be >=1. Index asked: $oneBased")
+        } else {
+            com.smeup.rpgparser.interpreter.ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable(
+                "Indexes should be less than array length. Index asked: $oneBased, Array length: $length.",
+            )
+        }
+
+    /**
+     * As lookupInSequence: one pass forward from [start]. An equal element, when EQ is asked, wins; else HI is the
+     * nearest greater element and LO the nearest lower one, by the sequence of the array.
+     */
+    private fun searchInSequence(
+        f: Frame,
+        array: ArrayValue,
+        start: Int,
+    ) {
+        foundEq = -1
+        foundLo = -1
+        foundHi = -1
+        // the side of the array where the wanted elements come first
+        val wantedFirst = ascend != hasHi
+        var found = -1
+        for (i in start until array.arrayLength()) {
+            val comparison = compareElement(f, array.getElement(i + 1))
+            if (comparison == 0 && hasEq) {
+                foundEq = i
+                return
+            }
+            val wanted = if (hasHi) comparison > 0 else comparison < 0
+            if (wantedFirst) {
+                if (!wanted) break
+                found = i
+            } else if (wanted) {
+                found = i
+                break
+            }
+        }
+        if (found < 0) return
+        if (hasHi) foundHi = found else foundLo = found
     }
 
     private fun searchIn(
@@ -4706,16 +4774,15 @@ private class NativeLookup(
         if (element is StringValue) {
             val text = element.value
             val length = to - from
-            if (text.length == length) {
-                var same = true
-                for (k in 0 until length) {
-                    if (text[k] != f.viewArray[from + k]) {
-                        same = false
-                        break
-                    }
+            if (text.length != length) return compareCharsPadded(text, f.viewArray, from, to, charset)
+            var same = true
+            for (k in 0 until length) {
+                if (text[k] != f.viewArray[from + k]) {
+                    same = false
+                    break
                 }
-                if (same) return 0
             }
+            if (same) return 0
             return compareChars(text, f.viewArray, from, to, charset)
         }
         return compare(element, StringValue(String(f.viewArray, from, to - from)), charset)
@@ -4747,10 +4814,10 @@ private class PositionTarget(
 /**
  * SCAN as the old runtime runs it: %FOUND off, the searched value cut to the length, looked for in the source from the
  * start; EQ and %FOUND on, and the position of the first occurrence in the target, when there is one, else 0 and the
- * indicators off. A start below 1 or beyond the source, where substring fails, a negative length, where take
- * fails, and an empty searched value, which the old runtime looks for endlessly, run on the old runtime. Without
- * [fallback] (in a procedure, whose searched value is never empty and length a literal) a start the old runtime
- * rejects raises the error of its substring, after turning %FOUND off as it does.
+ * indicators off. An empty searched value is status 00100, or sets the error (LO) indicator on when there is one. A
+ * start below 1 or beyond the source, where substring fails, and a negative length, where take fails, run on the old
+ * runtime. Without [fallback] (in a procedure, whose length is a literal) a start the old runtime rejects raises the
+ * error of its substring, after turning %FOUND off as it does.
  */
 private class NativeScan(
     override val stmt: ScanStmt,
@@ -4774,23 +4841,43 @@ private class NativeScan(
             val start = if (startExpr == null) start else intOf(startExpr, f)
             position =
                 if (start < 1 || (length != null && length < 0)) {
-                    if (fallback == null) fail(f, start)
-                    FALL_BACK
+                    when {
+                        fallback != null -> FALL_BACK
+                        // The old runtime cuts the searched value first: an empty one fails before the start
+                        emptyNeedle(f, length) -> EMPTY_NEEDLE
+                        else -> fail(f, start)
+                    }
                 } else {
                     needle.eval(f)
                     // The searched value stays valid while the source is computed: no expression writes variables or its buffer
                     val needleArray = f.viewArray
                     val needleFrom = f.viewFrom
                     val needleSize = if (length == null) f.viewTo - needleFrom else minOf(length, f.viewTo - needleFrom)
-                    source.eval(f)
-                    val sourceSize = f.viewTo - f.viewFrom
-                    if (needleSize == 0 || start - 1 > sourceSize) {
-                        if (fallback == null) fail(f, start)
-                        FALL_BACK
+                    if (needleSize == 0) {
+                        EMPTY_NEEDLE
                     } else {
-                        indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1) + 1
+                        source.eval(f)
+                        val sourceSize = f.viewTo - f.viewFrom
+                        if (start - 1 > sourceSize) {
+                            if (fallback == null) fail(f, start)
+                            FALL_BACK
+                        } else {
+                            indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1) + 1
+                        }
                     }
                 }
+            if (position == EMPTY_NEEDLE) {
+                // As ScanStmt: %FOUND off, the target and the other indicators left as they are
+                f.interpreter
+                    .getStatus()
+                    .lastFound
+                    .set(false)
+                val errorIndicator =
+                    stmt.lo ?: throw com.smeup.rpgparser.interpreter.ProgramStatusCode.VALUE_OUT_OF_RANGE
+                        .toThrowable("SCAN of an empty search string")
+                f.interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                return NORMAL
+            }
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
@@ -4807,6 +4894,15 @@ private class NativeScan(
         }
         if (found) status.lastFound.set(true)
         return NORMAL
+    }
+
+    /** Whether the searched value cut to [length] (none when null, else not negative) is empty. */
+    private fun emptyNeedle(
+        f: Frame,
+        length: Int?,
+    ): Boolean {
+        needle.eval(f)
+        return f.viewTo == f.viewFrom || length == 0
     }
 
     /** The error of the old runtime for a [start] out of the source (substring); the length is a literal here. */
@@ -6650,7 +6746,8 @@ private val ONE_BLANK = charArrayOf(' ')
 
 /**
  * %SCAN as the old runtime computes it: String.indexOf of the searched value (trailing blanks of a fixed-length variable
- * included) in the source from the start (minus 1 when positive), plus 1; 0 when not found. The start, the value, the
+ * included) in the source from the start (minus 1 when positive), plus 1; 0 when not found. An empty searched value is
+ * status 00100. The start, the value, the
  * length and the source are computed in this order; with a length, only the first start - 1 + length characters of the
  * source are searched, and a cut that does not fit the source fails with the exception String.substring raises there.
  */
@@ -6680,6 +6777,10 @@ private class ScanLongExpr(
         val needle = f.viewArray
         val needleFrom = f.viewFrom
         val needleSize = f.viewTo - needleFrom
+        if (needleSize == 0) {
+            throw com.smeup.rpgparser.interpreter.ProgramStatusCode.VALUE_OUT_OF_RANGE
+                .toThrowable("%SCAN of an empty search string")
+        }
         val cut =
             when {
                 length == null -> -1
@@ -7278,16 +7379,29 @@ private class OldNegation(
     override fun value(f: Frame): Value = DecimalValue(-value.value(f).asDecimal().value)
 }
 
+/**
+ * The type %EDITC and %EDITW edit a number with, as Expression.editedType gives it: [type], or, for an expression of
+ * [literals] only, the type editedType gives for its value.
+ */
+private class EditedType(
+    val type: NumberType,
+    val literals: Expression?,
+) {
+    fun of(n: Value): NumberType = if (literals == null) type else literals.editedType(n) as NumberType
+}
+
 /** %EDITC of a number, formatted by the function of the old runtime. */
 private class EditcValue(
     e: LongExpr,
     val format: String,
-    val type: NumberType,
+    val edited: EditedType,
 ) : ValueExpr() {
     private val number = NumberValueExpr(e)
 
+    private val type = edited.type
+
     /** Z of an integer: computed on its long when the decimal format allows it (see [editZ]). */
-    private val integerZ = format == "Z" && type.decimalDigits == 0 && e.scale == 0
+    private val integerZ = format == "Z" && edited.literals == null && type.decimalDigits == 0 && e.scale == 0
 
     private val long = e
 
@@ -7302,10 +7416,8 @@ private class EditcValue(
                 }
             if (v != Long.MIN_VALUE) return StringValue(editZ(v, type.entireDigits))
         }
-        return number
-            .value(f)
-            .asDecimal()
-            .formatAs(format, type, decedit)
+        val n = number.value(f)
+        return n.asDecimal().formatAs(format, edited.of(n), decedit)
     }
 }
 
@@ -7313,13 +7425,12 @@ private class EditcValue(
 private class EditwValue(
     val value: ValueExpr,
     val format: String,
-    val type: NumberType,
+    val edited: EditedType,
 ) : ValueExpr() {
-    override fun value(f: Frame): Value =
-        value
-            .value(f)
-            .asDecimal()
-            .formatAsWord(format, type)
+    override fun value(f: Frame): Value {
+        val n = value.value(f)
+        return n.asDecimal().formatAsWord(format, edited.of(n))
+    }
 }
 
 /**
@@ -7329,14 +7440,14 @@ private class EditwValue(
 private class EditcComputedValue(
     e: LongExpr,
     val format: ValueExpr,
-    val type: NumberType,
+    val edited: EditedType,
 ) : ValueExpr() {
     private val number = NumberValueExpr(e)
 
     override fun value(f: Frame): Value {
         val n = number.value(f)
         val code = format.value(f).asString().value
-        return n.asDecimal().formatAs(code, type, f.interpreter.getLocalizationContext().decedit)
+        return n.asDecimal().formatAs(code, edited.of(n), f.interpreter.getLocalizationContext().decedit)
     }
 }
 
@@ -7344,12 +7455,12 @@ private class EditcComputedValue(
 private class EditwComputedValue(
     val value: ValueExpr,
     val format: ValueExpr,
-    val type: NumberType,
+    val edited: EditedType,
 ) : ValueExpr() {
     override fun value(f: Frame): Value {
         val n = value.value(f)
         val word = format.value(f).asString().value
-        return n.asDecimal().formatAsWord(word, type)
+        return n.asDecimal().formatAsWord(word, edited.of(n))
     }
 }
 
@@ -7971,10 +8082,7 @@ private class ForLoop(
     }
 }
 
-/**
- * DOW and DOWxx. As in the old runtime, which catches LEAVE but not ITER in these loops, an ITER does not go on with
- * the loop: it leaves it and goes to the loop around it (a DO or FOR goes on with its next pass).
- */
+/** DOW and DOWxx. As in the old runtime, an ITER ends the pass: the loop goes on with the test of its condition. */
 private class Dow(
     val condition: BoolExpr,
     val body: Array<NativeStmt>,
@@ -7982,7 +8090,7 @@ private class Dow(
     override fun exec(f: Frame): Int {
         while (condition.eval(f)) {
             val signal = execBlock(body, f)
-            if (signal == NORMAL) continue
+            if (signal == NORMAL || signal == ITER) continue
             if (signal == LEAVE) break
             return signal
         }
@@ -7990,7 +8098,7 @@ private class Dow(
     }
 }
 
-/** DOU and DOUxx: an ITER leaves the loop as in [Dow], without evaluating the condition. */
+/** DOU and DOUxx: an ITER ends the pass as in [Dow], the condition is then tested. */
 private class Dou(
     val condition: BoolExpr,
     val body: Array<NativeStmt>,
@@ -7998,7 +8106,7 @@ private class Dou(
     override fun exec(f: Frame): Int {
         do {
             val signal = execBlock(body, f)
-            if (signal == NORMAL) continue
+            if (signal == NORMAL || signal == ITER) continue
             if (signal == LEAVE) break
             return signal
         } while (!condition.eval(f))
@@ -8338,6 +8446,9 @@ private val NO_CALL_STEPS = emptyArray<CallStep>()
 
 /** The position NativeScan and NativeCheck give when the statement goes to the old runtime. */
 private const val FALL_BACK = -1
+
+/** The position NativeScan gives for an empty searched value (status 00100). */
+private const val EMPTY_NEEDLE = -2
 
 /** No start or length given (see NativeRuntime.positionOf). */
 private val NO_POSITION: Pair<Int?, LongExpr?> = null to null

@@ -16,7 +16,6 @@
      D P               S              5  0
      D S               S             12    INZ('ABCABC  XY')
      D K               S              4    INZ('BC')
-     D V               S             10    VARYING
      D W               S             40
       * 123456.85 / 34.678 = 3560.0914124...: cut to 6 decimals 3560.091412,
       * rounded the same (next digit 4); the remainder, 123456.85 minus
@@ -53,12 +52,6 @@
      C                   EVAL      P = %SCAN(%TRIM(K):S)
      C     P             DSPLY
      C                   EVAL      P = %SCAN('Z':S)
-     C     P             DSPLY
-      * An empty varying value is found at the start: 1, from 5: 5
-     C                   EVAL      V = ''
-     C                   EVAL      P = %SCAN(V:S)
-     C     P             DSPLY
-     C                   EVAL      P = %SCAN(V:S:5)
      C     P             DSPLY
       * In a condition: XY is found, so FOUND
      C                   IF        %SCAN('XY':S) > 0

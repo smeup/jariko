@@ -521,7 +521,13 @@ open class JDExamplesTest : AbstractTest() {
                     if (callsToListFld.size >= 5) {
                         throw InterruptForDebuggingPurposes()
                     }
-                    return emptyList()
+                    // A managed operation: %SCAN of a blank operation in CHKOPE is status 00100, as on IBM i
+                    return listOf(
+                        params["foldern"]!!,
+                        params["name"]!!,
+                        params["tip"]!!,
+                        StringValue.padded("ADD", 10),
+                    )
                 }
             }
         si.programs["JD_NFYEVE"] =

@@ -42,8 +42,13 @@ class ArraySearchingParameters(
     private val withRightIndicators: WithRightIndicators,
     private val charset: Charset,
     val indexVar: DataRefExpr?,
+    // true: ASCEND, false: DESCEND, null: no sequence declared (or not known)
+    private val ascend: Boolean? = null,
 ) {
     fun lookup(valueToSearch: Value): LookupSearchResult {
+        if (ascend != null && (withRightIndicators.hi != null) != (withRightIndicators.lo != null)) {
+            return lookupInSequence(valueToSearch, ascend)
+        }
         // The elements are read in place: LOOKUP runs in loops, a copy of the array at every search costs more than
         // the search
         val zeroBasedStartingIndex = oneBasedIndex - 1
@@ -74,6 +79,44 @@ class ArraySearchingParameters(
                 foundIndexes.loBooleanValue(),
                 foundIndexes.eqBooleanValue(),
             )
+        }
+    }
+
+    /**
+     * HI or LO (alone or with EQ) on an ASCEND/DESCEND array, as IBM i does: one pass forward from the starting index.
+     * HI is the nearest greater element and LO the nearest lower one: on ASCEND the first greater and the last lower
+     * before the first one not lower, on DESCEND the last greater before the first one not greater and the first lower.
+     * An equal element, when EQ is asked, wins over HI/LO.
+     */
+    private fun lookupInSequence(
+        valueToSearch: Value,
+        ascend: Boolean,
+    ): LookupSearchResult {
+        val searchEq = withRightIndicators.eq != null
+        val searchHi = withRightIndicators.hi != null
+        val wanted = if (searchHi) GREATER else SMALLER
+        // the side of the array where the wanted elements come first
+        val wantedFirst = ascend != searchHi
+        var found = -1
+        // the elements are read in place, as in lookup
+        for (i in oneBasedIndex - 1 until arrayValue.arrayLength()) {
+            val comparison = compare(arrayValue.getElement(i + 1), valueToSearch, charset)
+            if (comparison == EQUAL && searchEq) {
+                return FoundAtIndex(i + 1, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.TRUE)
+            }
+            if (wantedFirst) {
+                if (comparison != wanted) break
+                found = i
+            } else if (comparison == wanted) {
+                found = i
+                break
+            }
+        }
+        if (found < 0) return NotFound
+        return if (searchHi) {
+            FoundAtIndex(found + 1, BooleanValue.TRUE, BooleanValue.FALSE, BooleanValue.FALSE)
+        } else {
+            FoundAtIndex(found + 1, BooleanValue.FALSE, BooleanValue.TRUE, BooleanValue.FALSE)
         }
     }
 
@@ -116,7 +159,14 @@ fun LookupStmt.arraySearchingParameters(
     charset: Charset,
 ) = // ArrayValue...
     if (right is DataRefExpr) {
-        ArraySearchingParameters(interpreterCore.eval(right).asArray(), 1, rightIndicators, charset, null)
+        ArraySearchingParameters(
+            interpreterCore.eval(right).asArray(),
+            1,
+            rightIndicators,
+            charset,
+            null,
+            (right.type() as? ArrayType)?.ascend,
+        )
     } else {
         // ... or ArrayAccessExpr (ie. factor2(index) )
         val arrayAccessExpr = (right as ArrayAccessExpr)
@@ -128,12 +178,23 @@ fun LookupStmt.arraySearchingParameters(
                 .value
                 .toInt()
         val dataRef = if (indexExpression is DataRefExpr) indexExpression else null
+        val arrayValue = interpreterCore.eval(right.array) as ArrayValue
+        // A starting index out of the array is status 00121, whatever the indicators
+        if (oneBasedIndex < 1) {
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $oneBasedIndex")
+        }
+        if (oneBasedIndex > arrayValue.arrayLength()) {
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable(
+                "Indexes should be less than array length. Index asked: $oneBasedIndex, Array length: ${arrayValue.arrayLength()}.",
+            )
+        }
         ArraySearchingParameters(
-            interpreterCore.eval(right.array) as ArrayValue,
+            arrayValue,
             oneBasedIndex,
             rightIndicators,
             charset,
             dataRef,
+            (right.array.type() as? ArrayType)?.ascend,
         )
     }
 

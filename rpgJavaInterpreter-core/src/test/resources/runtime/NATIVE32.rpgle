@@ -7,9 +7,10 @@
       * value), C = code. EVAL = assignment, + of strings joins them,
       * IF/ELSE/ENDIF, DOW = loop while true, SELECT/WHEN/OTHER = switch,
       * IFEQ A B = if A equals B, DSPLY = displayed output (what the test
-      * checks), SETON LR = end. As in jariko: = and <> ignore trailing
-      * blanks; <, <= and > compare the strings as they are, in EBCDIC
-      * order (lowercase, then uppercase, then digits): 'AB   ' > 'AB'.
+      * checks), SETON LR = end. = and <> ignore trailing blanks; <, <=
+      * and > compare the strings in EBCDIC order (lowercase, then
+      * uppercase, then digits), the shorter padded with blanks to the
+      * length of the longer one: 'AB   ' equals 'AB'.
      DA                S              5    INZ('AB')
      DV                S             10    VARYING INZ('AB  ')
      DLO               S              1    INZ('a')
@@ -18,7 +19,7 @@
      DR                S             30    VARYING
      DN                S              5  0
       * Each condition adds Y (true) or N (false) to R:
-      * YNYNYNYYYYYY
+      * YNNYYNYNYYYY
       * trailing blanks ignored: Y
      C                   IF        A = 'AB'
      C                   EVAL      R = R + 'Y'
@@ -30,7 +31,7 @@
      C                   ELSE
      C                   EVAL      R = R + 'N'
      C                   ENDIF
-      * 'AB   ' is longer: greater: Y
+      * 'AB' padded is 'AB   ': not greater (N), <= (Y)
      C                   IF        A > 'AB'
      C                   EVAL      R = R + 'Y'
      C                   ELSE
@@ -58,7 +59,7 @@
      C                   ELSE
      C                   EVAL      R = R + 'N'
      C                   ENDIF
-      * 'AB  ' is shorter: smaller: Y
+      * 'AB  ' padded is 'AB   ': not smaller: N
      C                   IF        V < A
      C                   EVAL      R = R + 'Y'
      C                   ELSE
@@ -95,7 +96,7 @@
      C                   ENDDO
      C                   EVAL      R = %CHAR(N) + ' ' + S
      C     R             DSPLY
-      * Fixed format: A equals AB (Y), A is not <= AB (N): YN
+      * Fixed format: A equals AB (Y), A is <= AB (Y): YY
      C                   EVAL      R = ''
      C     A             IFEQ      'AB'
      C                   EVAL      R = R + 'Y'

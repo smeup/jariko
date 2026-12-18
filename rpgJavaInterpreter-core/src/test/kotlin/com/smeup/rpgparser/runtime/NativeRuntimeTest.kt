@@ -271,14 +271,14 @@ open class NativeRuntimeTest : AbstractTest() {
         )
 
     /**
-     * Conditions on strings: trailing blanks ignored by = and <> only, the EBCDIC order of <, <= and >, in IF, DOW,
-     * WHEN and fixed-format IFxx.
+     * Conditions on strings: trailing blanks ignored by = and <>, the EBCDIC order of <, <= and > with the shorter
+     * string padded with blanks, in IF, DOW, WHEN and fixed-format IFxx.
      */
     @Test
     fun stringConditions() =
         assertSameOutput(
             "runtime/NATIVE32",
-            listOf("YNYNYNYYYYYY", "4 XXXX", "YN", "LOWER A"),
+            listOf("YNNYYNYNYYYY", "4 XXXX", "YY", "LOWER A"),
         )
 
     /**
@@ -315,17 +315,17 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** COMP of numbers and strings, and a statement left to the old runtime skipped while its indicator is off. */
     @Test
-    fun compAndConditionedDelegation() = assertSameOutput("runtime/NATIVE35", listOf("LEHHLE", "ON"))
+    fun compAndConditionedDelegation() = assertSameOutput("runtime/NATIVE35", listOf("LEHELE", "ON"))
 
     /**
      * LOOKUP of a character in an array: from an index, the search before the start, backwards with LO, the HI, LO
-     * and EQ indicators, trailing blanks, the EBCDIC order and %FOUND.
+     * and EQ indicators, a longer value padded with blanks, the EBCDIC order and %FOUND.
      */
     @Test
     fun lookups() =
         assertSameOutput(
             "runtime/NATIVE36",
-            listOf("E0", "-0", "-1", "E7", "E1", "E1", "H1", "L10", "H0", "-0", "-0", "FOUND"),
+            listOf("E0", "-0", "-1", "E7", "E1", "E1", "H1", "L10", "H0", "E0", "-0", "FOUND"),
         )
 
     /** LOOKUP from element 0: the same error on both runtimes. */
@@ -974,8 +974,6 @@ open class NativeRuntimeTest : AbstractTest() {
                 "5",
                 "2",
                 "0",
-                "1",
-                "5",
                 "FOUND",
                 "2",
             ),
@@ -1101,7 +1099,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /** %SCAN with a length: literal, from variables in a loop, computed; no statement is delegated. */
     @Test
     fun scanWithLength() {
-        assertSameOutput("runtime/NATIVE121", listOf("6", "0", "0 3", "3", "7 4"))
+        assertSameOutput("runtime/NATIVE121", listOf("6", "0", "0 3", "3", "7"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE121"))
     }
 
@@ -1160,17 +1158,17 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun stringLoops() {
-        assertSameOutput("runtime/NATIVE129", listOf("XXXXX 5", "ABD", "[ABCDE] 5", "1", "- Y 1 1"))
+        assertSameOutput("runtime/NATIVE129", listOf("XXXXX 5", "ABD", "[ABC] 3", "1", "- Y 1 1"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE129"))
     }
 
     /**
-     * ITER in DOWxx and DOUxx: as in the old runtime it leaves them for the next pass of the DO or FOR around them,
+     * ITER in DOWxx, DOUxx and DOW: as in the old runtime it goes on with that loop (its condition tested again),
      * while an ITER of a DO inside them stays in that DO; nothing delegated.
      */
     @Test
     fun iterInCompareLoops() {
-        assertSameOutput("runtime/NATIVE130", listOf("A1B1C1", "A12B12", "1313", " x x x", "A1B1C1"))
+        assertSameOutput("runtime/NATIVE130", listOf("A1345B1345C1345", "A1245B1245", "1313", " x2 x2 x2", "A1345B1345C1345"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE130"))
     }
 
@@ -1223,12 +1221,12 @@ open class NativeRuntimeTest : AbstractTest() {
     fun varyingArrayElementOutOfRangeInProcedure() = assertSameError("runtime/NATIVE137")
 
     /**
-     * LOOKUP of fixed and varying strings in an array of varying strings: trailing blanks that count, from an index,
+     * LOOKUP of fixed and varying strings in an array of varying strings: the shorter padded with blanks, from an index,
      * the search before the start, HI, LO backwards to an empty element, in a loop; nothing delegated.
      */
     @Test
     fun varyingLookups() {
-        assertSameOutput("runtime/NATIVE138", listOf("E2", "-1", "-1", "E1", "H3", "L5", "E5", "NYNYNY"))
+        assertSameOutput("runtime/NATIVE138", listOf("E2", "E1", "-1", "E1", "H3", "L5", "E5", "YYYYYY"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE138"))
     }
 
@@ -1420,6 +1418,45 @@ open class NativeRuntimeTest : AbstractTest() {
     fun checkrBeyondStringInProcedure() = assertSameError("runtime/NATIVE165")
 
     /**
+     * LOOKUP with HI or LO, alone or with EQ, in ASCEND and DESCEND arrays of numbers and strings, from the first
+     * element and from an index, in a loop: the search follows the sequence of the array; nothing delegated.
+     */
+    @Test
+    fun sequenceLookups() {
+        assertSameOutput(
+            "runtime/NATIVE218",
+            listOf("H2,L1,H4,L5,E1,", "H3,L2,H3,L4,E2,", "H4,L3,H2,L3,E3,", "-1,H4,H4,H3,L2,E2,"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE218"))
+    }
+
+    /**
+     * SCAN of an empty value with an error indicator, in the main program and in a procedure, in loops: the indicator
+     * on, %FOUND off, the result field and the found indicator unchanged; nothing delegated.
+     */
+    @Test
+    fun emptyScans() {
+        assertSameOutput("runtime/NATIVE219", listOf("1,1,-,9,0,1,+,2,0,1,+,2,", "1,1,-,9,0,1,+,2,0,1,+,2,1,1,-,9,"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE219"))
+    }
+
+    /** LOOKUP from an index beyond the end of the array: the same error (status 00121). */
+    @Test
+    fun lookupBeyondLastElement() = assertSameError("runtime/NATIVE220")
+
+    /** LOOKUP in a procedure from an index beyond the end of an array of the program: the same error. */
+    @Test
+    fun lookupBeyondLastElementInProcedure() = assertSameError("runtime/NATIVE221")
+
+    /** SCAN of an empty value without an error indicator in a procedure: the same error (status 00100). */
+    @Test
+    fun emptyScanInProcedure() = assertSameError("runtime/NATIVE222")
+
+    /** %SCAN of an empty value: the same error (status 00100). */
+    @Test
+    fun emptyScanFunction() = assertSameError("runtime/NATIVE223")
+
+    /**
      * Runs [programName] on the old and on the native runtime with data area callbacks that number the reads, and
      * checks the output and the writes; [native] runs it again to check that no statement goes to the old runtime.
      */
@@ -1487,7 +1524,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * %EDITW of an array element, sums, a difference, a product, a negation and a literal, edited with the decimals of
-     * the type the old runtime gives them, in the main program and in a procedure; none delegated.
+     * the precision IBM i gives them, in the main program and in a procedure; none delegated.
      */
     @Test
     fun editwOfExpressions() {
@@ -1505,7 +1542,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * %EDITC of an array element, sums, a difference, a product, a negation and %ABS with several edit codes, and Y
-     * of a variable, edited with the type the old runtime gives them, in the main program and in a procedure; none
+     * of a variable, edited with the precision IBM i gives them, in the main program and in a procedure; none
      * delegated.
      */
     @Test
@@ -1513,11 +1550,11 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE172",
             listOf(
-                "[  1.25][ 1,235.81 ][  11.75][0123331][3704][1,235][  1][   ]",
-                "[  2.50][ 1,232.06 ][   8.00][0123706][3704][1,235][  2][  1]",
-                "[   .00][ 1,234.56 ][  10.50][0123456][3704][1,235][   ][  2]",
+                "[  1.25][ 1,235.81 ][  11.75][0123331][  370368][ 1,234.56][  1][    ]",
+                "[  2.50][ 1,232.06 ][   8.00][0123706][  370368][ 1,234.56][  2][   1]",
+                "[   .00][ 1,234.56 ][  10.50][0123456][  370368][ 1,234.56][   ][   2]",
                 "[18/12/26]",
-                "[            5.50][            8.00][           10.50]",
+                "[             5.50][             8.00][            10.50]",
             ),
         )
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE172"))

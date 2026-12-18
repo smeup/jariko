@@ -12,17 +12,16 @@
       * NE, GT, GE, LT or LE. DO N J runs its body N times with J = 1..N;
       * FOR J = A TO B likewise; DOW COND runs while COND holds. ITER =
       * continue, LEAVE = break. In the old runtime an ITER in a DOWxx,
-      * DOUxx, DOW or DOU loop does not go on with that loop (as it does
-      * on IBM i): it leaves it and goes on with the next pass of the DO
-      * or FOR loop around it.
+      * DOUxx, DOW or DOU loop goes on with that loop, as on IBM i: the
+      * rest of the pass is skipped and its condition tested again.
       * EVAL = assignment, %CHAR = number as text, DSPLY = the output the
       * test asserts on, SETON LR = end of program.
      DI                S              3  0
      DJ                S              3  0
      DK                S              3  0
      DR                S             30    VARYING
-      * 1. DOWLT in a DO: at I = 2 the ITER leaves the DOWLT and goes on
-      * with the next J, so each J adds only "1". Expected: A1B1C1
+      * 1. DOWLT in a DO: at I = 2 the ITER skips the rest of the pass,
+      * so each J adds "1345". Expected: A1345B1345C1345
      C                   EVAL      R = ''
      C                   DO        3             J
      C                   EVAL      R = R + %SUBST('ABC':J:1)
@@ -36,8 +35,8 @@
      C                   ENDDO
      C                   ENDDO
      C     R             DSPLY
-      * 2. DOUGE in a FOR: same, the ITER at I = 3 goes on with the next
-      * J. Expected: A12B12
+      * 2. DOUGE in a FOR: the ITER at I = 3 skips the rest of the pass,
+      * then the condition is tested. Expected: A1245B1245
      C                   EVAL      R = ''
      C                   FOR       J = 1 TO 2
      C                   EVAL      R = R + %SUBST('AB':J:1)
@@ -68,23 +67,25 @@
      C                   ENDDO
      C                   ENDDO
      C     R             DSPLY
-      * 4. A DOUNE in a DOWLE in a DO: the ITER leaves both, up to the DO;
-      * LEAVE after it is not reached. Expected: x x x
+      * 4. A DOUGE in a DOWLE in a DO: the ITER goes on with the DOUGE,
+      * which ends when I reaches 2; then the DOWLE adds I and LEAVE
+      * ends it. Expected: x2 x2 x2
      C                   EVAL      R = ''
      C                   DO        3             J
      C                   EVAL      R = R + ' x'
      C                   EVAL      I = 0
      C     I             DOWLE     9
-     C     I             DOUNE     0
+     C     I             DOUGE     2
+     C                   EVAL      I = I + 1
      C                   ITER
      C                   ENDDO
+     C                   EVAL      R = R + %CHAR(I)
      C                   LEAVE
      C                   ENDDO
      C                   ENDDO
      C     R             DSPLY
-      * 5. DOW (a free-form condition) behaves the same in the old
-      * runtime: the ITER at I = 2 goes on with the next J.
-      * Expected: A1B1C1
+      * 5. DOW (a free-form condition) behaves the same: the ITER at
+      * I = 2 skips the rest of the pass. Expected: A1345B1345C1345
      C                   EVAL      R = ''
      C                   DO        3             J
      C                   EVAL      R = R + %SUBST('ABC':J:1)

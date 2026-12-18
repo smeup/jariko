@@ -51,7 +51,7 @@
       * NAM by %LOOKUP and by LOOKUP, then QTY(K) = K + 0.25 and the
       * index of that value in QTY by %LOOKUP. At the end, CLEAR of QTY
       * and NAM, then the index of blanks in NAM and of 0 in QTY: C11, and a
-      * LOOKUP from the index 0.
+      * LOOKUP from the last index.
      PFIND             B
      DFIND             PI            80    VARYING
      DpN                             10I 0 VALUE
@@ -81,9 +81,9 @@
      C                   EVAL      P2 = %LOOKUP(Q:QTY)
      C                   EVAL      OUT = OUT + 'C' + %CHAR(P) + %CHAR(P2)
       * LOOKUP with LO (21: an element smaller, searched backwards) from
-      * the index 0: the old runtime searches nothing (no error, which
-      * IBM i would give) and sets I to 1: C111
-     C                   EVAL      I = 0
+      * the last index: no element is smaller than blanks, so I is set
+      * to 1: C111
+     C                   EVAL      I = 4
      C     KEY           LOOKUP    NAM(I)                               21
      C                   EVAL      OUT = OUT + %CHAR(I)
      C                   RETURN    OUT

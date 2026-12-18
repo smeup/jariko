@@ -1927,6 +1927,55 @@ internal fun compareChars(
     }
 
 /**
+ * [compareChars] with the shorter of the two padded with blanks to the length of the longer one, as stringComparison
+ * compares strings of different lengths.
+ */
+internal fun compareCharsPadded(
+    a: CharArray,
+    aFrom: Int,
+    aTo: Int,
+    b: CharArray,
+    bFrom: Int,
+    bTo: Int,
+    charset: Charset,
+): Int {
+    val aLength = aTo - aFrom
+    val bLength = bTo - bFrom
+    val length = maxOf(aLength, bLength)
+    return compareCharsBy(
+        length,
+        length,
+        { if (it < aLength) a[aFrom + it] else ' ' },
+        { if (it < bLength) b[bFrom + it] else ' ' },
+        charset,
+    ) {
+        StringValue(String(a, aFrom, aLength).padEnd(length)).compare(StringValue(String(b, bFrom, bLength).padEnd(length)), charset)
+    }
+}
+
+/** [compareCharsPadded] of the string [a] and characters [bFrom, bTo) of [b]. */
+internal fun compareCharsPadded(
+    a: String,
+    b: CharArray,
+    bFrom: Int,
+    bTo: Int,
+    charset: Charset,
+): Int {
+    val aLength = a.length
+    val bLength = bTo - bFrom
+    val length = maxOf(aLength, bLength)
+    return compareCharsBy(
+        length,
+        length,
+        { if (it < aLength) a[it] else ' ' },
+        { if (it < bLength) b[bFrom + it] else ' ' },
+        charset,
+    ) {
+        StringValue(a.padEnd(length)).compare(StringValue(String(b, bFrom, bLength).padEnd(length)), charset)
+    }
+}
+
+/**
  * The single-byte path of [StringValue.compare] (see compareByCodes) on characters read by [aAt] and [bAt]; [encoded]
  * when the charset is not single-byte or a surrogate needs the encoding.
  */

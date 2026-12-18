@@ -10,7 +10,8 @@
       * number in columns 10-11 conditions a line. SETOFF = indicators
       * off, EXSR/BEGSR = subroutine, DSPLY = displayed output (what the
       * test checks), SETON LR = end. Comparisons are in EBCDIC order
-      * (blank, lowercase, uppercase, digits), on the strings as they are.
+      * (blank, lowercase, uppercase, digits), the shorter string padded
+      * with blanks to the length of the longer one.
      DARR              S              1    DIM(10)
      DI                S              3  0
      DW                S              1
@@ -70,7 +71,7 @@
      C                   EVAL      I = 0
      C     'E'           LOOKUP    ARR                                20  22
      C                   EXSR      SHOW
-      * 'A' is not 'A ': trailing blanks count: -0
+      * 'A ' is 'A' padded with blanks: the 7th: E0
      C                   SETOFF                                       202122
      C                   EVAL      I = 0
      C     'A '          LOOKUP    ARR                                    22

@@ -9,8 +9,8 @@
       * in columns 10-11 conditions a line: it runs only when that
       * indicator is on. EXSR/BEGSR = call/define a subroutine, SETON =
       * set an indicator on, FOR = loop, DSPLY = displayed output (what
-      * the test checks), LR = end. As in jariko, COMP compares strings
-      * as they are, in EBCDIC order: 'AB   ' is greater than 'AB'.
+      * the test checks), LR = end. COMP compares strings in EBCDIC
+      * order, the shorter padded with blanks: 'AB   ' equals 'AB'.
      DN1               S              5  0 INZ(5)
      DD1               S              7  2 INZ(5)
      DN2               S              5  0 INZ(10)
@@ -20,7 +20,7 @@
      DUP               S              1    INZ('A')
      DR                S             20    VARYING
      DI                S             10I 0
-      * Each COMP adds H, L or E to R: LEHHLE
+      * Each COMP adds H, L or E to R: LEHELE
       * 5 is smaller than 10: L
      C     N1            COMP      N2                                 202122
      C                   EXSR      SHOW
@@ -30,7 +30,7 @@
       * 10 is greater than 5: H
      C     N2            COMP      N1                                 202122
      C                   EXSR      SHOW
-      * 'AB   ' is longer than 'AB': H
+      * 'AB' padded with blanks is 'AB   ': E
      C     S1            COMP      S2                                 202122
      C                   EXSR      SHOW
       * EBCDIC: 'a' comes before 'A': L
