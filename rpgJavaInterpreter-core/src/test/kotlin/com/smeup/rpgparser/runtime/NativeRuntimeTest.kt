@@ -2306,6 +2306,30 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalOperatorOfDivisionByZero() = assertSameError("runtime/NATIVE230")
 
     /**
+     * EVAL ARR(I) += x, -= x and *= x into numeric elements (of arrays and of an array field of a data structure) run
+     * natively: the sum, difference or product truncated to the element, a whole division rounded by (H) first; P2,
+     * called from P1 (native) and from P3 (old runtime), adds to the element at the I of the program, not at the local I
+     * of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
+     */
+    @Test
+    fun evalOperatorsIntoArrayElements() {
+        assertSameOutput(
+            "runtime/NATIVE233",
+            listOf(
+                "-10.15 16.89 3.38 -3.38 -10 0 11.2 0",
+                "18.89 -3.38",
+                "-10.15 87.15 -5.63 .01 -10 10 -22.4 5.6",
+                "89.15 .01",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 60"), delegatedStatements("runtime/NATIVE233"))
+    }
+
+    /** EVAL ARR(I) += x with I out of the array: the same error, raised by the read of the element. */
+    @Test
+    fun evalOperatorIntoElementOutOfRange() = assertSameError("runtime/NATIVE234")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

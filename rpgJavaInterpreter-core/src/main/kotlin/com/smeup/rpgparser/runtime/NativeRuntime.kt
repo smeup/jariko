@@ -1487,7 +1487,9 @@ private class Compilation(
             if (!procedure.void && procedure.returnScale < 0 && !procedure.returnsString) throw NotNative
             procedure.parameterSlots =
                 IntArray(parameters.size) { index -> slots[procedureScope.canonical(parameters[index]) ?: parameters[index]] ?: -1 }
-            val locals = procedureScope.locals.filter { it in slots && !it.static }
+            // Only the locals it gave a slot: a local it never names must not take the slot of the program's data
+            // of its name, which a call would set to the initial value of the local
+            val locals = procedureScope.locals.filter { slots.hasLocal(it) && !it.static }
             procedure.localData = locals + procedureScope.temps
             procedure.initialValues = locals.filter { it !in parameters }.map { it to initialValue(it) }
             procedure.staticData = procedureScope.statics.toList()
@@ -3810,25 +3812,48 @@ private class Compilation(
      * runtime assigns it (its index and value may read the numbers the old runtime holds, see [compileIndex]). A
      * division that is the whole expression is computed to the decimals of the element, rounded by (H), as the old
      * runtime computes it (see [EvalDivExpr]); anywhere else the old runtime ignores (H) (issue #934).
+     *
+     * `ARR(I) += v`, `-=` and `*=` are, in the old runtime, the assignment of `ARR(I) + v` and the others
+     * (InternalInterpreter.assign): the element is read (index first, with its errors), then v, then the element is
+     * assigned, reading the index again, as the native runtime does. Not when the statement calls a procedure, which
+     * could change the index between the two reads (the native runtime reads the element again for its scale).
      */
     private fun compileNumericElementEval(
         stmt: EvalStmt,
         target: ArrayAccessExpr,
     ): NativeStmt? {
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val operator = stmt.operator
+        if (operator != AssignmentOperator.NORMAL_ASSIGNMENT) {
+            if (operator != AssignmentOperator.PLUS_ASSIGNMENT &&
+                operator != AssignmentOperator.MINUS_ASSIGNMENT &&
+                operator != AssignmentOperator.MULT_ASSIGNMENT
+            ) {
+                return null
+            }
+            if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        }
         val data = oldArrayOf(target.array) ?: return null
         val type = data.type as ArrayType
         val element = type.element as? NumberType ?: return null
         val index = compileIndex(target.index) ?: return null
+        // The element read by `op=`, as the old runtime reads it, before the value
+        val read = { withBig { compileNumberElement(target) } }
         // The numbers the old runtime holds are read there (see [compileWithOldNumbers]): the value is only assigned
         val expression = stmt.expression
         val value =
             if (expression is DivExpr) {
                 val l = withBig { compileLong(expression.left) ?: compileReadingOldNumbers(expression.left) } ?: return null
                 val r = withBig { compileLong(expression.right) ?: compileReadingOldNumbers(expression.right) } ?: return null
-                EvalDivExpr(l, r, element.decimalDigits, stmt.flags.halfAdjust, expression.position)
+                val quotient = EvalDivExpr(l, r, element.decimalDigits, stmt.flags.halfAdjust, expression.position)
+                compileWholeDivision(stmt, quotient, read) ?: return null
             } else {
-                withBig { compileLong(expression) ?: compileWithOldNumbers(expression) } ?: return null
+                val v = withBig { compileLong(expression) ?: compileWithOldNumbers(expression) } ?: return null
+                when (operator) {
+                    AssignmentOperator.NORMAL_ASSIGNMENT -> v
+                    AssignmentOperator.PLUS_ASSIGNMENT -> read()?.let { AddExpr(it, v) }
+                    AssignmentOperator.MINUS_ASSIGNMENT -> read()?.let { SubExpr(it, v) }
+                    else -> read()?.let { MulExpr.of(it, v) }
+                } ?: return null
             }
         return NumberElementAssign(data, type, index, NumberValueExpr(value))
     }
@@ -8321,6 +8346,9 @@ private class SlotMap {
     operator fun get(data: AbstractDataDefinition): Int? = byIdentity[data] ?: byName[data]
 
     operator fun contains(data: AbstractDataDefinition) = get(data) != null
+
+    /** Whether the [local] of a procedure has a slot of its own (not the slot of data of the program of that name). */
+    fun hasLocal(local: AbstractDataDefinition) = byIdentity.containsKey(local)
 
     /** The slot of [data], added when it has none; a [local] one is kept apart from data of the same name. */
     fun put(
