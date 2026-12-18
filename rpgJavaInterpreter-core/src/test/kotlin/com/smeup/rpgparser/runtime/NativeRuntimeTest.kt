@@ -2350,6 +2350,31 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalPlusIntoStringElementOutOfRange() = assertSameError("runtime/NATIVE236")
 
     /**
+     * EVAL ARR(I) += x into string elements where x calls procedures, natively (the element read before the calls),
+     * also from a procedure whose caller has a local I; a call that changes I stays on the old runtime.
+     */
+    @Test
+    fun evalPlusWithCallsIntoStringElements() {
+        assertSameOutput(
+            "runtime/NATIVE243",
+            listOf(
+                "[     ][     ][     ][Ay2z][y4z][y6z]",
+                "6",
+                "[     ][     ][     ][Ay2z][Ay2zb][y6z]",
+                "[     ][     ][     ][Ay2z][q7q8q][y6z]",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 51", "CallPStmt at line 58"), delegatedStatements("runtime/NATIVE243"))
+    }
+
+    /** EVAL ARR(I) += x with I out of the string array and a call in x: the read fails before the call, natively too. */
+    @Test
+    fun evalPlusWithCallIntoStringElementOutOfRange() {
+        assertSameOutput("runtime/NATIVE244", listOf("x1", "1"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE244"))
+    }
+
+    /**
      * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
      * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
      * runtime).

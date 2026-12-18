@@ -1243,7 +1243,7 @@ private class Compilation(
         // A fallback would run the calls again
         if (native is ReportsOwnErrors && native.canFallBack()) return null
         if (target != null && target.collectByType(FunctionCall::class.java).isNotEmpty()) return null
-        return WithCalls(steps, native)
+        return WithCalls(steps, native, native as? ReadsBeforeCalls)
     }
 
     /**
@@ -1699,7 +1699,17 @@ private class Compilation(
 
     private fun compileNative(stmt: Statement): NativeStmt? =
         when (stmt) {
-            is EvalStmt -> compileCalls(listOf(stmt.expression), stmt.target) { compileEval(stmt) }
+            // X += v and the others read X before v (InternalInterpreter.assign of X + v): the procedures v calls must
+            // not name the data of X
+            is EvalStmt ->
+                compileCalls(
+                    if (stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
+                        listOf(stmt.expression)
+                    } else {
+                        listOf(stmt.expression, stmt.target)
+                    },
+                    stmt.target,
+                ) { compileEval(stmt) }
             is ReturnStmt -> scope?.let { scope -> stmt.expression?.let { e -> compileCalls(listOf(e), null) { compileReturn(scope, e) } } }
             is MoveLStmt ->
                 if (stmt.dataAttributes ==
@@ -3869,19 +3879,22 @@ private class Compilation(
      *
      * `ARR(I) += v` is, in the old runtime, the assignment of `ARR(I) + v` (InternalInterpreter.assign): the element
      * is read (index first), its trailing blanks dropped when it is varying (ExpressionEvaluation PlusExpr), v added,
-     * then the element is assigned, reading the index again, as the native runtime does. Not when the statement calls
-     * a procedure (which the fallback of an index out of the array would call again); `-=` and the others fail in the
-     * old runtime on strings and stay there.
+     * then the element is assigned, reading the index again, as the native runtime does. When v calls procedures,
+     * which the native runtime calls first (see [compileCalls]), the element is read once before them, which raises
+     * the old error of an index out of the array before any call, and the statement makes the steps of the old assign
+     * ([StrElementAssign.strict]: a fallback would call them again); the procedures do not name the array or the index
+     * (see [compileNative]). `-=` and the others fail in the old runtime on strings and stay there.
      */
     private fun compileStringElementEval(
         stmt: EvalStmt,
         target: ArrayAccessExpr,
     ): NativeStmt? {
+        var calls = false
         val expression =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
                 AssignmentOperator.PLUS_ASSIGNMENT -> {
-                    if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+                    calls = stmt.expression.collectByType(FunctionCall::class.java).isNotEmpty()
                     PlusExpr(target, stmt.expression, target.position)
                 }
                 else -> return null
@@ -3899,8 +3912,9 @@ private class Compilation(
             element.varying,
             value,
             bufferCount++,
-            scope != null,
+            scope != null || calls,
             DelegatedStmt(stmt, null),
+            if (calls) ArrayElementExpr(data, index, target) else null,
         )
     }
 
@@ -7220,7 +7234,9 @@ private class StrAssign(
  * element, as the old runtime coerces it; for a [varying] element only cut, and varying unless it was cut (coerce
  * gives a value cut a StringValue not varying). An index it would reject, or its runtime checks on assignments, hand
  * the statement to the old runtime, which reports the error; nothing is changed before. In a procedure ([strict]),
- * which has no fallback, the statement makes the steps of InternalInterpreter.assign, which raise the old errors.
+ * which has no fallback, the statement makes the steps of InternalInterpreter.assign, which raise the old errors; so
+ * does a statement whose value calls procedures, whose element ([readFirst], the old runtime reads it first for `+=`)
+ * is read before the calls (see WithCalls).
  */
 private class StrElementAssign(
     override val stmt: EvalStmt,
@@ -7232,9 +7248,15 @@ private class StrElementAssign(
     val buffer: Int,
     val strict: Boolean,
     val fallback: DelegatedStmt,
+    val readFirst: ArrayElementExpr?,
 ) : NativeStmt(),
-    ReportsOwnErrors {
+    ReportsOwnErrors,
+    ReadsBeforeCalls {
     override fun canFallBack() = !strict || value.mayFallback
+
+    override fun readBeforeCalls(f: Frame) {
+        readFirst?.value(f)
+    }
 
     override fun exec(f: Frame): Int {
         val stored =
@@ -7333,6 +7355,15 @@ private class MoveString(
         f.dirty[slot] = true
         return NORMAL
     }
+}
+
+/**
+ * A native statement that the old runtime makes read data before the calls of its value, which the native runtime
+ * makes first (see WithCalls): [readBeforeCalls] repeats that read, which raises the old errors before any call. The
+ * statement reads the data again after the calls: the procedures do not name it (see Compilation.compileNative).
+ */
+private interface ReadsBeforeCalls {
+    fun readBeforeCalls(f: Frame)
 }
 
 /** A native statement with a fallback to the old runtime: it reports its own errors (see [Wrapped]). */
@@ -8692,12 +8723,17 @@ private class IntWithCalls(
     override fun big(f: Frame) = value.big(f)
 }
 
-/** A statement whose calls run first, in order (see Compilation.compileCalls). */
+/**
+ * A statement whose calls run first, in order (see Compilation.compileCalls); before them, what the statement reads
+ * before its value in the old runtime ([before]).
+ */
 private class WithCalls(
     val calls: Array<CallStep>,
     val stmt: NativeStmt,
+    val before: ReadsBeforeCalls?,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
+        before?.readBeforeCalls(f)
         for (call in calls) call.run(f)
         return stmt.exec(f)
     }
