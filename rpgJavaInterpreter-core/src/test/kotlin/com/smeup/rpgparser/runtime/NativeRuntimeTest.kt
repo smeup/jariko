@@ -2627,6 +2627,36 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * MULT, DIV and MVR into qualified fields (DS.FIELD) of a QUALIFIED and a LIKEDS structure: truncated or rounded
+     * by (H), negative, a product losing its high-order digits, MVR into DS.FIELD after a DIV into a standalone; in the
+     * main program and in procedures called by a native caller and by one on the old runtime with a local named like
+     * the structure.
+     */
+    @Test
+    fun fixedMultDivIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE265",
+            listOf(
+                "8.12 8.13 -.998 -.999 965 18",
+                "3.33 .67 -3.333 -.667 482 -12",
+                "4 3 -3.40 1.00 1.500 -1.500 -3",
+                "12 -.85 .125",
+                "loc 12",
+                "nc  2 2 2 .125 1.70",
+            ),
+        )
+        // RP stays on the old runtime (it calls NOP by CALLP)
+        assertEquals(listOf("CallPStmt at line 113"), delegatedStatements("runtime/NATIVE265"))
+    }
+
+    /** DIV by zero into DS.FIELD, without and with MVR into DS.FIELD: the same error on both runtimes. */
+    @Test
+    fun divisionByZeroIntoQualifiedField() {
+        assertSameError("runtime/NATIVE266")
+        assertSameError("runtime/NATIVE267")
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays

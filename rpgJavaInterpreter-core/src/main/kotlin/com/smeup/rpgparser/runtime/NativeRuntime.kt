@@ -2940,10 +2940,21 @@ private class Compilation(
      * MULT: the product, rounded half up with (H) and else truncated to the decimals of the target, loses the digits
      * that do not fit the target; it is always a DecimalValue. The factors may read the numbers the old runtime holds
      * (see [compileWithOldNumbers]): the old mult multiplies their values (read through render), so their scales do
-     * not show. Into a field of a data structure or a number of the program the old runtime holds, the product is
-     * assigned as the old runtime assigns it (see [FieldAssign], [OldAssign]).
+     * not show. Into a field of a data structure, `DS.FIELD` or a number of the program the old runtime holds, the
+     * product is assigned as the old runtime assigns it (see [FieldAssign], [QualifiedFieldAssign], [OldAssign]).
      */
     private fun compileMult(stmt: MultStmt): NativeStmt? {
+        // A numeric DS.FIELD (see qualifiedOf): the product as into a field, then assigned as the old runtime assigns
+        // a qualified field (see QualifiedFieldAssign)
+        (stmt.target as? QualifiedAccessExpr)?.let { qualified ->
+            val (ds, field) = qualifiedNumberOf(qualified) ?: return null
+            val type = field.type as NumberType
+            val l = withBig { compileWithOldNumbers(stmt.left) } ?: return null
+            val r = withBig { compileWithOldNumbers(stmt.right) } ?: return null
+            if (l.scale + r.scale > LONG_DIGITS) return null
+            val product = TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)
+            return QualifiedFieldAssign(ds, field, NumberValueExpr(product))
+        }
         val target = stmt.target as? DataRefExpr ?: return null
         val type = target.variable.referred?.type as? NumberType ?: return null
         fieldOf(target)?.let { field ->
@@ -2992,18 +3003,28 @@ private class Compilation(
      * DIV, with the MVR that may follow it: computed as the old runtime computes them, on BigDecimal (see
      * [NativeDiv]), so big variables are included; a result too long for its target goes to the old runtime, which
      * reports the error. The factors may read the numbers the old runtime holds (see [compileWithOldNumbers]): the old
-     * div divides their values (read through render). Into a number of the program the old runtime holds, without
-     * MVR, the quotient is assigned as the old runtime assigns it (see [OldDivValue]).
+     * div divides their values (read through render). Into a number of the program the old runtime holds or a
+     * `DS.FIELD`, without MVR, the quotient is assigned as the old runtime assigns it (see [OldDivValue]); with MVR,
+     * see [NativeDiv].
      */
     private fun compileDiv(stmt: DivStmt): NativeStmt? = withBig { compileDivWithBig(stmt) }
 
     private fun compileDivWithBig(stmt: DivStmt): NativeStmt? {
-        val target = stmt.target as? DataRefExpr ?: return null
-        val slot = slotOf(target)
+        val mvr = stmt.mvrStatement
+        // A numeric DS.FIELD (see qualifiedOf): assigned as the old runtime assigns a qualified field (see
+        // QualifiedFieldAssign, NativeDiv.assignQualified). The target of MVR is always a reference (DS.FIELD included,
+        // see fieldOf)
+        val qualifiedTarget = (stmt.target as? QualifiedAccessExpr)?.let { qualifiedNumberOf(it) ?: return null }
+        val target = if (qualifiedTarget == null) stmt.target as? DataRefExpr ?: return null else null
+        val slot = target?.let { slotOf(it) }
         val dividend = compileWithOldNumbers(stmt.dividend) ?: return null
         val divisor = compileWithOldNumbers(stmt.divisor) ?: return null
-        val mvr = stmt.mvrStatement
         if (slot == null && mvr == null) {
+            if (qualifiedTarget != null) {
+                val (ds, field) = qualifiedTarget
+                return QualifiedFieldAssign(ds, field, OldDivValue(dividend, divisor, field.type as NumberType, stmt.halfAdjust))
+            }
+            if (target == null) return null
             val type = target.variable.referred?.type as? NumberType ?: return null
             // A field of a data structure, without MVR: the quotient as the old div computes it, then the old assign
             fieldOf(target)?.let { return FieldAssign(it, OldDivValue(dividend, divisor, type, stmt.halfAdjust)) }
@@ -3013,7 +3034,7 @@ private class Compilation(
             oldNumberOf(target) ?: return null
             return OldAssign(stmt, data, -1, OldDivValue(dividend, divisor, data.type as NumberType, stmt.halfAdjust))
         }
-        val oldTarget = if (slot == null) oldDivDestination(target) ?: return null else null
+        val oldTarget = if (target != null && slot == null) oldDivDestination(target) ?: return null else null
         val restRef =
             if (mvr == null) {
                 null
@@ -3023,7 +3044,8 @@ private class Compilation(
             }
         val restSlot = restRef?.let { slotOf(it) }
         val oldRest = if (restRef != null && restSlot == null) oldDivDestination(restRef) ?: return null else null
-        val type = target.variable.referred!!.type as? NumberType ?: return null
+        val type = (qualifiedTarget?.second ?: target!!.variable.referred!!).type as? NumberType ?: return null
+        val restType = restRef?.let { it.variable.referred!!.type as? NumberType ?: return null }
         return NativeDiv(
             stmt,
             dividend,
@@ -3032,14 +3054,15 @@ private class Compilation(
             type,
             stmt.halfAdjust,
             restSlot ?: -1,
-            restRef?.let { it.variable.referred!!.type as? NumberType ?: return null },
+            restType,
             DelegatedStmt(stmt, null),
             fits = mvr == null && !stmt.halfAdjust && quotientFits(stmt.dividend, stmt.divisor, type),
             oldTarget = oldTarget,
             oldRest = oldRest,
             // A procedure has no fallback: its slots are checked as the old assign checks them
-            strictTarget = if (scope != null && slot != null) target.variable.referred else null,
+            strictTarget = if (scope != null && slot != null) target!!.variable.referred else null,
             strictRest = if (scope != null && restSlot != null) restRef?.variable?.referred else null,
+            qualifiedTarget = qualifiedTarget,
         )
     }
 
@@ -3344,6 +3367,10 @@ private class Compilation(
         if (field.type !is NumberType && field.type !is StringType) return null
         return ds to field
     }
+
+    /** The data structure and the field of a numeric `DS.FIELD` (see [qualifiedOf]). */
+    private fun qualifiedNumberOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? =
+        qualifiedOf(expr)?.takeIf { it.second.type is NumberType }
 
     /** A numeric `DS.FIELD`, read as the old runtime reads it (see [QualifiedFieldNumber]). */
     private fun compileQualifiedNumber(expr: QualifiedAccessExpr): LongExpr? {
@@ -8618,6 +8645,8 @@ private class NativeDiv(
      */
     val strictTarget: AbstractDataDefinition? = null,
     val strictRest: AbstractDataDefinition? = null,
+    /** The target when it is a `DS.FIELD` ([slot] -1): assigned as the old runtime assigns it. */
+    val qualifiedTarget: Pair<DataDefinition, FieldDefinition>? = null,
 ) : NativeStmt(),
     ReportsOwnErrors {
     /** Only a slot needs the fallback: the old assign of the others reports the error of a result too long itself. */
@@ -8651,7 +8680,7 @@ private class NativeDiv(
         if (rest != null) {
             if (restSlot >= 0) storeDecimal(f, restSlot, rest) else assignOld(f, oldRest!!, rest)
         }
-        if (slot >= 0) storeDecimal(f, slot, result) else assignOld(f, oldTarget!!, result)
+        if (slot >= 0) storeDecimal(f, slot, result) else assignTarget(f, result)
         return NORMAL
     }
 
@@ -8667,7 +8696,7 @@ private class NativeDiv(
         if (rest != null) {
             if (restSlot >= 0) storeChecked(f, restSlot, strictRest!!, restType!!, rest) else assignOld(f, oldRest!!, rest)
         }
-        if (slot >= 0) storeChecked(f, slot, strictTarget!!, type, result) else assignOld(f, oldTarget!!, result)
+        if (slot >= 0) storeChecked(f, slot, strictTarget!!, type, result) else assignTarget(f, result)
         return NORMAL
     }
 
@@ -8687,6 +8716,36 @@ private class NativeDiv(
             if (!data.canBeAssigned(coerced)) throw f.statementError(stmt, notAssignable(data.name, data.type, coerced))
         }
         storeDecimal(f, slot, value)
+    }
+
+    /** The quotient, into [oldTarget] or [qualifiedTarget] (see [assignOld], [assignQualified]). */
+    private fun assignTarget(
+        f: Frame,
+        value: BigDecimal,
+    ) {
+        val qualified = qualifiedTarget
+        if (qualified == null) assignOld(f, oldTarget!!, value) else assignQualified(f, qualified.first, qualified.second, value)
+    }
+
+    /**
+     * [value] into `DS.FIELD`, as InternalInterpreter.assign assigns a QualifiedAccessExpr: coerced to the field and set
+     * in the data structure named.
+     */
+    private fun assignQualified(
+        f: Frame,
+        ds: DataDefinition,
+        field: FieldDefinition,
+        value: BigDecimal,
+    ) {
+        try {
+            qualifiedContainer(f, ds).set(
+                field,
+                com.smeup.rpgparser.interpreter
+                    .coerce(DecimalValue(value), field.type),
+            )
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
     }
 
     private fun assignOld(

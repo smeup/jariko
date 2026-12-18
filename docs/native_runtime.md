@@ -540,11 +540,14 @@ main ones:
   procedures (of a global structure the procedure does not hide); `ADD`, `SUB`, `Z-ADD` and `Z-SUB` assign them too
   (numeric fields: the result cut to the integer digits of the field, then coerced and set in the structure named, as
   the old runtime assigns it), and `MOVE` and `MOVEL` (`(P)` included, from a string or number variable or literal:
-  the old runtime's `moveString` over the current value of the field, then that assignment). Still with the old
-  runtime: other statements on qualified names (`MULT`, `DIV`, `CLEAR`…), qualified varying strings and arrays,
+  the old runtime's `moveString` over the current value of the field, then that assignment), and `MULT` and `DIV`
+  (`(H)` included: the product or the quotient as the old runtime computes it into a field, then that assignment;
+  the remainder of a following `MVR` goes to its own target as for any `DIV`). Still with the old
+  runtime: other statements on qualified names (`CLEAR`…), qualified varying strings and arrays,
   structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
-  name in factor 1 or 2 is a reference to the field, which the old runtime looks for in the procedure only: in a
-  procedure, one of a structure of the program fails there (both runtimes).
+  name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
+  procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`
+  and `DIV` without factor 1 (which read their result as factor 1).
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
   (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and
