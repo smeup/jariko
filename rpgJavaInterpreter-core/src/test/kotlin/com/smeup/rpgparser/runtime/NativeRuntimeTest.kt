@@ -1313,6 +1313,21 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Array fields of a data structure of the program in a procedure, in a loop: elements assigned, %LOOKUP, LOOKUP and
+     * CLEAR; nothing delegated (a CALLP of a procedure that does not run natively would be).
+     */
+    @Test
+    fun dataStructureArraysInProcedures() {
+        val lines = listOf("4/4/1;3/3/2;2/2/3;1/1/4;C111", "<<   |.00>>")
+        assertSameOutput("runtime/NATIVE149", lines + lines)
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE149"))
+    }
+
+    /** LOOKUP in a procedure from the index 0 of an array field of a data structure: the same error. */
+    @Test
+    fun dataStructureLookupFromZeroInProcedure() = assertSameError("runtime/NATIVE150")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

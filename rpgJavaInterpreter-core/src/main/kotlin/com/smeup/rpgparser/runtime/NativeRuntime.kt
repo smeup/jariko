@@ -3013,7 +3013,9 @@ private class Compilation(
         val index = compileInt(right.index) ?: return null
         // The index variable gets the index found (see lookUp): a native one is written here
         val indexTarget = (right.index as? DataRefExpr)?.let { positionTargetOf(it) ?: return null }
-        return NativeLookup(stmt, data, value, number, index, indexTarget, charset, DelegatedStmt(stmt, null))
+        // A procedure has no fallback: there the search runs from any start, and fails as lookUp fails
+        val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
+        return NativeLookup(stmt, data, value, number, index, indexTarget, charset, fallback)
     }
 
     /**
@@ -3075,7 +3077,7 @@ private class Compilation(
     }
 
     /**
-     * CLEAR of another global array (of numbers, of varying strings...), or (in the main program) of an array field of
+     * CLEAR of another global array (of numbers, of varying strings...), or of an array field of
      * a data structure (see [oldArrayOf]), which the old runtime holds: its own assignment of blanks, which gives each
      * element the blank value of its type, in the bytes of the data structure for a field (see [StructureClear]).
      */
@@ -3465,9 +3467,10 @@ private class Compilation(
     }
 
     /**
-     * The array [expr] names, kept by the old runtime: a global array, or (in the main program) an array field of a
-     * global data structure that has no occurrences, which the old runtime reads and writes in the data structure. Not
-     * an array a procedure declares, which has no storage here, even when it has the name of a global one.
+     * The array [expr] names, kept by the old runtime: a global array, or an array field of a global data structure
+     * that has no occurrences (in the main program or in a procedure), which the old runtime reads and writes in the
+     * data structure. Not an array a procedure declares, which has no storage here, even when it has the name of a
+     * global one.
      */
     private fun oldArrayOf(expr: Expression): AbstractDataDefinition? {
         val data = (expr as? DataRefExpr)?.variable?.referred ?: return null
@@ -3475,9 +3478,11 @@ private class Compilation(
         return when (data) {
             is DataDefinition -> programVariable(data)
             is FieldDefinition -> {
-                if (scope != null || data.declaredArrayInLine == null) return null
+                if (data.declaredArrayInLine == null) return null
                 val container = data.parent as? DataDefinition ?: return null
                 if (container.type is OccurableDataStructureType || container.isArray()) return null
+                // In a procedure, not a field of a structure it declares (or one hidden by its own data of that name)
+                if (scope?.canonical(data) != null || scope?.canonical(container) != null) return null
                 data.takeIf { container in interpreter.getGlobalSymbolTable() }
             }
             else -> null
@@ -4065,7 +4070,8 @@ private fun orderedChars(
  * value (stringComparison for a string, compareTo by value for a number, the element on the left) until the first that satisfies an indicator of the statement,
  * looked for in the order EQ, LO, HI; backwards when there is a LO indicator. Without a match for EQ and from the
  * second or the last element, the elements before the start are searched too. Then the indicators, the index variable
- * (1 when nothing is found) and %FOUND. A start before the first element, where lookUp fails, runs on the old runtime.
+ * (1 when nothing is found) and %FOUND. A start before the first element, where lookUp fails, runs on the old runtime;
+ * in a procedure, which has no [fallback], the search runs from it as lookUp runs it: getElement fails as there.
  */
 private class NativeLookup(
     override val stmt: LookupStmt,
@@ -4110,7 +4116,7 @@ private class NativeLookup(
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
-        if (oneBased < 1) return fallback!!.exec(f)
+        if (oneBased < 1 && fallback != null) return fallback.exec(f)
         try {
             search(f, array, oneBased - 1)
         } catch (t: Throwable) {

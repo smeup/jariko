@@ -370,13 +370,12 @@ output of December 2026, sorted for the work, updated as the batches land.
 A statement listed as native still goes to the old runtime in the cases its compile function does not handle. The
 main ones:
 
-- `LOOKUP`: arrays a procedure declares, array fields of data structures in procedures, varying or of structures
-  with occurrences, a number searched in a string array or a string in a numeric one;
-- `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares or an array field of a data structure;
-  of array fields of data structures with occurrences or declared as arrays; of a value other than a string or a
-  number;
-- `CLEAR`: data structures with occurrences, array fields of data structures in procedures, of structures with
-  occurrences or declared as arrays;
+- `LOOKUP`: arrays a procedure declares, array fields of data structures varying or of structures with occurrences,
+  a number searched in a string array or a string in a numeric one;
+- `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of array fields of data structures
+  with occurrences or declared as arrays; of a value other than a string or a number;
+- `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
+  declared as arrays;
 - `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=`, of an array of a procedure or of a
   structure with occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
@@ -422,7 +421,8 @@ main ones:
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
   by `EVAL` through the structure named, for numeric and fixed-length string fields. Still with the old runtime:
   other statements on qualified names (`MOVE`, `ADD`…), qualified varying strings and arrays, structures with
-  occurrences or declared as arrays, fields in procedures.
+  occurrences or declared as arrays, fields in procedures other than array fields (whose elements a procedure
+  assigns, searches by `LOOKUP` and `%LOOKUP` and clears by `CLEAR`).
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
   (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and
