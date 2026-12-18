@@ -3124,6 +3124,16 @@ data class ScanStmt(
                 .asString()
                 .value
                 .substringOfLength(leftLength)
+        // An empty search string is status 00100: with the error indicator (73-74) it is set on instead.
+        // The result field is left as it is.
+        if (stringToSearch.isEmpty()) {
+            val errorIndicator = rightIndicators.lo
+            if (errorIndicator == null) {
+                throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("SCAN of an empty search string")
+            }
+            interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+            return
+        }
         val searchInto =
             interpreter
                 .eval(right)
