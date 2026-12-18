@@ -2121,7 +2121,8 @@ private class Compilation(
     }
 
     /**
-     * EVAL `+=` of a number, `-=`, `*=` or `/=` of a number or of an array, into a numeric array the old runtime keeps or
+     * EVAL `+=` of a number, `-=`, `*=` or `/=` of a number, of an array or of an array expression (see
+     * [compileArrayExpression]), into a numeric array the old runtime keeps or
      * %SUBARR of one, as InternalInterpreter.assign makes it: the target read, then the value, combined element by
      * element by the old runtime's own functions (see [ArrayArithmetic]: a number with each element, two arrays up to
      * the smaller one, issue #928), and the array obtained assigned as EvalStmt.execute assigns it (assignEachElement of
@@ -2146,10 +2147,13 @@ private class Compilation(
             when {
                 // += of an array is ArraySum (see compileArrayEval)
                 expressionType is ArrayType ->
-                    if (operator == AssignmentOperator.PLUS_ASSIGNMENT || (expression !is DataRefExpr && expression !is SubarrExpr)) {
-                        null
-                    } else {
-                        compileArrayOperand(expression)
+                    when {
+                        operator == AssignmentOperator.PLUS_ASSIGNMENT -> null
+                        // an array, %SUBARR of one, or a sum, difference, product or division of them (see compileArrayExpression)
+                        expression is DataRefExpr || expression is SubarrExpr -> compileArrayOperand(expression)
+                        expression is PlusExpr || expression is MinusExpr || expression is MultExpr || expression is DivExpr ->
+                            compileArrayExpression(expression)
+                        else -> null
                     }
                 expressionType is NumberType -> withBig { compileOldValue(expression) }?.takeIf { !it.mayFallback }
                 else -> null

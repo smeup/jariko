@@ -391,8 +391,9 @@ main ones:
 - `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
   declared as arrays;
 - `EVAL` into a whole array or into `%SUBARR`: with `**=`; into a numeric array, with `+=`, `-=`, `*=` or `/=` of
-  anything but an array, `%SUBARR` or a number computed natively on the old values (these run element by element by
-  the old runtime's own functions, issue #928, and are not rounded by `(H)`, as in the old runtime); into another
+  anything but an array, `%SUBARR`, a number computed natively on the old values or a value with array operands
+  computed natively as below (`ND -= NA * 2`: these run element by element by the old runtime's own functions, issue
+  #928, and are not rounded by `(H)`, as in the old runtime); into another
   array, with an operator other than `=` (or `+=` of an array or `%SUBARR`, which sums them); or a value
   with an array operand other than a sum, difference, product or division of numeric arrays of the program, `%SUBARR`
   of them (as the left operand of a product or a division, the old runtime gives it no array type) and numbers
