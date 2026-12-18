@@ -396,7 +396,8 @@ main ones:
   scale of the value the old runtime computes: with elements or divisions, the native runtime computes it on the old
   values, a division by the function of the old runtime; a division alone is written with at least 10 decimals, by
   the function of the old runtime too), and of an expression with a procedure call other than a call of a native
-  procedure alone (`%CHAR(P(x))` shows the value its `RETURN` computed, not coerced to the type of the procedure: a
+  procedure, alone or as an operand of such sums, differences, products, divisions and negations (`%CHAR(P(x))` and
+  `%CHAR(P(x) + 1)` use the value its `RETURN` computed, not coerced to the type of the procedure: a
   string, or a number whose `RETURN` statements all give the scale the old runtime gives them, as a sum of variables
   does and `%ABS` or a division does not); `DSPLY` of a call (in fixed format, the parser reads factor 1 as an array element and fails);
 - `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);

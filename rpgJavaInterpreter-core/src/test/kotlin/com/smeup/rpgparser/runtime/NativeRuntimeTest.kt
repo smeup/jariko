@@ -2210,6 +2210,32 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %CHAR of a sum, difference, product, negation or division with calls of native procedures among its operands:
+     * computed on the values their RETURN computed, with the decimals the old runtime gives the result. A procedure
+     * returning %ABS, whose decimals depend on the value, stays on the old runtime there.
+     */
+    @Test
+    fun charOfExpressionsWithCalls() {
+        assertSameOutput(
+            "runtime/NATIVE228",
+            listOf(
+                "-23.18 -4 24.18 -12.090",
+                "-26.18 -6.0450000000 -297.3812",
+                "-19.13 -2.468",
+                "-19.13 -2.468",
+                "-31.34 -2.468",
+                "26.68 10 -25.68 12.840",
+                "30.68 6.4200000000 -322.3112",
+                "30.73 2.518",
+                "30.73 2.518",
+                "18.52 2.518",
+                "13.3",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 47", "EvalStmt at line 54"), delegatedStatements("runtime/NATIVE228"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

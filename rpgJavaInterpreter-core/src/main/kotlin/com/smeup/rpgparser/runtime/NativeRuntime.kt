@@ -157,9 +157,11 @@ import com.smeup.rpgparser.parsing.ast.ExecuteSubroutine
 import com.smeup.rpgparser.parsing.ast.ExpExpr
 import com.smeup.rpgparser.parsing.ast.Expression
 import com.smeup.rpgparser.parsing.ast.FeodStmt
+import com.smeup.rpgparser.parsing.ast.FigurativeConstantRef
 import com.smeup.rpgparser.parsing.ast.ForStmt
 import com.smeup.rpgparser.parsing.ast.FoundExpr
 import com.smeup.rpgparser.parsing.ast.FunctionCall
+import com.smeup.rpgparser.parsing.ast.GlobalIndicatorExpr
 import com.smeup.rpgparser.parsing.ast.GotoStmt
 import com.smeup.rpgparser.parsing.ast.GreaterEqualThanExpr
 import com.smeup.rpgparser.parsing.ast.GreaterThanExpr
@@ -756,7 +758,7 @@ private fun typeOrNull(expr: Expression): com.smeup.rpgparser.interpreter.Type? 
 
 /**
  * Whether Expression.type() of [expr] reaches a failure it reports: the type of a procedure call out of an EVAL, which
- * is not known before the call, or %LEN of an expression without variables. It follows the branches of type() that
+ * is not known before the call, or %LEN or another expression type() has no case for without variables. It follows the branches of type() that
  * ask the type of an operand; the others compute it from the variables in the expression, and stop there.
  */
 private fun typeFailsLoudly(expr: Expression): Boolean =
@@ -768,7 +770,12 @@ private fun typeFailsLoudly(expr: Expression): Boolean =
         is PlusExpr -> typeFailsLoudly(expr.left) || typeFailsLoudly(expr.right)
         is MinusExpr -> typeFailsLoudly(expr.left) || typeFailsLoudly(expr.right)
         is LenExpr -> expr.value !is DataRefExpr && expr.value.collectByType(DataRefExpr::class.java).isEmpty()
-        else -> false
+        is DataRefExpr, is StringLiteral, is IntLiteral, is RealLiteral, is IndicatorExpr, is GlobalIndicatorExpr,
+        is HiValExpr, is LowValExpr, is QualifiedAccessExpr, is OnRefExpr, is OffRefExpr, is FigurativeConstantRef,
+        -> false
+        // The others (a product of a call and a literal, for example): type() counts the variables in them and
+        // reports an error when there is none
+        else -> expr.collectByType(DataRefExpr::class.java).isEmpty()
     }
 
 /** Compiles programs to their native form. */
@@ -3981,8 +3988,8 @@ private class Compilation(
      * A sum, difference, product or negation with array elements among its operands, computed on the values of the old
      * runtime as it computes them (an element keeps the scale of its old value, a blank zoned element gives 0): the
      * operands are those of [compileOldScaled], numeric elements of arrays the old runtime holds and numeric variables
-     * of the program only the old runtime holds (see [oldNumberValue]). Divisions too, which
-     * the old runtime computes with MathContext.DECIMAL128 there.
+     * of the program only the old runtime holds (see [oldNumberValue]) and calls of native procedures (see
+     * [callResultValue]). Divisions too, which the old runtime computes with MathContext.DECIMAL128 there.
      */
     private fun compileOldValue(expr: Expression): ValueExpr? =
         when (expr) {
@@ -4000,6 +4007,8 @@ private class Compilation(
                 }
             }
             is DataRefExpr -> compileOldScaled(expr)?.let { NumberValueExpr(it) } ?: oldNumberValue(expr)
+            // A call of a native procedure: the number its RETURN computed, as the old runtime gives it (not coerced)
+            is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) >= 0 }?.let { callResultValue(expr) }
             else -> compileOldScaled(expr)?.let { NumberValueExpr(it) }
         }
 
