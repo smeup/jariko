@@ -2983,20 +2983,20 @@ private class Compilation(
     }
 
     /**
-     * LOOKUP of a string in a global array of strings (fixed-length or varying), or of a number in a global numeric array, from its
-     * first element or from an index (see [NativeLookup]). The array stays in the old runtime, which alone writes it:
-     * its elements are read there.
+     * LOOKUP of a string in an array of strings (fixed-length or varying), or of a number in a numeric array, from its
+     * first element or from an index (see [NativeLookup]): an array of the program, or an array field of a data
+     * structure (see [oldArrayOf]), not varying. The array stays in the old runtime, which alone writes it: its
+     * elements are read there.
      */
     private fun compileLookup(stmt: LookupStmt): NativeStmt? {
         val right = stmt.right
-        val arrayRef = (if (right is ArrayAccessExpr) right.array else right) as? DataRefExpr ?: return null
-        val data = arrayRef.variable.referred as? DataDefinition ?: return null
-        if (data !in interpreter.getGlobalSymbolTable()) return null
+        val data = oldArrayOf(if (right is ArrayAccessExpr) right.array else right) ?: return null
         var value: StrExpr? = null
         var number: LongExpr? = null
-        when (val element = (data.type as? ArrayType)?.element) {
+        when (val element = (data.type as ArrayType).element) {
             // A varying element is compared as it is, its length included: as stringComparison compares it
             is StringType -> {
+                if (element.varying && data is FieldDefinition) return null
                 value = compileStr(stmt.left) ?: return null
                 if (value.mayFallback) return null
             }

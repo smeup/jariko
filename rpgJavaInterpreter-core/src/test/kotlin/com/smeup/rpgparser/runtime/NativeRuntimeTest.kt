@@ -1233,6 +1233,19 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * LOOKUP in array fields of a data structure: strings, zoned and packed numbers, from an index, the search before
+     * the start, HI, LO backwards, in loops; nothing delegated.
+     */
+    @Test
+    fun dataStructureLookups() {
+        assertSameOutput(
+            "runtime/NATIVE145",
+            listOf("E2", "E4", "E1", "H3", "-1", "E2", "E3", "E1", "L4", "H2", "YNYYYNY"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE145"))
+    }
+
+    /**
      * %LEN of elements of string arrays: fixed-length, an array field of a data structure, varying in a loop and in an
      * expression; nothing delegated.
      */
