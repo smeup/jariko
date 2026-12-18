@@ -1549,6 +1549,26 @@ open class NativeRuntimeTest : AbstractTest() {
     fun unknownEditCodeNotLiteral() = assertSameError("runtime/NATIVE174")
 
     /**
+     * %CHAR of sums, differences, products and negations (of decimals, negative values, decimal literals, a field of a
+     * data structure, %LEN), written with the decimals of the value the old runtime computes, in the main program and
+     * in a procedure; none delegated.
+     */
+    @Test
+    fun charOfExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE175",
+            listOf(
+                "[-4.50][2.625][-17.50][-2.50][-.31250][.375][0][.00][19.5]",
+                "[-11.50][2.625][-17.50][-2.50][-.31250][.875][1][.00][18.5]",
+                "[-18.50][2.625][-17.50][-2.50][-.31250][1.375][2][.00][17.5]",
+                "[7][-10.50]",
+                "[-3.75][-7.50][-11.25]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE175"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

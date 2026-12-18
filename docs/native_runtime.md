@@ -384,9 +384,11 @@ main ones:
 - `EVAL` into a number the old runtime holds (no slot): a division inside a larger expression (a division that is
   the whole expression and `X = X + n` or `X += n`, n an integer literal, are native), and `+=`, `-=`, `*=`, `/=` of
   anything else;
-- `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal or a built-in function
-  the old runtime computes as an integer (its representation follows the scale of the value the old runtime computes),
-  and of an expression with a procedure call;
+- `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
+  the old runtime computes as an integer, or a sum, difference, product or negation of numeric variables, literals and
+  such built-in functions (its representation follows the scale of the value the old runtime computes, which an array
+  element inside such an expression may not have, and a division is written with 10 decimals), and of an expression
+  with a procedure call;
 - `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
 - `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
   expression the old runtime gives no type (a product of literals, a procedure call), or with an edit word that is

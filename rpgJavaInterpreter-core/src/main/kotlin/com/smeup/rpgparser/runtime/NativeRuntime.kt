@@ -3631,6 +3631,10 @@ private class Compilation(
             if (field.type !is NumberType) return null
             return StrOfValue(QualifiedFieldValue(ds, field), expr.format, bufferCount++)
         }
+        // A sum, difference, product or negation: computed with the scale the old runtime gives its value
+        if (operand is PlusExpr || operand is MinusExpr || operand is MultExpr || operand is NegationExpr) {
+            return withBig { compileOldScaled(operand) }?.let { StrOfValue(NumberValueExpr(it), expr.format, bufferCount++) }
+        }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
         // A timestamp, or a number variable that only the old runtime holds: its value as the old runtime reads it
         if (operand is DataRefExpr && (type is NumberType || type is TimeStampType)) {
@@ -3652,6 +3656,24 @@ private class Compilation(
         val value = withBig { compileLong(operand) } ?: return null
         return StrOfValue(NumberValueExpr(value), expr.format, bufferCount++)
     }
+
+    /**
+     * A numeric expression whose value the old runtime computes with the scale the native one gives it, as %CHAR
+     * represents it: sums, differences, products (BigDecimal keeps the larger scale of the operands, or adds them) and
+     * negations of numeric variables (data structure fields included), literals that are not written with an exponent
+     * and built-in functions the old runtime computes as an IntValue. Not an array element, whose old value may have
+     * another scale (a blank zoned element gives 0), a division (%CHAR writes it with 10 decimals) nor a procedure call.
+     */
+    private fun compileOldScaled(expr: Expression): LongExpr? =
+        when (expr) {
+            is PlusExpr -> compileOldScaled(expr.left)?.let { l -> compileOldScaled(expr.right)?.let { r -> AddExpr(l, r) } }
+            is MinusExpr -> compileOldScaled(expr.left)?.let { l -> compileOldScaled(expr.right)?.let { r -> SubExpr(l, r) } }
+            is MultExpr -> compileOldScaled(expr.left)?.let { l -> compileOldScaled(expr.right)?.let { r -> MulExpr.of(l, r) } }
+            is NegationExpr -> compileOldScaled(expr.value1)?.let { NegExpr(it) }
+            is IntLiteral, is DataRefExpr -> compileLong(expr)
+            is RealLiteral -> if (expr.value.scale() >= 0) compileLong(expr) else null
+            else -> if (isIntegerFunction(expr)) compileLong(expr)?.takeIf { it.scale == 0 } else null
+        }
 
     /** Whether the old runtime computes [expr], a built-in function, as an IntValue. */
     private fun isIntegerFunction(expr: Expression) =
