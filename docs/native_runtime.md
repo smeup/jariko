@@ -414,15 +414,16 @@ main ones:
 
 ### Data the native runtime does not hold
 
-- **Data structures**, which stay in the old runtime's storage, the bytes their fields share. In the main program the
-  native statements read and write there the fields of a global structure without occurrences: numbers, strings
-  (fields declared with `A` included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`,
-  `SUB`, `Z-ADD`, `Z-SUB`, `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and a whole structure by `CLEAR`. Qualified
+- **Data structures**, which stay in the old runtime's storage, the bytes their fields share. In the main program and
+  in procedures the native statements read and write there the fields of a global structure without occurrences
+  (in a procedure, one it does not hide by data of its own of that name): numbers, strings (fields declared with `A`
+  included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`,
+  `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
   by `EVAL` through the structure named, for numeric and fixed-length string fields. Still with the old runtime:
   other statements on qualified names (`MOVE`, `ADD`…), qualified varying strings and arrays, structures with
-  occurrences or declared as arrays, fields in procedures other than array fields (whose elements a procedure
-  assigns, searches by `LOOKUP` and `%LOOKUP` and clears by `CLEAR`).
+  occurrences or declared as arrays; in procedures, qualified names, a whole structure, and `SUBST` (as into any
+  string there).
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
   (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and

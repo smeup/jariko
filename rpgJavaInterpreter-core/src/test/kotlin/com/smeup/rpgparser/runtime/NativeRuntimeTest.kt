@@ -1327,6 +1327,20 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun dataStructureLookupFromZeroInProcedure() = assertSameError("runtime/NATIVE150")
 
+    /** Plain fields of a data structure of the program read and written in a procedure, in a loop: natively. */
+    @Test
+    fun dataStructureFieldsInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE151",
+            listOf("3", "ZBA  |3.00|6.00|3|0", "3", "ZBAZB|6.00|12.00|3|0", "1.50", "ZBAZB|6.00>>", "   ab;   bc;   cd;"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE151"))
+    }
+
+    /** A numeric field of a data structure that overflows in a procedure: the same error. */
+    @Test
+    fun dataStructureFieldOverflowInProcedure() = assertSameError("runtime/NATIVE152")
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.

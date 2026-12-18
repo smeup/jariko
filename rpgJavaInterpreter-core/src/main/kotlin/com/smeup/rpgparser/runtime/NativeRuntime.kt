@@ -2619,9 +2619,8 @@ private class Compilation(
         return EditwValue(value, format, type)
     }
 
-    /** The field [ref] names, when it is a plain field (see [isPlainField]) read in the main program. */
+    /** The field [ref] names, when it is a plain field (see [isPlainField]), in the main program or in a procedure. */
     private fun fieldOf(ref: DataRefExpr): FieldDefinition? {
-        if (scope != null) return null
         val field = ref.variable.referred as? FieldDefinition ?: return null
         return field.takeIf { isPlainField(it) }
     }
@@ -2702,11 +2701,16 @@ private class Compilation(
      */
     private fun isCharacters(type: com.smeup.rpgparser.interpreter.Type) = type is StringType || type is CharacterType
 
-    /** A field of a global data structure that is neither an array nor an unlimited string. */
+    /**
+     * A field of a global data structure that is neither an array nor an unlimited string. In a procedure, not a field
+     * of a structure it declares (or one hidden by its own data of that name): the old runtime reads and writes a
+     * field of the program in the program's symbol table, from the main program as from a procedure.
+     */
     private fun isPlainField(field: FieldDefinition): Boolean {
         if (field.declaredArrayInLine != null || field.type is ArrayType || field.type is UnlimitedStringType) return false
         if (field.type !is NumberType && !isCharacters(field.type)) return false
         val container = field.parent as? DataDefinition ?: return false
+        if (scope?.canonical(field) != null || scope?.canonical(container) != null) return false
         return container in interpreter.getGlobalSymbolTable()
     }
 
