@@ -1484,6 +1484,7 @@ private class Compilation(
             procedure.staticData = procedureScope.statics.toList()
             // FunctionInterpreter gives every STATIC data its initial value, used or not
             procedure.staticInitialValues = cu.allDataDefinitions.filter { it.static }.associateWith { initialValue(it) }
+            procedure.complete = true
         } catch (e: NotNative) {
             undo(slotCount, delegatedCount, repeatedCount, subroutineCount, procedureCount, compiledCount)
             nativeLoops = loopCount
@@ -1604,6 +1605,9 @@ private class Compilation(
         if (procedure.returnsString) return null
         if (procedure.returnScale >= 0 && procedure.returnScale != value.scale) return null
         procedure.returnScale = value.scale
+        if (procedure.returnsOldScaled && withBig { compileOldScaled(expression) }?.scale != value.scale) {
+            procedure.returnsOldScaled = false
+        }
         if (procedure.returnSlot < 0) {
             procedure.returnSlot = frameSlot("*RETURN${slots.size}", NumberType(RESULT_DIGITS - value.scale, value.scale))
         }
@@ -1903,6 +1907,20 @@ private class Compilation(
         }
         @Suppress("UNCHECKED_CAST")
         return NativeDisplay(stmt, values as Array<ValueExpr>)
+    }
+
+    /**
+     * The value a call of a native procedure gave (see [compileCall], whose steps run before the statement), as the old
+     * runtime gives it: the string or the number its RETURN computed, not coerced to the type of the procedure. Null
+     * for a number of a scale the old runtime may not give it (see [NativeProcedure.returnsOldScaled]).
+     */
+    private fun callResultValue(call: FunctionCall): ValueExpr? {
+        val slot = callResults[call] ?: return null
+        val scale = slotScale(slot)
+        if (scale < 0) return StrValueExpr(StrVaryingVar(slot))
+        val procedure = procedureFor(call.function.name) ?: return null
+        if (!procedure.complete || !procedure.returnsOldScaled) return null
+        return NumberValueExpr(BigVarExpr(slot, scale))
     }
 
     /**
@@ -3859,6 +3877,8 @@ private class Compilation(
         val operand = expr.value
         // An indicator: its BooleanValue, represented as the old runtime represents it
         if (operand is IndicatorExpr) return compileIndicator(operand)?.let { StrOfValue(BooleanValueOf(it), expr.format, bufferCount++) }
+        // A call of a native procedure: the value its RETURN gave, which the old runtime represents as it is
+        if (operand is FunctionCall) return callResultValue(operand)?.let { StrOfValue(it, expr.format, bufferCount++) }
         // A built-in function the old runtime computes as an IntValue: its digits
         if (isIntegerFunction(operand)) {
             val value = compileLong(operand)?.takeIf { it.scale == 0 } ?: return null
@@ -8209,6 +8229,15 @@ private class NativeProcedure(
 
     /** Whether its RETURN statements give strings, held as they are in [returnSlot] (see [storeRawString]). */
     var returnsString = false
+
+    /**
+     * Whether its numeric RETURN statements give values of the scale the old runtime gives them (see
+     * compileOldScaled), so that %CHAR of a call, which shows that scale, can read [returnSlot].
+     */
+    var returnsOldScaled = true
+
+    /** Whether all its statements are compiled: a recursive call is compiled before its later RETURN statements. */
+    var complete = false
 
     /** The slot its RETURN statements write. */
     var returnSlot = -1

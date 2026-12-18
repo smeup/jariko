@@ -2090,6 +2090,30 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * %CHAR of the value of a call of a native procedure: the value its RETURN computed, with the decimals the
+     * old runtime gives it (not those of the procedure). A procedure returning %ABS, whose decimals depend on
+     * the value, stays on the old runtime there.
+     */
+    @Test
+    fun charOfCalls() {
+        assertSameOutput(
+            "runtime/NATIVE217",
+            listOf(
+                "-24.18 -2 AB! 1.00",
+                "5.55 -24.68",
+                "5.55 -24.68",
+                "-6.66 -24.68",
+                "25.68 5 AB! 1.00",
+                "5.55 25.18",
+                "5.55 25.18",
+                "-6.66 25.18",
+                "12.3",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 42", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE217"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
