@@ -2162,17 +2162,30 @@ private class Compilation(
 
     /**
      * SCAN of a string in a string (see [NativeScan]), with a length and a start as [positionOf], into nothing or a
-     * numeric variable: an array of positions stays with the old runtime.
+     * numeric variable: an array of positions stays with the old runtime. In a procedure, which has no fallback, a
+     * start the old runtime rejects raises its error, and the searched value must be one that cannot be
+     * empty (the old runtime looks for an empty one endlessly): a literal, or a fixed-length string variable, cut to
+     * no length or to a literal one.
      */
     private fun compileScanStmt(stmt: ScanStmt): NativeStmt? {
         val (length, lengthExpr) = positionOf(stmt.leftLengthExpression, 0) ?: return null
         val (start, startExpr) = positionOf(stmt.startPosition, 1) ?: return null
         val target = stmt.target?.let { (it as? DataRefExpr)?.let { ref -> positionTargetOf(ref) } ?: return null }
+        if (scope != null && (lengthExpr != null || length == 0 || !neverEmpty(stmt.left))) return null
         val needle = compileStr(stmt.left) ?: return null
         val source = compileStr(stmt.right) ?: return null
         if (needle.mayFallback || source.mayFallback) return null
-        return NativeScan(stmt, needle, length, lengthExpr, source, start ?: 1, startExpr, target, DelegatedStmt(stmt, null))
+        val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
+        return NativeScan(stmt, needle, length, lengthExpr, source, start ?: 1, startExpr, target, fallback)
     }
+
+    /** Whether [expr] is a string that is never empty: a literal that is not, or a fixed-length string variable. */
+    private fun neverEmpty(expr: Expression): Boolean =
+        when (expr) {
+            is StringLiteral -> expr.value.isNotEmpty()
+            is DataRefExpr -> (expr.variable.referred?.type as? StringType)?.let { !it.varying && it.length > 0 } ?: false
+            else -> false
+        }
 
     /**
      * CHECK ([reverse] false) or CHECKR of a string against a set of characters (see [NativeCheck]), with a start as
@@ -2193,7 +2206,9 @@ private class Compilation(
         if (chars.mayFallback || value.mayFallback) return null
         // A variable is completed with blanks to its size, which for a varying one counts its two bytes of length
         val padTo = (base as? DataRefExpr)?.size() ?: 0
-        return NativeCheck(stmt, chars, value, padTo, start ?: 1, startExpr, target, reverse, DelegatedStmt(stmt, null))
+        // In a procedure, which has no fallback, a start the old runtime rejects raises its error
+        val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
+        return NativeCheck(stmt, chars, value, padTo, start ?: 1, startExpr, target, reverse, fallback)
     }
 
     /** SETON and SETOFF: each indicator set in the map the old runtime keeps; *IN(x) stays with it. */
@@ -2923,8 +2938,10 @@ private class Compilation(
             is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) }
             is IndicatorExpr -> compileIndicator(expr)
             // The status of the last file, CALL or search operation, which the old runtime keeps: in the main program,
-            // whose interpreter holds it (a procedure has its own)
-            is FoundExpr, is EofExpr, is EqualExpr, is ErrorExpr, is OpenExpr -> if (scope == null) StatusCondition(expr) else null
+            // whose interpreter holds it (a procedure has its own); %FOUND in procedures too, whose interpreter shares
+            // the flag of its caller
+            is FoundExpr -> StatusCondition(expr)
+            is EofExpr, is EqualExpr, is ErrorExpr, is OpenExpr -> if (scope == null) StatusCondition(expr) else null
             is OnRefExpr -> BooleanConst(true)
             is OffRefExpr -> BooleanConst(false)
             else -> null
@@ -4288,7 +4305,9 @@ private class PositionTarget(
  * SCAN as the old runtime runs it: %FOUND off, the searched value cut to the length, looked for in the source from the
  * start; EQ and %FOUND on, and the position of the first occurrence in the target, when there is one, else 0 and the
  * indicators off. A start below 1 or beyond the source, where substring fails, a negative length, where take
- * fails, and an empty searched value, which the old runtime looks for endlessly, run on the old runtime.
+ * fails, and an empty searched value, which the old runtime looks for endlessly, run on the old runtime. Without
+ * [fallback] (in a procedure, whose searched value is never empty and length a literal) a start the old runtime
+ * rejects raises the error of its substring, after turning %FOUND off as it does.
  */
 private class NativeScan(
     override val stmt: ScanStmt,
@@ -4299,9 +4318,11 @@ private class NativeScan(
     val start: Int,
     val startExpr: LongExpr?,
     val target: PositionTarget?,
-    val fallback: DelegatedStmt,
+    val fallback: DelegatedStmt?,
 ) : NativeStmt(),
     ReportsOwnErrors {
+    override fun canFallBack() = fallback != null
+
     override fun exec(f: Frame): Int {
         val position: Int
         try {
@@ -4310,6 +4331,7 @@ private class NativeScan(
             val start = if (startExpr == null) start else intOf(startExpr, f)
             position =
                 if (start < 1 || (length != null && length < 0)) {
+                    if (fallback == null) fail(f, start)
                     FALL_BACK
                 } else {
                     needle.eval(f)
@@ -4320,6 +4342,7 @@ private class NativeScan(
                     source.eval(f)
                     val sourceSize = f.viewTo - f.viewFrom
                     if (needleSize == 0 || start - 1 > sourceSize) {
+                        if (fallback == null) fail(f, start)
                         FALL_BACK
                     } else {
                         indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1) + 1
@@ -4329,7 +4352,7 @@ private class NativeScan(
             throw f.statementError(stmt, t)
         }
         // Outside the try: the old runtime reports its own errors
-        if (position == FALL_BACK) return fallback.exec(f)
+        if (position == FALL_BACK) return fallback!!.exec(f)
         val status = f.interpreter.getStatus()
         status.lastFound.set(false)
         val found = position > 0
@@ -4342,13 +4365,28 @@ private class NativeScan(
         if (found) status.lastFound.set(true)
         return NORMAL
     }
+
+    /** The error of the old runtime for a [start] out of the source (substring); the length is a literal here. */
+    private fun fail(
+        f: Frame,
+        start: Int,
+    ): Nothing {
+        f.interpreter
+            .getStatus()
+            .lastFound
+            .set(false)
+        source.eval(f)
+        String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).substring(start - 1)
+        throw AssertionError("SCAN from $start of a string of ${f.viewTo - f.viewFrom}")
+    }
 }
 
 /**
  * CHECK and CHECKR as the old runtime runs them: %FOUND off and the target 0, then the first character, from the
  * start forward (CHECK) or from the start back to the first (CHECKR), that is not in the set: its position in the
  * target and %FOUND on. A variable is completed with blanks to [padTo]. A start below 1 or beyond the string, where
- * substring fails (CHECKR finds nothing from 0), runs on the old runtime.
+ * substring fails (CHECKR finds nothing from 0), runs on the old runtime. Without [fallback] (in a procedure) such a
+ * start raises the error of that substring, after %FOUND off and the target 0, as in the old runtime.
  */
 private class NativeCheck(
     override val stmt: Statement,
@@ -4359,22 +4397,26 @@ private class NativeCheck(
     val startExpr: LongExpr?,
     val target: PositionTarget?,
     val reverse: Boolean,
-    val fallback: DelegatedStmt,
+    val fallback: DelegatedStmt?,
 ) : NativeStmt(),
     ReportsOwnErrors {
     private var set = CharArray(16)
+
+    override fun canFallBack() = fallback != null
 
     override fun exec(f: Frame): Int {
         val position: Int
         try {
             // The start first, as the old runtime computes it
             val start = if (startExpr == null) start else intOf(startExpr, f)
-            position = if (start < 1) FALL_BACK else find(f, start)
+            // CHECKR from 0 finds nothing; the fallback takes it, the strict path computes it
+            position = if (start < (if (fallback == null && reverse) 0 else 1)) FALL_BACK else find(f, start)
+            if (position == FALL_BACK && fallback == null) fail(f, start)
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
         // Outside the try: the old runtime reports its own errors
-        if (position == FALL_BACK) return fallback.exec(f)
+        if (position == FALL_BACK) return fallback!!.exec(f)
         val status = f.interpreter.getStatus()
         status.lastFound.set(false)
         try {
@@ -4387,6 +4429,25 @@ private class NativeCheck(
             throw f.statementError(stmt, t)
         }
         return NORMAL
+    }
+
+    /**
+     * The error of the old runtime for a [start] out of the string: %FOUND off and the target 0, then the substring
+     * of the value completed with blanks, from the start (CHECK) or of its first start characters (CHECKR).
+     */
+    private fun fail(
+        f: Frame,
+        start: Int,
+    ): Nothing {
+        f.interpreter
+            .getStatus()
+            .lastFound
+            .set(false)
+        target?.store(f, 0)
+        value.eval(f)
+        val text = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).padEnd(padTo)
+        if (reverse) text.substring(0, start) else text.substring(start - 1)
+        throw AssertionError("CHECK from $start of a string of ${text.length}")
     }
 
     /** The position found from [start], 0 when none, [FALL_BACK] when the start is beyond the string. */

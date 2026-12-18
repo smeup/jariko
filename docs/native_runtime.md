@@ -362,7 +362,7 @@ output of December 2026, sorted for the work, updated as the batches land.
 |---|---|
 | Numbers | `%INTH` of an integer variable (refused by the old runtime) |
 | Dates and times | `%DEC` of a date or time other than `%TIMESTAMP` or a variable of the main program, or with a format other than `*ISO` and `*JUL` |
-| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps |
+| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps; `%FOUND` in procedures too, whose old interpreter shares the flag of its caller |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 
 ### Statements native only in part
@@ -398,7 +398,9 @@ main ones:
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
-  procedure, `SUBST` raises the old error itself);
+  procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN` of
+  anything but a literal or a fixed-length string variable, or with a length that is not a literal above 0 (the old
+  runtime looks for an empty value endlessly);
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array or a string
   expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;

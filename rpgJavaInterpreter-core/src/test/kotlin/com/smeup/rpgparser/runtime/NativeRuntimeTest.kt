@@ -1399,6 +1399,26 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun arrayPlusAssignOfStrings() = assertSameError("runtime/NATIVE161")
 
+    /** SCAN, CHECK and CHECKR in a procedure, in a loop: EQ indicator, %FOUND, CHECKR from 0; none delegated. */
+    @Test
+    fun scanAndCheckInProcedures() {
+        val look = "3:3:2:1+:3+;3:3:2:1+:3+;3:3:5:1+:3+;6:4:5:1+:0-;6:5:5:1+:0-;6:8:8:0-:0-;"
+        assertSameOutput("runtime/NATIVE162", listOf(look, "8"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE162"))
+    }
+
+    /** SCAN from position 0 in a procedure: the same error. */
+    @Test
+    fun scanFromZeroInProcedure() = assertSameError("runtime/NATIVE163")
+
+    /** CHECK from beyond the string in a procedure: the same error. */
+    @Test
+    fun checkBeyondStringInProcedure() = assertSameError("runtime/NATIVE164")
+
+    /** CHECKR from beyond the string in a procedure: the same error. */
+    @Test
+    fun checkrBeyondStringInProcedure() = assertSameError("runtime/NATIVE165")
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
