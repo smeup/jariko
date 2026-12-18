@@ -383,8 +383,8 @@ main ones:
   occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
-- `EVAL` into a number the old runtime holds (no slot), into a numeric field of a data structure or into a numeric
-  array element: a division inside a larger expression or after `+=`, `-=`, `*=` (a division that is the whole
+- `EVAL` into a number the old runtime holds (no slot), into a numeric field of a data structure (`DS.FIELD`
+  included) or into a numeric array element: a division inside a larger expression or after `+=`, `-=`, `*=` (a division that is the whole
   expression of `=` is native, computed to the decimals of the target and rounded by `(H)`, as are `+=`, `-=`, `*=`
   of anything else; anywhere else `(H)` changes nothing in the old runtime, issue #934), `/=`, and a number the old
   runtime holds read elsewhere than as an operand of a sum, difference, product or negation (inside a built-in
@@ -481,7 +481,8 @@ main ones:
   included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`, `MULT`, `DIV`, `MVR`,
   `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
-  by `EVAL` through the structure named, for numeric and fixed-length string fields, in the main program and in
+  by `EVAL` (`EVAL(H)` and divisions included, as for other fields) through the structure named, for numeric and
+  fixed-length string fields, in the main program and in
   procedures (of a global structure the procedure does not hide). Still with the old runtime:
   other statements on qualified names (`MOVE`, `ADD`…), qualified varying strings and arrays, structures with
   occurrences or declared as arrays; in procedures, a whole structure.

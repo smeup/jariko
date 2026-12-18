@@ -1488,6 +1488,34 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalHalfAdjustIntoFieldByZero() = assertSameError("runtime/NATIVE225")
 
     /**
+     * EVAL and EVAL(H) into qualified fields of a data structure: (H) rounds a division that is the whole expression
+     * only (issue #934); P2 called from P1 (native) and from P3 (old runtime) writes Q.F1, not the callers' local F1.
+     */
+    @Test
+    fun evalHalfAdjustIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE226",
+            listOf(
+                "-2.53 -2.52 -5.60 -3.367 -3.366 -3 -2 -3 -2",
+                "9.99",
+                "-3.37",
+                "-9.99",
+                "-3.37",
+                "2.53 2.52 5.61 3.370 3.370 3 2 3 2",
+                "9.99",
+                "3.37",
+                "-9.99",
+                "3.37",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 60"), delegatedStatements("runtime/NATIVE226"))
+    }
+
+    /** EVAL(H) into a qualified field of a data structure of a division by zero: the same error. */
+    @Test
+    fun evalHalfAdjustIntoQualifiedFieldByZero() = assertSameError("runtime/NATIVE227")
+
+    /**
      * Runs [programName] on the old and on the native runtime with data area callbacks that number the reads, and
      * checks the output and the writes; [native] runs it again to check that no statement goes to the old runtime.
      */

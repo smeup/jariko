@@ -2917,13 +2917,14 @@ private class Compilation(
     /**
      * EVAL to `DS.FIELD` (see [qualifiedOf]): the value computed natively, assigned as the old runtime assigns a
      * qualified field (see [QualifiedFieldAssign]); `+=`, `-=` and `*=` are the assignment of the sum and the others,
-     * as for a field (see compileFieldEval).
+     * as for a field (see compileFieldEval). A division that is the whole expression of `=` is computed to the decimals
+     * of the field, rounded by (H), as the old runtime's divideValues computes it (see [EvalDivExpr]); anywhere else the
+     * old runtime ignores (H) (issue #934), and so does the native runtime.
      */
     private fun compileQualifiedEval(
         stmt: EvalStmt,
         target: QualifiedAccessExpr,
     ): NativeStmt? {
-        if (stmt.flags.halfAdjust) return null
         val (ds, field) = qualifiedOf(target) ?: return null
         val expression =
             when (stmt.operator) {
@@ -2938,7 +2939,14 @@ private class Compilation(
                 is NumberType -> {
                     // *ZEROS stays with the old runtime, as for a variable (see compileEval)
                     if (expression is ZeroExpr) return null
-                    withBig { compileLong(expression) }?.let { NumberValueExpr(it) }
+                    val type = field.type as NumberType
+                    if (expression is DivExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
+                        val l = withBig { compileLong(expression.left) } ?: return null
+                        val r = withBig { compileLong(expression.right) } ?: return null
+                        NumberValueExpr(EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position))
+                    } else {
+                        withBig { compileLong(expression) }?.let { NumberValueExpr(it) }
+                    }
                 }
                 else -> {
                     if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
