@@ -643,6 +643,8 @@ class ExpressionEvaluation(
                 }
                 is IntValue -> {
                     // see https://www.ibm.com/docs/en/i/7.5?topic=length-len-used-its-value
+                    // the digits of the result: an array element is the digits of the element (verified on IBM i)
+                    expression.value.numericLenOrNull()?.let { return@proxyLogging it.asValue() }
                     var totalSize = 0L
                     // the len is the sum of variable size
                     expression.specificProcess(DataRefExpr::class.java) {
@@ -660,6 +662,7 @@ class ExpressionEvaluation(
                 }
                 is DecimalValue -> {
                     // see https://www.ibm.com/docs/en/i/7.5?topic=length-len-used-its-value
+                    expression.value.numericLenOrNull()?.let { return@proxyLogging it.asValue() }
                     var totalSize = 0L
                     // the len is the sum of variable size
                     expression.specificProcess(DataRefExpr::class.java) {
@@ -1379,6 +1382,17 @@ class ExpressionEvaluation(
             } as MutableList<Value>
         return ConcreteArrayValue(listValue, left.elementType)
     }
+}
+
+/**
+ * %LEN of a numeric expression: the digits of its result when its precision is known and it refers to variables
+ * (an expression of literals only is computed at compile time on IBM i: not verified for %LEN, previous path).
+ */
+private fun Expression.numericLenOrNull(): Int? {
+    var hasDataRefs = false
+    specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
+    if (!hasDataRefs) return null
+    return numericPrecision()?.numberOfDigits
 }
 
 /**
