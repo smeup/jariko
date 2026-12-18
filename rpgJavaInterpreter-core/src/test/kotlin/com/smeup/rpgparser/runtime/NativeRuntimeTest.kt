@@ -1486,6 +1486,24 @@ open class NativeRuntimeTest : AbstractTest() {
         keepingOnTheOldRuntime("runtime/NATIVE170", "%SQRT") { assertSameError("runtime/NATIVE170") }
 
     /**
+     * %EDITW of an array element, sums, a difference, a product, a negation and a literal, edited with the decimals of
+     * the type the old runtime gives them, in the main program and in a procedure; none delegated.
+     */
+    @Test
+    fun editwOfExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE171",
+            listOf(
+                "[   1,25][   1.235,81][  11,75][ 1233,31 ][ 370368][ 123456][  0][ 42]",
+                "[   2,50][   1.232,06][   8,00][ 1237,06 ][ 370368][ 123456][  1][ 42]",
+                "[    ,00][   1.234,56][  10,50][ 1234,56 ][ 370368][ 123456][  2][ 42]",
+                "[   5,50][   8,00][  10,50]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE171"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

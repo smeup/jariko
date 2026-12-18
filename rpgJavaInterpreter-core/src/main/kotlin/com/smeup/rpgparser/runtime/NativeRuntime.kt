@@ -2671,14 +2671,19 @@ private class Compilation(
     }
 
     /**
-     * %EDITW of a number variable with a literal edit word, formatted as the old runtime formats it (formatAsWord):
-     * with the decimals of the type of the variable, whatever the scale of its value.
+     * %EDITW of a number with a literal edit word, formatted as the old runtime formats it (formatAsWord): with the
+     * decimals of the type the old runtime gives the operand (Expression.type(): that of a variable or an array
+     * element, the larger digits and decimals of the operands of + and -, integers for the others), whatever the
+     * scale of its value. A type the old runtime cannot give leaves it to the old runtime, which fails there.
      */
     private fun compileEditw(expression: EditwExpr): ValueExpr? {
         val format = (expression.format as? StringLiteral)?.value ?: return null
-        val operand = expression.value as? DataRefExpr ?: return null
-        val type = operand.type() as? NumberType ?: return null
-        val value = withBig { compileLong(operand) }?.let { NumberValueExpr(it) } ?: oldDisplayValue(operand) ?: return null
+        val operand = expression.value
+        val type = typeOrNull(operand) as? NumberType ?: return null
+        val value =
+            withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
+                ?: (operand as? DataRefExpr)?.let { oldDisplayValue(it) }
+                ?: return null
         return EditwValue(value, format, type)
     }
 
