@@ -390,7 +390,8 @@ main ones:
   and a number the old runtime holds read elsewhere than as an operand of a sum, difference, product or negation
   (inside a built-in function, for example);
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
-  the old runtime computes as an integer, or a sum, difference, product, division or negation of numeric variables,
+  the old runtime computes as an integer, or a sum, difference, product, division or negation of numeric variables
+  (of the program the old runtime holds too, in the main program and in procedures that do not hide them),
   literals, such built-in functions and elements of arrays the old runtime holds (its representation follows the
   scale of the value the old runtime computes: with elements or divisions, the native runtime computes it on the old
   values, a division by the function of the old runtime; a division alone is written with at least 10 decimals, by
@@ -432,7 +433,8 @@ main ones:
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
   assigns a string variable kept by the old runtime, comparisons and conditions (in the main program and in
   procedures, of variables of the program a procedure does not hide by data of its own of that name; `%CHAR` and
-  `DSPLY` of such a variable, and `EVAL` into such a number, too): numbers of the program the old
+  `DSPLY` of such a variable, `%CHAR` of sums, differences, products, divisions and negations of such numbers,
+  and `EVAL` into such a number, too): numbers of the program the old
   runtime holds are read there, natively, as operands (or operands of sums, differences, products and negations) of
   the comparisons of `IF`, `DOW`, `DOU`, `WHEN` (`IFxx`, `DOWxx`... with their `ANDxx` and `ORxx`), `COMP` and
   `CABxx` (by value: = between a value with decimals and an integer is tested by integer part, as the old runtime

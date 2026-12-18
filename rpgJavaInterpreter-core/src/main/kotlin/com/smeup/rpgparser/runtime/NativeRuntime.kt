@@ -3922,7 +3922,8 @@ private class Compilation(
     /**
      * A sum, difference, product or negation with array elements among its operands, computed on the values of the old
      * runtime as it computes them (an element keeps the scale of its old value, a blank zoned element gives 0): the
-     * operands are those of [compileOldScaled] and numeric elements of arrays the old runtime holds. Divisions too, which
+     * operands are those of [compileOldScaled], numeric elements of arrays the old runtime holds and numeric variables
+     * of the program only the old runtime holds (see [oldNumberValue]). Divisions too, which
      * the old runtime computes with MathContext.DECIMAL128 there.
      */
     private fun compileOldValue(expr: Expression): ValueExpr? =
@@ -3940,8 +3941,20 @@ private class Compilation(
                     null
                 }
             }
+            is DataRefExpr -> compileOldScaled(expr)?.let { NumberValueExpr(it) } ?: oldNumberValue(expr)
             else -> compileOldScaled(expr)?.let { NumberValueExpr(it) }
         }
+
+    /**
+     * A numeric variable of the program that only the old runtime holds (no slot), in the main program or in a
+     * procedure that does not hide it (see [programVariable]): its value as the old runtime reads it, whose scale the
+     * value of an expression computed on it follows (see [compileOldValue]).
+     */
+    private fun oldNumberValue(ref: DataRefExpr): ValueExpr? {
+        val data = programVariable(ref) ?: return null
+        if (data.type !is NumberType || data.const || slotIfAny(data) >= 0) return null
+        return OldValue(data)
+    }
 
     /** Whether the old runtime computes [expr], a built-in function, as an IntValue. */
     private fun isIntegerFunction(expr: Expression) =

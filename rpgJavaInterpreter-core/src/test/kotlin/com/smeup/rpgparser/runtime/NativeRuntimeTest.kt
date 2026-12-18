@@ -1986,6 +1986,32 @@ open class NativeRuntimeTest : AbstractTest() {
     fun divInProcedureTooLargeForAnInteger() = assertSameError("runtime/NATIVE212")
 
     /**
+     * %CHAR of sums, differences, products, negations and divisions of numbers of the program that the old runtime
+     * holds, in the main program and inside procedures, a procedure with locals of the same names calling the one that
+     * names them (issue #923), in an expression (both native) and by CALLP (the caller on the old runtime).
+     */
+    @Test
+    fun charOfExpressionsOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE213", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE213",
+                listOf(
+                    "-29.34 -18.51000 12.34 -20 -3.0850000000 290 -12.09 .000",
+                    "-29.34 -18.51000 17 .5000000000 .00",
+                    "5.55 7 -16",
+                    "-29.34 -18.51000 17 .5000000000 .00",
+                    "-6.66 -8",
+                    "29.59 -6.29500 -12.59 14 3.1475000000 290 12.84 .000",
+                    "29.59 -6.29500 -17 -.1666666666666666666666666666666667 .00",
+                    "5.55 7 18",
+                    "29.59 -6.29500 -17 -.1666666666666666666666666666666667 .00",
+                    "-6.66 -8",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 44", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE213"))
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
