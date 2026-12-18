@@ -2769,16 +2769,16 @@ private class Compilation(
     }
 
     /**
-     * %LOOKUP of a string in a global array of fixed-length strings declared without ASCEND or DESCEND, the old
-     * runtime's linear search (see [LookupOf]). Its start and length are literals: a start before the first element
-     * fails in the old runtime, which a numeric expression cannot leave to it.
+     * %LOOKUP of a string in an array of fixed-length strings of the program declared without ASCEND or DESCEND, in
+     * the main program or in a procedure, the old runtime's linear search (see [LookupOf]). Its start and length are
+     * literals: a start before the first element fails in the old runtime, which a numeric expression cannot leave to
+     * it.
      */
     private fun compileLookupOf(expr: LookupExpr): LongExpr? {
-        val arrayRef = expr.array as? DataRefExpr ?: return null
-        val data = arrayRef.variable.referred as? DataDefinition ?: return null
+        val data = programVariable(expr.array) ?: return null
         val type = data.type as? ArrayType ?: return null
         val element = type.element as? StringType ?: return null
-        if (element.varying || type.ascend != null || data !in interpreter.getGlobalSymbolTable()) return null
+        if (element.varying || type.ascend != null) return null
         val start = expr.start?.let { (it as? IntLiteral)?.value?.takeIf { v -> v in 1..Int.MAX_VALUE } ?: return null }
         val length = expr.length?.let { (it as? IntLiteral)?.value?.takeIf { v -> v in 0..Int.MAX_VALUE } ?: return null }
         val value = compileStr(expr.searchedValued) ?: return null
@@ -2787,9 +2787,9 @@ private class Compilation(
     }
 
     /**
-     * %LOOKUP and %LOOKUPxx of a string or a number in an array of the main program, other than those [LookupOf]
-     * searches: the searched value, start and length computed natively, the search made by the old runtime's own
-     * lookupIndex on the array it holds (see [LookupIndexOf]).
+     * %LOOKUP and %LOOKUPxx of a string or a number in an array of the program, in the main program or in a
+     * procedure, other than those [LookupOf] searches: the searched value, start and length computed natively, the
+     * search made by the old runtime's own lookupIndex on the array it holds (see [LookupIndexOf]).
      */
     private fun compileLookupIndex(
         array: Expression,
@@ -2798,7 +2798,7 @@ private class Compilation(
         length: Expression?,
         operator: ComparisonOperator,
     ): LongExpr? {
-        val data = globalVariable(array) ?: return null
+        val data = programVariable(array) ?: return null
         val type = data.type as? ArrayType ?: return null
         val value: ValueExpr =
             when (typeOrNull(searched)) {

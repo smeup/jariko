@@ -1184,6 +1184,24 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE131"))
     }
 
+    /**
+     * %LOOKUP and %LOOKUPGE in procedures that run natively, of arrays of the program (fixed and varying strings,
+     * numbers, an ASCEND array), with a start and a count, in loops; delegated only the EVALs into the elements of the
+     * varying string array (the native runtime does not write them yet), not the calls of the procedures.
+     */
+    @Test
+    fun lookupsInProcedures() {
+        assertSameOutput("runtime/NATIVE133", listOf("1234-0 213 0 3 5 1", "2 0 0 5", "1,2,3,4,0,"))
+        assertEquals(
+            listOf("EvalStmt at line 40", "EvalStmt at line 41", "EvalStmt at line 42"),
+            delegatedStatements("runtime/NATIVE133"),
+        )
+    }
+
+    /** %LOOKUPGT in a procedure, of an array of the program without ASCEND or DESCEND: the same error. */
+    @Test
+    fun lookupGtInProcedure() = assertSameError("runtime/NATIVE134")
+
     /** A procedure with an array of the name of one of the program: the array it declares, on both runtimes. */
     @Test
     fun localArrayHidesProgramArray() = assertSameOutput("runtime/NATIVE132", listOf("134 18 6"))
