@@ -2108,7 +2108,10 @@ private class Compilation(
         return XlateValue(from, to, string, literal ?: 1, startExpr)
     }
 
-    /** SUBST into a string variable (see [SubstValue]); a start or length that is not a literal as [positionOf]. */
+    /**
+     * SUBST into a string variable (see [SubstValue]); a start or length that is not a literal as [positionOf]. In a
+     * procedure, which has no fallback, a start or length the old runtime rejects raises its error.
+     */
     private fun compileSubstStmt(stmt: SubstStmt): NativeStmt? {
         val ref = stmt.target as? DataRefExpr ?: return null
         if (!isStringTarget(ref)) return null
@@ -2117,7 +2120,7 @@ private class Compilation(
         val value = compileStr(stmt.value) ?: return null
         if (value.mayFallback) return null
         val current = if (stmt.operationExtender == null) compileStr(ref) ?: return null else null
-        return stringTarget(stmt, ref, SubstValue(value, start ?: 1, startExpr, length, lengthExpr, current))
+        return stringTarget(stmt, ref, SubstValue(value, start ?: 1, startExpr, length, lengthExpr, current, scope != null))
     }
 
     /** A numeric variable that gets a position found (see [PositionTarget]); null when it is not a native one. */
@@ -4490,7 +4493,8 @@ private class XlateValue(
  * The value SUBST assigns, as the old runtime computes it: the characters of the value from start, [length] of them
  * or to its end; with (P) ([current] null) that is all, else they replace the beginning of the current value of the
  * target, which is replaced whole when it is not longer. A start below 1, or a start or length beyond the value,
- * where substring fails, hands the statement to the old runtime.
+ * where substring fails, hands the statement to the old runtime; when [strict] (in a procedure, which has no
+ * fallback) it raises the error of that substring.
  */
 private class SubstValue(
     val value: StrExpr,
@@ -4499,20 +4503,21 @@ private class SubstValue(
     val length: Int?,
     val lengthExpr: LongExpr?,
     val current: StrExpr?,
+    val strict: Boolean,
 ) : StrExpr() {
     private var out = CharArray(16)
 
-    override val mayFallback get() = true
+    override val mayFallback get() = !strict
 
     override fun eval(f: Frame) {
         // Start and length first, as the old runtime computes them
         val start = if (startExpr == null) start else intOf(startExpr, f)
         val length = if (lengthExpr == null) length else intOf(lengthExpr, f)
-        if (start < 1) throw NativeFallback
+        if (start < 1 && !strict) throw NativeFallback
         value.eval(f)
         val size = f.viewTo - f.viewFrom
         val end = if (length == null) size else start - 1 + length
-        if (start - 1 > size || end > size || end < start - 1) throw NativeFallback
+        if (start < 1 || start - 1 > size || end > size || end < start - 1) fail(f, start, end)
         val cut = end - (start - 1)
         if (current == null) {
             if (out.size < cut) out = CharArray(cut)
@@ -4530,6 +4535,18 @@ private class SubstValue(
         if (currentSize > cut) System.arraycopy(f.viewArray, f.viewFrom, out, 0, currentSize)
         System.arraycopy(cutArray, cutFrom, out, 0, cut)
         f.view(out, 0, total, total, false)
+    }
+
+    /** A start or length substring rejects: the old runtime runs the statement, or (strict) its substring fails. */
+    private fun fail(
+        f: Frame,
+        start: Int,
+        end: Int,
+    ): Nothing {
+        if (!strict) throw NativeFallback
+        val text = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)
+        if (length == null && lengthExpr == null) text.substring(start - 1) else text.substring(start - 1, end)
+        throw AssertionError("SUBST from $start to $end of a string of ${text.length}")
     }
 }
 

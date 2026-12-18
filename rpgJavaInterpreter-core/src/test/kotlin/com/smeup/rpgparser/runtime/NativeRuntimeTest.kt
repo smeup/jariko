@@ -1356,6 +1356,22 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun qualifiedFieldHiddenInProcedure() = assertSameOutput("runtime/NATIVE155", listOf("99", "7"))
 
+    /** SUBST in procedures: locals fixed and varying, (P), a program string, a data structure field; none delegated. */
+    @Test
+    fun substInProcedures() {
+        val rot = "abXXXX:abcdef:abZZZZZZ;bcXXXX:bcdef:bcZZZZZZ;cdXXXX:cdef:cdZZZZZZ;"
+        assertSameOutput("runtime/NATIVE156", listOf(rot, rot, "cGGG|cdeT"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE156"))
+    }
+
+    /** SUBST from position 0 in a procedure: the same error. */
+    @Test
+    fun substFromZeroInProcedure() = assertSameError("runtime/NATIVE157")
+
+    /** SUBST beyond the value in a procedure: the same error. */
+    @Test
+    fun substBeyondValueInProcedure() = assertSameError("runtime/NATIVE158")
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.

@@ -396,7 +396,8 @@ main ones:
   `VALUE` parameters and a value;
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
-  a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST`;
+  a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
+  procedure, `SUBST` raises the old error itself);
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array or a string
   expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
@@ -423,8 +424,7 @@ main ones:
   by `EVAL` through the structure named, for numeric and fixed-length string fields, in the main program and in
   procedures (of a global structure the procedure does not hide). Still with the old runtime:
   other statements on qualified names (`MOVE`, `ADD`…), qualified varying strings and arrays, structures with
-  occurrences or declared as arrays; in procedures, a whole structure, and `SUBST` (as into any
-  string there).
+  occurrences or declared as arrays; in procedures, a whole structure.
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
   (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and
