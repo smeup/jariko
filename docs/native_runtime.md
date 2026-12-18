@@ -207,6 +207,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
 - `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
   and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
+  Inside an expression computed on the old values (`%CHAR(%ABS(X))`, `%CHAR(%ABS(A(K)) + X)`, `%LEN(%ABS(A) + B)`,
+  `EVAL N = %ABS(A) / 4 + X`, `EVAL ARR -= %ABS(A)`) the native runtime computes it the same way (issue #956).
 - `%LOOKUP` (other than the string search of a fixed-length array) and `%LOOKUPxx` call the old runtime's own search
   (`lookupIndex`): on an `ASCEND` or `DESCEND` array it follows their order and gives the first equal element
   (issue #894, fixed in the old runtime), also on array fields of data structures (issue #925).
@@ -456,8 +458,8 @@ main ones:
   with a length that is not a literal;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
-  products and negations of variables, literals and elements, or `%ABS` of one: the value computed for its errors,
-  then the digits of its result, issue #926): not with a division, a call or an `%ABS` inside a larger expression;
+  products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
+  digits of its result, issue #926): not with a division or a call;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number

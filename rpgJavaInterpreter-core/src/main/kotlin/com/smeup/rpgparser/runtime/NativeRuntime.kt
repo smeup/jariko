@@ -3838,12 +3838,7 @@ private class Compilation(
         if (expr.value !is DataRefExpr) {
             val digits = expr.value.numericLenOrNull()
             if (digits != null) {
-                // %ABS of such an expression keeps its digits: the old runtime computes it too (see OldAbs)
-                val operand = expr.value
-                val value =
-                    withBig {
-                        if (operand is AbsExpr) compileOldValue(operand.value)?.let { OldAbs(it) } else compileOldValue(operand)
-                    }?.takeIf { !it.mayFallback } ?: return null
+                val value = withBig { compileOldValue(expr.value) }?.takeIf { !it.mayFallback } ?: return null
                 return NumericLength(value, digits.toLong())
             }
         }
@@ -4346,8 +4341,9 @@ private class Compilation(
             if (field.type !is NumberType) return null
             return StrOfValue(QualifiedFieldValue(ds, field), expr.format, bufferCount++)
         }
-        // A sum, difference, product or negation: computed with the scale the old runtime gives its value
-        if (operand is PlusExpr || operand is MinusExpr || operand is MultExpr || operand is NegationExpr) {
+        // A sum, difference, product, negation or %ABS: computed with the scale the old runtime gives its value (%ABS
+        // through a double, see OldAbs)
+        if (operand is PlusExpr || operand is MinusExpr || operand is MultExpr || operand is NegationExpr || operand is AbsExpr) {
             val value = withBig { compileOldScaled(operand)?.let { NumberValueExpr(it) } ?: compileOldValue(operand) } ?: return null
             return StrOfValue(value, expr.format, bufferCount++)
         }
@@ -4402,7 +4398,8 @@ private class Compilation(
      * runtime as it computes them (an element keeps the scale of its old value, a blank zoned element gives 0): the
      * operands are those of [compileOldScaled], numeric elements of arrays the old runtime holds and numeric variables
      * of the program only the old runtime holds (see [oldNumberValue]) and calls of native procedures (see
-     * [callResultValue]). Divisions too, which the old runtime computes with MathContext.DECIMAL128 there.
+     * [callResultValue]). Divisions too, which the old runtime computes with MathContext.DECIMAL128 there, and %ABS
+     * of any of them, through a double (see [OldAbs]).
      */
     private fun compileOldValue(expr: Expression): ValueExpr? =
         when (expr) {
@@ -4411,6 +4408,8 @@ private class Compilation(
             is MultExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldArithmetic(expr, l, r) } }
             is NegationExpr -> compileOldValue(expr.value1)?.let { OldNegation(it) }
             is DivExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldDivision(expr, l, r) } }
+            // %ABS through a double, as the old runtime computes it (issue #956): its decimals depend on the value
+            is AbsExpr -> compileOldValue(expr.value)?.let { OldAbs(it) }
             is ArrayAccessExpr -> {
                 val data = oldArrayOf(expr.array)
                 if (data != null && (data.type as ArrayType).element is NumberType) {

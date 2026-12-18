@@ -2498,6 +2498,29 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %ABS inside larger numeric expressions (%CHAR, %LEN, EVAL with a division, EVAL(H), EVAL op= into a whole array),
+     * natively, computed through a double as the old runtime computes it (issue #956), also in a procedure reading
+     * variables of the program from callers with locals of the same names.
+     */
+    @Test
+    fun absoluteValuesInExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE259",
+            listOf(
+                "1.25 7.0 10.09 -8.750 8 1.585 -3.22",
+                "1.25 7.0 9.09 -8.750 8 1.335 -3.55",
+                "1.25 7.0 8.09 -8.750 8 1.085 -3.89",
+                "123456789012345681",
+                ".66 .66",
+                "ERR",
+                "1.33 1.335 1.335",
+            ),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 80"), delegatedStatements("runtime/NATIVE259"))
+    }
+
+    /**
      * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
      * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
      * The old runtime resets a data structure only once (later RESETs keep its changed fields): the native one too.
