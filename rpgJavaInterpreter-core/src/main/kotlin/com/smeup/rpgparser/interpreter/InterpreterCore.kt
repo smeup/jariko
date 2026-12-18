@@ -125,6 +125,11 @@ interface InterpreterCore {
 
     fun dataDefinitionByName(name: String): AbstractDataDefinition?
 
+    /**
+     * The data definition [name] as seen by the current procedure: its own data and the program's, not the caller's.
+     */
+    fun dataDefinitionInScope(name: String): AbstractDataDefinition? = dataDefinitionByName(name)
+
     fun rawRender(values: List<Value>): String
 
     fun optimizedIntExpression(expression: Expression): () -> Long

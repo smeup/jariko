@@ -3493,7 +3493,8 @@ data class ResetStmt(
         get() = "RESET"
 
     override fun execute(interpreter: InterpreterCore) {
-        when (val dataDefinition = interpreter.dataDefinitionByName(name)) {
+        // a procedure resets its own data or the program's, never the caller's
+        when (val dataDefinition = interpreter.dataDefinitionInScope(name)) {
             null -> this.error("Data definition $name not found")
             is DataDefinition -> {
                 require(dataDefinition.defaultValue != null) {
