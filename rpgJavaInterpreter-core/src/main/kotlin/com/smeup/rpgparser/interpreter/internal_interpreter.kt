@@ -95,6 +95,9 @@ open class InternalInterpreter(
 
     override fun dataDefinitionByName(name: String) = globalSymbolTable.dataDefinitionByName(name)
 
+    override fun dataDefinitionInScope(name: String) =
+        (globalSymbolTable as? SymbolTable)?.dataDefinitionInScope(name) ?: globalSymbolTable.dataDefinitionByName(name)
+
     override operator fun get(data: AbstractDataDefinition) = globalSymbolTable[data]
 
     override operator fun get(dataName: String) = globalSymbolTable[dataName]
