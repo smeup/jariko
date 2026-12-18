@@ -2584,6 +2584,26 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVAL of *ALL'x' into fields of data structures (`DS.FIELD` too), elements of a string array and long strings the
+     * old runtime keeps (the statement with %TRIM(L) is kept there), natively, in loops and from a procedure called
+     * by the main program and by a caller with its own variable of the same name (RP, on the old runtime).
+     */
+    @Test
+    fun evalOfAllIntoFieldsAndElements() {
+        val expected =
+            listOf(
+                "[zzzzzz][3][-.-.][    |****|xyz1]",
+                "ababa babab 3500 xyxy",
+                "yyyyyy #### ++++",
+                "loc yyyyyy #### ++++",
+            )
+        keepingOnTheOldRuntime("runtime/NATIVE263", "%TRIM(L)") {
+            assertSameOutput("runtime/NATIVE263", expected)
+            assertEquals(listOf("EvalStmt at line 64", "CallPStmt at line 81"), delegatedStatements("runtime/NATIVE263"))
+        }
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays

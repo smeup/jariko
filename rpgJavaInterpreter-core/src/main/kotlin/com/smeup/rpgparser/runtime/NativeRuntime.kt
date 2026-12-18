@@ -19,6 +19,7 @@ package com.smeup.rpgparser.runtime
 import com.smeup.rpgparser.execution.JarikoCallback
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
+import com.smeup.rpgparser.interpreter.AllValue
 import com.smeup.rpgparser.interpreter.ArrayType
 import com.smeup.rpgparser.interpreter.ArrayValue
 import com.smeup.rpgparser.interpreter.BlanksValue
@@ -3198,6 +3199,8 @@ private class Compilation(
     ): NativeStmt? {
         if (!isPlainField(field)) return null
         val type = field.type
+        // *ALL'x' into a string field: the old runtime's own assign, which repeats the characters to the field (coerce)
+        if (stmt.expression is AllExpr) return allValueOf(stmt)?.takeIf { type is StringType }?.let { FieldAssign(field, it) }
         // F += X and the others are, in the old runtime, the assignment of F + X and the others (an integer literal
         // added goes through its increment, which stores what the assignment stores: the same value, or the same error)
         val expression =
@@ -3353,6 +3356,10 @@ private class Compilation(
         target: QualifiedAccessExpr,
     ): NativeStmt? {
         val (ds, field) = qualifiedOf(target) ?: return null
+        // *ALL'x' into a string field: coerced by the old runtime's coerce, as its assign does (see compileFieldEval)
+        if (stmt.expression is AllExpr) {
+            return allValueOf(stmt)?.takeIf { field.type is StringType }?.let { QualifiedFieldAssign(ds, field, it) }
+        }
         val expression =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
@@ -4056,11 +4063,24 @@ private class Compilation(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
     ): NativeStmt? {
-        if (stmt.expression is AllExpr) return null
         val data = programVariable(targetRef) ?: return null
         if (data.const) return null
+        // *ALL'x': the old runtime's own assign, which repeats the characters to the variable (coerce), varying or not
+        if (stmt.expression is AllExpr) return allValueOf(stmt)?.let { OldAssign(stmt, data, -1, it) }
         val value = compileStr(stmt.expression) ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * The value of `EVAL target = *ALL'x'`, as the old runtime evaluates it (AllValue of the characters), for its own
+     * assign to repeat them to the target; null for another operator or no characters.
+     */
+    private fun allValueOf(stmt: EvalStmt): ValueExpr? {
+        val all = stmt.expression as? AllExpr ?: return null
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val chars = all.charsToRepeat.value
+        if (chars.isEmpty()) return null
+        return ConstantValue(AllValue(chars))
     }
 
     /**
@@ -4218,7 +4238,23 @@ private class Compilation(
         val element = (data.type as ArrayType).element as? StringType ?: return null
         if (element.varying && data is FieldDefinition) return null
         val index = compileIndex(target.index) ?: return null
-        val value = compileStr(expression) ?: return null
+        val value =
+            if (expression is AllExpr) {
+                // *ALL'x' into a fixed-length element: its characters repeated to the length of the element, as the old
+                // runtime coerces it (a varying element stays there)
+                allValueOf(stmt)
+                    ?.takeIf {
+                        !element.varying
+                    }?.let {
+                        StrLiteral(
+                            expression.charsToRepeat.value
+                                .repeatWithMaxSize(element.length)
+                                .toCharArray(),
+                        )
+                    }
+            } else {
+                compileStr(expression)
+            } ?: return null
         return StrElementAssign(
             stmt,
             data,

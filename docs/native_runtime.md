@@ -470,7 +470,9 @@ main ones:
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
   digits of its result, issue #926): not with a division or a call;
-- `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
+- `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
+  runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
+  string array (the value handed to the old runtime's assignment, which repeats the characters to the target);
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
   of the program or one of its locals; `TIME` in a procedure into a local other than a number of 6, 12 or 14
