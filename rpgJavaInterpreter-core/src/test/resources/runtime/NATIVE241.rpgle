@@ -8,8 +8,8 @@
       * natively).
       * As in the old runtime, a division inside a larger expression
       * is computed to 34 digits (MathContext.DECIMAL128), then the
-      * whole result is truncated to the decimals of the target;
-      * EVAL(H) does not round it (issue #934). T /= C is the division
+      * whole result is truncated to the decimals of the target, or
+      * rounded by EVAL(H) (issue #934). T /= C is the division
       * T / C, computed to 34 digits too. P1 writes the variables T, U
       * and W of the program. P1 is called from the main program, from
       * P4 (native, with locals T, U and C of its own, which P1 does not

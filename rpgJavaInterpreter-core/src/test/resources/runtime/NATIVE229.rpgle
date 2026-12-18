@@ -3,10 +3,9 @@
       * checks the same output on both runtimes and that no statement
       * is handed to the old runtime but the CALLP of P3.
       * In the old runtime X += A / B is X = X + (A / B), where the
-      * division is computed to the decimals of X first: truncated, or
-      * rounded half away from zero with EVAL(H); the sum (or the
-      * difference, or the product) is then truncated to X as any
-      * other assignment, also with (H) (issue #934).
+      * division is computed to 34 digits (issue #946); the sum (or the
+      * difference, or the product) is then truncated to the decimals
+      * of X, or rounded half away from zero with EVAL(H) (issue #934).
       * The targets: a standalone number X, a field F of a data
       * structure D, a qualified field Q.F (packed, zoned with no
       * decimals) and an integer I. Values are negative with decimals at
@@ -99,7 +98,7 @@
      C                   EVAL      R = %CHAR(X)
      C     R             DSPLY
      PP3               E
-      * P2: EVAL(H) X += A / B (rounded quotient added), returns 0
+      * P2: EVAL(H) X += A / B (rounded sum), returns 0
      PP2               B
      DP2               PI             5  0
      C                   EVAL(H)   X += A / B

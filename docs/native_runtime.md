@@ -202,7 +202,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
   and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
 - `%LOOKUP` (other than the string search of a fixed-length array) and `%LOOKUPxx` call the old runtime's own search
-  (`lookupIndex`): `%LOOKUP` misses elements of an `ASCEND` array (issue #894).
+  (`lookupIndex`): on an `ASCEND` or `DESCEND` array it follows their order and gives the first equal element
+  (issue #894, fixed in the old runtime), also on array fields of data structures (issue #925).
 - `=`, `<>` and `>=` (and their fixed forms) compare an integer and a decimal number by their integer part, as the
   old runtime's `areEquals` does: `2 = 2.50` holds, where IBM i compares by value (issue #895). `<`, `<=` and `>`
   compare by value.
@@ -229,8 +230,13 @@ The native runtime reproduces what the old runtime does, including behaviours th
   last character (issue #880).
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 - `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
-  there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` it gives
-  every indicator from `nn` on the whole value, where IBM i moves one character per indicator (issue #919).
+  there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` a
+  character value sets one indicator per character (issue #919, fixed in the old runtime).
+- `EVAL(H)` with `=`, `+=`, `-=` or `*=` rounds any decimal result half up to the decimals of a numeric target, as
+  the old runtime's `assign` does (issue #934); `/=` is not rounded. After `+=`, `-=` and `*=` a division is computed
+  with 34 digits before the operation, the result being cut only once assigned (issue #946).
+- `%EDITC` and `%EDITW` call the old runtime's own `formatAs` and `formatAsWord`: `X` of a negative value and `Y` by
+  the digits of the field follow IBM i (issue #931). `%FOUND(file)` is evaluated by the old runtime (issue #918).
 
 **Jumps**
 
@@ -379,19 +385,21 @@ main ones:
 - `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
   declared as arrays;
 - `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=` (or `+=` of an array or `%SUBARR`,
-  which sums them; the old runtime fails on the others), of an array of a procedure or of a structure with
+  which sums them), so the element-by-element arithmetic with a scalar and `-=`, `*=`, `/=` (issue #928), or a value
+  with an array operand, of an array of a procedure or of a structure with
   occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
 - `EVAL` into a number with a division: a division inside a larger expression and `/=` are native into a numeric
   variable of the program (in a procedure, one it does not hide), a numeric field of a data structure,
-  `DS.FIELD` (`=` only) or a numeric array element, computed on the old values by the old runtime's own `divideValues`
-  (34 digits, `MathContext.DECIMAL128`, then the result truncated to the target; `(H)` changes nothing there, issue
-  #934), and assigned as the old runtime assigns it (into a numeric local of a procedure, or from a procedure into a
+  `DS.FIELD` or a numeric array element, computed on the old values by the old runtime's own `divideValues`
+  (34 digits, `MathContext.DECIMAL128`, then the result truncated to the target, or rounded by `(H)`, issue #934),
+  and assigned as the old runtime assigns it (into a numeric local of a procedure, or from a procedure into a
   variable of the program the native runtime holds, coerced and checked as the old assignment does: a value too long
   fails with the same error); not with `(M)` or `(R)`, nor in a
-  statement that calls a procedure. A division that is the whole expression of `=`, `+=`, `-=` or `*=` is computed
-  to the decimals of the target and rounded by `(H)`, as the old runtime computes it. Into a number the old runtime
+  statement that calls a procedure (so `+=`, `-=`, `*=` of a division with a call, which the old runtime divides with
+  34 digits, issue #946). A division that is the whole expression of `=` is computed to the decimals of the target
+  and rounded by `(H)`, as the old runtime computes it. Into a number the old runtime
   holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,
   difference, product, division or negation (inside a built-in function, for example); into an element of a numeric
   array, `+=`, `-=` and `*=` of a value that calls a procedure naming the array or the data of its index (native
@@ -434,13 +442,13 @@ main ones:
   procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
   with a length that is not a literal;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array or a string
-  expression;
+  expression (so of a numeric array element or expression, the digits of its result, issue #926);
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
   of the program or one of its locals; `TIME` in a procedure into a local other than a number of 6, 12 or 14
   digits; `RESET` in a procedure of anything but one of its locals (not a parameter nor `STATIC`), which the old
-  runtime looks up by name in the data of the caller;
+  runtime looks up by name in the procedure's data and the program's (issue #923);
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
   with profiling annotations;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is

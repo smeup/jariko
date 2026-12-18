@@ -6,8 +6,8 @@
       * there), so the native runtime keeps no copy of them. The main
       * program calls P1, which declares locals N and S and calls P2:
       * the moves of P2 must reach the program's N and S, not the
-      * locals of P1 (the old runtime resolves some names, as RESET
-      * does, in the caller first: issue #923). The moves go from a
+      * locals of P1 (the old runtime resolved some names, as RESET
+      * did, in the caller first: issue #923). The moves go from a
       * negative number with decimals, an integer, a literal and a
       * string; the test checks the same output on both runtimes and
       * that no statement is handed to the old runtime but the one with

@@ -3,10 +3,9 @@
       * evalHalfAdjustIntoQualifiedFields, which checks the same output
       * on both runtimes and that no statement is handed to the old
       * runtime but the CALLP of P3.
-      * As in the old runtime (issue #934), (H) rounds only a division
-      * that is the whole expression: EVAL(H) Q.F = A / B rounds the
-      * last decimal kept (half away from zero), EVAL Q.F = A / B
-      * truncates, and EVAL(H) Q.F = A * C truncates too. Values are
+      * As in the old runtime (issue #934), (H) rounds the last decimal
+      * kept (half away from zero): EVAL(H) Q.F = A / B and EVAL(H) Q.F
+      * = A * C round, EVAL Q.F = A / B truncates. Values are
       * negative with decimals at the first pass of the loop, positive
       * at the second.
       * The main program then calls P1, which declares a local F1 and
@@ -32,7 +31,7 @@
      DP2               PR             5  0
      DP3               PR
      C     1             DO        2             K
-      * Rounded, truncated, product truncated in spite of (H)
+      * Rounded, truncated, product rounded by (H)
      C                   EVAL(H)   Q.F1 = A / B
      C                   EVAL      R = %CHAR(Q.F1)
      C                   EVAL      Q.F1 = A / B

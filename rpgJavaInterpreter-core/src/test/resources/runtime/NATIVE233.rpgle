@@ -5,10 +5,10 @@
       * but the CALLP of P3.
       * As in the old runtime, ARR(I) += x is the assignment of
       * ARR(I) + x: the sum is computed exactly, then truncated to the
-      * decimals of the element (IA has none). A division that is the
-      * whole expression is computed to the decimals of the element and
-      * rounded by EVAL(H). Values are negative with decimals at the
-      * first pass of the loop, positive at the second.
+      * decimals of the element (IA has none), or rounded by EVAL(H). A
+      * division after += or -= is computed to 34 digits (issue #946).
+      * Values are negative with decimals at the first pass of the
+      * loop, positive at the second.
       * The main program then calls P1, which declares a local I and
       * calls P2 in an expression: P2 adds 1 to ARR(I) with the I of
       * the program (2), not the local of P1 (4). P3 does the same
@@ -45,8 +45,8 @@
      C                   EVAL      IA(1) -= C
      C                   EVAL      FLD(K) += A * C
      C                   EVAL      FLD(1) *= -2
-      * A division that is the whole expression: rounded by (H) to the
-      * decimals of the element, then added
+      * A division (34 digits) added, the sum rounded by (H); then
+      * subtracted, the difference truncated
      C                   EVAL(H)   ARR(4) += A / B
      C                   EVAL      ARR(3) -= A / B
      C                   EVAL      R = %CHAR(ARR(1)) + ' ' + %CHAR(ARR(2))

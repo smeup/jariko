@@ -2134,7 +2134,7 @@ private class Compilation(
      * RESET in a procedure of one of its locals, not a parameter nor STATIC, which only its slot holds: to the value
      * the old runtime gives it at every call and keeps as its default value (see [initialValue]), or the blank value
      * for a variable defined in a statement (see [LocalReset]). A name the procedure does not declare stays with the
-     * old runtime, which looks it up in the data of the caller, not of the program.
+     * old runtime, which looks it up in the procedure's data, then in the program's (issue #923).
      */
     private fun compileLocalReset(
         stmt: ResetStmt,
@@ -2380,8 +2380,9 @@ private class Compilation(
     ): NativeStmt = Traced(JarikoTrace(JarikoTraceKind.CompositeStatement, stmt.loggableEntityName), body)
 
     /**
-     * EVAL. As in the old runtime: EVAL(H) only changes a division that is the whole expression, `X = X + n` and
-     * `X += n` (n an integer literal) increment X keeping the scale of its value, the rest is coerced to the target.
+     * EVAL. As in the old runtime: EVAL(H) rounds a decimal result with `=`, `+=`, `-=` and `*=` (see [halfAdjusted]),
+     * `X = X + n` and `X += n` (n an integer literal) increment X keeping the scale of its value, the rest is coerced
+     * to the target.
      */
     private fun compileEval(stmt: EvalStmt): NativeStmt? {
         // The old runtime reads (M) and (R) only for a division that is the whole expression, without (H), where it does
@@ -2469,9 +2470,11 @@ private class Compilation(
         // A big variable incremented goes through BigAssign: the old runtime's increment stores the same value, and one
         // that does not fit (an integer beyond a long) runs there, with its error
         if (increment != null && !isBigSlot(target)) return Increment(target, increment, targetScale, slots.keys[target])
-        // A division that is the whole expression, also after +=, -= and *= (see [compileWholeDivision])
+        // A division that is the whole expression of `=`; after `+=`, `-=` and `*=` the old runtime divides it with 34
+        // digits (issue #946): see [compileDivisionEval]
         val value =
             if (expression is DivExpr) {
+                if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
                 val l = compileLong(expression.left) ?: return null
                 val r = compileLong(expression.right) ?: return null
                 EvalDivExpr(l, r, targetScale, stmt.flags.halfAdjust, expression.position)
@@ -2486,7 +2489,7 @@ private class Compilation(
                 AssignmentOperator.MINUS_ASSIGNMENT -> SubExpr(targetExpr, value)
                 AssignmentOperator.MULT_ASSIGNMENT -> MulExpr.of(targetExpr, value) ?: return null
                 else -> return null
-            }
+            }.let { halfAdjusted(stmt, it, targetScale) }
         if (isBigSlot(target)) return BigAssign(stmt, target, result, targetScale, DelegatedStmt(stmt, null), data = slots.keys[target])
         return assign(target, result, targetScale)
     }
@@ -2789,36 +2792,46 @@ private class Compilation(
     }
 
     /**
-     * `T = A / B`, `T += A / B`, `T -= A / B` and `T *= A / B` with [quotient] the division: in the old runtime `T op= v`
-     * is the assignment of `T op v` (InternalInterpreter.assign), whose division keeps the EVAL as parent, so
-     * divideValues computes it to the decimals of the target, rounded by (H), as for `=`; the sum, difference or
-     * product is then assigned as any other. [target] compiles T, read before the division as the old runtime does;
-     * null for the other operators (`/=` divides with 34 digits).
+     * EVAL(H) with `=`, `+=`, `-=` or `*=`: the old runtime rounds a decimal result half up to the decimals of a
+     * numeric target, whatever the expression (InternalInterpreter.assign, issue #934); [value] rounded to [decimals]
+     * when it has more. `/=` and `**=` are not rounded.
      */
-    private inline fun compileWholeDivision(
+    private fun halfAdjusted(
         stmt: EvalStmt,
-        quotient: LongExpr,
-        target: () -> LongExpr?,
-    ): LongExpr? =
-        when (stmt.operator) {
-            AssignmentOperator.NORMAL_ASSIGNMENT -> quotient
-            AssignmentOperator.PLUS_ASSIGNMENT -> target()?.let { AddExpr(it, quotient) }
-            AssignmentOperator.MINUS_ASSIGNMENT -> target()?.let { SubExpr(it, quotient) }
-            AssignmentOperator.MULT_ASSIGNMENT -> target()?.let { MulExpr.of(it, quotient) }
-            else -> null
-        }
+        value: LongExpr,
+        decimals: Int,
+    ): LongExpr = if (roundsHalfUp(stmt) && value.scale > decimals) HalfAdjustExpr(value, decimals) else value
+
+    /** As the other [halfAdjusted], for a value computed as the old runtime computes it. */
+    private fun halfAdjusted(
+        stmt: EvalStmt,
+        value: ValueExpr,
+        decimals: Int,
+    ): ValueExpr = if (roundsHalfUp(stmt)) HalfAdjustedValue(value, decimals) else value
+
+    private fun roundsHalfUp(stmt: EvalStmt) =
+        stmt.flags.halfAdjust &&
+            when (stmt.operator) {
+                AssignmentOperator.NORMAL_ASSIGNMENT,
+                AssignmentOperator.PLUS_ASSIGNMENT,
+                AssignmentOperator.MINUS_ASSIGNMENT,
+                AssignmentOperator.MULT_ASSIGNMENT,
+                -> true
+                else -> false
+            }
 
     /**
      * EVAL into a number with a division the other paths leave to the old runtime: a division inside a larger
-     * expression (`F = A + B / C`, which the old runtime divides with MathContext.DECIMAL128), `/=` (in the old runtime
-     * the assignment of a new DivExpr(target, value), which has no parent: DECIMAL128 too), and a division whose
-     * operands the native runtime does not compute as a long. The value is computed on the old values as the old
-     * runtime computes it (see [compileOldValue]): each division by the old runtime's own divideValues on the node
-     * itself, which reads its parent as the old runtime does (a division that is the whole expression of `=`, `+=`,
-     * `-=`, `*=` or `/=` keeps the EVAL as parent: computed to the decimals of the target, rounded by (H)); `op=` reads
-     * the target first, as InternalInterpreter.assign does. It is then assigned as the old runtime assigns it, into a
+     * expression (`F = A + B / C`, which the old runtime divides with MathContext.DECIMAL128), a division after `+=`,
+     * `-=`, `*=` (DECIMAL128 too, issue #946), `/=` (in the old runtime the assignment of a new DivExpr(target, value),
+     * which has no parent: DECIMAL128 too), and a division whose operands the native runtime does not compute as a
+     * long. The value is computed on the old values as the old runtime computes it (see [compileOldValue]): each
+     * division by the old runtime's own divideValues on the node itself, which reads its parent as the old runtime does
+     * (only a division that is the whole expression of `=` is computed to the decimals of the target, rounded by (H));
+     * the result is rounded by (H) as the old assign rounds it (see [halfAdjusted]); `op=` reads the target first, as
+     * InternalInterpreter.assign does. It is then assigned as the old runtime assigns it, into a
      * numeric variable of the program (in a procedure, one it does not hide), a numeric field
-     * of a data structure, `DS.FIELD` (`=` only), a numeric element of an array of the old runtime or a numeric local of
+     * of a data structure, `DS.FIELD`, a numeric element of an array of the old runtime or a numeric local of
      * the procedure being compiled (coerced and checked as the old assign does, see [storeInLocal]). Not with (M) or
      * (R), which the old runtime does not implement for a division, nor in a statement that calls a procedure.
      */
@@ -2843,43 +2856,44 @@ private class Compilation(
                 AssignmentOperator.DIVIDE_ASSIGNMENT -> DivExpr(target, whole, position)
                 else -> return null
             }
-        val value = { withBig { compileOldValue(expression) } }
+        val value = { decimals: Int -> withBig { compileOldValue(expression) }?.let { halfAdjusted(stmt, it, decimals) } }
         return when (target) {
             is ArrayAccessExpr -> {
                 val data = oldArrayOf(target.array) ?: return null
                 val type = data.type as ArrayType
                 if (type.element !is NumberType) return null
                 val index = compileIndex(target.index) ?: return null
-                NumberElementAssign(data, type, index, value() ?: return null, null)
+                NumberElementAssign(data, type, index, value((type.element as NumberType).decimalDigits) ?: return null, null)
             }
             is QualifiedAccessExpr -> {
-                if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
                 val (ds, field) = qualifiedOf(target) ?: return null
-                if (field.type !is NumberType) return null
-                QualifiedFieldAssign(ds, field, value() ?: return null)
+                val type = field.type as? NumberType ?: return null
+                QualifiedFieldAssign(ds, field, value(type.decimalDigits) ?: return null)
             }
             is DataRefExpr -> {
                 if (target.variable.referred is FieldDefinition) {
                     val field = fieldOf(target) ?: return null
-                    if (field.type !is NumberType) return null
-                    return FieldAssign(field, value() ?: return null)
+                    val type = field.type as? NumberType ?: return null
+                    return FieldAssign(field, value(type.decimalDigits) ?: return null)
                 }
                 // A numeric local of the procedure being compiled, which only its slot holds: stored as the old assign
                 // stores it (see storeInLocal)
                 val local = target.variable.referred?.let { scope?.canonical(it) }
                 if (local != null) {
-                    if (local.type !is NumberType || local.const) return null
+                    val type = local.type as? NumberType ?: return null
+                    if (local.const) return null
                     val slot = withBig { slotOf(target) } ?: return null
-                    return LocalAssign(local, slot, value() ?: return null)
+                    return LocalAssign(local, slot, value(type.decimalDigits) ?: return null)
                 }
                 val data = programVariable(target) ?: return null
-                if (data.type !is NumberType || data.const) return null
+                val type = data.type as? NumberType ?: return null
+                if (data.const) return null
                 // A variable the native runtime holds: in the main program assigned through the old runtime, its slot
                 // read again after the assign; in a procedure stored into its slot as the old assign stores it (see
                 // storeInLocal: the old set writes a variable of the program by its scope, not by its name)
                 val slot = withBig { slotOf(target) } ?: -1
-                if (slot >= 0 && scope != null) return ProgramSlotAssign(data, slot, value() ?: return null)
-                OldAssign(stmt, data, slot, value() ?: return null)
+                if (slot >= 0 && scope != null) return ProgramSlotAssign(data, slot, value(type.decimalDigits) ?: return null)
+                OldAssign(stmt, data, slot, value(type.decimalDigits) ?: return null)
             }
             else -> null
         }
@@ -2889,8 +2903,8 @@ private class Compilation(
      * EVAL to a field of a data structure, which stays in the old storage: the value (a number, %EDITC, or for a string
      * field any string expression) is computed natively and assigned as the old runtime assigns it (coerced to the
      * field, then written into the data structure). A division that is the whole expression of `=` is computed to the
-     * decimals of the field, rounded by (H), as the old runtime computes it (see [EvalDivExpr]); anywhere else the old
-     * runtime ignores (H) (issue #934), and so does the native runtime.
+     * decimals of the field, rounded by (H), as the old runtime computes it (see [EvalDivExpr]); any other result is
+     * rounded by (H) too (see [halfAdjusted]). A division after `+=`, `-=`, `*=` is left to [compileDivisionEval].
      */
     private fun compileFieldEval(
         stmt: EvalStmt,
@@ -2916,12 +2930,14 @@ private class Compilation(
             val whole = stmt.expression
             val number =
                 if (whole is DivExpr) {
+                    // after `+=`, `-=` and `*=` the old runtime divides with 34 digits: see compileDivisionEval
+                    if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
                     val l = withBig { compileLong(whole.left) ?: compileReadingOldNumbers(whole.left) } ?: return null
                     val r = withBig { compileLong(whole.right) ?: compileReadingOldNumbers(whole.right) } ?: return null
-                    val quotient = EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position)
-                    compileWholeDivision(stmt, quotient) { withBig { compileLong(stmt.target) } } ?: return null
+                    EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position)
                 } else {
-                    withBig { compileLong(expression) ?: compileReadingOldNumbers(expression) } ?: return null
+                    val v = withBig { compileLong(expression) ?: compileReadingOldNumbers(expression) } ?: return null
+                    halfAdjusted(stmt, v, type.decimalDigits)
                 }
             val generic = FieldAssign(field, NumberValueExpr(number))
             val zoned =
@@ -3043,8 +3059,8 @@ private class Compilation(
      * EVAL to `DS.FIELD` (see [qualifiedOf]): the value computed natively, assigned as the old runtime assigns a
      * qualified field (see [QualifiedFieldAssign]); `+=`, `-=` and `*=` are the assignment of the sum and the others,
      * as for a field (see compileFieldEval). A division that is the whole expression of `=` is computed to the decimals
-     * of the field, rounded by (H), as the old runtime's divideValues computes it (see [EvalDivExpr]); anywhere else the
-     * old runtime ignores (H) (issue #934), and so does the native runtime.
+     * of the field, rounded by (H), as the old runtime's divideValues computes it (see [EvalDivExpr]); any other result
+     * is rounded by (H) too (see [halfAdjusted]). A division after `+=`, `-=`, `*=` is left to [compileDivisionEval].
      */
     private fun compileQualifiedEval(
         stmt: EvalStmt,
@@ -3067,12 +3083,13 @@ private class Compilation(
                     val type = field.type as NumberType
                     val whole = stmt.expression
                     if (whole is DivExpr) {
+                        // after `+=`, `-=` and `*=` the old runtime divides with 34 digits: see compileDivisionEval
+                        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
                         val l = withBig { compileLong(whole.left) } ?: return null
                         val r = withBig { compileLong(whole.right) } ?: return null
-                        val quotient = EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position)
-                        NumberValueExpr(compileWholeDivision(stmt, quotient) { withBig { compileLong(target) } } ?: return null)
+                        NumberValueExpr(EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position))
                     } else {
-                        withBig { compileLong(expression) }?.let { NumberValueExpr(it) }
+                        withBig { compileLong(expression) }?.let { NumberValueExpr(halfAdjusted(stmt, it, type.decimalDigits)) }
                     }
                 }
                 else -> {
@@ -3679,6 +3696,8 @@ private class Compilation(
         if (increment != null) return OldIncrement(data, increment)
         val value =
             if (expression is DivExpr) {
+                // after `+=`, `-=` and `*=` the old runtime divides with 34 digits: see compileDivisionEval
+                if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
                 val l = withBig { compileLong(expression.left) } ?: return null
                 val r = withBig { compileLong(expression.right) } ?: return null
                 EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position)
@@ -3700,7 +3719,7 @@ private class Compilation(
                     }
                 }
             }
-        return OldAssign(stmt, data, -1, NumberValueExpr(result))
+        return OldAssign(stmt, data, -1, NumberValueExpr(halfAdjusted(stmt, result, type.decimalDigits)))
     }
 
     /**
@@ -3922,7 +3941,8 @@ private class Compilation(
      * EVAL of an element of a numeric array of the old runtime: the value computed natively, then assigned as the old
      * runtime assigns it (its index and value may read the numbers the old runtime holds, see [compileIndex]). A
      * division that is the whole expression is computed to the decimals of the element, rounded by (H), as the old
-     * runtime computes it (see [EvalDivExpr]); anywhere else the old runtime ignores (H) (issue #934).
+     * runtime computes it (see [EvalDivExpr]); any other result is rounded by (H) too (see [halfAdjusted]). A division
+     * after `+=`, `-=`, `*=` is left to [compileDivisionEval].
      *
      * `ARR(I) += v`, `-=` and `*=` are, in the old runtime, the assignment of `ARR(I) + v` and the others
      * (InternalInterpreter.assign): the element is read (index first, with its errors), then v, then the element is
@@ -3954,10 +3974,11 @@ private class Compilation(
         val expression = stmt.expression
         val value =
             if (expression is DivExpr) {
+                // after `+=`, `-=` and `*=` the old runtime divides with 34 digits: see compileDivisionEval
+                if (operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
                 val l = withBig { compileLong(expression.left) ?: compileReadingOldNumbers(expression.left) } ?: return null
                 val r = withBig { compileLong(expression.right) ?: compileReadingOldNumbers(expression.right) } ?: return null
-                val quotient = EvalDivExpr(l, r, element.decimalDigits, stmt.flags.halfAdjust, expression.position)
-                compileWholeDivision(stmt, quotient, read) ?: return null
+                EvalDivExpr(l, r, element.decimalDigits, stmt.flags.halfAdjust, expression.position)
             } else {
                 val v = withBig { compileLong(expression) ?: compileWithOldNumbers(expression) } ?: return null
                 when (operator) {
@@ -3965,7 +3986,7 @@ private class Compilation(
                     AssignmentOperator.PLUS_ASSIGNMENT -> read()?.let { AddExpr(it, v) }
                     AssignmentOperator.MINUS_ASSIGNMENT -> read()?.let { SubExpr(it, v) }
                     else -> read()?.let { MulExpr.of(it, v) }
-                } ?: return null
+                }?.let { halfAdjusted(stmt, it, element.decimalDigits) } ?: return null
             }
         val calls = operator != AssignmentOperator.NORMAL_ASSIGNMENT && expression.collectByType(FunctionCall::class.java).isNotEmpty()
         return NumberElementAssign(data, type, index, NumberValueExpr(value), if (calls) ArrayElementExpr(data, index, target) else null)
@@ -4141,6 +4162,7 @@ private class Compilation(
             is MultExpr -> compileOldScaled(expr.left)?.let { l -> compileOldScaled(expr.right)?.let { r -> MulExpr.of(l, r) } }
             is NegationExpr -> compileOldScaled(expr.value1)?.let { NegExpr(it) }
             is IntLiteral, is DataRefExpr -> compileLong(expr)
+            is QualifiedAccessExpr -> compileQualifiedNumber(expr)
             is RealLiteral -> if (expr.value.scale() >= 0) compileLong(expr) else null
             else -> if (isIntegerFunction(expr)) compileLong(expr)?.takeIf { it.scale == 0 } else null
         }
@@ -4461,6 +4483,45 @@ private class IntDivExpr(
         n: Long,
         m: Long,
     ) = if (remainder) n % m else n / m
+}
+
+/**
+ * EVAL(H) of [value], which has more decimals than [scale]: rounded half up (away from zero) to [scale], as the old
+ * runtime rounds a decimal result (BigDecimal.setScale with HALF_UP, issue #934).
+ */
+private class HalfAdjustExpr(
+    val value: LongExpr,
+    scale: Int,
+) : LongExpr(scale) {
+    private val drop = value.scale - scale
+
+    override fun eval(f: Frame): Long {
+        // beyond a long: the reference path rounds the BigDecimal
+        if (drop >= TEN_POWERS.size) throw ArithmeticException()
+        val v = value.eval(f)
+        val divisor = TEN_POWERS[drop]
+        val q = v / divisor
+        val rem = abs(v % divisor)
+        return if (rem >= divisor - rem) (if (v < 0) q - 1 else q + 1) else q
+    }
+
+    override fun isDecimal(f: Frame) = value.isDecimal(f)
+
+    override fun big(f: Frame): BigDecimal = value.big(f).setScale(scale, RoundingMode.HALF_UP)
+}
+
+/** EVAL(H) of a value computed as the old runtime computes it: a decimal one rounded half up to [decimals] (issue #934). */
+private class HalfAdjustedValue(
+    val value: ValueExpr,
+    val decimals: Int,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val v = value.value(f)
+        return if (v is DecimalValue) DecimalValue(v.value.setScale(decimals, RoundingMode.HALF_UP)) else v
+    }
+
+    override val mayFallback: Boolean
+        get() = value.mayFallback
 }
 
 /**

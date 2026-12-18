@@ -7,8 +7,8 @@
       * run natively).
       * As in the old runtime, a division inside a larger expression
       * is computed to 34 digits (MathContext.DECIMAL128), then the
-      * whole result is truncated to the decimals of the local; EVAL(H)
-      * does not round it (issue #934). L /= C is the division L / C,
+      * whole result is truncated to the decimals of the local, or
+      * rounded by EVAL(H) (issue #934). L /= C is the division L / C,
       * computed to 34 digits too. P1 writes its locals L, Y and M;
       * the program has a Y too, which P1 does not change. P1 is called
       * from the main program, from P4 (native, with locals L, Y and C

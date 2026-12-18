@@ -5,8 +5,8 @@
       * the CALLP of P3.
       * As in the old runtime, a division inside a larger expression
       * is computed to 34 digits (MathContext.DECIMAL128), then the
-      * whole result is truncated to the decimals of the target; EVAL(H)
-      * does not round it (issue #934). X /= C is the division X / C,
+      * whole result is truncated to the decimals of the target, or
+      * rounded by EVAL(H) (issue #934). X /= C is the division X / C,
       * computed to 34 digits too. Targets: a variable (X, Y), a field
       * of a data structure (F), a field of a qualified data structure
       * (DS2.Q) and array elements (ARR). Values are negative with
@@ -42,7 +42,7 @@
      DP3               PR
      C     1             DO        2             K
       * Into variables: the quotient (34 digits) added, multiplied,
-      * then truncated; (H) changes nothing
+      * then truncated, or rounded by (H)
      C                   EVAL      X = A + B / C
      C                   EVAL(H)   Y = B / C * A
      C                   EVAL      R = %CHAR(X) + ' ' + %CHAR(Y)

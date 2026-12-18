@@ -3,10 +3,10 @@
       * by a statement left to the old runtime in the loop (the one with
       * %SQRT, which NativeRuntimeTest.evalOperatorOfDivisionIntoNumbers-
       * TheOldRuntimeHolds keeps there), so the native runtime keeps no
-      * copy of them. As in NATIVE229, the division is computed to the
-      * decimals of the target first (truncated, or rounded with
-      * EVAL(H)), then added, subtracted or multiplied, and the result
-      * truncated to the target. The test checks the same output on
+      * copy of them. As in NATIVE229, the division is computed to 34
+      * digits (issue #946), then added, subtracted or multiplied, and
+      * the result truncated to the target, or rounded with EVAL(H)
+      * (issue #934). The test checks the same output on
       * both runtimes and that no statement is handed to the old runtime
       * but the one with %SQRT.
       *

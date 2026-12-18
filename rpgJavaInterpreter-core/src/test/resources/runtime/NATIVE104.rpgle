@@ -4,7 +4,8 @@
       * value (less than, less or equal, greater or equal, greater) in an
       * array in order (ASCEND or DESCEND), 0 when there is none; %LOOKUP
       * gives the first equal element. %LOOKUP of an ASCEND array is left
-      * out: the old runtime misses elements there (issue #894). Run by
+      * out (the old runtime missed elements there before issue #894 was
+      * fixed). Run by
       * NativeRuntimeTest, with the native runtime off and on: the output
       * must be the same. RPG notes: fixed format, D = declarations (A:
       * array of 5 numbers in ascending order; D: in descending order; N:

@@ -65,9 +65,9 @@
      C                   EVAL      R = %CHAR(NB(1)) + %CHAR(NB(2))
      C                   EVAL      R = R + %CHAR(NB(3))
      C     R             DSPLY
-      * 7. Indicators 31, 32 and 33 set from '101'. IBM i sets 31 and 33
-      * on, 32 off; jariko gives every indicator from 31 on the whole value
-      * '101', so all are off (issue #919), on both runtimes. Expected: []
+      * 7. Indicators 31, 32 and 33 set from '101': one character per
+      * indicator, so 31 and 33 on, 32 off (issue #919), on both runtimes.
+      * Expected: [3133]
      C                   MOVEA     '101'         *IN(31)
      C                   EVAL      R = '['
      C   31              EVAL      R = R + '31 '

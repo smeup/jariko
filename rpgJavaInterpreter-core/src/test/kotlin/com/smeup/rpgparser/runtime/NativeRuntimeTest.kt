@@ -1010,11 +1010,11 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * MOVEA between native strings, arrays, numbers and indicators, in a loop too; no statement is delegated. Into
-     * indicators it gives each one the whole value, on both runtimes (issue #919).
+     * indicators it sets one indicator per character, on both runtimes (issue #919).
      */
     @Test
     fun movea() {
-        assertSameOutput("runtime/NATIVE112", listOf("VXZ", "VQXYZ!", "VQMNZ", "VQAB |", "123B |", "389", "[]"))
+        assertSameOutput("runtime/NATIVE112", listOf("VXZ", "VQXYZ!", "VQMNZ", "VQAB |", "123B |", "389", "[3133]"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE112"))
     }
 
@@ -1487,8 +1487,8 @@ open class NativeRuntimeTest : AbstractTest() {
     fun emptyScanFunction() = assertSameError("runtime/NATIVE223")
 
     /**
-     * EVAL and EVAL(H) into fields of a data structure and into numeric array elements run natively: (H) rounds only a
-     * division that is the whole expression (issue #934); a procedure called natively or by the old runtime writes the
+     * EVAL and EVAL(H) into fields of a data structure and into numeric array elements run natively: (H) rounds any
+     * decimal result (issue #934); a procedure called natively or by the old runtime writes the
      * field, not a same-named local of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
      */
     @Test
@@ -1496,8 +1496,8 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE224",
             listOf(
-                "-2.53 -2.52 -5.60 -3.367 -3.366 -3 -2",
-                "-2.53 -2.52 -5.60 -3 -2",
+                "-2.53 -2.52 -5.61 -3.367 -3.366 -3 -2",
+                "-2.53 -2.52 -5.61 -3 -2",
                 "9.99",
                 "-3.37",
                 "-9.99",
@@ -1510,7 +1510,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "3.37",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 69"), delegatedStatements("runtime/NATIVE224"))
+        assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE224"))
     }
 
     /** EVAL(H) into a field of a data structure of a division by zero: the same error. */
@@ -1518,15 +1518,14 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalHalfAdjustIntoFieldByZero() = assertSameError("runtime/NATIVE225")
 
     /**
-     * EVAL and EVAL(H) into qualified fields of a data structure: (H) rounds a division that is the whole expression
-     * only (issue #934); P2 called from P1 (native) and from P3 (old runtime) writes Q.F1, not the callers' local F1.
+     * EVAL and EVAL(H) into qualified fields of a data structure: (H) rounds any decimal result (issue #934); P2 called from P1 (native) and from P3 (old runtime) writes Q.F1, not the callers' local F1.
      */
     @Test
     fun evalHalfAdjustIntoQualifiedFields() {
         assertSameOutput(
             "runtime/NATIVE226",
             listOf(
-                "-2.53 -2.52 -5.60 -3.367 -3.366 -3 -2 -3 -2",
+                "-2.53 -2.52 -5.61 -3.367 -3.366 -3 -2 -3 -2",
                 "9.99",
                 "-3.37",
                 "-9.99",
@@ -1538,7 +1537,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "3.37",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 60"), delegatedStatements("runtime/NATIVE226"))
+        assertEquals(listOf("CallPStmt at line 59"), delegatedStatements("runtime/NATIVE226"))
     }
 
     /** EVAL(H) into a qualified field of a data structure of a division by zero: the same error. */
@@ -1639,9 +1638,9 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE172",
             listOf(
-                "[  1.25][ 1,235.81 ][  11.75][0123331][  370368][ 1,234.56][  1][    ]",
-                "[  2.50][ 1,232.06 ][   8.00][0123706][  370368][ 1,234.56][  2][   1]",
-                "[   .00][ 1,234.56 ][  10.50][0123456][  370368][ 1,234.56][   ][   2]",
+                "[  1.25][  1,235.81 ][   11.75][00123331][  370368][ 1,234.56][  1.25][    ]",
+                "[  2.50][  1,232.06 ][    8.00][00123706][  370368][ 1,234.56][  2.50][   1]",
+                "[   .00][  1,234.56 ][   10.50][00123456][  370368][ 1,234.56][      ][   2]",
                 "[18/12/26]",
                 "[             5.50][             8.00][            10.50]",
             ),
@@ -1661,7 +1660,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[ 1,234.56][ 98.70][181,226]",
                 "[ 1,234.56 ][ 98.70-][181,226 ]",
                 "[ 1234.56][ 98.70][181226]",
-                "[ 12/34/56][  98/70][18/12/26]",
+                "[ 12/34/56][ 9/87/0][18/12/26]",
                 "[   1.233,56][  98,70-][ 987,0]",
                 "[  1.232,56 ][  98,70-][ 987,0]",
                 "[  2.50-][    ,50 ][  5.00-][   2,00-][  7.50-][   4,50-]",
@@ -2150,12 +2149,12 @@ open class NativeRuntimeTest : AbstractTest() {
             assertSameOutput(
                 "runtime/NATIVE214",
                 listOf(
-                    "-16 -1.5 12.3 -12.3 4.7 7.0",
-                    "-16 -35.5 -23.1 -11.5",
+                    "-16 -1.5 12.3 -12.3 4.7 7.1",
+                    "-16 -35.5 -23.1 -11.6",
                     "5.55 7 -16",
-                    "-16 -35.5 -23.1 -11.5",
+                    "-16 -35.5 -23.1 -11.6",
                     "-6.66 -8",
-                    "18 -23.2 -12.5 12.6 -4.4 2.2",
+                    "18 -23.3 -12.5 12.6 -4.4 2.2",
                     "18 10.7 -1.8 2.7",
                     "5.55 7 18",
                     "18 10.7 -1.8 2.7",
@@ -2267,37 +2266,37 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL X += A / B, -= and *= into a number, a field of a data structure, a qualified field and an integer: the
-     * division is computed to the decimals of the target (rounded by (H)), then added, subtracted or multiplied.
+     * division is computed to 34 digits (issue #946), then added, subtracted or multiplied, the result rounded by (H).
      */
     @Test
     fun evalOperatorOfDivision() {
         assertSameOutput(
             "runtime/NATIVE229",
             listOf(
-                "-1.86 -5.23 -1.87 2.69 -3.87",
+                "-1.86 -5.23 -1.86 2.68 -3.87",
                 "-1.442 .001 -.003 4 5",
-                "-1.442 1.925 -6.479 -3 -2",
+                "-1.442 1.925 -6.480 -3 -1",
                 "9.99",
                 "-7.24",
                 "-9.99",
                 "-10.61",
-                "-7.24 -3.87 -7.24 -10.42 -15.00",
-                "1.441 -.003 -.010 8 7",
-                "-5.035 -8.405 -28.324 1 0",
+                "-7.24 -3.87 -7.24 -10.45 -15.09",
+                "1.441 -.003 -.010 8 6",
+                "-5.035 -8.405 -28.324 2 0",
                 "9.99",
-                "-11.63",
+                "-11.72",
                 "-9.99",
-                "-8.26",
+                "-8.35",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 80"), delegatedStatements("runtime/NATIVE229"))
+        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE229"))
     }
 
     /** EVAL X += A / B, -= and *= into numbers the old runtime holds: the same output, as for numbers it does not hold. */
     @Test
     fun evalOperatorOfDivisionIntoNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE231", "%SQRT") {
-            assertSameOutput("runtime/NATIVE231", listOf("-1.86 -5.23 -1.87 2.69 -3.87 4 5", "-.50 2.87 -.50 -.72 -1.03 8 7"))
+            assertSameOutput("runtime/NATIVE231", listOf("-1.86 -5.23 -1.86 2.68 -3.87 4 5", "-.50 2.87 -.50 -.72 -1.04 8 6"))
             assertEquals(listOf("EvalStmt at line 39"), delegatedStatements("runtime/NATIVE231"))
         }
 
@@ -2307,7 +2306,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL ARR(I) += x, -= x and *= x into numeric elements (of arrays and of an array field of a data structure) run
-     * natively: the sum, difference or product truncated to the element, a whole division rounded by (H) first; P2,
+     * natively: the sum, difference or product truncated to the element, or rounded by (H); P2,
      * called from P1 (native) and from P3 (old runtime), adds to the element at the I of the program, not at the local I
      * of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
      */
@@ -2376,7 +2375,8 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL ARR(I) += x, -= x and *= x into numeric elements where x calls procedures, natively, also from a procedure
-     * whose caller has a local of the name of the index (the CALLP of P3 runs on the old runtime).
+     * whose caller has a local of the name of the index (the CALLP of P3 runs on the old runtime); `+=` of a division
+     * with a call stays on the old runtime (issue #946).
      */
     @Test
     fun evalOpAssignWithCallsIntoNumberElements() {
@@ -2404,7 +2404,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "98",
             ),
         )
-        assertEquals(listOf("EvalStmt at line 50", "CallPStmt at line 57"), delegatedStatements("runtime/NATIVE245"))
+        assertEquals(listOf("EvalStmt at line 46", "EvalStmt at line 52", "CallPStmt at line 59"), delegatedStatements("runtime/NATIVE245"))
     }
 
     /** EVAL ARR(I) -= x with I out of the numeric array and a call in x: the read fails before the call, natively too. */
@@ -2426,8 +2426,8 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf(
                 "-6.81 -33.833 -2.27 -14.81 -.10 -2.25 9.48",
                 "-25.165 -6.13",
-                "13.49 33.866 4.49 5.48 13.44 -13.07 2.25",
-                "42.532 14.14",
+                "13.49 33.867 4.49 5.48 13.44 -13.07 2.25",
+                "42.533 14.14",
             ),
         )
         assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE237"))
@@ -2447,7 +2447,7 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE239",
             listOf(
-                "-2.27 -5.766 -4 / -2.27 5.000",
+                "-2.27 -5.767 -4 / -2.27 5.000",
                 ".44 -.333 0 / 6.44 5.000",
                 "-.55 -2.333 0 / 5.45 5.000",
                 "4.49 7.773 9 / 4.49 5.000",
@@ -2472,12 +2472,12 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE241",
             listOf(
-                "-12.42 -2.272 -1.76 -4",
-                "4.44 .444 -3.09 0",
-                ".44 -.555 -4.75 0",
-                "14.65 4.497 2.02 9",
+                "-12.42 -2.272 -1.77 -4",
+                "4.44 .444 -3.10 0",
+                ".44 -.555 -4.76 0",
+                "14.65 4.497 2.01 9",
                 "4.44 .444 .68 0",
-                ".44 -.555 -.99 0",
+                ".44 -.555 -.98 0",
             ),
         )
         assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE241"))
