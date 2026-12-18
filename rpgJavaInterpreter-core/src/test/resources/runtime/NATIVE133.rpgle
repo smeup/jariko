@@ -2,7 +2,7 @@
       * on arrays of the program, in loops. Run by
       * NativeRuntimeTest.lookupsInProcedures, which expects the same
       * output on both runtimes (expected values in the comments) and
-      * checks that only the EVALs into VAR go to the old runtime (so the
+      * checks that no statement goes to the old runtime (so the
       * procedures run natively: a call of a procedure that does not
       * would).
       *

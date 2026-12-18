@@ -3286,7 +3286,10 @@ private class Compilation(
         return NumberMove(source, sourceType.numberOfDigits, slot, targetType.numberOfDigits, left)
     }
 
-    /** EVAL of an element of a global array of fixed-length strings (see [compileStringElement]). */
+    /**
+     * EVAL of an element of a global array of strings (see [compileStringElement]): fixed-length, or varying when the
+     * array is not a field of a data structure.
+     */
     private fun compileStringElementEval(
         stmt: EvalStmt,
         target: ArrayAccessExpr,
@@ -3294,10 +3297,20 @@ private class Compilation(
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val data = oldArrayOf(target.array) ?: return null
         val element = (data.type as ArrayType).element as? StringType ?: return null
-        if (element.varying) return null
+        if (element.varying && data is FieldDefinition) return null
         val index = compileInt(target.index) ?: return null
         val value = compileStr(stmt.expression) ?: return null
-        return StrElementAssign(stmt, data, index, element.length, value, bufferCount++, DelegatedStmt(stmt, null))
+        return StrElementAssign(
+            stmt,
+            data,
+            index,
+            element.length,
+            element.varying,
+            value,
+            bufferCount++,
+            scope != null,
+            DelegatedStmt(stmt, null),
+        )
     }
 
     /**
@@ -3370,15 +3383,16 @@ private class Compilation(
         }
 
     /**
-     * An element of a global array of fixed-length strings. Arrays stay in the old runtime, which alone writes them:
-     * the element is read from there.
+     * An element of a global array of strings: fixed-length, or varying when the array is not a field of a data
+     * structure (then the value keeps the varying flag of the element, which a concatenation reads). Arrays stay in
+     * the old runtime, which alone writes them: the element is read from there.
      */
     private fun compileStringElement(expr: ArrayAccessExpr): StrExpr? {
         val data = oldArrayOf(expr.array) ?: return null
         val element = (data.type as ArrayType).element as? StringType ?: return null
-        if (element.varying) return null
+        if (element.varying && data is FieldDefinition) return null
         val index = compileInt(expr.index) ?: return null
-        return StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++)
+        return StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++, keepVarying = element.varying)
     }
 
     /**
@@ -6032,11 +6046,15 @@ private fun indexOf(
     return -1
 }
 
-/** A number as text: %EDITC (formatted by [value]) or %CHAR (the representation of the value, with [format]). */
+/**
+ * A number as text: %EDITC (formatted by [value]) or %CHAR (the representation of the value, with [format]); or a
+ * string the old runtime holds, varying when [keepVarying] and its StringValue is.
+ */
 private class StrOfValue(
     val value: ValueExpr,
     val format: String?,
     val buffer: Int,
+    val keepVarying: Boolean = false,
 ) : StrExpr() {
     override val mayFallback get() = value.mayFallback
 
@@ -6045,7 +6063,7 @@ private class StrOfValue(
         val text = if (v is StringValue) v.value else v.stringRepresentation(format)
         val out = f.buffer(buffer, text.length, 0)
         text.toCharArray(out, 0, 0, text.length)
-        f.view(out, 0, text.length, text.length, false)
+        f.view(out, 0, text.length, text.length, keepVarying && v is StringValue && v.varying)
     }
 }
 
@@ -6161,23 +6179,29 @@ private class StrAssign(
 
 /**
  * EVAL of an element of an array of the old runtime: the value cut or completed with blanks to the length of the
- * element, as the old runtime coerces it. An index it would reject, or its runtime checks on assignments, hand the
- * statement to the old runtime, which reports the error; nothing is changed before.
+ * element, as the old runtime coerces it; for a [varying] element only cut, and varying unless it was cut (coerce
+ * gives a value cut a StringValue not varying). An index it would reject, or its runtime checks on assignments, hand
+ * the statement to the old runtime, which reports the error; nothing is changed before. In a procedure ([strict]),
+ * which has no fallback, the statement makes the steps of InternalInterpreter.assign, which raise the old errors.
  */
 private class StrElementAssign(
     override val stmt: EvalStmt,
     val data: AbstractDataDefinition,
     val index: LongExpr,
     val length: Int,
+    val varying: Boolean,
     val value: StrExpr,
     val buffer: Int,
+    val strict: Boolean,
     val fallback: DelegatedStmt,
 ) : NativeStmt(),
     ReportsOwnErrors {
+    override fun canFallBack() = !strict || value.mayFallback
+
     override fun exec(f: Frame): Int {
         val stored =
             try {
-                store(f)
+                if (strict) storeStrict(f) else store(f)
             } catch (e: NativeFallback) {
                 false
             } catch (t: Throwable) {
@@ -6190,11 +6214,7 @@ private class StrElementAssign(
     private fun store(f: Frame): Boolean {
         if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) return false
         // As the old runtime: the value, then the array and the index
-        value.eval(f)
-        val n = minOf(f.viewTo - f.viewFrom, length)
-        val out = f.buffer(buffer, length, 0)
-        System.arraycopy(f.viewArray, f.viewFrom, out, 0, n)
-        out.fill(' ', n, length)
+        val element = element(f)
         val array = f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue ?: return false
         val i =
             try {
@@ -6203,8 +6223,31 @@ private class StrElementAssign(
                 return false
             }
         if (i < 1 || i > array.arrayLength()) return false
-        array.setElement(i.toInt(), StringValue(String(out, 0, length), false))
+        array.setElement(i.toInt(), element)
         return true
+    }
+
+    /** As InternalInterpreter.assign: the value, the array, its check, the index, then setElement, which may fail. */
+    private fun storeStrict(f: Frame): Boolean {
+        val element = element(f)
+        val array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue
+        if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
+            require(array.assignableTo(data.type)) { "The value $array is not assignable to ${data.type}" }
+        }
+        array.setElement(intOf(index, f), element)
+        return true
+    }
+
+    /** The value coerced to the element. */
+    private fun element(f: Frame): StringValue {
+        value.eval(f)
+        val size = f.viewTo - f.viewFrom
+        val n = minOf(size, length)
+        if (varying) return StringValue(String(f.viewArray, f.viewFrom, n), size <= length)
+        val out = f.buffer(buffer, length, 0)
+        System.arraycopy(f.viewArray, f.viewFrom, out, 0, n)
+        out.fill(' ', n, length)
+        return StringValue(String(out, 0, length), false)
     }
 }
 

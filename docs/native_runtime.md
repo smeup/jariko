@@ -419,7 +419,8 @@ main ones:
   occurrences or declared as arrays, fields in procedures.
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
-  (numbers and fixed-length strings, global arrays and array fields of data structures).
+  (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and
+  fixed-length strings of array fields of data structures).
 - **Indicators**, which stay in the old runtime's map (the client API reads it): the native runtime reads them in
   conditions and `%CHAR`, and writes them by `SETON`, `SETOFF` and `EVAL`, there.
 - **Unlimited strings** (type `0`), which stay in the old runtime's symbol table: an `EVAL` into one is native, the

@@ -1186,16 +1186,13 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * %LOOKUP and %LOOKUPGE in procedures that run natively, of arrays of the program (fixed and varying strings,
-     * numbers, an ASCEND array), with a start and a count, in loops; delegated only the EVALs into the elements of the
-     * varying string array (the native runtime does not write them yet), not the calls of the procedures.
+     * numbers, an ASCEND array), with a start and a count, in loops; nothing delegated, the calls of the procedures
+     * included.
      */
     @Test
     fun lookupsInProcedures() {
         assertSameOutput("runtime/NATIVE133", listOf("1234-0 213 0 3 5 1", "2 0 0 5", "1,2,3,4,0,"))
-        assertEquals(
-            listOf("EvalStmt at line 40", "EvalStmt at line 41", "EvalStmt at line 42"),
-            delegatedStatements("runtime/NATIVE133"),
-        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE133"))
     }
 
     /** %LOOKUPGT in a procedure, of an array of the program without ASCEND or DESCEND: the same error. */
@@ -1209,6 +1206,21 @@ open class NativeRuntimeTest : AbstractTest() {
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")
+
+    /** EVAL into elements of an array of varying strings and those elements read, in loops and in a procedure. */
+    @Test
+    fun varyingArrayElements() {
+        assertSameOutput("runtime/NATIVE135", listOf("A|BB|CCC|", "AB   ||XY|", "1 1", "Z|ZZ|ZZZ|"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE135"))
+    }
+
+    /** EVAL into an element of an array of varying strings past its end: the same error. */
+    @Test
+    fun varyingArrayElementOutOfRange() = assertSameError("runtime/NATIVE136")
+
+    /** The same in a procedure, which runs natively and has no old runtime to hand the statement to. */
+    @Test
+    fun varyingArrayElementOutOfRangeInProcedure() = assertSameError("runtime/NATIVE137")
 
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
