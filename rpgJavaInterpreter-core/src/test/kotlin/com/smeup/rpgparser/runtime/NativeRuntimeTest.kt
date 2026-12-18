@@ -1793,6 +1793,26 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * MOVE and MOVEL into locals of a native procedure, in a loop: of numbers with decimals (negative too), of a number
+     * of the program, of digits in a string, of literals, with (P); into numbers, strings and a varying string.
+     */
+    @Test
+    fun moveIntoLocalsOfNativeProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE198",
+            listOf(
+                "567 -123.4 0000567HIJ .09 1234123M XYcd 5.42 1234.111 /" +
+                    "-9508 -123.4 000950QHIJ .01 1234123M XYcd 95.42 1234.111 /",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE198"))
+    }
+
+    /** MOVE of letters into a numeric local of a native procedure: the same error. */
+    @Test
+    fun moveOfLettersIntoLocalOfNativeProcedure() = assertSameError("runtime/NATIVE199")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

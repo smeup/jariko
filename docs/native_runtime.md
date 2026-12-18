@@ -447,7 +447,9 @@ main ones:
   data structure or into a number or string of the main program the native runtime holds (the number read as the old
   value it holds, whose scale the digits moved follow); `MOVE` and `MOVEL` into a number or string of the main program
   the native runtime holds, from a number with decimals or a string into a number, run the same way (the current
-  value read from its slot, the result assigned by the old runtime, then read again); a condition
+  value read from its slot, the result assigned by the old runtime, then read again), and so do they into a number
+  or string local of a procedure the native runtime runs (the result coerced, checked and stored in its slot as the
+  old runtime's assign does it); a condition
   the native runtime does not compute
   is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
 

@@ -3573,7 +3573,8 @@ private class Compilation(
      * MOVE or MOVEL into a number or a string (not unlimited) of the main program the native runtime holds, of a source
      * [compileFieldMove] reads (a number with decimals, a number the old runtime holds, a string into a number...): as
      * into a field of a data structure, the current value read from its slot, the result assigned as the old runtime
-     * assigns it, then read again into the slot.
+     * assigns it, then read again into the slot. In a procedure, into a number or a string of its locals, which only
+     * its slot holds: the result coerced, checked and stored there as the old runtime's assign does it.
      */
     private fun compileSlotMove(
         stmt: Statement,
@@ -3582,6 +3583,12 @@ private class Compilation(
         extender: String?,
         left: Boolean,
     ): NativeStmt? {
+        val local = target.variable.referred
+        if (local != null && scope?.canonical(local) != null) {
+            if (local.const || (local.type !is NumberType && !isCharacters(local.type))) return null
+            val slot = slotIfAny(local).takeIf { it >= 0 } ?: return null
+            return compileFieldMove(stmt, local, value, extender, left, slot, intoLocal = true)
+        }
         val data = globalVariable(target) ?: return null
         if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
         val slot = slotIfAny(data).takeIf { it >= 0 } ?: return null
@@ -3610,6 +3617,7 @@ private class Compilation(
         extender: String?,
         left: Boolean,
         slot: Int = -1,
+        intoLocal: Boolean = false,
     ): NativeStmt? {
         if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
         val sourceType = typeOrNull(value) ?: return null
@@ -3621,7 +3629,7 @@ private class Compilation(
                         ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
                 else -> null
             } ?: return null
-        return FieldMove(stmt, field, source, sourceType, left, extender != null, slot)
+        return FieldMove(stmt, field, source, sourceType, left, extender != null, slot, intoLocal)
     }
 
     /**
@@ -5451,13 +5459,26 @@ private class SubDurIntoLocal(
     override fun exec(f: Frame): Int {
         val v1 = oldValueOf(f, minuend)
         val v2 = oldValueOf(f, subtrahend)
-        val value =
-            com.smeup.rpgparser.interpreter
-                .coerce(durationBetween(v1, v2, stmt.durationCode), local.type)
-        if (!local.canBeAssigned(value)) throw notAssignable(local.name, local.type, value)
-        f.sync.loadValue(f, slot, value)
+        storeInLocal(f, local, slot, durationBetween(v1, v2, stmt.durationCode))
         return NORMAL
     }
+}
+
+/**
+ * [value] stored into [local], a local of a native procedure that only its [slot] holds, as the old runtime's assign
+ * stores it: coerced to the type of the local and checked (a value too long for the local fails with the same error).
+ */
+private fun storeInLocal(
+    f: Frame,
+    local: AbstractDataDefinition,
+    slot: Int,
+    value: Value,
+) {
+    val coerced =
+        com.smeup.rpgparser.interpreter
+            .coerce(value, local.type)
+    if (!local.canBeAssigned(coerced)) throw notAssignable(local.name, local.type, coerced)
+    f.sync.loadValue(f, slot, coerced)
 }
 
 /** KLIST: its fields registered under its name, upper case, as the old runtime registers them. */
@@ -7390,6 +7411,8 @@ private class FieldMove(
     val clear: Boolean,
     /** The slot of the target when the native runtime holds it (its current value is read there), else -1. */
     val slot: Int,
+    /** Whether the target is a local of a native procedure, which only its slot holds (see [storeInLocal]). */
+    val intoLocal: Boolean = false,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         val value = source.value(f)
@@ -7397,7 +7420,7 @@ private class FieldMove(
         val negative = value is NumberValue && value.isNegative()
         val current = if (slot >= 0) f.sync.valueOf(f, slot) else oldValueOf(f, field)
         val moved = moveString(valueToMove, current, field.type, left, clear, negative)
-        assignThroughOld(f, field, slot, moved)
+        if (intoLocal) storeInLocal(f, field, slot, moved) else assignThroughOld(f, field, slot, moved)
         return NORMAL
     }
 }
