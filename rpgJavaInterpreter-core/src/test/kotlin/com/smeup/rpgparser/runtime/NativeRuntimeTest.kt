@@ -1686,6 +1686,28 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * ADD, SUB, Z-ADD and Z-SUB into and from numbers the old runtime holds (with decimals, negative, an integer, one
+     * losing its high-order digits), and from them into a number held natively and a field of a data structure: the
+     * same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun fixedArithmeticOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE188", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE188",
+                listOf("1:2.25 -2 -23.456 999 .50 .25 -998.50", "2:1.75 -1 -23.456 3 1.50 .75 -1.50"),
+            )
+            assertEquals(listOf("EvalStmt at line 55"), delegatedStatements("runtime/NATIVE188"))
+        }
+
+    /** ADD into an integer the old runtime holds, beyond what it holds: the same error. */
+    @Test
+    fun addIntoAnIntegerTheOldRuntimeHoldsBeyondItsDigits() =
+        keepingOnTheOldRuntime("runtime/NATIVE189", "%SQRT") {
+            assertSameError("runtime/NATIVE189")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

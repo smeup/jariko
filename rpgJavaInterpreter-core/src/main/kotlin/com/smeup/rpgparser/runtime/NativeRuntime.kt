@@ -2469,7 +2469,9 @@ private class Compilation(
      * ADD, SUB, Z-ADD and Z-SUB: the old runtime computes them on longs that wrap on overflow (where EVAL fails), and a
      * result with more integer digits than the target loses the high-order ones (truncatedToIntegerDigitsOf), except
      * in an integer or unsigned target, which refuses it as EVAL does; into a field of a data structure, through its
-     * assignment (see [FieldAssign]).
+     * assignment (see [FieldAssign]); into a number of the main program the old runtime holds, through its assign too
+     * (see [OldAssign]). The operands may read the numbers the old runtime holds (see [compileWithOldNumbers]): the
+     * value is only cut by its integer digits and assigned, so the scale of the old values does not show.
      */
     private inline fun compileFixed(
         stmt: Statement,
@@ -2484,14 +2486,14 @@ private class Compilation(
         // A numeric field of a data structure: the value computed natively, assigned as the old runtime assigns it
         fieldOf(targetRef)?.let { field ->
             if (field.type !is NumberType) return null
-            val l = compileLong(left) ?: return null
-            val r = right?.let { compileLong(it) ?: return null }
+            val l = compileWithOldNumbers(left) ?: return null
+            val r = right?.let { compileWithOldNumbers(it) ?: return null }
             return FieldAssign(field, TruncatedValueExpr(NumberValueExpr(build(l, r)), field.type))
         }
         val truncates = (targetRef.variable.referred?.type as? NumberType)?.let { truncatesOverflow(it) } ?: false
         slotOf(targetRef)?.let { slot ->
-            val l = compileLong(left)
-            val r = right?.let { compileLong(it) }
+            val l = compileWithOldNumbers(left)
+            val r = right?.let { compileWithOldNumbers(it) }
             if (l != null && (right == null || r != null)) {
                 val value = build(l, r)
                 val limit = digitLimit(slots.keys[slot])
@@ -2507,8 +2509,8 @@ private class Compilation(
         // A big target or operand: the value is assigned as EVAL assigns it (see BigAssign)
         return withBig {
             val slot = slotOf(targetRef) ?: return@withBig null
-            val l = compileLong(left) ?: return@withBig null
-            val r = right?.let { compileLong(it) ?: return@withBig null }
+            val l = compileWithOldNumbers(left) ?: return@withBig null
+            val r = right?.let { compileWithOldNumbers(it) ?: return@withBig null }
             val digits = integerDigitsOf(left)?.let { d -> if (right == null) d else integerDigitsOf(right)?.let { maxOf(d, it) + 1 } }
             BigAssign(
                 stmt,
@@ -2520,6 +2522,14 @@ private class Compilation(
                 slots.keys[slot],
                 truncates,
             )
+        } ?: run {
+            // A number of the main program the old runtime holds: as the old execute, add (or sub, or the value, or
+            // its negation), truncatedToIntegerDigitsOf the target type, then the old assign
+            val data = globalVariable(targetRef) ?: return null
+            withBig { oldNumberOf(targetRef) } ?: return null
+            val l = withBig { compileWithOldNumbers(left) } ?: return null
+            val r = right?.let { withBig { compileWithOldNumbers(it) } ?: return null }
+            OldAssign(stmt, data, -1, TruncatedValueExpr(NumberValueExpr(build(l, r)), data.type))
         }
     }
 

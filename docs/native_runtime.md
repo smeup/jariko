@@ -436,7 +436,9 @@ main ones:
   decimals the native runtime holds too), and of the value of an `EVAL` into a numeric array element; a `DO` whose
   index is a number of the main program the old runtime holds runs natively as the old runtime runs it (the start,
   which may read such numbers but not divide, assigned to the index there, the index compared by its integer part,
-  then increased there by 1), not one whose index is a number with decimals the native runtime holds; a condition
+  then increased there by 1), not one whose index is a number with decimals the native runtime holds; `ADD`, `SUB`,
+  `Z-ADD` and `Z-SUB` read such numbers as their operands and assign into them natively (the result cut to the
+  integer digits of the target, as the old runtime cuts it, then assigned there); a condition
   the native runtime does not compute
   is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
 
