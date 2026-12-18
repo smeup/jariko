@@ -1341,6 +1341,21 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun dataStructureFieldOverflowInProcedure() = assertSameError("runtime/NATIVE152")
 
+    /** Qualified fields (DS.FIELD) of the program read, assigned and compared in procedures; none delegated. */
+    @Test
+    fun qualifiedFieldsInProcedures() {
+        assertSameOutput("runtime/NATIVE153", listOf("6|1.50|3.00|CBA", "12|3.00|6.00|CBA", "12>10|CBA", "12 3.00"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE153"))
+    }
+
+    /** A numeric qualified field that overflows in a procedure: the same error. */
+    @Test
+    fun qualifiedFieldOverflowInProcedure() = assertSameError("runtime/NATIVE154")
+
+    /** A procedure's own LIKEDS structure hides the program's one of that name. */
+    @Test
+    fun qualifiedFieldHiddenInProcedure() = assertSameOutput("runtime/NATIVE155", listOf("99", "7"))
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.

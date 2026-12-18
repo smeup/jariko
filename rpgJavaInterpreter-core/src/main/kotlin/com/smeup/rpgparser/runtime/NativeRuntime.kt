@@ -2626,15 +2626,16 @@ private class Compilation(
     }
 
     /**
-     * The data structure and the field `DS.FIELD` names, in the main program: a global data structure without
-     * occurrences that is not an array, and a numeric or string field that is not an array. The old runtime reads and
-     * assigns it through the data structure named (a structure declared LIKEDS has its own storage).
+     * The data structure and the field `DS.FIELD` names, in the main program or in a procedure: a global data structure
+     * without occurrences that is not an array (in a procedure, one it does not hide by data of its own of that name),
+     * and a numeric or string field that is not an array. The old runtime reads and assigns it through the data
+     * structure named (a structure declared LIKEDS has its own storage), in the program's symbol table from a
+     * procedure too.
      */
     private fun qualifiedOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? {
-        if (scope != null) return null
-        val ds = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val named = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val ds = programVariable(named) ?: return null
         if (ds.type !is DataStructureType || ds.isArray()) return null
-        if (ds !in interpreter.getGlobalSymbolTable()) return null
         val field = expr.field.referred ?: return null
         if (field.declaredArrayInLine != null || field.type is ArrayType) return null
         if (field.type !is NumberType && field.type !is StringType) return null

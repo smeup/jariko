@@ -420,9 +420,10 @@ main ones:
   included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`,
   `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
-  by `EVAL` through the structure named, for numeric and fixed-length string fields. Still with the old runtime:
+  by `EVAL` through the structure named, for numeric and fixed-length string fields, in the main program and in
+  procedures (of a global structure the procedure does not hide). Still with the old runtime:
   other statements on qualified names (`MOVE`, `ADD`…), qualified varying strings and arrays, structures with
-  occurrences or declared as arrays; in procedures, qualified names, a whole structure, and `SUBST` (as into any
+  occurrences or declared as arrays; in procedures, a whole structure, and `SUBST` (as into any
   string there).
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
