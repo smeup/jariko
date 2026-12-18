@@ -2458,7 +2458,7 @@ data class DOWxxStmt(
                     ).isVerified
             ) {
                 ++_iterations
-                interpreter.execute(body)
+                executeBodyIterable(interpreter, body)
             }
         } catch (e: LeaveException) {
             // nothing to do here
@@ -2473,6 +2473,21 @@ data class DOWxxStmt(
         return LazyLogEntry(entry) { sep ->
             "${this.loggableEntityName}${comparisonOperator.symbol}${sep}LEFT: ${factor1.render()}/RIGHT: ${factor2.render()}"
         }
+    }
+}
+
+/**
+ * Executes the body of a DOW, DOU, DOWxx or DOUxx loop. ITER ends the current pass:
+ * the loop goes on with the test of its condition.
+ */
+private fun executeBodyIterable(
+    interpreter: InterpreterCore,
+    body: List<Statement>,
+) {
+    try {
+        interpreter.execute(body)
+    } catch (_: IterException) {
+        // go on with the test of the condition
     }
 }
 
@@ -2601,7 +2616,7 @@ data class DowStmt(
         try {
             while (interpreter.eval(endExpression).asBoolean().value) {
                 ++_iterations
-                interpreter.execute(body)
+                executeBodyIterable(interpreter, body)
                 loopCounter++
             }
         } catch (_: LeaveException) {
@@ -2653,7 +2668,7 @@ data class DOUxxStmt(
         try {
             do {
                 ++_iterations
-                interpreter.execute(body)
+                executeBodyIterable(interpreter, body)
             } while (comparisonOperator
                     .verify(
                         factor1,
@@ -2711,7 +2726,7 @@ data class DouStmt(
         try {
             do {
                 ++_iterations
-                interpreter.execute(body)
+                executeBodyIterable(interpreter, body)
                 loopCounter++
             } while (!interpreter.eval(endExpression).asBoolean().value)
         } catch (_: LeaveException) {
