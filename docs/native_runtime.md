@@ -440,7 +440,10 @@ main ones:
   `Z-ADD` and `Z-SUB` read such numbers as their operands and assign into them natively (the result cut to the
   integer digits of the target, as the old runtime cuts it, then assigned there); `MULT` and `DIV` read them as
   their factors, and `MULT` and `DIV` without `MVR` assign into them (the product and the quotient computed as the old
-  runtime computes them, then assigned there; `MULT` into a field of a data structure too); a condition
+  runtime computes them, then assigned there; `MULT` into a field of a data structure too); `MOVE` and `MOVEL`
+  (from a variable or a literal) write into them and into the strings of the main program the old runtime holds,
+  through the old runtime's `moveString`, and read them as their source when they write there or into a field of a
+  data structure (the number read as the old value it holds, whose scale the digits moved follow); a condition
   the native runtime does not compute
   is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
 

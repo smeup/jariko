@@ -3535,6 +3535,7 @@ private class Compilation(
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
+        (target as? DataRefExpr)?.let { oldScalarOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) } ?: return null
         if (value !is StringLiteral && value !is DataRefExpr) return null
         val source = compileStr(value) ?: return null
@@ -3542,12 +3543,23 @@ private class Compilation(
     }
 
     /**
-     * MOVE or MOVEL of a string or number variable or literal into a string or numeric field of a data structure (see
-     * [FieldMove]).
+     * A number or a string (not unlimited) of the main program that only the old runtime holds (no slot): MOVE and MOVEL
+     * write it as they write a field of a data structure (see [compileFieldMove]).
+     */
+    private fun oldScalarOf(ref: DataRefExpr): DataDefinition? {
+        val data = globalVariable(ref) ?: return null
+        if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
+        return data.takeIf { slotIfAny(it) < 0 }
+    }
+
+    /**
+     * MOVE or MOVEL of a string or number variable or literal into a string or numeric field of a data structure, or
+     * into a number or string of the main program that only the old runtime holds (see [FieldMove]). A number source
+     * the old runtime holds is read as it reads it, its value as it is (whose scale the digits moved follow).
      */
     private fun compileFieldMove(
         stmt: Statement,
-        field: FieldDefinition,
+        field: AbstractDataDefinition,
         value: Expression,
         extender: String?,
         left: Boolean,
@@ -3557,7 +3569,9 @@ private class Compilation(
         val source: ValueExpr =
             when (sourceType) {
                 is StringType -> compileStr(value)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
-                is NumberType -> withBig { compileLong(value) }?.let { NumberValueExpr(it) }
+                is NumberType ->
+                    withBig { compileLong(value) }?.let { NumberValueExpr(it) }
+                        ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
                 else -> null
             } ?: return null
         return FieldMove(stmt, field, source, sourceType, left, extender != null)
@@ -7316,12 +7330,13 @@ private class StrField(
 }
 
 /**
- * MOVE or MOVEL into a field of a data structure, as the old runtime does it on a scalar: the source as a string (by its
- * type), moveString over the current value of the field, assigned as the old runtime assigns it.
+ * MOVE or MOVEL into a field of a data structure or a scalar the old runtime holds, as the old runtime does it on a
+ * scalar (movel.kt, move and movelFactorAsScalar): the source as a string (by its type), moveString over the current
+ * value of the target, assigned as the old runtime assigns it.
  */
 private class FieldMove(
     val stmt: Statement,
-    val field: FieldDefinition,
+    val field: AbstractDataDefinition,
     val source: ValueExpr,
     val sourceType: com.smeup.rpgparser.interpreter.Type,
     val left: Boolean,

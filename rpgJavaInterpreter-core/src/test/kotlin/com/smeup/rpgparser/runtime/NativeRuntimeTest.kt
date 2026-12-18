@@ -1730,6 +1730,28 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * MOVE and MOVEL into and from numbers and strings the old runtime holds (from a negative number with decimals, an
+     * integer, a literal, with (P)), from numbers and strings held natively and into a field of a data structure: the
+     * same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun moveOfDataTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE192", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE192",
+                listOf("1:10.17 -1234 000123MHIJ    ab 000123 -1234", "2:20.27 1017 0001017HIJ    ab 000101 1017"),
+            )
+            assertEquals(listOf("EvalStmt at line 49"), delegatedStatements("runtime/NATIVE192"))
+        }
+
+    /** MOVE of letters into a number the old runtime holds: the same error. */
+    @Test
+    fun moveOfLettersIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE193", "%SQRT") {
+            assertSameError("runtime/NATIVE193")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
