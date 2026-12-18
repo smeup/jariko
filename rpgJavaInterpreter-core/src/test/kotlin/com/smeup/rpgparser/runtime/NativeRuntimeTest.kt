@@ -1247,6 +1247,20 @@ open class NativeRuntimeTest : AbstractTest() {
     fun elementLengthOutOfRange() = assertSameError("runtime/NATIVE140")
 
     /**
+     * RESET of the locals of a procedure (number, fixed and varying strings, a variable defined by Z-ADD) in a loop,
+     * TIME into locals of 6, 12 and 14 digits and into a variable of the program, in procedures; nothing delegated.
+     */
+    @Test
+    fun resetAndTimeInProcedures() {
+        assertSameOutput("runtime/NATIVE141", listOf("7 ABC[XY]0 /7 ABC[XY]0 /7 ABC[XY]0 / 27", "OK OK"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE141"))
+    }
+
+    /** TIME into a local of a procedure of a length TIME does not support: the same error. */
+    @Test
+    fun timeIntoWrongLocal() = assertSameError("runtime/NATIVE142")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

@@ -1135,11 +1135,14 @@ private class Compilation(
                 .filter {
                     !it.static
                 }.mapTo(HashSet()) { it.name }
+        val upperLocals = locals.mapTo(HashSet()) { it.uppercase() }
         val named = HashSet<AbstractDataDefinition>()
         for (node in statementsOf(procedure).flatMap { it.collectByType(Node::class.java) }) {
             when (node) {
                 is FunctionCall -> named += procedureData(node.function.name, calls) ?: return null
                 // RETURN ends the procedure, EXSR runs one of its subroutines, analysed here too
+                // RESET names its data by name: one of its locals, or else data the old runtime finds by name
+                is ResetStmt -> if (node.name.uppercase() !in upperLocals) return null
                 is Statement -> if (!isTransparent(node) && node !is ReturnStmt && node !is ExecuteSubroutine) return null
                 is DataRefExpr -> {
                     val data = node.variable.referred ?: return null
@@ -1713,9 +1716,20 @@ private class Compilation(
         return build(data, if (data is DataDefinition) slotIfAny(data) else -1)
     }
 
-    /** TIME into a variable of the main program (see [NativeTime]). */
+    /**
+     * TIME into a variable of the program (see [NativeTime]), in the main program or in a procedure, or into a numeric
+     * local of 6, 12 or 14 digits of a procedure (see [TimeIntoLocal]); any other local stays with the old runtime,
+     * which raises its error.
+     */
     private fun compileTime(stmt: TimeStmt): NativeStmt? {
-        val data = globalVariable(stmt.value) ?: return null
+        val ref = stmt.value as? DataRefExpr ?: return null
+        val target = ref.variable.referred ?: return null
+        if (scope?.canonical(target) != null) {
+            val type = target.type as? NumberType ?: return null
+            if (type.elementSize() != 6 && type.elementSize() != 12 && type.elementSize() != 14) return null
+            return withBig { slotOf(ref) }?.let { TimeIntoLocal(type, it) }
+        }
+        val data = programVariable(ref) ?: return null
         return NativeTime(stmt, data, slotIfAny(data))
     }
 
@@ -1963,7 +1977,7 @@ private class Compilation(
      * it, stays with the old runtime.
      */
     private fun compileReset(stmt: ResetStmt): NativeStmt? {
-        if (scope != null) return null
+        scope?.let { return compileLocalReset(stmt, it) }
         val data = interpreter.dataDefinitionByName(stmt.name) ?: return null
         val initial: (() -> Value)? =
             when (data) {
@@ -1973,6 +1987,29 @@ private class Compilation(
             }
         if (initial == null || data !in interpreter.getGlobalSymbolTable()) return null
         return NativeReset(stmt, data, initial, slotIfAny(data))
+    }
+
+    /**
+     * RESET in a procedure of one of its locals, not a parameter nor STATIC, which only its slot holds: to the value
+     * the old runtime gives it at every call and keeps as its default value (see [initialValue]), or the blank value
+     * for a variable defined in a statement (see [LocalReset]). A name the procedure does not declare stays with the
+     * old runtime, which looks it up in the data of the caller, not of the program.
+     */
+    private fun compileLocalReset(
+        stmt: ResetStmt,
+        scope: ProcedureScope,
+    ): NativeStmt? {
+        val local = scope.locals.firstOrNull { it.name.equals(stmt.name, ignoreCase = true) } ?: return null
+        if (local.static || local in scope.procedure.parameters) return null
+        val initial =
+            when (local) {
+                is DataDefinition -> initialValue(local)
+                is InStatementDataDefinition -> local.type.blank()
+                else -> return null
+            }
+        val slot = slotIfAny(local)
+        if (slot < 0) return null
+        return LocalReset(initial, slot)
     }
 
     /** EVALR of a string into a fixed-length string variable (see [RightAdjusted]); a varying one stays with the old runtime. */
@@ -4691,6 +4728,20 @@ private class NativeReset(
     }
 }
 
+/**
+ * RESET of a local of a native procedure, which only its slot holds: its initial value (already of its type, as the
+ * old runtime's assign coerces it) stored.
+ */
+private class LocalReset(
+    val initial: Value,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.sync.loadValue(f, slot, initial)
+        return NORMAL
+    }
+}
+
 /** A string expression as the old runtime would give it: a StringValue of its characters. */
 private class StrValueExpr(
     val e: StrExpr,
@@ -4797,6 +4848,26 @@ private class NativeTime(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         assignThroughOld(f, data, slot, timeValue(data.type, TimeStampValue.now()))
+        return NORMAL
+    }
+}
+
+/**
+ * TIME into a numeric local of a native procedure, which only its slot holds: timeValue at this moment, coerced to
+ * the type of the local as the old runtime's assign coerces it, then stored.
+ */
+private class TimeIntoLocal(
+    val type: NumberType,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val value = timeValue(type, TimeStampValue.now())
+        f.sync.loadValue(
+            f,
+            slot,
+            com.smeup.rpgparser.interpreter
+                .coerce(value, type),
+        )
         return NORMAL
     }
 }
