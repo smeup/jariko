@@ -1095,6 +1095,8 @@ open class InternalInterpreter(
         target: AssignableExpression,
         value: Value,
     ): Value {
+        // a compound operator with a scalar (A += 1) gives an array, assigned as it is
+        if (value is ArrayValue) return assign(target, value)
         val arrayType = target.type().asArray()
         return assign(target, value.toArray(arrayType.nElements, arrayType.element))
     }
@@ -1224,7 +1226,13 @@ open class InternalInterpreter(
     ): Value =
         when (operator) {
             NORMAL_ASSIGNMENT -> {
-                if (target is DataRefExpr && value is PlusExpr && value.left.render() == target.render() && value.right is IntLiteral) {
+                // the increment shortcut is for scalars: an array is incremented element by element (jariko issue 928)
+                if (target is DataRefExpr &&
+                    value is PlusExpr &&
+                    value.right is IntLiteral &&
+                    target.variable.referred!!.type !is ArrayType &&
+                    value.left.render() == target.render()
+                ) {
                     val amount = (value.right as IntLiteral).value
                     increment(target.variable.referred!!, amount)
                 } else {
@@ -1232,7 +1240,7 @@ open class InternalInterpreter(
                 }
             }
             PLUS_ASSIGNMENT ->
-                if (target is DataRefExpr && value is IntLiteral) {
+                if (target is DataRefExpr && value is IntLiteral && target.variable.referred!!.type !is ArrayType) {
                     increment(target.variable.referred!!, value.value)
                 } else {
                     assign(target, eval(PlusExpr(target, value, target.position)))
