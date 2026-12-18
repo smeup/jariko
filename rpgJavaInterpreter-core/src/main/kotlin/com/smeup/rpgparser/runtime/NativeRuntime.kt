@@ -3325,13 +3325,11 @@ private class Compilation(
         val charset = interpreter.getLocalizationContext().charset
         // The sequence the old runtime sees: of the type of the array expression (none on a DS array field)
         val ascend = ((if (right is ArrayAccessExpr) right.array else right).type() as? ArrayType)?.ascend
-        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, number, null, null, charset, null, ascend)
+        if (right !is ArrayAccessExpr) return NativeLookup(stmt, data, value, number, null, null, charset, ascend)
         val index = compileInt(right.index) ?: return null
         // The index variable gets the index found (see lookUp): a native one is written here
         val indexTarget = (right.index as? DataRefExpr)?.let { positionTargetOf(it) ?: return null }
-        // A procedure has no fallback: there a start out of the array fails here as lookUp fails
-        val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
-        return NativeLookup(stmt, data, value, number, index, indexTarget, charset, fallback, ascend)
+        return NativeLookup(stmt, data, value, number, index, indexTarget, charset, ascend)
     }
 
     /**
@@ -4620,8 +4618,8 @@ private fun orderedChars(
  * looked for in the order EQ, LO, HI; backwards when there is a LO indicator. Without a match for EQ and from the
  * second or the last element, the elements before the start are searched too. With HI or LO (not both) on an ASCEND or
  * DESCEND array, the search follows the sequence instead (see [searchInSequence]). Then the indicators, the index
- * variable (1 when nothing is found) and %FOUND. A start out of the array, where lookUp fails with status 00121, runs on
- * the old runtime; in a procedure, which has no [fallback], the same error is thrown here.
+ * variable (1 when nothing is found) and %FOUND. A start out of the array fails with status 00121 as
+ * arraySearchingParameters fails: after the value, the index and the array are read, before any indicator is set.
  */
 private class NativeLookup(
     override val stmt: LookupStmt,
@@ -4635,7 +4633,6 @@ private class NativeLookup(
     /** The index variable, null when the index is not a variable. */
     val indexTarget: PositionTarget?,
     val charset: java.nio.charset.Charset,
-    val fallback: DelegatedStmt?,
     /** true: ASCEND, false: DESCEND, null: no sequence (as the old runtime sees it). */
     val ascend: Boolean?,
 ) : NativeStmt(),
@@ -4659,7 +4656,7 @@ private class NativeLookup(
     private var numberBig: BigDecimal? = null
     private var numberFitsLong = false
 
-    override fun canFallBack() = fallback != null
+    override fun canFallBack() = false
 
     override fun exec(f: Frame): Int {
         val oneBased: Int
@@ -4672,7 +4669,6 @@ private class NativeLookup(
             throw f.statementError(stmt, t)
         }
         if (oneBased < 1 || oneBased > array.arrayLength()) {
-            if (fallback != null) return fallback.exec(f)
             throw f.statementError(stmt, indexOutOfRange(oneBased, array.arrayLength()))
         }
         try {

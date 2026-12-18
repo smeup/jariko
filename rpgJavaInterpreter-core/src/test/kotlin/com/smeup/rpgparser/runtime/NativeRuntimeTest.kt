@@ -1448,6 +1448,36 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun lookupBeyondLastElementInProcedure() = assertSameError("runtime/NATIVE221")
 
+    /**
+     * LOOKUP in the main program from starting indexes in and out of arrays of strings, of numbers with decimals and
+     * of array fields of a data structure, in a loop: MONITOR catches status 00121, raised natively before the
+     * indicators, %FOUND and the index change; nothing delegated.
+     */
+    @Test
+    fun lookupsOutOfRangeCaught() {
+        assertSameOutput(
+            "runtime/NATIVE232",
+            listOf(
+                "C OK 4 EQ F",
+                "N OK 3 EQ F",
+                "F OK 1",
+                "C ERR 0 EQ",
+                "N ERR 0 EQ",
+                "F ERR 0 EQ",
+                "C ERR -1 EQ",
+                "N ERR -1 EQ",
+                "F ERR -1 EQ",
+                "C ERR 5 EQ",
+                "N ERR 5 EQ",
+                "F ERR 5 EQ",
+                "C OK 2 EQ F",
+                "N OK 1 EQ F",
+                "F OK 1",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE232"))
+    }
+
     /** SCAN of an empty value without an error indicator in a procedure: the same error (status 00100). */
     @Test
     fun emptyScanInProcedure() = assertSameError("runtime/NATIVE222")

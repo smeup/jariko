@@ -372,8 +372,8 @@ A statement listed as native still goes to the old runtime in the cases its comp
 main ones:
 
 - `LOOKUP`: arrays a procedure declares, array fields of data structures varying or of structures with occurrences,
-  a number searched in a string array or a string in a numeric one; at run time, in the main program, a starting
-  index out of the array (status 00121, which a procedure raises itself);
+  a number searched in a string array or a string in a numeric one (a starting index out of the array fails natively
+  with status 00121, as in the old runtime);
 - `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of array fields of data structures
   with occurrences or declared as arrays; of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
