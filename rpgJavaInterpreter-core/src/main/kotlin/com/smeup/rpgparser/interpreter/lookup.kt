@@ -42,8 +42,13 @@ class ArraySearchingParameters(
     private val withRightIndicators: WithRightIndicators,
     private val charset: Charset,
     val indexVar: DataRefExpr?,
+    // true: ASCEND, false: DESCEND, null: no sequence declared (or not known)
+    private val ascend: Boolean? = null,
 ) {
     fun lookup(valueToSearch: Value): LookupSearchResult {
+        if (ascend != null && (withRightIndicators.hi != null) != (withRightIndicators.lo != null)) {
+            return lookupInSequence(valueToSearch, ascend)
+        }
         val searchedArray = arrayValue.elements()
         val zeroBasedStartingIndex = oneBasedIndex - 1
         val lastIndex = searchedArray.size - 1
@@ -71,6 +76,44 @@ class ArraySearchingParameters(
                 foundIndexes.loBooleanValue(),
                 foundIndexes.eqBooleanValue(),
             )
+        }
+    }
+
+    /**
+     * HI or LO (alone or with EQ) on an ASCEND/DESCEND array, as IBM i does: one pass forward from the starting index.
+     * HI is the nearest greater element and LO the nearest lower one: on ASCEND the first greater and the last lower
+     * before the first one not lower, on DESCEND the last greater before the first one not greater and the first lower.
+     * An equal element, when EQ is asked, wins over HI/LO.
+     */
+    private fun lookupInSequence(
+        valueToSearch: Value,
+        ascend: Boolean,
+    ): LookupSearchResult {
+        val searchedArray = arrayValue.elements()
+        val searchEq = withRightIndicators.eq != null
+        val searchHi = withRightIndicators.hi != null
+        var found = -1
+        for (i in oneBasedIndex - 1 until searchedArray.size) {
+            val comparison = compare(searchedArray[i], valueToSearch, charset)
+            if (comparison == EQUAL && searchEq) {
+                return FoundAtIndex(i + 1, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.TRUE)
+            }
+            val wanted = if (searchHi) GREATER else SMALLER
+            // the side of the array where the wanted elements come first
+            val wantedFirst = ascend != searchHi
+            if (wantedFirst) {
+                if (comparison != wanted) break
+                found = i
+            } else if (comparison == wanted) {
+                found = i
+                break
+            }
+        }
+        if (found < 0) return NotFound
+        return if (searchHi) {
+            FoundAtIndex(found + 1, BooleanValue.TRUE, BooleanValue.FALSE, BooleanValue.FALSE)
+        } else {
+            FoundAtIndex(found + 1, BooleanValue.FALSE, BooleanValue.TRUE, BooleanValue.FALSE)
         }
     }
 
@@ -109,7 +152,14 @@ fun LookupStmt.arraySearchingParameters(
     charset: Charset,
 ) = // ArrayValue...
     if (right is DataRefExpr) {
-        ArraySearchingParameters(interpreterCore.eval(right).asArray(), 1, rightIndicators, charset, null)
+        ArraySearchingParameters(
+            interpreterCore.eval(right).asArray(),
+            1,
+            rightIndicators,
+            charset,
+            null,
+            (right.type() as? ArrayType)?.ascend,
+        )
     } else {
         // ... or ArrayAccessExpr (ie. factor2(index) )
         val arrayAccessExpr = (right as ArrayAccessExpr)
@@ -137,6 +187,7 @@ fun LookupStmt.arraySearchingParameters(
             rightIndicators,
             charset,
             dataRef,
+            (right.array.type() as? ArrayType)?.ascend,
         )
     }
 
