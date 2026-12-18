@@ -1223,6 +1223,16 @@ open class NativeRuntimeTest : AbstractTest() {
     fun varyingArrayElementOutOfRangeInProcedure() = assertSameError("runtime/NATIVE137")
 
     /**
+     * LOOKUP of fixed and varying strings in an array of varying strings: trailing blanks that count, from an index,
+     * the search before the start, HI, LO backwards to an empty element, in a loop; nothing delegated.
+     */
+    @Test
+    fun varyingLookups() {
+        assertSameOutput("runtime/NATIVE138", listOf("E2", "-1", "-1", "E1", "H3", "L5", "E5", "NYNYNY"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE138"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

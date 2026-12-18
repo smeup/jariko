@@ -2938,7 +2938,7 @@ private class Compilation(
     }
 
     /**
-     * LOOKUP of a string in a global array of fixed-length strings, or of a number in a global numeric array, from its
+     * LOOKUP of a string in a global array of strings (fixed-length or varying), or of a number in a global numeric array, from its
      * first element or from an index (see [NativeLookup]). The array stays in the old runtime, which alone writes it:
      * its elements are read there.
      */
@@ -2950,8 +2950,8 @@ private class Compilation(
         var value: StrExpr? = null
         var number: LongExpr? = null
         when (val element = (data.type as? ArrayType)?.element) {
+            // A varying element is compared as it is, its length included: as stringComparison compares it
             is StringType -> {
-                if (element.varying) return null
                 value = compileStr(stmt.left) ?: return null
                 if (value.mayFallback) return null
             }

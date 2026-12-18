@@ -370,8 +370,8 @@ output of December 2026, sorted for the work, updated as the batches land.
 A statement listed as native still goes to the old runtime in the cases its compile function does not handle. The
 main ones:
 
-- `LOOKUP`: arrays of varying strings and fields of data structures, a number searched in a string array or a
-  string in a numeric one;
+- `LOOKUP`: arrays that are fields of data structures, a number searched in a string array or a string in a
+  numeric one;
 - `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of arrays that are fields of data
   structures, of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences, fields of data structures that are arrays;
