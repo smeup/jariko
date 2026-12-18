@@ -121,8 +121,18 @@ fun LookupStmt.arraySearchingParameters(
                 .value
                 .toInt()
         val dataRef = if (indexExpression is DataRefExpr) indexExpression else null
+        val arrayValue = interpreterCore.eval(right.array) as ArrayValue
+        // A starting index out of the array is status 00121, whatever the indicators
+        if (oneBasedIndex < 1) {
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $oneBasedIndex")
+        }
+        if (oneBasedIndex > arrayValue.arrayLength()) {
+            throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable(
+                "Indexes should be less than array length. Index asked: $oneBasedIndex, Array length: ${arrayValue.arrayLength()}.",
+            )
+        }
         ArraySearchingParameters(
-            interpreterCore.eval(right.array) as ArrayValue,
+            arrayValue,
             oneBasedIndex,
             rightIndicators,
             charset,
