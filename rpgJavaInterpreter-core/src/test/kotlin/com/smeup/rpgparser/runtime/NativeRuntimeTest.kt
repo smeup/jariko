@@ -1504,6 +1504,26 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %EDITC of an array element, sums, a difference, a product, a negation and %ABS with several edit codes, and Y
+     * of a variable, edited with the type the old runtime gives them, in the main program and in a procedure; none
+     * delegated.
+     */
+    @Test
+    fun editcOfExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE172",
+            listOf(
+                "[  1.25][ 1,235.81 ][  11.75][0123331][3704][1,235][  1][   ]",
+                "[  2.50][ 1,232.06 ][   8.00][0123706][3704][1,235][  2][  1]",
+                "[   .00][ 1,234.56 ][  10.50][0123456][3704][1,235][   ][  2]",
+                "[18/12/26]",
+                "[            5.50][            8.00][           10.50]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE172"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

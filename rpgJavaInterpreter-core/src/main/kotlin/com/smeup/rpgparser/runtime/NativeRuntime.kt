@@ -2661,12 +2661,18 @@ private class Compilation(
         return if (type is StringType && !type.varying) StringFieldAssign(ds, field.startOffset, type.length, value, generic) else generic
     }
 
-    /** %EDITC of a variable or an integer, formatted with the type and the scale the old runtime gives it. */
+    /**
+     * %EDITC of a number with a literal edit code, formatted as the old runtime formats it (formatAs): with the type
+     * the old runtime gives the operand (Expression.type(), as for %EDITW). Every edit code but Y depends only on the
+     * value of the number, not on its scale; Y writes its unscaled digits, so it stays native only for a variable or
+     * an integer literal, whose scale the native runtime gives as the old one does. A type the old runtime cannot give
+     * leaves it to the old runtime, which fails there.
+     */
     private fun compileEditc(expression: EditcExpr): ValueExpr? {
         val format = (expression.format as? StringLiteral)?.value ?: return null
         val operand = expression.value
-        if (operand !is DataRefExpr && operand !is IntLiteral) return null
-        val type = operand.type() as? NumberType ?: return null
+        if (format == "Y" && operand !is DataRefExpr && operand !is IntLiteral) return null
+        val type = typeOrNull(operand) as? NumberType ?: return null
         return EditcValue(compileLong(operand) ?: return null, format, type)
     }
 

@@ -391,6 +391,9 @@ main ones:
 - `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
   expression the old runtime gives no type (a product of literals, a procedure call), or with an edit word that is
   not a literal;
+- `%EDITC`: with an edit code that is not a literal, of a number the native runtime does not compute, of an expression
+  the old runtime gives no type, and with the code `Y` (whose digits follow the scale of the value the old runtime
+  computes) of anything but a variable or an integer literal;
 - `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
 - `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for
