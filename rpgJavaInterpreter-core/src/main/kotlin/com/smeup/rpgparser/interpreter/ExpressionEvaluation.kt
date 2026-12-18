@@ -990,11 +990,11 @@ class ExpressionEvaluation(
 
     override fun eval(expression: FoundExpr): Value =
         proxyLogging(expression) {
-            // TODO fix this bad implementation
             if (expression.name == null) {
                 return@proxyLogging BooleanValue(interpreterStatus.lastFound.get())
             }
-            TODO("Line ${expression.position?.line()} - %FOUND expression with file names is not implemented yet")
+            // the outcome of the last CHAIN, SETLL or SETGT on that file, the file being named by its name or its format
+            return@proxyLogging BooleanValue(interpreterStatus.dbFileMap[expression.name!!]?.found ?: false)
         }
 
     override fun eval(expression: EofExpr): Value =
