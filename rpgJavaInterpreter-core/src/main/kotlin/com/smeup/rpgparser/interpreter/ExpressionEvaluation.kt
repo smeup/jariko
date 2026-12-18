@@ -488,6 +488,9 @@ class ExpressionEvaluation(
                     .evalWith(this)
                     .asString()
                     .value
+            if (value.isEmpty()) {
+                throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("%SCAN of an empty search string")
+            }
             // if length is specified, I need to scan from start index to startIndex + length
             val source =
                 expression.length?.evalWith(this)?.asInt()?.value?.toInt()?.let { length ->
