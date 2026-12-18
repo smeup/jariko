@@ -396,7 +396,8 @@ main ones:
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST`;
-- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable or a string expression;
+- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array or a string
+  expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `TIME`, `SUBDUR`, `RESET`, `IN`, `OUT`: in procedures;
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`

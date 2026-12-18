@@ -1233,6 +1233,20 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %LEN of elements of string arrays: fixed-length, an array field of a data structure, varying in a loop and in an
+     * expression; nothing delegated.
+     */
+    @Test
+    fun elementLengths() {
+        assertSameOutput("runtime/NATIVE139", listOf("7", "4", "5-1-0-2-", "8"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE139"))
+    }
+
+    /** %LEN of an element beyond the array, in a loop: the same error on both runtimes. */
+    @Test
+    fun elementLengthOutOfRange() = assertSameError("runtime/NATIVE140")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

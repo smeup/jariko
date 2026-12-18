@@ -3139,7 +3139,17 @@ private class Compilation(
         if (expr.value !is DataRefExpr && expr.value !is ArrayAccessExpr) {
             return compileStr(expr.value)?.takeIf { !it.mayFallback }?.let { StrLength(it) }
         }
-        val ref = expr.value as? DataRefExpr ?: return null
+        // %LEN of an element of a string array: the length of the element the old runtime reads, its current one when
+        // varying
+        val access = expr.value as? ArrayAccessExpr
+        if (access != null) {
+            val data = oldArrayOf(access.array) ?: return null
+            val element = (data.type as ArrayType).element as? StringType ?: return null
+            if (element.varying && data is FieldDefinition) return null
+            val index = compileInt(access.index) ?: return null
+            return ElementLength(ArrayElementExpr(data, index, access))
+        }
+        val ref = expr.value as DataRefExpr
         val data = ref.variable.referred ?: return null
         return when (val type = data.type) {
             is NumberType -> ConstExpr(type.numberOfDigits.toLong(), 0, decimal = false)
@@ -3607,6 +3617,17 @@ private class ReplaceOf(
         val out = replaceString(r, s, first, n, maxLength).toCharArray()
         f.view(out, 0, out.size, out.size, varying)
     }
+}
+
+/** The length of a string element read as the old runtime reads it (see [ArrayElementExpr]): an integer. */
+private class ElementLength(
+    val element: ArrayElementExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame) = (element.value(f) as StringValue).value.length.toLong()
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
 /** The current length of the varying string in [slot]: an integer. */
