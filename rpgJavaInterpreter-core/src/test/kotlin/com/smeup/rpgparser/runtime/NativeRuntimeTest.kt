@@ -1568,6 +1568,24 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE175"))
     }
 
+    /** %CHAR of sums, differences, products and negations of array elements: each element with the scale of its value. */
+    @Test
+    fun charOfExpressionsWithElements() {
+        assertSameOutput(
+            "runtime/NATIVE176",
+            listOf(
+                "[4.000][-10.500][-1.500][8.500][33][-6][1][9.5]",
+                "[2.375][.000][.125][15.500][33][1][1][19.0]",
+                "[2.500][60.000][.000][22.500][33][121][1][28.5]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE176"))
+    }
+
+    /** %CHAR of a sum with an element beyond its array: the same error on both runtimes. */
+    @Test
+    fun charOfExpressionWithElementOutOfRange() = assertSameError("runtime/NATIVE177")
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.

@@ -3633,7 +3633,8 @@ private class Compilation(
         }
         // A sum, difference, product or negation: computed with the scale the old runtime gives its value
         if (operand is PlusExpr || operand is MinusExpr || operand is MultExpr || operand is NegationExpr) {
-            return withBig { compileOldScaled(operand) }?.let { StrOfValue(NumberValueExpr(it), expr.format, bufferCount++) }
+            val value = withBig { compileOldScaled(operand)?.let { NumberValueExpr(it) } ?: compileOldValue(operand) } ?: return null
+            return StrOfValue(value, expr.format, bufferCount++)
         }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
         // A timestamp, or a number variable that only the old runtime holds: its value as the old runtime reads it
@@ -3662,7 +3663,7 @@ private class Compilation(
      * represents it: sums, differences, products (BigDecimal keeps the larger scale of the operands, or adds them) and
      * negations of numeric variables (data structure fields included), literals that are not written with an exponent
      * and built-in functions the old runtime computes as an IntValue. Not an array element, whose old value may have
-     * another scale (a blank zoned element gives 0), a division (%CHAR writes it with 10 decimals) nor a procedure call.
+     * another scale (a blank zoned element gives 0: see [compileOldValue]), a division (%CHAR writes it with 10 decimals) nor a procedure call.
      */
     private fun compileOldScaled(expr: Expression): LongExpr? =
         when (expr) {
@@ -3673,6 +3674,28 @@ private class Compilation(
             is IntLiteral, is DataRefExpr -> compileLong(expr)
             is RealLiteral -> if (expr.value.scale() >= 0) compileLong(expr) else null
             else -> if (isIntegerFunction(expr)) compileLong(expr)?.takeIf { it.scale == 0 } else null
+        }
+
+    /**
+     * A sum, difference, product or negation with array elements among its operands, computed on the values of the old
+     * runtime as it computes them (an element keeps the scale of its old value, a blank zoned element gives 0): the
+     * operands are those of [compileOldScaled] and numeric elements of arrays the old runtime holds.
+     */
+    private fun compileOldValue(expr: Expression): ValueExpr? =
+        when (expr) {
+            is PlusExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldArithmetic(expr, l, r) } }
+            is MinusExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldArithmetic(expr, l, r) } }
+            is MultExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldArithmetic(expr, l, r) } }
+            is NegationExpr -> compileOldValue(expr.value1)?.let { OldNegation(it) }
+            is ArrayAccessExpr -> {
+                val data = oldArrayOf(expr.array)
+                if (data != null && (data.type as ArrayType).element is NumberType) {
+                    compileLong(expr.index)?.let { ArrayElementExpr(data, it, expr) }
+                } else {
+                    null
+                }
+            }
+            else -> compileOldScaled(expr)?.let { NumberValueExpr(it) }
         }
 
     /** Whether the old runtime computes [expr], a built-in function, as an IntValue. */
@@ -6846,6 +6869,48 @@ private class NumberValueExpr(
             // An integer beyond a long is a DecimalValue, as IntValue computes it
             if (e.isDecimal(f) || big.unscaledValue().bitLength() >= 64) DecimalValue(big) else IntValue(big.longValueExact())
         }
+}
+
+/**
+ * A sum, difference or product ([expr]) of the old values [left] and [right], computed as the old runtime computes it:
+ * IntValue of two IntValues, else DecimalValue of their BigDecimals (keeping the scales BigDecimal gives), else its error.
+ */
+private class OldArithmetic(
+    val expr: Expression,
+    val left: ValueExpr,
+    val right: ValueExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val l = left.value(f)
+        val r = right.value(f)
+        return when (expr) {
+            is PlusExpr ->
+                when {
+                    l is IntValue && r is IntValue -> l + r
+                    l is NumberValue && r is NumberValue -> DecimalValue(l.bigDecimal.plus(r.bigDecimal))
+                    else -> throw UnsupportedOperationException("I do not know how to sum $l and $r at ${expr.position}")
+                }
+            is MinusExpr ->
+                when {
+                    l is IntValue && r is IntValue -> l - r
+                    l is NumberValue && r is NumberValue -> DecimalValue(l.bigDecimal.minus(r.bigDecimal))
+                    else -> throw UnsupportedOperationException("I do not know how to sum $l and $r at ${expr.position}")
+                }
+            else ->
+                when {
+                    l is IntValue && r is IntValue -> l * r
+                    l is NumberValue && r is NumberValue -> DecimalValue(l.bigDecimal.multiply(r.bigDecimal))
+                    else -> throw UnsupportedOperationException("I do not know how to multiply $l and $r at ${expr.position}")
+                }
+        }
+    }
+}
+
+/** The negation of the old value [value], as the old runtime computes it: a DecimalValue of its decimal value. */
+private class OldNegation(
+    val value: ValueExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = DecimalValue(-value.value(f).asDecimal().value)
 }
 
 /** %EDITC of a number, formatted by the function of the old runtime. */
