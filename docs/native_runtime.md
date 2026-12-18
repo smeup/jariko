@@ -445,8 +445,9 @@ main ones:
   (from a variable or a literal) write into them and into the strings of the main program the old runtime holds,
   through the old runtime's `moveString`, and read them as their source when they write there, into a field of a
   data structure or into a number or string of the main program the native runtime holds (the number read as the old
-  value it holds, whose scale the digits moved follow); `MOVE` and `MOVEL` into a number or string of the main program
-  the native runtime holds, from a number with decimals or a string into a number, run the same way (the current
+  value it holds, whose scale the digits moved follow); `MOVE` and `MOVEL` into a number or string of the program
+  the native runtime holds (in the main program or in a procedure that does not hide it), from a number with
+  decimals or a string into a number, run the same way (the current
   value read from its slot, the result assigned by the old runtime, then read again), and so do they into a number
   or string local of a procedure the native runtime runs (the result coerced, checked and stored in its slot as the
   old runtime's assign does it); a condition

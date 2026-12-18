@@ -3570,7 +3570,8 @@ private class Compilation(
     }
 
     /**
-     * MOVE or MOVEL into a number or a string (not unlimited) of the main program the native runtime holds, of a source
+     * MOVE or MOVEL into a number or a string (not unlimited) of the program the native runtime holds, in the main
+     * program or in a procedure that does not hide it, of a source
      * [compileFieldMove] reads (a number with decimals, a number the old runtime holds, a string into a number...): as
      * into a field of a data structure, the current value read from its slot, the result assigned as the old runtime
      * assigns it, then read again into the slot. In a procedure, into a number or a string of its locals, which only
@@ -3589,7 +3590,7 @@ private class Compilation(
             val slot = slotIfAny(local).takeIf { it >= 0 } ?: return null
             return compileFieldMove(stmt, local, value, extender, left, slot, intoLocal = true)
         }
-        val data = globalVariable(target) ?: return null
+        val data = programVariable(target) ?: return null
         if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
         val slot = slotIfAny(data).takeIf { it >= 0 } ?: return null
         return compileFieldMove(stmt, data, value, extender, left, slot)

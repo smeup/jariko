@@ -1813,6 +1813,27 @@ open class NativeRuntimeTest : AbstractTest() {
     fun moveOfLettersIntoLocalOfNativeProcedure() = assertSameError("runtime/NATIVE199")
 
     /**
+     * MOVE and MOVEL inside a native procedure into numbers and strings of the program, of the sources [compileFieldMove]
+     * reads: the same values, and the call runs natively.
+     */
+    @Test
+    fun moveIntoProgramVariablesInNativeProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE200",
+            listOf(
+                "567 -123.4 0000567HIJ .09 1234123M 5.42 1234.111 /" +
+                    "-9508 -123.4 000950QHIJ .01 1234123M 95.42 1234.111 /",
+                "-9508 -123.4 000950QHIJ .01 1234123M -5.08 1234.111",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE200"))
+    }
+
+    /** MOVE of letters into a number of the program inside a native procedure: the same error. */
+    @Test
+    fun moveOfLettersIntoProgramNumberInProcedure() = assertSameError("runtime/NATIVE201")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
