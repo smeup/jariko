@@ -383,10 +383,12 @@ main ones:
   occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
-- `EVAL` into a number the old runtime holds (no slot): a division inside a larger expression or after `+=`, `-=`,
-  `*=` (a division that is the whole expression of `=` is native, as are `+=`, `-=`, `*=` of anything else), `/=`,
-  and a number the old runtime holds read elsewhere than as an operand of a sum, difference, product or negation
-  (inside a built-in function, for example);
+- `EVAL` into a number the old runtime holds (no slot), into a numeric field of a data structure or into a numeric
+  array element: a division inside a larger expression or after `+=`, `-=`, `*=` (a division that is the whole
+  expression of `=` is native, computed to the decimals of the target and rounded by `(H)`, as are `+=`, `-=`, `*=`
+  of anything else; anywhere else `(H)` changes nothing in the old runtime, issue #934), `/=`, and a number the old
+  runtime holds read elsewhere than as an operand of a sum, difference, product or negation (inside a built-in
+  function, for example); into an array element, any operator but `=`;
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
   the old runtime computes as an integer, or a sum, difference, product, division or negation of numeric variables
   (of the program the old runtime holds too, in the main program and in procedures that do not hide them),
@@ -443,7 +445,7 @@ main ones:
   of a numeric or string element, which the old runtime reads by their integer part (a limit or an index with
   decimals the native runtime holds too), of the value of an `EVAL` into a numeric array element, and of the value
   of an `EVAL` into a number the native runtime holds (a variable of the program or a local of a procedure) or into
-  a numeric field of a data structure (without `(H)`), with `=`, `+=`, `-=` and `*=` (not with a division, which
+  a numeric field of a data structure, with `=`, `+=`, `-=` and `*=` (not with a division, which
   the old runtime computes to 34 digits inside a larger expression), and of the value of a `RETURN` of a procedure (without divisions, so that the procedure runs
   natively); a `DO` whose
   index is a number of the program the old runtime holds runs natively as the old runtime runs it (the start,

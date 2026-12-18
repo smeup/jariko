@@ -1457,6 +1457,37 @@ open class NativeRuntimeTest : AbstractTest() {
     fun emptyScanFunction() = assertSameError("runtime/NATIVE223")
 
     /**
+     * EVAL and EVAL(H) into fields of a data structure and into numeric array elements run natively: (H) rounds only a
+     * division that is the whole expression (issue #934); a procedure called natively or by the old runtime writes the
+     * field, not a same-named local of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
+     */
+    @Test
+    fun evalHalfAdjustIntoFieldsAndElements() {
+        assertSameOutput(
+            "runtime/NATIVE224",
+            listOf(
+                "-2.53 -2.52 -5.60 -3.367 -3.366 -3 -2",
+                "-2.53 -2.52 -5.60 -3 -2",
+                "9.99",
+                "-3.37",
+                "-9.99",
+                "-3.37",
+                "2.53 2.52 5.61 3.370 3.370 3 2",
+                "2.53 2.52 5.61 3 2",
+                "9.99",
+                "3.37",
+                "-9.99",
+                "3.37",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 69"), delegatedStatements("runtime/NATIVE224"))
+    }
+
+    /** EVAL(H) into a field of a data structure of a division by zero: the same error. */
+    @Test
+    fun evalHalfAdjustIntoFieldByZero() = assertSameError("runtime/NATIVE225")
+
+    /**
      * Runs [programName] on the old and on the native runtime with data area callbacks that number the reads, and
      * checks the output and the writes; [native] runs it again to check that no statement goes to the old runtime.
      */

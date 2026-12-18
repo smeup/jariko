@@ -2765,13 +2765,15 @@ private class Compilation(
     /**
      * EVAL to a field of a data structure, which stays in the old storage: the value (a number, %EDITC, or for a string
      * field any string expression) is computed natively and assigned as the old runtime assigns it (coerced to the
-     * field, then written into the data structure).
+     * field, then written into the data structure). A division that is the whole expression of `=` is computed to the
+     * decimals of the field, rounded by (H), as the old runtime computes it (see [EvalDivExpr]); anywhere else the old
+     * runtime ignores (H) (issue #934), and so does the native runtime.
      */
     private fun compileFieldEval(
         stmt: EvalStmt,
         field: FieldDefinition,
     ): NativeStmt? {
-        if (stmt.flags.halfAdjust || !isPlainField(field)) return null
+        if (!isPlainField(field)) return null
         val type = field.type
         // F += X and the others are, in the old runtime, the assignment of F + X and the others (an integer literal
         // added goes through its increment, which stores what the assignment stores: the same value, or the same error)
@@ -2788,7 +2790,14 @@ private class Compilation(
         if (expression !is EditcExpr && type is NumberType) {
             // numbers of the program only the old runtime holds read among the operands of sums, differences, products
             // and negations (see compileReadingOldNumbers), as for an EVAL into a number the native runtime holds
-            val number = withBig { compileLong(expression) ?: compileReadingOldNumbers(expression) } ?: return null
+            val number =
+                if (expression is DivExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
+                    val l = withBig { compileLong(expression.left) ?: compileReadingOldNumbers(expression.left) } ?: return null
+                    val r = withBig { compileLong(expression.right) ?: compileReadingOldNumbers(expression.right) } ?: return null
+                    EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position)
+                } else {
+                    withBig { compileLong(expression) ?: compileReadingOldNumbers(expression) } ?: return null
+                }
             val generic = FieldAssign(field, NumberValueExpr(number))
             val zoned =
                 type.rpgType == RpgType.ZONED.rpgType &&
@@ -3760,19 +3769,29 @@ private class Compilation(
 
     /**
      * EVAL of an element of a numeric array of the old runtime: the value computed natively, then assigned as the old
-     * runtime assigns it (its index and value may read the numbers the old runtime holds, see [compileIndex]). A division, which EVAL computes with the decimals of its target, and half adjust stay there.
+     * runtime assigns it (its index and value may read the numbers the old runtime holds, see [compileIndex]). A
+     * division that is the whole expression is computed to the decimals of the element, rounded by (H), as the old
+     * runtime computes it (see [EvalDivExpr]); anywhere else the old runtime ignores (H) (issue #934).
      */
     private fun compileNumericElementEval(
         stmt: EvalStmt,
         target: ArrayAccessExpr,
     ): NativeStmt? {
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.flags.halfAdjust || stmt.expression is DivExpr) return null
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val data = oldArrayOf(target.array) ?: return null
         val type = data.type as ArrayType
-        if (type.element !is NumberType) return null
+        val element = type.element as? NumberType ?: return null
         val index = compileIndex(target.index) ?: return null
         // The numbers the old runtime holds are read there (see [compileWithOldNumbers]): the value is only assigned
-        val value = withBig { compileLong(stmt.expression) ?: compileWithOldNumbers(stmt.expression) } ?: return null
+        val expression = stmt.expression
+        val value =
+            if (expression is DivExpr) {
+                val l = withBig { compileLong(expression.left) ?: compileReadingOldNumbers(expression.left) } ?: return null
+                val r = withBig { compileLong(expression.right) ?: compileReadingOldNumbers(expression.right) } ?: return null
+                EvalDivExpr(l, r, element.decimalDigits, stmt.flags.halfAdjust, expression.position)
+            } else {
+                withBig { compileLong(expression) ?: compileWithOldNumbers(expression) } ?: return null
+            }
         return NumberElementAssign(data, type, index, NumberValueExpr(value))
     }
 
