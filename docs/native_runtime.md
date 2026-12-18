@@ -381,9 +381,10 @@ main ones:
   occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
-- `EVAL` into a number the old runtime holds (no slot): a division inside a larger expression (a division that is
-  the whole expression and `X = X + n` or `X += n`, n an integer literal, are native), and `+=`, `-=`, `*=`, `/=` of
-  anything else;
+- `EVAL` into a number the old runtime holds (no slot): a division inside a larger expression or after `+=`, `-=`,
+  `*=` (a division that is the whole expression of `=` is native, as are `+=`, `-=`, `*=` of anything else), `/=`,
+  and a number the old runtime holds read elsewhere than as an operand of a sum, difference, product or negation
+  (inside a built-in function, for example);
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
   the old runtime computes as an integer, or a sum, difference, product or negation of numeric variables, literals,
   such built-in functions and elements of arrays the old runtime holds (its representation follows the scale of the

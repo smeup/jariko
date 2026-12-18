@@ -1587,6 +1587,23 @@ open class NativeRuntimeTest : AbstractTest() {
     fun charOfExpressionWithElementOutOfRange() = assertSameError("runtime/NATIVE177")
 
     /**
+     * EVAL into numbers the old runtime holds with `+=`, `-=` and `*=` of anything but an integer literal, and with `=`
+     * of an expression reading such numbers, decimals and negative values included: the same output, and only the
+     * statement kept on the old runtime delegated.
+     */
+    @Test
+    fun compoundAssignmentsIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE178", "%SQRT") {
+            assertSameOutput("runtime/NATIVE178", listOf("-5.68,-11,-11.562,33", "-3.56,-29,-11.657,43"))
+            assertEquals(listOf("EvalStmt at line 40"), delegatedStatements("runtime/NATIVE178"))
+        }
+
+    /** `M *= 10` into a number the old runtime holds, until it has too many digits: the same error on both runtimes. */
+    @Test
+    fun productBeyondTheDigitsOfANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE179", "%SQRT") { assertSameError("runtime/NATIVE179") }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

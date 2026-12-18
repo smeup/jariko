@@ -3337,8 +3337,10 @@ private class Compilation(
      * for strings): the value computed natively, as the old runtime computes it, assigned through the old runtime's
      * assign, with its coercion and its errors (see [OldAssign]). `X = X + n` and `X += n` (n an integer literal) are
      * the old runtime's own increment (see [OldIncrement]); a division that is the whole expression is computed to the
-     * decimals of the target, as the old runtime computes it (see [EvalDivExpr]). Not a division inside a larger
-     * expression, which the old runtime computes to 34 digits.
+     * decimals of the target, as the old runtime computes it (see [EvalDivExpr]); `+=`, `-=` and `*=` of anything else
+     * are the sum, difference or product of the value the old runtime holds and the expression. The numbers the old
+     * runtime holds are read there (see [compileWithOldNumbers]). Not a division inside a larger expression, which the
+     * old runtime computes to 34 digits, nor `/=`.
      */
     private fun compileOldNumericEval(
         stmt: EvalStmt,
@@ -3355,21 +3357,62 @@ private class Compilation(
                 stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT && expression is IntLiteral -> expression.value
                 else -> null
             }
-        if (increment == null && stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val data = globalVariable(targetRef) ?: return null
         val type = data.type as? NumberType ?: return null
         if (data.const) return null
         if (increment != null) return OldIncrement(data, increment)
         val value =
-            if (expression is DivExpr) {
+            if (expression is DivExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
                 val l = withBig { compileLong(expression.left) } ?: return null
                 val r = withBig { compileLong(expression.right) } ?: return null
                 EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position)
             } else {
-                if (expression.collectByType(DivExpr::class.java).isNotEmpty()) return null
-                withBig { compileLong(expression) } ?: return null
+                if (expression is DivExpr || expression.collectByType(DivExpr::class.java).isNotEmpty()) return null
+                withBig { compileWithOldNumbers(expression) } ?: return null
             }
-        return OldAssign(stmt, data, -1, NumberValueExpr(value))
+        // `X op= v` is, in the old runtime, X = X op v (InternalInterpreter.assign): X read first, as it holds it
+        val result =
+            when (stmt.operator) {
+                AssignmentOperator.NORMAL_ASSIGNMENT -> value
+                else -> {
+                    val target = withBig { oldNumberOf(targetRef) } ?: return null
+                    when (stmt.operator) {
+                        AssignmentOperator.PLUS_ASSIGNMENT -> AddExpr(target, value)
+                        AssignmentOperator.MINUS_ASSIGNMENT -> SubExpr(target, value)
+                        AssignmentOperator.MULT_ASSIGNMENT -> MulExpr.of(target, value) ?: return null
+                        else -> return null
+                    }
+                }
+            }
+        return OldAssign(stmt, data, -1, NumberValueExpr(result))
+    }
+
+    /**
+     * A numeric expression of an EVAL into a number the old runtime holds (see [compileOldNumericEval]): as
+     * [compileLong] compiles it, with the numeric variables of the main program that only the old runtime holds read
+     * there (see [oldNumberOf]) among the operands of its sums, differences, products and negations. Its value is only
+     * assigned, so the scale of the old values does not show.
+     */
+    private fun compileWithOldNumbers(expr: Expression): LongExpr? =
+        when (expr) {
+            is PlusExpr -> compileWithOldNumbers(expr.left)?.let { l -> compileWithOldNumbers(expr.right)?.let { r -> AddExpr(l, r) } }
+            is MinusExpr -> compileWithOldNumbers(expr.left)?.let { l -> compileWithOldNumbers(expr.right)?.let { r -> SubExpr(l, r) } }
+            is MultExpr -> compileWithOldNumbers(expr.left)?.let { l -> compileWithOldNumbers(expr.right)?.let { r -> MulExpr.of(l, r) } }
+            is NegationExpr -> compileWithOldNumbers(expr.value1)?.let { NegExpr(it) }
+            is DataRefExpr -> compileLong(expr) ?: oldNumberOf(expr)
+            else -> compileLong(expr)
+        }
+
+    /**
+     * A numeric variable of the main program that only the old runtime holds (no slot), read from its symbol table as
+     * it reads a variable (see [FieldNumber]); null for a constant and for one with more than 18 decimals.
+     */
+    private fun oldNumberOf(ref: DataRefExpr): LongExpr? {
+        val data = globalVariable(ref) ?: return null
+        val type = data.type as? NumberType ?: return null
+        if (data.const || slotIfAny(data) >= 0) return null
+        if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
+        return FieldNumber(data, type.decimalDigits)
     }
 
     /**
@@ -7073,13 +7116,13 @@ private class StringFieldAssign(
 }
 
 /**
- * A numeric field of a data structure, read as the old runtime reads a variable (the field decoded from the data
- * structure, coerced to its type, a void value refused): an IntValue or a DecimalValue, which the stored bytes decide
+ * A numeric field of a data structure (or a number of the main program that only the old runtime holds), read as the
+ * old runtime reads a variable (the field decoded from the data structure, coerced to its type, a void value refused): an IntValue or a DecimalValue, which the stored bytes decide
  * (a blank zoned integer gives a DecimalValue), so it is read again for each question asked about it. A value with
  * more decimals than the field, or beyond a long, goes the BigDecimal path.
  */
 private class FieldNumber(
-    val field: FieldDefinition,
+    val field: AbstractDataDefinition,
     scale: Int,
 ) : LongExpr(scale) {
     private fun read(f: Frame) = oldValueOf(f, field) as NumberValue
