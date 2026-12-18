@@ -2850,7 +2850,7 @@ private class Compilation(
                 val type = data.type as ArrayType
                 if (type.element !is NumberType) return null
                 val index = compileIndex(target.index) ?: return null
-                NumberElementAssign(data, type, index, value() ?: return null)
+                NumberElementAssign(data, type, index, value() ?: return null, null)
             }
             is QualifiedAccessExpr -> {
                 if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
@@ -3926,8 +3926,10 @@ private class Compilation(
      *
      * `ARR(I) += v`, `-=` and `*=` are, in the old runtime, the assignment of `ARR(I) + v` and the others
      * (InternalInterpreter.assign): the element is read (index first, with its errors), then v, then the element is
-     * assigned, reading the index again, as the native runtime does. Not when the statement calls a procedure, which
-     * could change the index between the two reads (the native runtime reads the element again for its scale).
+     * assigned, reading the index again, as the native runtime does. When v calls procedures, which the native runtime
+     * calls first (see [compileCalls]), the element is read once before them, which raises the old error of an index
+     * out of the array before any call; the procedures do not name the array or the index (see [compileNative]), so
+     * the element read again after them (for its scale) is the same.
      */
     private fun compileNumericElementEval(
         stmt: EvalStmt,
@@ -3941,7 +3943,6 @@ private class Compilation(
             ) {
                 return null
             }
-            if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
         }
         val data = oldArrayOf(target.array) ?: return null
         val type = data.type as ArrayType
@@ -3966,7 +3967,8 @@ private class Compilation(
                     else -> read()?.let { MulExpr.of(it, v) }
                 } ?: return null
             }
-        return NumberElementAssign(data, type, index, NumberValueExpr(value))
+        val calls = operator != AssignmentOperator.NORMAL_ASSIGNMENT && expression.collectByType(FunctionCall::class.java).isNotEmpty()
+        return NumberElementAssign(data, type, index, NumberValueExpr(value), if (calls) ArrayElementExpr(data, index, target) else null)
     }
 
     /** A string expression; null when it is not one the native runtime computes. */
@@ -7405,13 +7407,21 @@ private class ArrayElementExpr(
 /**
  * EVAL of an element of a numeric array, as InternalInterpreter.assign does it: the value, then the array, its check
  * when runtime checks are on, the index, the value coerced to the element, and setElement, which raises the old errors.
+ * For `op=` whose value calls procedures, the element ([readFirst], the old runtime reads it first) is read before the
+ * calls (see WithCalls).
  */
 private class NumberElementAssign(
     val data: AbstractDataDefinition,
     val type: ArrayType,
     val index: LongExpr,
     val value: ValueExpr,
-) : NativeStmt() {
+    val readFirst: ArrayElementExpr?,
+) : NativeStmt(),
+    ReadsBeforeCalls {
+    override fun readBeforeCalls(f: Frame) {
+        readFirst?.value(f)
+    }
+
     override fun exec(f: Frame): Int {
         val v = value.value(f)
         val array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue

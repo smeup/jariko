@@ -393,9 +393,10 @@ main ones:
   statement that calls a procedure. A division that is the whole expression of `=`, `+=`, `-=` or `*=` is computed
   to the decimals of the target and rounded by `(H)`, as the old runtime computes it. Into a number the old runtime
   holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,
-  difference, product, division or negation (inside a built-in function, for example); into an array element,
-  `+=`, `-=` and `*=` in a statement that calls a procedure (the old runtime reads the element, index first, before
-  the value and the index again to assign it; a call could change the index in between); into an element of a string
+  difference, product, division or negation (inside a built-in function, for example); into an element of a numeric
+  array, `+=`, `-=` and `*=` of a value that calls a procedure naming the array or the data of its index (native
+  otherwise: the old runtime reads the element, index first, before the value, so with calls the element is read
+  before them and an index out of the array fails before any call, as in the old runtime); into an element of a string
   array, `+=` of a value that calls a procedure naming the array or the data of its index (`+=` is native otherwise:
   a varying element loses its trailing blanks, then the sum is cut to the element, as in the old runtime; with calls,
   the element is read before them, so an index out of the array fails before any call, as in the old runtime; `-=`

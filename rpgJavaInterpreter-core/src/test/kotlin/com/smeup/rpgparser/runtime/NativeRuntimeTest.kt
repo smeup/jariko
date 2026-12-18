@@ -2375,6 +2375,46 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVAL ARR(I) += x, -= x and *= x into numeric elements where x calls procedures, natively, also from a procedure
+     * whose caller has a local of the name of the index (the CALLP of P3 runs on the old runtime).
+     */
+    @Test
+    fun evalOpAssignWithCallsIntoNumberElements() {
+        assertSameOutput(
+            "runtime/NATIVE245",
+            listOf(
+                "6.75-",
+                "16",
+                "10.75-",
+                "57",
+                "14.75-",
+                "98",
+                "12",
+                "6.75-",
+                "16",
+                "10.75-",
+                "17",
+                "14.75-",
+                "98",
+                "6.75-",
+                "16",
+                "43.50",
+                "17",
+                "14.75-",
+                "98",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 50", "CallPStmt at line 57"), delegatedStatements("runtime/NATIVE245"))
+    }
+
+    /** EVAL ARR(I) -= x with I out of the numeric array and a call in x: the read fails before the call, natively too. */
+    @Test
+    fun evalOpAssignWithCallIntoNumberElementOutOfRange() {
+        assertSameOutput("runtime/NATIVE246", listOf("2.25-", "1"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE246"))
+    }
+
+    /**
      * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
      * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
      * runtime).
