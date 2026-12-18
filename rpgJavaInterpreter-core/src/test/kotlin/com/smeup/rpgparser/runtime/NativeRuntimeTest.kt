@@ -2604,6 +2604,29 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * ADD, SUB, Z-ADD, Z-SUB, MOVE, MOVEL (and their (P)) into numeric and string fields of QUALIFIED and LIKEDS data
+     * structures (`DS.FIELD`), with decimals, negative values and results cut to the integer digits of the field, in
+     * the main program and in procedures called by a native caller and by one on the old runtime, both with a local of
+     * the name of the structure: run natively as the old runtime runs them.
+     */
+    @Test
+    fun fixedOpcodesIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE264",
+            listOf(
+                "-11.09 5 -7 -18.09 23456.78",
+                "cdxxab|00035I|985|23443.21|-250",
+                "    ab|k",
+                "100 k          pa 1.25",
+                "loc 200",
+                "nc  199 199 199 pf  pa",
+            ),
+        )
+        // RP stays on the old runtime (it calls NOP by CALLP)
+        assertEquals(listOf("CallPStmt at line 94"), delegatedStatements("runtime/NATIVE264"))
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays

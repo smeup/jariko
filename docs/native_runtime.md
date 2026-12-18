@@ -537,9 +537,14 @@ main ones:
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
   by `EVAL` (`EVAL(H)` and divisions included, as for other fields) through the structure named, for numeric and
   fixed-length string fields, in the main program and in
-  procedures (of a global structure the procedure does not hide). Still with the old runtime:
-  other statements on qualified names (`MOVE`, `ADD`…), qualified varying strings and arrays, structures with
-  occurrences or declared as arrays; in procedures, a whole structure.
+  procedures (of a global structure the procedure does not hide); `ADD`, `SUB`, `Z-ADD` and `Z-SUB` assign them too
+  (numeric fields: the result cut to the integer digits of the field, then coerced and set in the structure named, as
+  the old runtime assigns it), and `MOVE` and `MOVEL` (`(P)` included, from a string or number variable or literal:
+  the old runtime's `moveString` over the current value of the field, then that assignment). Still with the old
+  runtime: other statements on qualified names (`MULT`, `DIV`, `CLEAR`…), qualified varying strings and arrays,
+  structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
+  name in factor 1 or 2 is a reference to the field, which the old runtime looks for in the procedure only: in a
+  procedure, one of a structure of the program fails there (both runtimes).
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
   (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and

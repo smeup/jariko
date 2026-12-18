@@ -2841,6 +2841,15 @@ private class Compilation(
     ): NativeStmt? {
         // *ZEROS assigned by Z-ADD or Z-SUB: left to the old runtime, as by EVAL (see compileEval)
         if (right == null && left is ZeroExpr) return null
+        // A numeric DS.FIELD (see qualifiedOf): as into a field, the value cut to its integer digits, then assigned as
+        // the old runtime assigns a qualified field (see QualifiedFieldAssign)
+        if (target is QualifiedAccessExpr) {
+            val (ds, field) = qualifiedOf(target) ?: return null
+            if (field.type !is NumberType) return null
+            val l = compileWithOldNumbers(left) ?: return null
+            val r = right?.let { compileWithOldNumbers(it) ?: return null }
+            return QualifiedFieldAssign(ds, field, TruncatedValueExpr(NumberValueExpr(build(l, r)), field.type))
+        }
         val targetRef = target as? DataRefExpr ?: return null
         // A numeric field of a data structure: the value computed natively, assigned as the old runtime assigns it
         fieldOf(targetRef)?.let { field ->
@@ -4111,6 +4120,7 @@ private class Compilation(
             return IndicatorAssign(target.index, index, BooleanConst(value is OnRefExpr))
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
+        if (target is QualifiedAccessExpr) return compileQualifiedMove(target, value, extender, left)
         (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { oldScalarOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) }
@@ -4172,6 +4182,16 @@ private class Compilation(
         slot: Int = -1,
         intoLocal: Boolean = false,
     ): NativeStmt? {
+        val (source, sourceType) = moveSourceOf(value) ?: return null
+        return FieldMove(stmt, field, source, sourceType, left, extender != null, slot, intoLocal)
+    }
+
+    /**
+     * The source of a MOVE or MOVEL that [compileFieldMove] and [compileQualifiedMove] read, with its type: a string or
+     * number variable or literal. A number source the old runtime holds is read as it reads it, its value as it is
+     * (whose scale the digits moved follow).
+     */
+    private fun moveSourceOf(value: Expression): Pair<ValueExpr, com.smeup.rpgparser.interpreter.Type>? {
         if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
         val sourceType = typeOrNull(value) ?: return null
         val source: ValueExpr =
@@ -4185,7 +4205,24 @@ private class Compilation(
                         ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
                 else -> null
             } ?: return null
-        return FieldMove(stmt, field, source, sourceType, left, extender != null, slot, intoLocal)
+        return source to sourceType
+    }
+
+    /**
+     * MOVE or MOVEL into a numeric or fixed-length string `DS.FIELD` (see [qualifiedOf]), of a source [moveSourceOf]
+     * reads: as the old runtime moves into a scalar (see [QualifiedFieldMove]). A varying field stays with the old
+     * runtime, as for EVAL.
+     */
+    private fun compileQualifiedMove(
+        target: QualifiedAccessExpr,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        val (ds, field) = qualifiedOf(target) ?: return null
+        if ((field.type as? StringType)?.varying == true) return null
+        val (source, sourceType) = moveSourceOf(value) ?: return null
+        return QualifiedFieldMove(ds, field, source, sourceType, left, extender != null)
     }
 
     /**
@@ -8344,6 +8381,35 @@ private class FieldMove(
         val current = if (slot >= 0) f.sync.valueOf(f, slot) else oldValueOf(f, field)
         val moved = moveString(valueToMove, current, field.type, left, clear, negative)
         if (intoLocal) storeInLocal(f, field, slot, moved) else assignThroughOld(f, field, slot, moved)
+        return NORMAL
+    }
+}
+
+/**
+ * MOVE or MOVEL into `DS.FIELD`, as the old runtime does it on a scalar (movel.kt, move and movelFactorAsScalar): the
+ * source as a string (by its type), moveString over the current value of the field read from the data structure named
+ * (eval of the QualifiedAccessExpr), then the result assigned as InternalInterpreter.assign assigns a qualified field:
+ * coerced to the field and set in the data structure named.
+ */
+private class QualifiedFieldMove(
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+    val source: ValueExpr,
+    val sourceType: com.smeup.rpgparser.interpreter.Type,
+    val left: Boolean,
+    val clear: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val value = source.value(f)
+        val valueToMove = valueToString(value, sourceType)
+        val negative = value is NumberValue && value.isNegative()
+        val current = qualifiedContainer(f, ds)[field]
+        val moved = moveString(valueToMove, current, field.type, left, clear, negative)
+        qualifiedContainer(f, ds).set(
+            field,
+            com.smeup.rpgparser.interpreter
+                .coerce(moved, field.type),
+        )
         return NORMAL
     }
 }
