@@ -56,10 +56,15 @@ interface InterpreterCore {
         value: Value,
     ): Value
 
+    /**
+     * Assigns [value] to [target] with [operator]; with [halfAdjust] (EVAL(H)) a decimal result is rounded half up to
+     * the decimals of a numeric target.
+     */
     fun assign(
         target: AssignableExpression,
         value: Expression,
         operator: AssignmentOperator = AssignmentOperator.NORMAL_ASSIGNMENT,
+        halfAdjust: Boolean = false,
     ): Value
 
     fun assignEachElement(

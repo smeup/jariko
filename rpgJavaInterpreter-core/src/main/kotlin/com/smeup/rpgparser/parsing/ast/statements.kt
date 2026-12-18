@@ -558,7 +558,7 @@ data class EvalStmt(
         ) {
             interpreter.assignEachElement(target, expression, operator)
         } else {
-            interpreter.assign(target, expression, operator)
+            interpreter.assign(target, expression, operator, flags.halfAdjust)
         }
     }
 
