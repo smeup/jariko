@@ -1660,6 +1660,32 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * DO loops whose index is a number the old runtime holds (an integer and one with decimals), from starts reading
+     * numbers it holds, decimals and negative values included, with ITER and LEAVE: the same output, and only the
+     * statement kept on the old runtime delegated.
+     */
+    @Test
+    fun doIndexOfANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE185", "%SQRT") {
+            assertSameOutput("runtime/NATIVE185", listOf("1:S2S4S5=6,S3,S4,4,S3,S4=5/S2/S3/S4", "2:S2S4S5=6,S4,1,S4=5/S1/S2/S3/S4"))
+            assertEquals(listOf("EvalStmt at line 76"), delegatedStatements("runtime/NATIVE185"))
+        }
+
+    /** A DO whose index is a number the old runtime holds, growing beyond its digits: the same error. */
+    @Test
+    fun doIndexOfANumberTheOldRuntimeHoldsBeyondItsDigits() =
+        keepingOnTheOldRuntime("runtime/NATIVE186", "%SQRT") {
+            assertSameError("runtime/NATIVE186")
+        }
+
+    /** A DO whose index is a number the old runtime holds, from a start it cannot hold: the same error. */
+    @Test
+    fun doIndexOfANumberTheOldRuntimeHoldsFromTooBigAStart() =
+        keepingOnTheOldRuntime("runtime/NATIVE187", "%SQRT") {
+            assertSameError("runtime/NATIVE187")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

@@ -433,7 +433,11 @@ main ones:
   does, also when the value held has decimals its type has not), and as operands of the limits of a `DO` (not the
   start of a `DO` with an index) and of the indexes of array elements read in expressions or assigned by an `EVAL`
   of a numeric element (not a string element), which the old runtime reads by their integer part (a limit with
-  decimals the native runtime holds too), and of the value of an `EVAL` into a numeric array element; a condition the native runtime does not compute
+  decimals the native runtime holds too), and of the value of an `EVAL` into a numeric array element; a `DO` whose
+  index is a number of the main program the old runtime holds runs natively as the old runtime runs it (the start,
+  which may read such numbers but not divide, assigned to the index there, the index compared by its integer part,
+  then increased there by 1), not one whose index is a number with decimals the native runtime holds; a condition
+  the native runtime does not compute
   is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
 
 ### Data the native runtime does not hold

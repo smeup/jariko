@@ -2435,11 +2435,34 @@ private class Compilation(
      */
     private fun compileDo(stmt: DoStmt): NativeStmt? {
         val end = compileIntPart(stmt.endLimit) ?: return null
+        (stmt.index as? DataRefExpr)?.let { ref -> oldNumberOf(ref)?.let { return compileOldIndexDo(stmt, ref, it, end) } }
         val start = (if (stmt.index == null) compileIntPart(stmt.startLimit) else compileInt(stmt.startLimit)) ?: return null
         val body = repeated { compileBlock(stmt.body) }
         if (stmt.index == null) return traced(stmt, DoCount(start, end, body))
         val index = (stmt.index as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
         return traced(stmt, DoIndex(index, start, end, body, slots.keys[index]))
+    }
+
+    /**
+     * DO whose index is a number of the main program the old runtime holds (see [oldNumberOf]), run as DoStmt.execute
+     * runs it: the start assigned to the index through the old assign (see [OldAssign]), the index read by its integer
+     * part (eval(index).asInt(), see [IntPartOf]) before the limit, then the old increment by 1 (assign of index + 1,
+     * which InternalInterpreter.assign runs as increment, see [OldIncrement]). The start may read the numbers the old
+     * runtime holds (see [compileWithOldNumbers]); not a division, which the old runtime computes outside an EVAL to 34
+     * digits.
+     */
+    private fun compileOldIndexDo(
+        stmt: DoStmt,
+        ref: DataRefExpr,
+        index: LongExpr,
+        end: LongExpr,
+    ): NativeStmt? {
+        val data = globalVariable(ref) ?: return null
+        if (stmt.startLimit.collectByType(DivExpr::class.java).isNotEmpty() || stmt.startLimit is DivExpr) return null
+        val before = oldNumbersRead
+        val start = withBig { compileWithOldNumbers(stmt.startLimit) }.also { oldNumbersRead = before } ?: return null
+        val body = repeated { compileBlock(stmt.body) }
+        return traced(stmt, OldIndexDo(data, NumberValueExpr(start), IntPartOf(index), end, body))
     }
 
     /**
@@ -7569,6 +7592,30 @@ private class DoIndex(
             if (next > limit) refuseDigits(f, data, next, 0, f.decimal[index])
             f.longs[index] = next
             f.dirty[index] = true
+        }
+        return NORMAL
+    }
+}
+
+/**
+ * DO with an index the old runtime holds (see Compilation.compileOldIndexDo): the start assigned there, then, while
+ * the integer part of the index reaches the end limit (both evaluated at every pass, the index first), the body and
+ * the old increment of the index by 1.
+ */
+private class OldIndexDo(
+    val data: AbstractDataDefinition,
+    val start: ValueExpr,
+    val index: LongExpr,
+    val end: LongExpr,
+    val body: Array<NativeStmt>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        assignThroughOld(f, data, -1, start.value(f))
+        while (index.eval(f) <= end.eval(f)) {
+            val signal = execBlock(body, f)
+            if (signal == LEAVE) break
+            if (signal == RETURN) return RETURN
+            f.interpreter.increment(data, 1)
         }
         return NORMAL
     }
