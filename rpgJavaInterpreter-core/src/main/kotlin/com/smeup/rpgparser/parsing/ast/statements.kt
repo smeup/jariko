@@ -778,7 +778,7 @@ abstract class AbstractReadStmt(
     @Transient open val eqIndicator: IndicatorKey? = null, // EQ indicator
     @Transient override val position: Position? = null,
 ) : Statement(position) {
-    /** Whether the operation sets %FOUND: READ does not (verified on IBM i, jariko issue 918). */
+    /** Whether the operation sets %FOUND: READ (jariko issue 918) and READP (jariko issue 859) do not (verified on IBM i). */
     protected open val setsFound: Boolean
         get() = true
 
@@ -791,9 +791,10 @@ abstract class AbstractReadStmt(
         loIndicator?.let { interpreter.getIndicators()[it] = result.indicatorLO.asValue() }
         eqIndicator?.let { interpreter.getIndicators()[it] = result.indicatorEQ.asValue() }
 
-        val foundBefore = interpreter.getStatus().lastFound.get()
+        // kept as it is, a pending SETLL/SETGT probe included, so that a READ does not run it
+        val foundBefore = if (setsFound) null else interpreter.getStatus().lastFound.copy()
         interpreter.fillDataFrom(dbFile, result.record)
-        if (!setsFound) interpreter.getStatus().lastFound.set(foundBefore)
+        foundBefore?.let { interpreter.getStatus().lastFound.restore(it) }
         dbFile.infdsDataDefinition?.let { infdsDs ->
             interpreter.writeInfdsRrn(infdsDs, result.rrn)
         }
@@ -835,15 +836,40 @@ abstract class AbstractSetStmt(
     @Transient open val name: String = "", // Factor 2
     @Transient override val position: Position? = null,
 ) : Statement(position) {
+    // Not found indicator (columns 71-72): on when the file has no record at or after (SETLL) / after (SETGT) the key
+    @Transient open val nrIndicator: IndicatorKey? = null
+
     override fun execute(interpreter: InterpreterCore) {
         val dbFile = interpreter.dbFile(name, this)
         val kList: List<String> = searchArg.createKList(dbFile.jarikoMetadata, interpreter)
-        val found = set(dbFile, kList)
-        interpreter.getStatus().lastFound.set(found)
-        dbFile.found = found
+        val positioned = set(dbFile, kList)
+        // %FOUND is on when the file has a record at or after (SETLL) / after (SETGT) the key in its key order (verified
+        // on IBM i, jariko issue 859). The query runs only when %FOUND or the not found indicator is read: SETLL and
+        // SETGT are on the hot path, and most programs read neither.
+        val probe = FoundProbe { positioned && foundOrFalseIfTableIsMissing(dbFile, kList) }
+        nrIndicator?.let { interpreter.getIndicators()[it] = (!probe.found).asValue() }
+        interpreter.getStatus().lastFound.setLazily(probe)
+        dbFile.setFoundLazily(probe)
     }
 
+    // As for the EQ indicator of SETLL: a table that does not exist (OVRDBF to a missing work table) has no record
+    private fun foundOrFalseIfTableIsMissing(
+        dbFile: DBFile,
+        kList: List<String>,
+    ): Boolean =
+        try {
+            found(dbFile, kList)
+        } catch (e: Exception) {
+            if (e.isTableNotFound()) false else throw e
+        }
+
     abstract fun set(
+        dbFile: DBFile,
+        kList: List<String>,
+    ): Boolean
+
+    /** Whether the file has a record at or after (SETLL) / after (SETGT) [kList], without moving the position. */
+    abstract fun found(
         dbFile: DBFile,
         kList: List<String>,
     ): Boolean
@@ -971,6 +997,9 @@ data class ReadPreviousStmt(
     override val loggableEntityName: String
         get() = "READP"
 
+    override val setsFound: Boolean
+        get() = false
+
     override fun readOp(dbFile: DBFile) = dbFile.readPrevious()
 }
 
@@ -1024,6 +1053,7 @@ data class SetllStmt(
     // EQ indicator (columns 75-76): on when a record with a key equal to the search argument exists.
     // The probe query (DBFile.equal()) runs only when the indicator is specified.
     val eqIndicator: IndicatorKey? = null,
+    override val nrIndicator: IndicatorKey? = null,
 ) : AbstractSetStmt(
         searchArg = searchArg,
         name = name,
@@ -1054,6 +1084,11 @@ data class SetllStmt(
         dbFile: DBFile,
         kList: List<String>,
     ) = dbFile.setll(kList)
+
+    override fun found(
+        dbFile: DBFile,
+        kList: List<String>,
+    ) = dbFile.setllFound(kList)
 }
 
 @Serializable
@@ -1061,6 +1096,8 @@ data class SetgtStmt(
     override val searchArg: Expression,
     override val name: String,
     override val position: Position?,
+    // Not found indicator (columns 71-72)
+    override val nrIndicator: IndicatorKey? = null,
 ) : AbstractSetStmt(searchArg = searchArg, name = name, position = position) {
     override val loggableEntityName: String
         get() = "SETGT"
@@ -1069,6 +1106,11 @@ data class SetgtStmt(
         dbFile: DBFile,
         kList: List<String>,
     ) = dbFile.setgt(kList)
+
+    override fun found(
+        dbFile: DBFile,
+        kList: List<String>,
+    ) = dbFile.setgtFound(kList)
 }
 
 @Serializable
