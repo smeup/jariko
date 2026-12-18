@@ -2570,14 +2570,23 @@ private class Compilation(
 
     /**
      * MULT: the product, rounded half up with (H) and else truncated to the decimals of the target, loses the digits
-     * that do not fit the target; it is always a DecimalValue.
+     * that do not fit the target; it is always a DecimalValue. The factors may read the numbers the old runtime holds
+     * (see [compileWithOldNumbers]): the old mult multiplies their values (read through render), so their scales do
+     * not show. Into a field of a data structure or a number of the main program the old runtime holds, the product is
+     * assigned as the old runtime assigns it (see [FieldAssign], [OldAssign]).
      */
     private fun compileMult(stmt: MultStmt): NativeStmt? {
         val target = stmt.target as? DataRefExpr ?: return null
         val type = target.variable.referred?.type as? NumberType ?: return null
+        fieldOf(target)?.let { field ->
+            val l = withBig { compileWithOldNumbers(stmt.left) } ?: return null
+            val r = withBig { compileWithOldNumbers(stmt.right) } ?: return null
+            if (l.scale + r.scale > LONG_DIGITS) return null
+            return FieldAssign(field, NumberValueExpr(TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)))
+        }
         slotOf(target)?.let { slot ->
-            val l = compileLong(stmt.left)
-            val r = compileLong(stmt.right)
+            val l = compileWithOldNumbers(stmt.left)
+            val r = compileWithOldNumbers(stmt.right)
             if (l != null && r != null && l.scale + r.scale <= LONG_DIGITS) {
                 return assign(slot, TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust), type.decimalDigits)
             }
@@ -2586,8 +2595,8 @@ private class Compilation(
         // target holds it, the digits of an integer one fit a long
         return withBig {
             val slot = slotOf(target) ?: return@withBig null
-            val l = compileLong(stmt.left) ?: return@withBig null
-            val r = compileLong(stmt.right) ?: return@withBig null
+            val l = compileWithOldNumbers(stmt.left) ?: return@withBig null
+            val r = compileWithOldNumbers(stmt.right) ?: return@withBig null
             if (l.scale + r.scale > LONG_DIGITS) return@withBig null
             val product = TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)
             BigAssign(
@@ -2599,22 +2608,41 @@ private class Compilation(
                 type.entireDigits <= LONG_DIGITS,
                 slots.keys[slot],
             )
+        } ?: run {
+            // A number of the main program the old runtime holds: the product as the old mult computes it, then the old
+            // assign
+            val data = globalVariable(target) ?: return null
+            withBig { oldNumberOf(target) } ?: return null
+            val l = withBig { compileWithOldNumbers(stmt.left) } ?: return null
+            val r = withBig { compileWithOldNumbers(stmt.right) } ?: return null
+            if (l.scale + r.scale > LONG_DIGITS) return null
+            OldAssign(stmt, data, -1, NumberValueExpr(TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)))
         }
     }
 
     /**
      * DIV, with the MVR that may follow it: computed as the old runtime computes them, on BigDecimal (see
      * [NativeDiv]), so big variables are included; a result too long for its target goes to the old runtime, which
-     * reports the error.
+     * reports the error. The factors may read the numbers the old runtime holds (see [compileWithOldNumbers]): the old
+     * div divides their values (read through render). Into a number of the main program the old runtime holds, without
+     * MVR, the quotient is assigned as the old runtime assigns it (see [OldDivValue]).
      */
     private fun compileDiv(stmt: DivStmt): NativeStmt? = withBig { compileDivWithBig(stmt) }
 
     private fun compileDivWithBig(stmt: DivStmt): NativeStmt? {
         val target = stmt.target as? DataRefExpr ?: return null
-        val slot = slotOf(target) ?: return null
-        val dividend = compileLong(stmt.dividend) ?: return null
-        val divisor = compileLong(stmt.divisor) ?: return null
+        val slot = slotOf(target)
+        val dividend = compileWithOldNumbers(stmt.dividend) ?: return null
+        val divisor = compileWithOldNumbers(stmt.divisor) ?: return null
         val mvr = stmt.mvrStatement
+        if (slot == null) {
+            // A number of the main program the old runtime holds, without MVR: the quotient as the old div computes it,
+            // then the old assign
+            if (mvr != null) return null
+            val data = globalVariable(target) ?: return null
+            oldNumberOf(target) ?: return null
+            return OldAssign(stmt, data, -1, OldDivValue(dividend, divisor, data.type as NumberType, stmt.halfAdjust))
+        }
         val restSlot =
             if (mvr == null) {
                 -1
@@ -5257,6 +5285,22 @@ private class OldIncrement(
     override fun exec(f: Frame): Int {
         f.interpreter.increment(data, amount)
         return NORMAL
+    }
+}
+
+/**
+ * The quotient of DIV into a number the old runtime holds, as the old div computes it (div.kt, without MVR): the
+ * dividend divided with DECIMAL128, set to the decimals of the target, half up with (H) and else truncated.
+ */
+private class OldDivValue(
+    val dividend: LongExpr,
+    val divisor: LongExpr,
+    val type: NumberType,
+    val halfUp: Boolean,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val quotient = dividend.big(f).divide(divisor.big(f), MathContext.DECIMAL128)
+        return DecimalValue(quotient.setScale(type.decimalDigits, if (halfUp) RoundingMode.HALF_UP else RoundingMode.DOWN))
     }
 }
 

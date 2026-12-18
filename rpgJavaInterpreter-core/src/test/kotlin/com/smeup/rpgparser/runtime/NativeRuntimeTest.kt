@@ -1708,6 +1708,28 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * MULT and DIV into and from numbers the old runtime holds (with decimals, negative, an integer, one losing its
+     * high-order digits, with (H)), and from them into numbers held natively (with MVR) and a field of a data
+     * structure: the same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun multAndDivOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE190", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE190",
+                listOf("1:-5.63 7.50 985 -6.667 8.44 1.876 .00 4.50", "2:8.45 -11.26 955 2.222 -12.67 -2.816 .00 4.50"),
+            )
+            assertEquals(listOf("EvalStmt at line 61"), delegatedStatements("runtime/NATIVE190"))
+        }
+
+    /** DIV by zero into a number the old runtime holds: the same error. */
+    @Test
+    fun divByZeroIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE191", "%SQRT") {
+            assertSameError("runtime/NATIVE191")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
