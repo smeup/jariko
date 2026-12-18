@@ -219,91 +219,17 @@ class ExpressionEvaluation(
 
     override fun eval(expression: PlusExpr): Value =
         proxyLogging(expression) {
-            plus(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
-        }
-
-    private fun plus(
-        left: Value,
-        right: Value,
-        position: Position?,
-    ): Value =
-        when {
-            left is StringValue && right is AbstractStringValue -> {
-                if (left.varying) {
-                    val s = left.value.trimEnd() + right.getWrappedString()
-                    StringValue(s)
-                } else {
-                    val s = left.value + right.getWrappedString()
-                    StringValue(s)
-                }
-            }
-            left is AbstractStringValue && right is AbstractStringValue -> {
-                UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
-            }
-            left is IntValue && right is IntValue -> {
-                (left + right)
-            }
-            left is NumberValue && right is NumberValue -> {
-                DecimalValue(left.bigDecimal.plus(right.bigDecimal))
-            }
-            left is ArrayValue && right is ArrayValue -> {
-                sumArrays(left, right, position)
-            }
-            // a numeric array with a number (a string array with a string is not verified on IBM i)
-            left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
-                elementByElement(left, right) { l, r -> plus(l, r, position) }
-            left is StringValue && right is DataStructValue -> {
-                if (left.varying) {
-                    val s = left.value.trimEnd() + right.value
-                    StringValue(s)
-                } else {
-                    val s = left.value + right.value
-                    StringValue(s)
-                }
-            }
-            left is StringValue && right is BooleanValue -> {
-                val s = left.trimEndIfVarying() + right.asString().value
-                s.asValue()
-            }
-            else -> {
-                throw UnsupportedOperationException("I do not know how to sum $left and $right at $position")
-            }
+            plusValues(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
         }
 
     override fun eval(expression: MinusExpr): Value =
         proxyLogging(expression) {
-            minus(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
-        }
-
-    private fun minus(
-        left: Value,
-        right: Value,
-        position: Position?,
-    ): Value =
-        when {
-            left is IntValue && right is IntValue -> (left - right)
-            left is NumberValue && right is NumberValue -> DecimalValue(left.bigDecimal.minus(right.bigDecimal))
-            left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> minus(l, r, position) }
-            else -> throw UnsupportedOperationException("I do not know how to subtract $right from $left at $position")
+            minusValues(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
         }
 
     override fun eval(expression: MultExpr): Value =
         proxyLogging(expression) {
-            mult(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
-        }
-
-    private fun mult(
-        left: Value,
-        right: Value,
-        position: Position?,
-    ): Value =
-        when {
-            left is IntValue && right is IntValue -> (left * right)
-            left is NumberValue && right is NumberValue -> {
-                DecimalValue(left.bigDecimal.multiply(right.bigDecimal))
-            }
-            left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> mult(l, r, position) }
-            else -> throw UnsupportedOperationException("I do not know how to multiply $left and $right at $position")
+            multValues(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
         }
 
     override fun eval(expression: CharExpr): Value =
@@ -1058,6 +984,83 @@ class ExpressionEvaluation(
         return expression.defaultValue
     }
 }
+
+/** The sum of two values, as PlusExpr evaluates it (the native runtime calls it too). */
+internal fun plusValues(
+    left: Value,
+    right: Value,
+    position: Position?,
+): Value =
+    when {
+        left is StringValue && right is AbstractStringValue -> {
+            if (left.varying) {
+                val s = left.value.trimEnd() + right.getWrappedString()
+                StringValue(s)
+            } else {
+                val s = left.value + right.getWrappedString()
+                StringValue(s)
+            }
+        }
+        left is AbstractStringValue && right is AbstractStringValue -> {
+            UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
+        }
+        left is IntValue && right is IntValue -> {
+            (left + right)
+        }
+        left is NumberValue && right is NumberValue -> {
+            DecimalValue(left.bigDecimal.plus(right.bigDecimal))
+        }
+        left is ArrayValue && right is ArrayValue -> {
+            sumArrays(left, right, position)
+        }
+        // a numeric array with a number (a string array with a string is not verified on IBM i)
+        left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
+            elementByElement(left, right) { l, r -> plusValues(l, r, position) }
+        left is StringValue && right is DataStructValue -> {
+            if (left.varying) {
+                val s = left.value.trimEnd() + right.value
+                StringValue(s)
+            } else {
+                val s = left.value + right.value
+                StringValue(s)
+            }
+        }
+        left is StringValue && right is BooleanValue -> {
+            val s = left.trimEndIfVarying() + right.asString().value
+            s.asValue()
+        }
+        else -> {
+            throw UnsupportedOperationException("I do not know how to sum $left and $right at $position")
+        }
+    }
+
+/** The difference of two values, as MinusExpr evaluates it (the native runtime calls it too). */
+internal fun minusValues(
+    left: Value,
+    right: Value,
+    position: Position?,
+): Value =
+    when {
+        left is IntValue && right is IntValue -> (left - right)
+        left is NumberValue && right is NumberValue -> DecimalValue(left.bigDecimal.minus(right.bigDecimal))
+        left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> minusValues(l, r, position) }
+        else -> throw UnsupportedOperationException("I do not know how to subtract $right from $left at $position")
+    }
+
+/** The product of two values, as MultExpr evaluates it (the native runtime calls it too). */
+internal fun multValues(
+    left: Value,
+    right: Value,
+    position: Position?,
+): Value =
+    when {
+        left is IntValue && right is IntValue -> (left * right)
+        left is NumberValue && right is NumberValue -> {
+            DecimalValue(left.bigDecimal.multiply(right.bigDecimal))
+        }
+        left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> multValues(l, r, position) }
+        else -> throw UnsupportedOperationException("I do not know how to multiply $left and $right at $position")
+    }
 
 /**
  * An arithmetic operation with an array operand is applied element by element, up to the smaller number of elements;

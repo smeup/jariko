@@ -2498,6 +2498,31 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVAL +=, -=, *= and /= of a number or of an array into whole numeric arrays of the program and %SUBARR of them
+     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (the CALLP of
+     * RP, which runs on the old runtime, is delegated).
+     */
+    @Test
+    fun arrayArithmeticAssign() {
+        assertSameOutput(
+            "runtime/NATIVE252",
+            listOf(
+                "7 -6 0|-5.48 -15.72 -6.00",
+                "4 -7 -2|2.56 -37.29 3.60",
+                "3 -8 -3|1.28 18.64 2.30",
+                "5",
+                "6",
+                "2 -9 -4|.64 -9.32 1.65",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE252"))
+    }
+
+    /** EVAL ND /= Z into a whole array with Z = 0: the same error, raised by the division. */
+    @Test
+    fun arrayDivideAssignByZero() = assertSameError("runtime/NATIVE253")
+
+    /**
      * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
      * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
      * runtime).

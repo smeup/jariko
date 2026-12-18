@@ -81,16 +81,20 @@ import com.smeup.rpgparser.interpreter.compareCharsPadded
 import com.smeup.rpgparser.interpreter.divideValues
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.editedType
+import com.smeup.rpgparser.interpreter.elementByElement
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.lookupIndex
+import com.smeup.rpgparser.interpreter.minusValues
 import com.smeup.rpgparser.interpreter.moveString
 import com.smeup.rpgparser.interpreter.movea
+import com.smeup.rpgparser.interpreter.multValues
 import com.smeup.rpgparser.interpreter.notAssignable
 import com.smeup.rpgparser.interpreter.numericLenOrNull
 import com.smeup.rpgparser.interpreter.persistStaticData
+import com.smeup.rpgparser.interpreter.plusValues
 import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
 import com.smeup.rpgparser.interpreter.sortA
@@ -2087,15 +2091,15 @@ private class Compilation(
      * computed here, assigned as EvalStmt.execute assigns it. A value an element can take, not an array, goes to each
      * element (assignEachElement); an array or a slice of one is assigned whole (see [WholeArrayAssign] and
      * [SubarrAssign]). With `+=` of an array (or %SUBARR): the sum of the target and the value (see [ArraySum]), assigned
-     * the same way; `+=` of anything else, and the other operators, fail in the old runtime, which runs them.
+     * the same way; `+=`, `-=`, `*=` and `/=` of a number or of an array into a numeric array: see [compileArrayArithmetic].
      */
     private fun compileArrayEval(stmt: EvalStmt): NativeStmt? {
         val plus = stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT && !plus) return null
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT && !plus) return compileArrayArithmetic(stmt)
         val target = stmt.target
         val targetType = typeOrNull(target) as? ArrayType ?: return null
         val expressionType = typeOrNull(stmt.expression) ?: return null
-        if (plus && expressionType !is ArrayType) return null
+        if (plus && expressionType !is ArrayType) return compileArrayArithmetic(stmt)
         // The choice EvalStmt.execute makes, on the types alone
         val eachElement = targetType.element.canBeAssigned(expressionType) && expressionType !is ArrayType
         val operand = compileArrayOperand(stmt.expression) ?: return null
@@ -2111,6 +2115,58 @@ private class Compilation(
                 val count = target.numberOfElements?.let { compileInt(it) ?: return null }
                 val value = if (plus) ArraySum(SubarrOf(data, start, count), operand, target.position) else operand
                 SubarrAssign(data, targetType, start, count, value, eachElement)
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * EVAL `+=` of a number, `-=`, `*=` or `/=` of a number or of an array, into a numeric array the old runtime keeps or
+     * %SUBARR of one, as InternalInterpreter.assign makes it: the target read, then the value, combined element by
+     * element by the old runtime's own functions (see [ArrayArithmetic]: a number with each element, two arrays up to
+     * the smaller one, issue #928), and the array obtained assigned as EvalStmt.execute assigns it (assignEachElement of
+     * an array assigns it whole; never rounded by (H)). The number is computed on the old values (see
+     * [compileOldValue]), so that a division by zero shows the same values.
+     */
+    private fun compileArrayArithmetic(stmt: EvalStmt): NativeStmt? {
+        val operator = stmt.operator
+        if (operator != AssignmentOperator.PLUS_ASSIGNMENT &&
+            operator != AssignmentOperator.MINUS_ASSIGNMENT &&
+            operator != AssignmentOperator.MULT_ASSIGNMENT &&
+            operator != AssignmentOperator.DIVIDE_ASSIGNMENT
+        ) {
+            return null
+        }
+        val target = stmt.target
+        val targetType = typeOrNull(target) as? ArrayType ?: return null
+        if (targetType.element !is NumberType) return null
+        val expression = stmt.expression
+        val expressionType = typeOrNull(expression) ?: return null
+        val operand =
+            when {
+                // += of an array is ArraySum (see compileArrayEval)
+                expressionType is ArrayType ->
+                    if (operator == AssignmentOperator.PLUS_ASSIGNMENT || (expression !is DataRefExpr && expression !is SubarrExpr)) {
+                        null
+                    } else {
+                        compileArrayOperand(expression)
+                    }
+                expressionType is NumberType -> withBig { compileOldValue(expression) }?.takeIf { !it.mayFallback }
+                else -> null
+            } ?: return null
+        // The division InternalInterpreter.assign builds, out of any EVAL: divideValues computes it with DECIMAL128
+        val division = if (operator == AssignmentOperator.DIVIDE_ASSIGNMENT) DivExpr(target, expression, target.position) else null
+        return when (target) {
+            is DataRefExpr -> {
+                val data = oldArrayOf(target) ?: return null
+                WholeArrayAssign(target, data, ArrayArithmetic(operator, OldArrayValue(data), operand, target.position, division), false)
+            }
+            is SubarrExpr -> {
+                val data = oldArrayOf(target.array) ?: return null
+                val start = compileInt(target.start) ?: return null
+                val count = target.numberOfElements?.let { compileInt(it) ?: return null }
+                val value = ArrayArithmetic(operator, SubarrOf(data, start, count), operand, target.position, division)
+                SubarrAssign(data, targetType, start, count, value, false)
             }
             else -> null
         }
@@ -5624,6 +5680,36 @@ private class ArraySum(
             throw UnsupportedOperationException("I do not know how to sum $l and $r at $position")
         }
         return sumArrays(l, r, position)
+    }
+}
+
+/**
+ * The value of EVAL `+=`, `-=`, `*=` or `/=` into an array (see [compileArrayArithmetic]): [left] (the target, read as
+ * the old runtime reads it), then [right], combined by the old runtime's own functions as PlusExpr, MinusExpr, MultExpr
+ * and DivExpr (with [division], the expression the old runtime builds) evaluate them, with their errors.
+ */
+private class ArrayArithmetic(
+    val operator: AssignmentOperator,
+    val left: ValueExpr,
+    val right: ValueExpr,
+    val position: Position?,
+    val division: DivExpr?,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val l = left.value(f)
+        val r = right.value(f)
+        return when (operator) {
+            AssignmentOperator.PLUS_ASSIGNMENT -> plusValues(l, r, position)
+            AssignmentOperator.MINUS_ASSIGNMENT -> minusValues(l, r, position)
+            AssignmentOperator.MULT_ASSIGNMENT -> multValues(l, r, position)
+            // ExpressionEvaluation.eval(DivExpr)
+            else ->
+                if (l is ArrayValue || r is ArrayValue) {
+                    elementByElement(l, r) { a, b -> divideValues(division!!, a, b) }
+                } else {
+                    divideValues(division!!, l, r)
+                }
+        }
     }
 }
 

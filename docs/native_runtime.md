@@ -390,8 +390,10 @@ main ones:
   with occurrences or declared as arrays; of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
   declared as arrays;
-- `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=` (or `+=` of an array or `%SUBARR`,
-  which sums them), so the element-by-element arithmetic with a scalar and `-=`, `*=`, `/=` (issue #928), or a value
+- `EVAL` into a whole array or into `%SUBARR`: with `**=`; into a numeric array, with `+=`, `-=`, `*=` or `/=` of
+  anything but an array, `%SUBARR` or a number computed natively on the old values (these run element by element by
+  the old runtime's own functions, issue #928, and are not rounded by `(H)`, as in the old runtime); into another
+  array, with an operator other than `=` (or `+=` of an array or `%SUBARR`, which sums them); or a value
   with an array operand, of an array of a procedure or of a structure with
   occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
