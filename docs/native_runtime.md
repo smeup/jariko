@@ -394,7 +394,11 @@ main ones:
   anything but an array, `%SUBARR` or a number computed natively on the old values (these run element by element by
   the old runtime's own functions, issue #928, and are not rounded by `(H)`, as in the old runtime); into another
   array, with an operator other than `=` (or `+=` of an array or `%SUBARR`, which sums them); or a value
-  with an array operand, of an array of a procedure or of a structure with
+  with an array operand other than a sum, difference, product or division of numeric arrays of the program, `%SUBARR`
+  of them (as the left operand of a product or a division, the old runtime gives it no array type) and numbers
+  computed natively on the old values, without procedure calls (these run element by element by the old runtime's own
+  functions, issue #928; a division that is the whole value is computed to the decimals of the target and rounded by
+  `(H)`, the rest is cut, as in the old runtime); of an array of a procedure or of a structure with
   occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);

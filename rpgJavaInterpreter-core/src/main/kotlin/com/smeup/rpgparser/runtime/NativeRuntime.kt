@@ -2190,7 +2190,56 @@ private class Compilation(
                 } else {
                     scalarOperand(expr)
                 }
+            is PlusExpr, is MinusExpr, is MultExpr, is DivExpr ->
+                if (typeOrNull(expr) is ArrayType) compileArrayExpression(expr) else scalarOperand(expr)
             else -> scalarOperand(expr)
+        }
+
+    /**
+     * A sum, difference, product or division with a numeric array among its operands (Expression.type() gives it the
+     * type of the array), without procedure calls, as ExpressionEvaluator evaluates it: the left operand, then the
+     * right one, combined element by element by the old runtime's own functions (see [ArrayArithmetic], issue #928; a
+     * division by divideValues on [expr] itself, which computes it to the decimals of the target when it is the whole
+     * value of `=`). Each operand is a numeric array the old runtime keeps, %SUBARR of one, such an expression, or a
+     * number computed on the old values (see [compileOldValue]).
+     */
+    private fun compileArrayExpression(expr: Expression): ValueExpr? {
+        if (expr.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val operator =
+            when (expr) {
+                is PlusExpr -> AssignmentOperator.PLUS_ASSIGNMENT
+                is MinusExpr -> AssignmentOperator.MINUS_ASSIGNMENT
+                is MultExpr -> AssignmentOperator.MULT_ASSIGNMENT
+                is DivExpr -> AssignmentOperator.DIVIDE_ASSIGNMENT
+                else -> return null
+            }
+        val (left, right) =
+            when (expr) {
+                is PlusExpr -> expr.left to expr.right
+                is MinusExpr -> expr.left to expr.right
+                is MultExpr -> expr.left to expr.right
+                else -> (expr as DivExpr).left to expr.right
+            }
+        val l = arrayArithmeticOperand(left) ?: return null
+        val r = arrayArithmeticOperand(right) ?: return null
+        return ArrayArithmetic(operator, l, r, expr.position, expr as? DivExpr)
+    }
+
+    /** An operand of [compileArrayExpression]. */
+    private fun arrayArithmeticOperand(expr: Expression): ValueExpr? =
+        when (val type = typeOrNull(expr)) {
+            is ArrayType ->
+                if (type.element !is NumberType) {
+                    null
+                } else {
+                    when (expr) {
+                        is DataRefExpr -> oldArrayOf(expr)?.let { OldArrayValue(it) }
+                        is SubarrExpr -> compileSubarr(expr)
+                        else -> compileArrayExpression(expr)
+                    }
+                }
+            is NumberType -> withBig { compileOldValue(expr) }?.takeIf { !it.mayFallback }
+            else -> null
         }
 
     /**
@@ -5684,8 +5733,9 @@ private class ArraySum(
 }
 
 /**
- * The value of EVAL `+=`, `-=`, `*=` or `/=` into an array (see [compileArrayArithmetic]): [left] (the target, read as
- * the old runtime reads it), then [right], combined by the old runtime's own functions as PlusExpr, MinusExpr, MultExpr
+ * The value of EVAL `+=`, `-=`, `*=` or `/=` into an array (see [compileArrayArithmetic]), or of a sum, difference,
+ * product or division with an array operand (see [compileArrayExpression], [operator] telling which): [left] (the
+ * target, read as the old runtime reads it), then [right], combined by the old runtime's own functions as PlusExpr, MinusExpr, MultExpr
  * and DivExpr (with [division], the expression the old runtime builds) evaluate them, with their errors.
  */
 private class ArrayArithmetic(

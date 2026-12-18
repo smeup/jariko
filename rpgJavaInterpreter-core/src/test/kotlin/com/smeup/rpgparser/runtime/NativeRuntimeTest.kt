@@ -2523,6 +2523,43 @@ open class NativeRuntimeTest : AbstractTest() {
     fun arrayDivideAssignByZero() = assertSameError("runtime/NATIVE253")
 
     /**
+     * EVAL of sums, differences, products and divisions with array operands into whole numeric arrays of the program
+     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (the CALLP of
+     * RP, which runs on the old runtime, is delegated).
+     */
+    @Test
+    fun arrayExpressionAssign() {
+        assertSameOutput(
+            "runtime/NATIVE254",
+            listOf(
+                "3 -2 3|1.25 -3.75 10.00",
+                "3 -2 3|.75 -.50 .75",
+                "3 -2 3|.25 -.17 .25",
+                "3 -2 3|-2.12 -2.75 -2.12",
+                "3 -2 3|1.64 -.10 -2.12",
+                "7 12 7|8.64 11.90 4.88",
+                "7 12 7|12.90 5.88 4.88",
+                "5 -5 7|12.90 5.88 4.88",
+                "5 -5 7|1.25 -1.25 1.75",
+                "5 -5 7|.42 -.42 .58",
+                "5 -5 7|-1.87 -3.13 -1.63",
+                "5 -5 7|1.54 .05 -1.63",
+                "5 15 3|6.54 15.05 1.37",
+                "5 15 3|16.05 2.37 1.37",
+                "8 33 3|-3.20 -13.20 -1.20",
+                "5",
+                "6",
+                "14 69 3|-5.60 -27.60 -1.20",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 78"), delegatedStatements("runtime/NATIVE254"))
+    }
+
+    /** EVAL ND = NA / Z into a whole array with Z = 0: the same error, raised by the division. */
+    @Test
+    fun arrayExpressionDivideByZero() = assertSameError("runtime/NATIVE255")
+
+    /**
      * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
      * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
      * runtime).
