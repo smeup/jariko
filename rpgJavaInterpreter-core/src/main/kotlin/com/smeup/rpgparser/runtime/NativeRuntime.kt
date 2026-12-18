@@ -2438,7 +2438,7 @@ private class Compilation(
                 val r = compileLong(expression.right) ?: return null
                 EvalDivExpr(l, r, targetScale, stmt.flags.halfAdjust, expression.position)
             } else {
-                compileLong(expression) ?: return null
+                compileLong(expression) ?: compileReadingOldNumbers(expression) ?: return null
             }
         val targetExpr = if (isBigSlot(target)) BigVarExpr(target, targetScale) else VarExpr(target, targetScale)
         val result =
@@ -3991,6 +3991,18 @@ private class Compilation(
 
     /** The slot of an integer variable (no decimals), as loop indexes need. */
     private fun intSlotOf(ref: DataRefExpr): Int? = slotOf(ref)?.takeIf { slotScale(it) == 0 }
+
+    /**
+     * The value of an EVAL into a number the native runtime holds that reads numbers of the program only the old
+     * runtime holds (see [compileWithOldNumbers]), as of an EVAL into one the old runtime holds (see
+     * [compileOldNumericEval]): the value is only assigned, so the scale of the old values does not show. Not with a
+     * division, which the old runtime computes to 34 digits inside a larger expression.
+     */
+    private fun compileReadingOldNumbers(expr: Expression): LongExpr? {
+        if (expr is DivExpr || expr.collectByType(DivExpr::class.java).isNotEmpty()) return null
+        val before = oldNumbersRead
+        return compileWithOldNumbers(expr).also { oldNumbersRead = before }
+    }
 
     /** An expression without decimals, as loop limits need. */
     private fun compileInt(expr: Expression): LongExpr? = compileLong(expr)?.takeIf { it.scale == 0 }

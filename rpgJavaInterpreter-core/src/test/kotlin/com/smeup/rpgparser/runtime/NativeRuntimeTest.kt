@@ -2012,6 +2012,34 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * EVAL into a number the native runtime holds (a variable of the main program, a local of a procedure) of sums,
+     * differences, products and negations of numbers of the program the old runtime holds runs natively, with `+=`,
+     * `-=`, `*=` and (H); a procedure reads the program's numbers, not the same-named locals of its caller, whether
+     * called natively or by the old runtime (CALLP from a procedure). The CALLP of P3 and the EVAL with %SQRT stay
+     * on the old runtime.
+     */
+    @Test
+    fun evalOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE214", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE214",
+                listOf(
+                    "-16 -1.5 12.3 -12.3 4.7 7.0",
+                    "-16 -35.5 -23.1 -11.5",
+                    "5.55 7 -16",
+                    "-16 -35.5 -23.1 -11.5",
+                    "-6.66 -8",
+                    "18 -23.2 -12.5 12.6 -4.4 2.2",
+                    "18 10.7 -1.8 2.7",
+                    "5.55 7 18",
+                    "18 10.7 -1.8 2.7",
+                    "-6.66 -8",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 51", "EvalStmt at line 56"), delegatedStatements("runtime/NATIVE214"))
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
