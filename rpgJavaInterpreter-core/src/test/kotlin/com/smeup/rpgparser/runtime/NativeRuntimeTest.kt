@@ -1834,6 +1834,44 @@ open class NativeRuntimeTest : AbstractTest() {
     fun moveOfLettersIntoProgramNumberInProcedure() = assertSameError("runtime/NATIVE201")
 
     /**
+     * MOVE and MOVEL in a procedure called by a procedure with locals of the same names: into the variables of the
+     * program, as in the old runtime (the locals of the caller unchanged).
+     */
+    @Test
+    fun moveInCalledProcedureIntoProgramVariables() {
+        assertSameOutput(
+            "runtime/NATIVE202",
+            listOf(".07 000015IH | 320.07 0032198H | 5.55 LOCAL", "320.07 0032198H"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE202"))
+    }
+
+    /**
+     * EVAL into elements of string arrays (fixed-length and varying) whose index reads numbers the old runtime holds
+     * (decimals and negative values included) or has decimals, in the main program and in a procedure: the old runtime
+     * reads the integer part. The same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun stringElementEvalWithIndexOfOldNumbers() =
+        keepingOnTheOldRuntime("runtime/NATIVE203", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE203",
+                listOf(
+                    "1:DDDD/,N1  /,P1  /LONGER,    /,I1  /Q1,L7.4/,    /L7.49,    /,",
+                    "2:DDDD/,N1  /Q2,N2  /LONGER,P2  /LONGER,I1  /Q1,I2  /,L8.4/L7.49,    /L8.49,",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 53"), delegatedStatements("runtime/NATIVE203"))
+        }
+
+    /** EVAL into an element of a string array whose index reads a number the old runtime holds, out of the array. */
+    @Test
+    fun stringElementEvalWithIndexOfOldNumberOutOfTheArray() =
+        keepingOnTheOldRuntime("runtime/NATIVE204", "%SQRT") {
+            assertSameError("runtime/NATIVE204")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

@@ -3654,7 +3654,8 @@ private class Compilation(
 
     /**
      * EVAL of an element of a global array of strings (see [compileStringElement]): fixed-length, or varying when the
-     * array is not a field of a data structure.
+     * array is not a field of a data structure. Its index may have decimals or read the numbers the old runtime holds
+     * (see [compileIndex]): the old runtime reads its integer part.
      */
     private fun compileStringElementEval(
         stmt: EvalStmt,
@@ -3664,7 +3665,7 @@ private class Compilation(
         val data = oldArrayOf(target.array) ?: return null
         val element = (data.type as ArrayType).element as? StringType ?: return null
         if (element.varying && data is FieldDefinition) return null
-        val index = compileInt(target.index) ?: return null
+        val index = compileIndex(target.index) ?: return null
         val value = compileStr(stmt.expression) ?: return null
         return StrElementAssign(
             stmt,
@@ -6847,9 +6848,10 @@ private class StrElementAssign(
         // As the old runtime: the value, then the array and the index
         val element = element(f)
         val array = f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue ?: return false
+        // Its integer part, as the old runtime reads it (asInt); one beyond a long is left to the old runtime
         val i =
             try {
-                index.eval(f)
+                rescale(index.eval(f), index.scale, 0)
             } catch (e: ArithmeticException) {
                 return false
             }
