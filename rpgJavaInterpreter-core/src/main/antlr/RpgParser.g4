@@ -2425,13 +2425,12 @@ occurExpression:
 	| bif
 	;
 	
-unaryExpression:
-	sign expression;
-
 expression:
 	NOT expression
 	| number
 	| OPEN_PAREN expression CLOSE_PAREN
+	// a sign applies to the operand next to it, with a precedence above ** (verified on IBM i, jariko issue 932)
+	| sign expression
     | <assoc=right> expression EXP expression
     | expression (MULT | MULT_NOSPACE | DIV) expression
     | expression (PLUS | MINUS) expression
@@ -2439,7 +2438,6 @@ expression:
 	| expression (assignmentOperator | comparisonOperator | EQUAL) expression
 	| expression AND expression
 	| expression OR expression
-	| unaryExpression
 	| indicator
 	| function
 	| identifier
