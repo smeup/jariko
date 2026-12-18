@@ -426,7 +426,11 @@ main ones:
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
-  assigns a string variable kept by the old runtime, and conditions: a condition the native runtime does not compute
+  assigns a string variable kept by the old runtime, comparisons and conditions: numbers of the main program the old
+  runtime holds are read there, natively, as operands (or operands of sums, differences, products and negations) of
+  the comparisons of `IF`, `DOW`, `DOU`, `WHEN` (`IFxx`, `DOWxx`... with their `ANDxx` and `ORxx`), `COMP` and
+  `CABxx` (by value: = between a value with decimals and an integer is tested by integer part, as the old runtime
+  does, also when the value held has decimals its type has not); a condition the native runtime does not compute
   is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
 
 ### Data the native runtime does not hold

@@ -851,6 +851,9 @@ private class Compilation(
     /** Whether the expression being compiled may read big variables: its statement handles values beyond a long. */
     private var allowBig = false
 
+    /** The numbers the old runtime holds read so far by [compileWithOldNumbers]: a change tells one was read. */
+    private var oldNumbersRead = 0
+
     /** The native procedure being compiled, null for the program. */
     private var scope: ProcedureScope? = null
 
@@ -3031,7 +3034,8 @@ private class Compilation(
 
     /**
      * A numeric comparison (see [CompareExpr]); [byIntegerPart] for =, <> and >=, whose equality the old runtime tests
-     * with areEquals.
+     * with areEquals. The numbers the old runtime holds are read there (see [compileWithOldNumbers]): the integer parts
+     * are then always tested, as the value one holds may have decimals its declared type has not.
      */
     private fun compare(
         left: Expression,
@@ -3040,9 +3044,10 @@ private class Compilation(
         test: (Int) -> Boolean,
     ): BoolExpr? =
         withBig {
-            val l = compileLong(left) ?: return@withBig null
-            val r = compileLong(right) ?: return@withBig null
-            CompareExpr(l, r, test, byIntegerPart && (l.scale > 0 || r.scale > 0))
+            val before = oldNumbersRead
+            val l = compileWithOldNumbers(left) ?: return@withBig null
+            val r = compileWithOldNumbers(right) ?: return@withBig null
+            CompareExpr(l, r, test, byIntegerPart && (oldNumbersRead != before || l.scale > 0 || r.scale > 0))
         }
 
     /**
@@ -3073,9 +3078,10 @@ private class Compilation(
         left: Expression,
         right: Expression,
     ): Comparison? {
+        // The numbers the old runtime holds are read there (see [compileWithOldNumbers]): compared by value
         withBig {
-            val l = compileLong(left)
-            val r = compileLong(right)
+            val l = compileWithOldNumbers(left)
+            val r = compileWithOldNumbers(right)
             if (l != null && r != null) return NumberComparison(l, r)
         }
         val l = compileStr(left) ?: return null
@@ -3390,10 +3396,11 @@ private class Compilation(
     }
 
     /**
-     * A numeric expression of an EVAL into a number the old runtime holds (see [compileOldNumericEval]): as
-     * [compileLong] compiles it, with the numeric variables of the main program that only the old runtime holds read
-     * there (see [oldNumberOf]) among the operands of its sums, differences, products and negations. Its value is only
-     * assigned, so the scale of the old values does not show.
+     * A numeric expression of an EVAL into a number the old runtime holds (see [compileOldNumericEval]) or of a
+     * comparison (see [compare], [compileComparison]): as [compileLong] compiles it, with the numeric variables of the
+     * main program that only the old runtime holds read there (see [oldNumberOf]) among the operands of its sums,
+     * differences, products and negations. Its value is only assigned or compared, so the scale of the old values does
+     * not show.
      */
     private fun compileWithOldNumbers(expr: Expression): LongExpr? =
         when (expr) {
@@ -3401,7 +3408,7 @@ private class Compilation(
             is MinusExpr -> compileWithOldNumbers(expr.left)?.let { l -> compileWithOldNumbers(expr.right)?.let { r -> SubExpr(l, r) } }
             is MultExpr -> compileWithOldNumbers(expr.left)?.let { l -> compileWithOldNumbers(expr.right)?.let { r -> MulExpr.of(l, r) } }
             is NegationExpr -> compileWithOldNumbers(expr.value1)?.let { NegExpr(it) }
-            is DataRefExpr -> compileLong(expr) ?: oldNumberOf(expr)
+            is DataRefExpr -> compileLong(expr) ?: oldNumberOf(expr)?.also { oldNumbersRead++ }
             else -> compileLong(expr)
         }
 

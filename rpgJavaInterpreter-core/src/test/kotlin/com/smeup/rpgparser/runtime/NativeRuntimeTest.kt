@@ -1627,6 +1627,19 @@ open class NativeRuntimeTest : AbstractTest() {
     fun charOfDivisionByZero() = assertSameError("runtime/NATIVE181")
 
     /**
+     * IF, SELECT/WHEN, IFxx with ANDxx, COMP, CABxx, DOWxx and DOU comparing numbers the old runtime holds (decimals and
+     * negative values included, and = between a number with decimals and an integer, which the old runtime takes as
+     * true when their integer parts are equal): the same output, and only the statement kept on the old runtime
+     * delegated.
+     */
+    @Test
+    fun conditionsOnNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE182", "%SQRT") {
+            assertSameOutput("runtime/NATIVE182", listOf("1:ABDFGL,11", "2:ADFL,11", "3:BCDEGLX,11"))
+            assertEquals(listOf("EvalStmt at line 84"), delegatedStatements("runtime/NATIVE182"))
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
