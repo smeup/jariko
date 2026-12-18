@@ -2063,6 +2063,33 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * EVAL into numeric fields of a data structure (zoned and packed, with =, +=, -= and *=) of numbers of the program
+     * the old runtime holds runs natively; a procedure reads the program's numbers, not the same-named locals of its
+     * caller, whether called natively or by the old runtime (from P3, which has a CALLP). The CALLP of P3 and the EVAL
+     * with %SQRT stay on the old runtime.
+     */
+    @Test
+    fun fieldEvalOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE216", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE216",
+                listOf(
+                    "-16 -1.51 18.510 -12 -26.19 35.510 -39.28 -53.265",
+                    "-18 -35.51 -40.925 -17.75",
+                    "5.55 7 -18",
+                    "-18 -35.51 -28.585 -17.75",
+                    "-6.66 -8",
+                    "18 -23.29 6.295 12 1.89 -10.705 -.94 -5.352",
+                    "16 10.70 -17.942 -16.05",
+                    "5.55 7 16",
+                    "16 10.70 -30.532 -16.05",
+                    "-6.66 -8",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 57", "EvalStmt at line 62"), delegatedStatements("runtime/NATIVE216"))
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

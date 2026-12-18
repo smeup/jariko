@@ -2776,7 +2776,9 @@ private class Compilation(
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT && type !is NumberType) return null
         val ds = field.parent as? DataDefinition ?: return null
         if (expression !is EditcExpr && type is NumberType) {
-            val number = withBig { compileLong(expression) } ?: return null
+            // numbers of the program only the old runtime holds read among the operands of sums, differences, products
+            // and negations (see compileReadingOldNumbers), as for an EVAL into a number the native runtime holds
+            val number = withBig { compileLong(expression) ?: compileReadingOldNumbers(expression) } ?: return null
             val generic = FieldAssign(field, NumberValueExpr(number))
             val zoned =
                 type.rpgType == RpgType.ZONED.rpgType &&
