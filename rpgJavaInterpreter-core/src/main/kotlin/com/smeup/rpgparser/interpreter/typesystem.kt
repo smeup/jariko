@@ -414,6 +414,9 @@ fun Expression.type(): Type {
                 leftType is ArrayType && rightType is ArrayType -> {
                     leftType
                 }
+                // element by element (jariko issue 928)
+                leftType is ArrayType -> leftType
+                rightType is ArrayType -> rightType
                 else -> TODO("We do not know the type of a sum of types $leftType and $rightType")
             }
         }
@@ -422,6 +425,9 @@ fun Expression.type(): Type {
             val rightType = this.right.type()
             if (leftType is NumberType && rightType is NumberType) {
                 return NumberType(max(leftType.entireDigits, rightType.entireDigits), max(leftType.decimalDigits, rightType.decimalDigits))
+            } else if (leftType is ArrayType || rightType is ArrayType) {
+                // element by element (jariko issue 928)
+                return leftType as? ArrayType ?: rightType
             } else {
                 TODO("We do not know the type of a subtraction of types $leftType and $rightType")
             }
@@ -456,6 +462,8 @@ fun Expression.type(): Type {
         }
         // in all cases the type is computed by analyzing the variables inside the expression
         else -> {
+            // an arithmetic expression with an array operand is an array, element by element (jariko issue 928)
+            arrayOperandType()?.let { return it }
             var size = 0L
             this.specificProcess(klass = DataRefExpr::class.java) {
                 size += it.size().toString().length
@@ -513,6 +521,16 @@ internal fun Expression.numericPrecision(): NumberType? =
         is AbsExpr -> value.numericPrecision()
         is DataRefExpr -> (variable.referred?.type as? NumberType)
         is ArrayAccessExpr -> (array.type() as? ArrayType)?.element as? NumberType
+        else -> null
+    }
+
+private fun Expression.arrayOperandType(): ArrayType? =
+    when (this) {
+        is DataRefExpr -> variable.referred?.type as? ArrayType
+        is MultExpr -> left.arrayOperandType() ?: right.arrayOperandType()
+        is DivExpr -> left.arrayOperandType() ?: right.arrayOperandType()
+        is PlusExpr -> left.arrayOperandType() ?: right.arrayOperandType()
+        is MinusExpr -> left.arrayOperandType() ?: right.arrayOperandType()
         else -> null
     }
 
