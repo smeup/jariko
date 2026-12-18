@@ -448,9 +448,9 @@ main ones:
   their factors, and `MULT`, `DIV` and the `MVR` that follows it assign into them (the product, the quotient and the
   remainder computed as the old runtime computes them, then assigned there, the remainder first; into a field of a
   data structure too); that `DO` and these assignments run in the main program and in procedures that do not hide
-  the number (but `MVR`, main program only; in a procedure `DIV` into data the native runtime holds is native only
-  when its quotient always fits: no `(H)`, a literal divisor of at least 1, a dividend with no more integer digits
-  than the target); `MOVE` and `MOVEL`
+  the number (in a procedure, where there is no old runtime to hand a result too long to, `DIV` and `MVR` into data
+  the native runtime holds check each result as the old assign checks it, the remainder first, and raise its error);
+  `MOVE` and `MOVEL`
   (from a variable or a literal) write into them and into the strings of the program the old runtime holds, in the
   main program and in procedures that do not hide them (by data of their own of that name),
   through the old runtime's `moveString`, and read them as their source when they write there, into a field of a

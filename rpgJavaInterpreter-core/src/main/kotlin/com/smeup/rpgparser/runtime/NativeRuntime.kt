@@ -2711,18 +2711,21 @@ private class Compilation(
             fits = mvr == null && !stmt.halfAdjust && quotientFits(stmt.dividend, stmt.divisor, type),
             oldTarget = oldTarget,
             oldRest = oldRest,
+            // A procedure has no fallback: its slots are checked as the old assign checks them
+            strictTarget = if (scope != null && slot != null) target.variable.referred else null,
+            strictRest = if (scope != null && restSlot != null) restRef?.variable?.referred else null,
         )
     }
 
     /**
      * Where DIV or its MVR assigns a number the native runtime does not hold, as the old runtime assigns it: a numeric
-     * field of a data structure (see [fieldOf]) or a number of the main program the old runtime holds (see
-     * [oldNumberOf]).
+     * field of a data structure (see [fieldOf]) or a number of the program the old runtime holds (see [oldNumberOf]),
+     * in the main program or in a procedure that does not hide it.
      */
     private fun oldDivDestination(ref: DataRefExpr): AbstractDataDefinition? {
         if (ref.variable.referred?.type !is NumberType) return null
         fieldOf(ref)?.let { return it }
-        val data = globalVariable(ref) ?: return null
+        val data = programVariable(ref) ?: return null
         oldNumberOf(ref) ?: return null
         return data
     }
@@ -7672,12 +7675,20 @@ private class NativeDiv(
     val oldTarget: AbstractDataDefinition? = null,
     /** The MVR target when the native runtime does not hold it ([restSlot] -1): assigned as the old runtime does. */
     val oldRest: AbstractDataDefinition? = null,
+    /**
+     * In a procedure, which has no fallback: the target ([slot]) and the MVR target ([restSlot]) the native runtime
+     * holds, checked as the old assign checks them, the remainder first (see [storeStrict]); null otherwise.
+     */
+    val strictTarget: AbstractDataDefinition? = null,
+    val strictRest: AbstractDataDefinition? = null,
 ) : NativeStmt(),
     ReportsOwnErrors {
     /** Only a slot needs the fallback: the old assign of the others reports the error of a result too long itself. */
     private val slotChecked = (slot >= 0 && !fits) || restSlot >= 0
 
-    override fun canFallBack() = slotChecked
+    private val strict = strictTarget != null || strictRest != null
+
+    override fun canFallBack() = slotChecked && !strict
 
     override fun exec(f: Frame): Int {
         val rest: BigDecimal?
@@ -7695,9 +7706,8 @@ private class NativeDiv(
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
-        if ((slot >= 0 && result.precision() > type.entireDigits + type.decimalDigits) ||
-            (restSlot >= 0 && rest!!.precision() > restType!!.entireDigits + restType.decimalDigits)
-        ) {
+        if (strict) return storeStrict(f, result, rest)
+        if ((slot >= 0 && !fitsOld(type, result)) || (restSlot >= 0 && !fitsOld(restType!!, rest!!))) {
             return fallback.exec(f)
         }
         // As the old div: the remainder first, then the quotient (an old assign may fail after the first one)
@@ -7706,6 +7716,40 @@ private class NativeDiv(
         }
         if (slot >= 0) storeDecimal(f, slot, result) else assignOld(f, oldTarget!!, result)
         return NORMAL
+    }
+
+    /**
+     * As the old div, which assigns the remainder, then the quotient: each one, into a slot, refused with the error of
+     * the old assign when it does not fit (the remainder may be stored before the quotient fails).
+     */
+    private fun storeStrict(
+        f: Frame,
+        result: BigDecimal,
+        rest: BigDecimal?,
+    ): Int {
+        if (rest != null) {
+            if (restSlot >= 0) storeChecked(f, restSlot, strictRest!!, restType!!, rest) else assignOld(f, oldRest!!, rest)
+        }
+        if (slot >= 0) storeChecked(f, slot, strictTarget!!, type, result) else assignOld(f, oldTarget!!, result)
+        return NORMAL
+    }
+
+    private fun storeChecked(
+        f: Frame,
+        slot: Int,
+        data: AbstractDataDefinition,
+        type: NumberType,
+        value: BigDecimal,
+    ) {
+        if (!fitsOld(type, value)) {
+            // The steps of InternalInterpreter.assign and SymbolTable.setLocal: coerce (the value already has the
+            // decimals of the type), then the check that fails
+            val coerced =
+                com.smeup.rpgparser.interpreter
+                    .coerce(DecimalValue(value), data.type)
+            if (!data.canBeAssigned(coerced)) throw f.statementError(stmt, notAssignable(data.name, data.type, coerced))
+        }
+        storeDecimal(f, slot, value)
     }
 
     private fun assignOld(
@@ -7720,6 +7764,15 @@ private class NativeDiv(
         }
     }
 }
+
+/**
+ * Whether the old assign accepts [value], which has the decimals of [type]: the check of DecimalValue.assignableTo,
+ * its digits and, for an integer or unsigned type, its byte range.
+ */
+private fun fitsOld(
+    type: NumberType,
+    value: BigDecimal,
+) = value.precision() <= type.entireDigits + type.decimalDigits && type.holdsIntegerPartOf(value)
 
 /** `X = X + n` and `X += n`: the old runtime increments the value, which keeps its kind. */
 private class Increment(

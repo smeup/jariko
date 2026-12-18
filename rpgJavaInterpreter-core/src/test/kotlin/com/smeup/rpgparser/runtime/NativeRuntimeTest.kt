@@ -1958,6 +1958,34 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * DIV and MVR inside procedures, of results not known in advance to fit (a variable divisor, (H), MVR), into
+     * numbers of the program the native runtime holds, into one the old runtime holds and into locals; a procedure with
+     * locals of the same names calling the one that names them (issue #923), in an expression and by CALLP.
+     */
+    @Test
+    fun divAndMvrInProcedures() =
+        keepingOnTheOldRuntime("runtime/NATIVE211", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE211",
+                listOf(
+                    "-3 -2.34 -4 | 1.11 2.22 3.333 4.4",
+                    "-12.34 -3.08 -.02 -3.1 -.340",
+                    "-5.55 -6.66 -7.777 -8.8",
+                    "-12.34 -3.08 -.02 -3.1 -.340",
+                    "-8 .70 10 | 1.11 2.22 3.333 4.4",
+                    "25.70 -8.56 .02 -8.6 1.700",
+                    "-5.55 -6.66 -7.777 -8.8",
+                    "25.70 -8.56 .02 -8.6 1.700",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 43", "EvalStmt at line 46"), delegatedStatements("runtime/NATIVE211"))
+        }
+
+    /** DIV inside a procedure into a local integer, of a quotient that has its digits but not its byte range. */
+    @Test
+    fun divInProcedureTooLargeForAnInteger() = assertSameError("runtime/NATIVE212")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
