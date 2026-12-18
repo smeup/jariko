@@ -390,10 +390,11 @@ main ones:
 - `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
 - `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
   expression the old runtime gives no type (a product of literals, a procedure call), or with an edit word that is
-  not a literal;
-- `%EDITC`: with an edit code that is not a literal, of a number the native runtime does not compute, of an expression
-  the old runtime gives no type, and with the code `Y` (whose digits follow the scale of the value the old runtime
-  computes) of anything but a variable or an integer literal;
+  neither a literal nor a string the native runtime computes;
+- `%EDITC`: of a number the native runtime does not compute, of an expression the old runtime gives no type, with an
+  edit code that is neither a literal nor a string the native runtime computes, and with the code `Y` (whose digits
+  follow the scale of the value the old runtime computes) or a code that is not a literal (it may be `Y`) of anything
+  but a variable or an integer literal;
 - `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
 - `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for

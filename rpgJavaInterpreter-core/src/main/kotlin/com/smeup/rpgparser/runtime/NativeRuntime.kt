@@ -2662,35 +2662,54 @@ private class Compilation(
     }
 
     /**
-     * %EDITC of a number with a literal edit code, formatted as the old runtime formats it (formatAs): with the type
-     * the old runtime gives the operand (Expression.type(), as for %EDITW). Every edit code but Y depends only on the
-     * value of the number, not on its scale; Y writes its unscaled digits, so it stays native only for a variable or
-     * an integer literal, whose scale the native runtime gives as the old one does. A type the old runtime cannot give
-     * leaves it to the old runtime, which fails there.
+     * %EDITC of a number, formatted as the old runtime formats it (formatAs): with the type the old runtime gives the
+     * operand (Expression.type(), as for %EDITW). Every edit code but Y depends only on the value of the number, not on
+     * its scale; Y writes its unscaled digits, so it (or a code that is not a literal, which may be Y) stays native
+     * only for a variable or an integer literal, whose scale the native runtime gives as the old one does. A type the
+     * old runtime cannot give leaves it to the old runtime, which fails there.
      */
     private fun compileEditc(expression: EditcExpr): ValueExpr? {
-        val format = (expression.format as? StringLiteral)?.value ?: return null
+        val format = (expression.format as? StringLiteral)?.value
         val operand = expression.value
-        if (format == "Y" && operand !is DataRefExpr && operand !is IntLiteral) return null
+        // an edit code computed at run time may be Y
+        if ((format == null || format == "Y") && operand !is DataRefExpr && operand !is IntLiteral) return null
         val type = typeOrNull(operand) as? NumberType ?: return null
-        return EditcValue(compileLong(operand) ?: return null, format, type)
+        val number = compileLong(operand) ?: return null
+        if (format != null) return EditcValue(number, format, type)
+        return EditcComputedValue(number, compileEditFormat(expression.format) ?: return null, type)
     }
 
     /**
-     * %EDITW of a number with a literal edit word, formatted as the old runtime formats it (formatAsWord): with the
+     * The edit code of %EDITC or the edit word of %EDITW when it is not a literal: a string expression the native
+     * runtime computes (the old runtime fails on a value that is not a string, which stays with it).
+     */
+    private fun compileEditFormat(format: Expression): ValueExpr? {
+        if (typeOrNull(format) !is StringType) return null
+        val previous = allowBig
+        allowBig = false
+        try {
+            return compileStr(format)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+        } finally {
+            allowBig = previous
+        }
+    }
+
+    /**
+     * %EDITW of a number with an edit word (a literal or a string computed natively, see [compileEditFormat]), formatted as the old runtime formats it (formatAsWord): with the
      * decimals of the type the old runtime gives the operand (Expression.type(): that of a variable or an array
      * element, the larger digits and decimals of the operands of + and -, integers for the others), whatever the
      * scale of its value. A type the old runtime cannot give leaves it to the old runtime, which fails there.
      */
     private fun compileEditw(expression: EditwExpr): ValueExpr? {
-        val format = (expression.format as? StringLiteral)?.value ?: return null
+        val format = (expression.format as? StringLiteral)?.value
         val operand = expression.value
         val type = typeOrNull(operand) as? NumberType ?: return null
         val value =
             withBig { compileLong(operand) }?.let { NumberValueExpr(it) }
                 ?: (operand as? DataRefExpr)?.let { oldDisplayValue(it) }
                 ?: return null
-        return EditwValue(value, format, type)
+        if (format != null) return EditwValue(value, format, type)
+        return EditwComputedValue(value, compileEditFormat(expression.format) ?: return null, type)
     }
 
     /** The field [ref] names, when it is a plain field (see [isPlainField]), in the main program or in a procedure. */
@@ -6849,6 +6868,37 @@ private class EditwValue(
             .value(f)
             .asDecimal()
             .formatAsWord(format, type)
+}
+
+/**
+ * %EDITC with an edit code computed at run time, as the old runtime runs it: the number, then the code, then the
+ * number formatted with the code (an unknown code fails in formatAs, as there).
+ */
+private class EditcComputedValue(
+    e: LongExpr,
+    val format: ValueExpr,
+    val type: NumberType,
+) : ValueExpr() {
+    private val number = NumberValueExpr(e)
+
+    override fun value(f: Frame): Value {
+        val n = number.value(f)
+        val code = format.value(f).asString().value
+        return n.asDecimal().formatAs(code, type, f.interpreter.getLocalizationContext().decedit)
+    }
+}
+
+/** %EDITW with an edit word computed at run time, as the old runtime runs it: the number, then the word. */
+private class EditwComputedValue(
+    val value: ValueExpr,
+    val format: ValueExpr,
+    val type: NumberType,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val n = value.value(f)
+        val word = format.value(f).asString().value
+        return n.asDecimal().formatAsWord(word, type)
+    }
 }
 
 /**

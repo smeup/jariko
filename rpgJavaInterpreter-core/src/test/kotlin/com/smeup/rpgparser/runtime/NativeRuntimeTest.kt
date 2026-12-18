@@ -1524,6 +1524,31 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %EDITC and %EDITW with an edit code or an edit word that is not a literal (array elements, variables, a varying
+     * string, locals of a procedure), in the main program and in a procedure; none delegated.
+     */
+    @Test
+    fun editCodeAndEditWordNotLiteral() {
+        assertSameOutput(
+            "runtime/NATIVE173",
+            listOf(
+                "[ 1,234.56][ 98.70][181,226]",
+                "[ 1,234.56 ][ 98.70-][181,226 ]",
+                "[ 1234.56][ 98.70][181226]",
+                "[ 12/34/56][  98/70][18/12/26]",
+                "[   1.233,56][  98,70-][ 987,0]",
+                "[  1.232,56 ][  98,70-][ 987,0]",
+                "[  2.50-][    ,50 ][  5.00-][   2,00-][  7.50-][   4,50-]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE173"))
+    }
+
+    /** %EDITC with an unknown edit code read from a variable: the same error on both runtimes. */
+    @Test
+    fun unknownEditCodeNotLiteral() = assertSameError("runtime/NATIVE174")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
