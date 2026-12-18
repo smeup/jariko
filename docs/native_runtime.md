@@ -172,6 +172,9 @@ old runtime:
   - a variable it holds has no value, such as a parameter that was not passed (the old runtime reports
     "Void value for ..." where the program reads it);
   - it is a procedure without a native loop: the cost of setting up the frame would exceed what it saves.
+- **A procedure called by one the old runtime runs** (which the native runtime compiles alone, as a program) runs on
+  the old runtime too when it names data of the program with the name of data of that caller: there data is found by
+  name, so the native procedure would reach the caller's own data, where the old runtime reaches the program's.
 
 ## Fidelity rules
 
@@ -437,14 +440,17 @@ main ones:
   start of a `DO` with an index) and of the indexes of array elements read in expressions or assigned by an `EVAL`
   of a numeric or string element, which the old runtime reads by their integer part (a limit or an index with
   decimals the native runtime holds too), and of the value of an `EVAL` into a numeric array element; a `DO` whose
-  index is a number of the main program the old runtime holds runs natively as the old runtime runs it (the start,
+  index is a number of the program the old runtime holds runs natively as the old runtime runs it (the start,
   which may read such numbers but not divide, assigned to the index there, the index compared by its integer part,
   then increased there by 1), not one whose index is a number with decimals the native runtime holds; `ADD`, `SUB`,
   `Z-ADD` and `Z-SUB` read such numbers as their operands and assign into them natively (the result cut to the
   integer digits of the target, as the old runtime cuts it, then assigned there); `MULT` and `DIV` read them as
   their factors, and `MULT`, `DIV` and the `MVR` that follows it assign into them (the product, the quotient and the
   remainder computed as the old runtime computes them, then assigned there, the remainder first; into a field of a
-  data structure too); `MOVE` and `MOVEL`
+  data structure too); that `DO` and these assignments run in the main program and in procedures that do not hide
+  the number (but `MVR`, main program only; in a procedure `DIV` into data the native runtime holds is native only
+  when its quotient always fits: no `(H)`, a literal divisor of at least 1, a dividend with no more integer digits
+  than the target); `MOVE` and `MOVEL`
   (from a variable or a literal) write into them and into the strings of the program the old runtime holds, in the
   main program and in procedures that do not hide them (by data of their own of that name),
   through the old runtime's `moveString`, and read them as their source when they write there, into a field of a

@@ -1927,6 +1927,37 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * DO with an index, ADD, SUB, Z-ADD, Z-SUB, MULT and DIV inside procedures into numbers of the program that the
+     * old runtime holds, a procedure with locals of the same names calling the one that names them (issue #923), in an
+     * expression (both native) and by CALLP (the caller on the old runtime, compiled alone with the procedure inside).
+     */
+    @Test
+    fun fixedArithmeticInProceduresOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE209", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE209",
+                listOf(
+                    "4 5.55 7 1.500 2.25",
+                    "2.24 4 -1.968 .32 -.976",
+                    "-6.66 -8 -2.500 -1.25 -.500",
+                    "2.24 4 -1.968 .32 -.976",
+                    "4 5.55 7 1.500 2.25",
+                    "9.24 4 -8.117 1.32 -4.025",
+                    "-6.66 -8 -2.500 -1.25 -.500",
+                    "9.24 4 -8.117 1.32 -4.025",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 45", "EvalStmt at line 48"), delegatedStatements("runtime/NATIVE209"))
+        }
+
+    /** ADD inside a procedure into an integer of the program the old runtime holds, of a result too large for it. */
+    @Test
+    fun addInProcedureTooLargeForAnIntegerTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE210", "%SQRT") {
+            assertSameError("runtime/NATIVE210")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

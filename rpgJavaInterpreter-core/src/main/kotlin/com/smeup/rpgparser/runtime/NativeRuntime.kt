@@ -958,7 +958,39 @@ private class Compilation(
         }
 
     fun compileProgram(cu: CompilationUnit) {
+        if (cu.procedureName != null) {
+            rootLocals = (cu.allDataDefinitions + cu.proceduresParamsDataDefinitions.orEmpty()).mapTo(HashSet()) { it.name.uppercase() }
+        }
         program = compile(cu)
+    }
+
+    /**
+     * The names of the data of the procedure compiled as a program, when the old runtime runs one (a procedure that
+     * does not run natively, compiled alone by its FunctionInterpreter): empty for a program.
+     */
+    private var rootLocals: Set<String> = emptySet()
+
+    /**
+     * Whether [procedure], compiled inside the procedure compiled as a program (see [rootLocals]), names data of the
+     * program that has the name of a local of that procedure. Data is found by name there (its symbol table and the
+     * slots): the native procedure would read and write that local, where the old runtime reaches the data of the
+     * program.
+     */
+    private fun namesRootLocal(procedure: CompilationUnit): Boolean {
+        if (rootLocals.isEmpty()) return false
+        val own =
+            (procedure.allDataDefinitions + procedure.proceduresParamsDataDefinitions.orEmpty()).mapTo(HashSet()) {
+                it.name.uppercase()
+            }
+        return statementsOf(procedure).any { stmt ->
+            stmt.collectByType(DataRefExpr::class.java).any { ref ->
+                val name =
+                    ref.variable.referred
+                        ?.name
+                        ?.uppercase() ?: ref.variable.name.uppercase()
+                name !in own && name in rootLocals
+            }
+        }
     }
 
     private fun compile(cu: CompilationUnit): NativeProgram? {
@@ -1415,7 +1447,8 @@ private class Compilation(
                         it.type.let { t -> t is NumberType || t is StringType || t is BooleanType }
                 } &&
                 // A value given by a RETURN that ends it, or no RETURN at all (a procedure without a value)
-                (returns.isEmpty() || (endsWithReturn(cu) && returns.all { it.expression != null }))
+                (returns.isEmpty() || (endsWithReturn(cu) && returns.all { it.expression != null })) &&
+                !namesRootLocal(cu)
         if (!supported) {
             procedures[cu] = null
             return null
@@ -2453,7 +2486,7 @@ private class Compilation(
     }
 
     /**
-     * DO whose index is a number of the main program the old runtime holds (see [oldNumberOf]), run as DoStmt.execute
+     * DO whose index is a number of the program the old runtime holds (see [oldNumberOf], [programVariable]), run as DoStmt.execute
      * runs it: the start assigned to the index through the old assign (see [OldAssign]), the index read by its integer
      * part (eval(index).asInt(), see [IntPartOf]) before the limit, then the old increment by 1 (assign of index + 1,
      * which InternalInterpreter.assign runs as increment, see [OldIncrement]). The start may read the numbers the old
@@ -2466,7 +2499,7 @@ private class Compilation(
         index: LongExpr,
         end: LongExpr,
     ): NativeStmt? {
-        val data = globalVariable(ref) ?: return null
+        val data = programVariable(ref) ?: return null
         if (stmt.startLimit.collectByType(DivExpr::class.java).isNotEmpty() || stmt.startLimit is DivExpr) return null
         val before = oldNumbersRead
         val start = withBig { compileWithOldNumbers(stmt.startLimit) }.also { oldNumbersRead = before } ?: return null
@@ -2478,7 +2511,7 @@ private class Compilation(
      * ADD, SUB, Z-ADD and Z-SUB: the old runtime computes them on longs that wrap on overflow (where EVAL fails), and a
      * result with more integer digits than the target loses the high-order ones (truncatedToIntegerDigitsOf), except
      * in an integer or unsigned target, which refuses it as EVAL does; into a field of a data structure, through its
-     * assignment (see [FieldAssign]); into a number of the main program the old runtime holds, through its assign too
+     * assignment (see [FieldAssign]); into a number of the program the old runtime holds, through its assign too
      * (see [OldAssign]). The operands may read the numbers the old runtime holds (see [compileWithOldNumbers]): the
      * value is only cut by its integer digits and assigned, so the scale of the old values does not show.
      */
@@ -2532,9 +2565,9 @@ private class Compilation(
                 truncates,
             )
         } ?: run {
-            // A number of the main program the old runtime holds: as the old execute, add (or sub, or the value, or
+            // A number of the program the old runtime holds: as the old execute, add (or sub, or the value, or
             // its negation), truncatedToIntegerDigitsOf the target type, then the old assign
-            val data = globalVariable(targetRef) ?: return null
+            val data = programVariable(targetRef) ?: return null
             withBig { oldNumberOf(targetRef) } ?: return null
             val l = withBig { compileWithOldNumbers(left) } ?: return null
             val r = right?.let { withBig { compileWithOldNumbers(it) } ?: return null }
@@ -2581,7 +2614,7 @@ private class Compilation(
      * MULT: the product, rounded half up with (H) and else truncated to the decimals of the target, loses the digits
      * that do not fit the target; it is always a DecimalValue. The factors may read the numbers the old runtime holds
      * (see [compileWithOldNumbers]): the old mult multiplies their values (read through render), so their scales do
-     * not show. Into a field of a data structure or a number of the main program the old runtime holds, the product is
+     * not show. Into a field of a data structure or a number of the program the old runtime holds, the product is
      * assigned as the old runtime assigns it (see [FieldAssign], [OldAssign]).
      */
     private fun compileMult(stmt: MultStmt): NativeStmt? {
@@ -2618,9 +2651,9 @@ private class Compilation(
                 slots.keys[slot],
             )
         } ?: run {
-            // A number of the main program the old runtime holds: the product as the old mult computes it, then the old
+            // A number of the program the old runtime holds: the product as the old mult computes it, then the old
             // assign
-            val data = globalVariable(target) ?: return null
+            val data = programVariable(target) ?: return null
             withBig { oldNumberOf(target) } ?: return null
             val l = withBig { compileWithOldNumbers(stmt.left) } ?: return null
             val r = withBig { compileWithOldNumbers(stmt.right) } ?: return null
@@ -2633,7 +2666,7 @@ private class Compilation(
      * DIV, with the MVR that may follow it: computed as the old runtime computes them, on BigDecimal (see
      * [NativeDiv]), so big variables are included; a result too long for its target goes to the old runtime, which
      * reports the error. The factors may read the numbers the old runtime holds (see [compileWithOldNumbers]): the old
-     * div divides their values (read through render). Into a number of the main program the old runtime holds, without
+     * div divides their values (read through render). Into a number of the program the old runtime holds, without
      * MVR, the quotient is assigned as the old runtime assigns it (see [OldDivValue]).
      */
     private fun compileDiv(stmt: DivStmt): NativeStmt? = withBig { compileDivWithBig(stmt) }
@@ -2648,9 +2681,9 @@ private class Compilation(
             val type = target.variable.referred?.type as? NumberType ?: return null
             // A field of a data structure, without MVR: the quotient as the old div computes it, then the old assign
             fieldOf(target)?.let { return FieldAssign(it, OldDivValue(dividend, divisor, type, stmt.halfAdjust)) }
-            // A number of the main program the old runtime holds, without MVR: the quotient as the old div computes it,
+            // A number of the program the old runtime holds, without MVR: the quotient as the old div computes it,
             // then the old assign
-            val data = globalVariable(target) ?: return null
+            val data = programVariable(target) ?: return null
             oldNumberOf(target) ?: return null
             return OldAssign(stmt, data, -1, OldDivValue(dividend, divisor, data.type as NumberType, stmt.halfAdjust))
         }
