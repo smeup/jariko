@@ -2807,7 +2807,7 @@ private class Compilation(
      * itself, which reads its parent as the old runtime does (a division that is the whole expression of `=`, `+=`,
      * `-=`, `*=` or `/=` keeps the EVAL as parent: computed to the decimals of the target, rounded by (H)); `op=` reads
      * the target first, as InternalInterpreter.assign does. It is then assigned as the old runtime assigns it, into a
-     * numeric variable of the program (in a procedure, one it does not hide, held by the old runtime), a numeric field
+     * numeric variable of the program (in a procedure, one it does not hide), a numeric field
      * of a data structure, `DS.FIELD` (`=` only), a numeric element of an array of the old runtime or a numeric local of
      * the procedure being compiled (coerced and checked as the old assign does, see [storeInLocal]). Not with (M) or
      * (R), which the old runtime does not implement for a division, nor in a statement that calls a procedure.
@@ -2864,9 +2864,11 @@ private class Compilation(
                 }
                 val data = programVariable(target) ?: return null
                 if (data.type !is NumberType || data.const) return null
-                // A variable the native runtime holds: in the main program only (its slot read again after the assign)
+                // A variable the native runtime holds: in the main program assigned through the old runtime, its slot
+                // read again after the assign; in a procedure stored into its slot as the old assign stores it (see
+                // storeInLocal: the old set writes a variable of the program by its scope, not by its name)
                 val slot = withBig { slotOf(target) } ?: -1
-                if (slot >= 0 && scope != null) return null
+                if (slot >= 0 && scope != null) return ProgramSlotAssign(data, slot, value() ?: return null)
                 OldAssign(stmt, data, slot, value() ?: return null)
             }
             else -> null
@@ -5754,6 +5756,22 @@ private class LocalAssign(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         storeInLocal(f, local, slot, value.value(f))
+        return NORMAL
+    }
+}
+
+/**
+ * EVAL of [value], in a native procedure, into [data], a numeric variable of the program held in its [slot]: stored as
+ * the old assign stores it (see [storeInLocal]), and marked to be written back to the symbol table.
+ */
+private class ProgramSlotAssign(
+    val data: AbstractDataDefinition,
+    val slot: Int,
+    val value: ValueExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        storeInLocal(f, data, slot, value.value(f))
+        f.dirty[slot] = true
         return NORMAL
     }
 }

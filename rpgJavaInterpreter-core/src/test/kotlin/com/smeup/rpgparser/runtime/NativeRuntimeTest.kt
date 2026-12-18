@@ -2398,6 +2398,31 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalNestedDivisionIntoShortLocal() = assertSameError("runtime/NATIVE240")
 
     /**
+     * EVAL with divisions inside larger expressions and /= into numeric variables of the program the native runtime
+     * holds, from a procedure called by the main program, by a native procedure with same-named locals and by one on
+     * the old runtime.
+     */
+    @Test
+    fun evalNestedDivisionsIntoProgramFromProcedure() {
+        assertSameOutput(
+            "runtime/NATIVE241",
+            listOf(
+                "-12.42 -2.272 -1.76 -4",
+                "4.44 .444 -3.09 0",
+                ".44 -.555 -4.75 0",
+                "14.65 4.497 2.02 9",
+                "4.44 .444 .68 0",
+                ".44 -.555 -.99 0",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE241"))
+    }
+
+    /** EVAL M = B * B / C + 1 from a procedure into a program variable too short for the result: the same error. */
+    @Test
+    fun evalNestedDivisionIntoShortProgramVariableFromProcedure() = assertSameError("runtime/NATIVE242")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
