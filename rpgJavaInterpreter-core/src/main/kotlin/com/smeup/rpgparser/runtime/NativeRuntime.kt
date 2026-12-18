@@ -89,6 +89,7 @@ import com.smeup.rpgparser.interpreter.lookupIndex
 import com.smeup.rpgparser.interpreter.moveString
 import com.smeup.rpgparser.interpreter.movea
 import com.smeup.rpgparser.interpreter.notAssignable
+import com.smeup.rpgparser.interpreter.numericLenOrNull
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
@@ -3689,9 +3690,19 @@ private class Compilation(
 
     /**
      * %LEN of a variable, as the old runtime gives it: for a number its digits; for a string the native runtime holds,
-     * its declared length or, when varying, its current one.
+     * its declared length or, when varying, its current one. Of a numeric element or expression computed on the old
+     * values (see [compileOldValue]): the value, for its errors, then the digits of its result (see [NumericLength]).
      */
     private fun compileLen(expr: LenExpr): LongExpr? {
+        // %LEN of a numeric element or expression (issue #926): the old runtime computes the value, for its errors (an
+        // index out of the array), then gives the digits of its result (numericLenOrNull, its own function)
+        if (expr.value !is DataRefExpr) {
+            val digits = expr.value.numericLenOrNull()
+            if (digits != null) {
+                val value = withBig { compileOldValue(expr.value) }?.takeIf { !it.mayFallback } ?: return null
+                return NumericLength(value, digits.toLong())
+            }
+        }
         // %LEN of a string expression (%TRIM, a concatenation...): the length of its value, as the old runtime gives it
         if (expr.value !is DataRefExpr && expr.value !is ArrayAccessExpr) {
             return compileStr(expr.value)?.takeIf { !it.mayFallback }?.let { StrLength(it) }
@@ -4359,6 +4370,21 @@ private fun integers(
     r: LongExpr,
     f: Frame,
 ) = !l.isDecimal(f) && !r.isDecimal(f)
+
+/** %LEN of a numeric element or expression, as the old runtime gives it: the value computed, then [digits]. */
+private class NumericLength(
+    val value: ValueExpr,
+    val digits: Long,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long {
+        value.value(f)
+        return digits
+    }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
 
 /** The length of the value of a string expression. */
 private class StrLength(

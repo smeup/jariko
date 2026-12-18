@@ -1393,7 +1393,7 @@ fun replaceString(
  * %LEN of a numeric expression: the digits of its result when its precision is known and it refers to variables
  * (an expression of literals only is computed at compile time on IBM i: not verified for %LEN, previous path).
  */
-private fun Expression.numericLenOrNull(): Int? {
+internal fun Expression.numericLenOrNull(): Int? {
     var hasDataRefs = false
     specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
     if (!hasDataRefs) return null

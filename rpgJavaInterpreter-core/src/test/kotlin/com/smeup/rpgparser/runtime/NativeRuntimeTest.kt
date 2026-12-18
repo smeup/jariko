@@ -2468,6 +2468,21 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %LEN of numeric array elements and expressions: the digits of the result (issue #926), natively, after computing
+     * the value, so an index out of the array fails as in the old runtime; also in a procedure reading program data
+     * whose callers have locals of the same name (the CALLP of LENP inside RP runs on the old runtime).
+     */
+    @Test
+    fun lenOfNumericExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE250",
+            listOf("7 3 12 8 8 6 4 9", "7 3 12 8 8 6 4 10", "7 3 12 8 8 6 4 11", "ERR", "ERR", "8", "8", "8"),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE250"))
+    }
+
+    /**
      * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
      * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
      * runtime).

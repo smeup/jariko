@@ -447,8 +447,10 @@ main ones:
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
   procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
   with a length that is not a literal;
-- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array or a string
-  expression (so of a numeric array element or expression, the digits of its result, issue #926);
+- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
+  expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
+  products and negations of variables, literals and elements: the value computed for its errors, then the digits of
+  its result, issue #926): not with `%ABS`, a division or a call inside it;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
