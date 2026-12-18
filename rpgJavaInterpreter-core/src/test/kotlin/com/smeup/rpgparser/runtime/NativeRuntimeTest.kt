@@ -2521,6 +2521,54 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * A variable of the program passed to a procedure that reads or changes it (EVAL Y = P(X)): native when the native
+     * runtime reads X at the same point of the calls as the old one (as an argument, or after the calls: CH(X) + X),
+     * also nested, in IF and DOW conditions, recursive, from a procedure with a local of the same name and with callbacks
+     * (calls made by the old runtime). X read
+     * before a call that changes it (X + CH(X), RD(X + CH(1))), X += of a call, by reference, CONST and string
+     * parameters stay on the old runtime.
+     */
+    @Test
+    fun callsReachingTheirArguments() {
+        assertSameOutput(
+            "runtime/NATIVE260",
+            listOf(
+                "2 2 7 4 10 16 F 12 6",
+                "4 4 10 5 13 20 T 14 7",
+                "6 6 13 6 16 24 T 16 8",
+                "6 10 17",
+                "105",
+                "15 15 15 16 8 ABAB",
+                "58",
+            ),
+        )
+        assertEquals(
+            listOf(
+                "EvalStmt at line 117",
+                "EvalStmt at line 119",
+                "EvalStmt at line 121",
+                "EvalStmt at line 123",
+                "EvalStmt at line 125",
+                "EvalStmt at line 126",
+                "CallPStmt at line 132",
+            ),
+            delegatedStatements("runtime/NATIVE260"),
+        )
+
+        // With callbacks the calls go through the old runtime (CallStep.runOnOldRuntime): same output, same calls
+        fun withCallbacks(on: Boolean): List<String> {
+            val calls = mutableListOf<String>()
+            val output =
+                outputWithNativeRuntime("runtime/NATIVE260", on) { configuration ->
+                    configuration.jarikoCallback.onEnterFunction = { name, params, _ -> calls += "> $name ${params.map { it.value }}" }
+                    configuration.jarikoCallback.onExitFunction = { name, value -> calls += "< $name $value" }
+                }
+            return output + calls
+        }
+        assertEquals(withCallbacks(on = false), withCallbacks(on = true))
+    }
+
+    /**
      * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
      * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
      * The old runtime resets a data structure only once (later RESETs keep its changed fields): the native one too.

@@ -1235,7 +1235,7 @@ private class Compilation(
      * [compile] for a statement whose [expressions] may call procedures: each call runs as a native procedure before
      * the statement, in the order of the old runtime (arguments first, from left to right), and the statement reads
      * its result. The statement reads its other data after the calls instead of before: allowed only when the
-     * procedures do not name that data. [target], written after the calls in both runtimes, is not checked: an
+     * procedures do not name that data, or when the old runtime reads it at the same point (see [readInOldOrder]). [target], written after the calls in both runtimes, is not checked: an
      * element `op=` reads is read before the calls (see [ReadsBeforeCalls]). A call under AND or OR, which may not
      * run in the old runtime, or one after something that may fail (see [failsBeforeCalls]), leaves the statement to
      * the old runtime.
@@ -1309,18 +1309,59 @@ private class Compilation(
         if (failsBeforeCalls(expressions.filter { it !== readFirst }, ordered)) return null
         // The locals of the procedures are their own (a call of a running procedure saves them): only the data of the
         // program can be seen
-        val reached = HashMap<String, CompilationUnit>()
-        val named = HashSet<AbstractDataDefinition>()
         val globals = interpreter.getGlobalSymbolTable()
-        for (call in ordered) named += procedureData(call.function.name, reached)?.filter { it in globals } ?: return null
+        // The data of the program each call reaches (a fresh map for each: procedureData gives nothing for a procedure
+        // already in the map)
+        val reachedBy =
+            ordered.map { call -> procedureData(call.function.name, HashMap())?.filterTo(HashSet()) { it in globals } ?: return null }
+        val named = reachedBy.flatMapTo(HashSet()) { it }
+        if (named.isEmpty()) return ordered.map { compileCall(it) ?: return null }.toTypedArray()
         // A local of the procedure being compiled is its own: the procedures it calls cannot reach it
         val read =
             expressions.flatMap { it.collectByType(DataRefExpr::class.java) }.filter { ref ->
                 ref.variable.referred?.let { scope?.canonical(it) } ==
                     null
             }
-        if (read.any { it.variable.referred in named }) return null
+        if (read.any { it.variable.referred in named && !readInOldOrder(it, ordered, reachedBy) }) return null
         return ordered.map { compileCall(it) ?: return null }.toTypedArray()
+    }
+
+    /**
+     * Whether the native runtime reads [ref], data that a call of the statement reaches, at the same point of the calls
+     * [ordered] as the old runtime: no call that reaches it ([reachedBy], by call) runs between the two reads.
+     *
+     * The old runtime reads [ref] where it is, from left to right: after the calls that end before it, before the
+     * others. The native runtime reads it after all the calls when it is outside of any call (`Y = P(X) + X`: X is read
+     * after P in both runtimes, and sees what P wrote), and with the arguments of the innermost call whose arguments
+     * hold it otherwise, just before that call, after all the calls that end before it (`P(X)`: X is read just before
+     * P in both runtimes). Only the calls that end after [ref] and, when it is in the arguments of a call, before that
+     * call ends, run before the native read and after the old one (`Y = X + P(X)`, `Q(X + P(1))`): when one of them
+     * reaches the data, the statement stays on the old runtime.
+     *
+     * The target that `X op= v` reads first comes before the calls: `X += P(1)` stays on the old runtime when P reaches
+     * X. Only for a number: the old runtime passes a variable to a call as the value it holds, the same instance, so
+     * a string (mutable) that the procedure changes in place could change the parameter too, which the native runtime
+     * copies; numbers are never changed in place.
+     */
+    private fun readInOldOrder(
+        ref: DataRefExpr,
+        ordered: List<FunctionCall>,
+        reachedBy: List<Set<AbstractDataDefinition>>,
+    ): Boolean {
+        val data = ref.variable.referred ?: return false
+        if (data.type !is NumberType) return false
+        val end = ref.position?.end ?: return false
+        // The innermost call whose arguments hold ref: the calls are ordered, inner calls end first
+        val until =
+            ordered
+                .firstOrNull { call ->
+                    call.args.any { arg -> arg.collectByType(DataRefExpr::class.java).any { it === ref } }
+                }?.position
+                ?.end
+        return ordered.indices.none { k ->
+            val c = ordered[k].position!!.end
+            c > end && (until == null || c < until) && data in reachedBy[k]
+        }
     }
 
     /**

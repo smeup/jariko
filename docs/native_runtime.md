@@ -145,8 +145,13 @@ every call and saved while the procedure calls itself. STATIC data stays in the 
 
 A call is run before the statement that contains it, in the order of the old runtime (arguments first, from left to
 right), and the statement reads its result. That is allowed only where the order cannot be seen: the procedure must
-not reach data that the statement reads, and the call must not be under `AND` or `OR`, where the old runtime may skip
-it. Nor may anything that can fail come before a call in the old runtime, which evaluates from left to right, an
+not reach data that the statement reads, unless the statement reads it at the same point of the calls in both runtimes,
+and the call must not be under `AND` or `OR`, where the old runtime may skip it. A number the procedure reaches may be
+read as an argument (`Y = P(X)`, `Y = Q(P(X))`, `Y = P(X) + Q(X)`: read just before the call in both runtimes) or after
+all the calls (`Y = P(X) + X` sees the `X` that P wrote in both runtimes); read before a call that reaches it
+(`Y = X + P(X)`, `Y = Q(X + P(1))`, the `X` of `X += P(1)`), the statement stays on the old runtime. A string the
+procedure reaches stays there too: the old runtime passes a variable as the value it holds, the same instance, which
+the procedure could change in place. Nor may anything that can fail come before a call in the old runtime, which evaluates from left to right, an
 operation when its operands are done: a division by a variable, an element at a variable index, most built-in
 functions (`X = ARR(I) + P(1)`, `IF ARR(I) > P(1)`, `X += 1 / C + P(1)`: with `I` out of the array or `C` zero the
 old runtime fails before the call, so the statement stays on the old runtime). Data, literals, `+`, `-`, `*`, `%CHAR`,
