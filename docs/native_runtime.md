@@ -430,7 +430,10 @@ main ones:
   runtime holds are read there, natively, as operands (or operands of sums, differences, products and negations) of
   the comparisons of `IF`, `DOW`, `DOU`, `WHEN` (`IFxx`, `DOWxx`... with their `ANDxx` and `ORxx`), `COMP` and
   `CABxx` (by value: = between a value with decimals and an integer is tested by integer part, as the old runtime
-  does, also when the value held has decimals its type has not); a condition the native runtime does not compute
+  does, also when the value held has decimals its type has not), and as operands of the limits of a `DO` (not the
+  start of a `DO` with an index) and of the indexes of array elements read in expressions or assigned by an `EVAL`
+  of a numeric element (not a string element), which the old runtime reads by their integer part (a limit with
+  decimals the native runtime holds too), and of the value of an `EVAL` into a numeric array element; a condition the native runtime does not compute
   is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
 
 ### Data the native runtime does not hold

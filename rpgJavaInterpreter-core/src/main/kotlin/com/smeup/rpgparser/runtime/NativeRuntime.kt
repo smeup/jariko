@@ -2429,9 +2429,13 @@ private class Compilation(
         return traced(stmt, Branches(conditions.toTypedArray(), bodies.toTypedArray(), otherwise))
     }
 
+    /**
+     * DO: the limits the old runtime reads as eval(limit).asInt() (see [compileIntPart]), but the start of a DO with an
+     * index, which the old runtime assigns to the index as it is.
+     */
     private fun compileDo(stmt: DoStmt): NativeStmt? {
-        val end = compileInt(stmt.endLimit) ?: return null
-        val start = compileInt(stmt.startLimit) ?: return null
+        val end = compileIntPart(stmt.endLimit) ?: return null
+        val start = (if (stmt.index == null) compileIntPart(stmt.startLimit) else compileInt(stmt.startLimit)) ?: return null
         val body = repeated { compileBlock(stmt.body) }
         if (stmt.index == null) return traced(stmt, DoCount(start, end, body))
         val index = (stmt.index as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
@@ -3546,7 +3550,7 @@ private class Compilation(
 
     /**
      * EVAL of an element of a numeric array of the old runtime: the value computed natively, then assigned as the old
-     * runtime assigns it. A division, which EVAL computes with the decimals of its target, and half adjust stay there.
+     * runtime assigns it (its index and value may read the numbers the old runtime holds, see [compileIndex]). A division, which EVAL computes with the decimals of its target, and half adjust stay there.
      */
     private fun compileNumericElementEval(
         stmt: EvalStmt,
@@ -3556,8 +3560,9 @@ private class Compilation(
         val data = oldArrayOf(target.array) ?: return null
         val type = data.type as ArrayType
         if (type.element !is NumberType) return null
-        val index = compileLong(target.index) ?: return null
-        val value = withBig { compileLong(stmt.expression) } ?: return null
+        val index = compileIndex(target.index) ?: return null
+        // The numbers the old runtime holds are read there (see [compileWithOldNumbers]): the value is only assigned
+        val value = withBig { compileLong(stmt.expression) ?: compileWithOldNumbers(stmt.expression) } ?: return null
         return NumberElementAssign(data, type, index, NumberValueExpr(value))
     }
 
@@ -3622,7 +3627,7 @@ private class Compilation(
         val data = oldArrayOf(expr.array) ?: return null
         val element = (data.type as ArrayType).element as? StringType ?: return null
         if (element.varying && data is FieldDefinition) return null
-        val index = compileInt(expr.index) ?: return null
+        val index = compileIndex(expr.index) ?: return null
         return StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++, keepVarying = element.varying)
     }
 
@@ -3634,7 +3639,7 @@ private class Compilation(
         val data = oldArrayOf(expr.array) ?: return null
         val type = (data.type as ArrayType).element as? NumberType ?: return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
-        val index = compileLong(expr.index) ?: return null
+        val index = compileIndex(expr.index) ?: return null
         return NumberElement(ArrayElementExpr(data, index, expr), type.decimalDigits)
     }
 
@@ -3708,7 +3713,7 @@ private class Compilation(
             // element gives 0), and the representation follows it
             val data = oldArrayOf(operand.array) ?: return null
             if ((data.type as ArrayType).element !is NumberType) return null
-            val index = compileLong(operand.index) ?: return null
+            val index = compileIndex(operand.index) ?: return null
             return StrOfValue(ArrayElementExpr(data, index, operand), expr.format, bufferCount++)
         }
         val value = withBig { compileLong(operand) } ?: return null
@@ -3749,7 +3754,7 @@ private class Compilation(
             is ArrayAccessExpr -> {
                 val data = oldArrayOf(expr.array)
                 if (data != null && (data.type as ArrayType).element is NumberType) {
-                    compileLong(expr.index)?.let { ArrayElementExpr(data, it, expr) }
+                    compileIndex(expr.index)?.let { ArrayElementExpr(data, it, expr) }
                 } else {
                     null
                 }
@@ -3795,6 +3800,24 @@ private class Compilation(
 
     /** An expression without decimals, as loop limits need. */
     private fun compileInt(expr: Expression): LongExpr? = compileLong(expr)?.takeIf { it.scale == 0 }
+
+    /**
+     * A number the old runtime reads as eval(expr).asInt(): an index of an array element (read with [intOf]) or a
+     * limit of a DO (see [compileIntPart]). As [compileLong] compiles it, else with the numbers of the main program the
+     * old runtime holds read there (see [compileWithOldNumbers]): only its integer part is read, so the scale of the
+     * value one holds does not show (nor counts as read for a comparison, whose operand it is not).
+     */
+    private fun compileIndex(expr: Expression): LongExpr? {
+        compileLong(expr)?.let { return it }
+        val before = oldNumbersRead
+        return compileWithOldNumbers(expr).also { oldNumbersRead = before }
+    }
+
+    /**
+     * A limit of a DO, which the old runtime reads as eval(limit).asInt() (DoStmt.execute, optimizedIntExpression):
+     * the integer part of a number with decimals (see [IntPartOf]), of one the old runtime holds too (see [compileIndex]).
+     */
+    private fun compileIntPart(expr: Expression): LongExpr? = compileInt(expr) ?: compileIndex(expr)?.let { IntPartOf(it) }
 }
 
 // Expressions
@@ -8252,6 +8275,25 @@ private fun intOf(
     } catch (x: ArithmeticException) {
         e.big(f).toLong().toInt()
     }
+
+/**
+ * The integer part of [value], as Value.asInt gives it (IntValue as it is; DecimalValue.asInt: BigDecimal.toLong,
+ * truncated toward zero, the low-order 64 bits beyond a long): a limit of a DO (see Compilation.compileIntPart).
+ */
+private class IntPartOf(
+    val value: LongExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long =
+        try {
+            rescale(value.eval(f), value.scale, 0)
+        } catch (x: ArithmeticException) {
+            value.big(f).toLong()
+        }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
 
 /**
  * A start or a length of SCAN, CHECK, CHECKR, XLATE or SUBST, an integer [value] the old runtime reads as the text of

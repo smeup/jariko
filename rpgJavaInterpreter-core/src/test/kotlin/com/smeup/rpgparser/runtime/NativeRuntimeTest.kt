@@ -1640,6 +1640,26 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * DO limits (with and without an index), indexes of array elements (read, assigned, in %CHAR) and values assigned
+     * to array elements reading numbers the old runtime holds, decimals and negative values included, and a DO limited by a number with decimals the
+     * native runtime holds: the old runtime reads them by their integer part. The same output, and only the statement
+     * kept on the old runtime delegated.
+     */
+    @Test
+    fun doLimitsAndIndexesOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE183", "%SQRT") {
+            assertSameOutput("runtime/NATIVE183", listOf("1:5,S1S2DD,S3 S2,2.50,5.00,6.25", "2:4,S1S2S3DD,S4 S3,3.75,10.00,8.00"))
+            assertEquals(listOf("EvalStmt at line 65"), delegatedStatements("runtime/NATIVE183"))
+        }
+
+    /** An array index reading a number the old runtime holds, out of the array: the same error. */
+    @Test
+    fun indexOfANumberTheOldRuntimeHoldsOutOfTheArray() =
+        keepingOnTheOldRuntime("runtime/NATIVE184", "%SQRT") {
+            assertSameError("runtime/NATIVE184")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
