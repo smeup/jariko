@@ -90,6 +90,7 @@ import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
 import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
+import com.smeup.rpgparser.interpreter.sumArrays
 import com.smeup.rpgparser.interpreter.toDecimalIn
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.truncatedToIntegerDigitsOf
@@ -1878,22 +1879,30 @@ private class Compilation(
      * EVAL into a whole array the old runtime keeps (see [oldArrayOf]), or into %SUBARR of one, with `=`: the value
      * computed here, assigned as EvalStmt.execute assigns it. A value an element can take, not an array, goes to each
      * element (assignEachElement); an array or a slice of one is assigned whole (see [WholeArrayAssign] and
-     * [SubarrAssign]).
+     * [SubarrAssign]). With `+=` of an array (or %SUBARR): the sum of the target and the value (see [ArraySum]), assigned
+     * the same way; `+=` of anything else, and the other operators, fail in the old runtime, which runs them.
      */
     private fun compileArrayEval(stmt: EvalStmt): NativeStmt? {
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val plus = stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT && !plus) return null
         val target = stmt.target
         val targetType = typeOrNull(target) as? ArrayType ?: return null
         val expressionType = typeOrNull(stmt.expression) ?: return null
+        if (plus && expressionType !is ArrayType) return null
         // The choice EvalStmt.execute makes, on the types alone
         val eachElement = targetType.element.canBeAssigned(expressionType) && expressionType !is ArrayType
-        val value = compileArrayOperand(stmt.expression) ?: return null
+        val operand = compileArrayOperand(stmt.expression) ?: return null
         return when (target) {
-            is DataRefExpr -> oldArrayOf(target)?.let { WholeArrayAssign(target, it, value, eachElement) }
+            is DataRefExpr -> {
+                val data = oldArrayOf(target) ?: return null
+                val value = if (plus) ArraySum(OldArrayValue(data), operand, target.position) else operand
+                WholeArrayAssign(target, data, value, eachElement)
+            }
             is SubarrExpr -> {
                 val data = oldArrayOf(target.array) ?: return null
                 val start = compileInt(target.start) ?: return null
                 val count = target.numberOfElements?.let { compileInt(it) ?: return null }
+                val value = if (plus) ArraySum(SubarrOf(data, start, count), operand, target.position) else operand
                 SubarrAssign(data, targetType, start, count, value, eachElement)
             }
             else -> null
@@ -4609,6 +4618,26 @@ private class OldArrayValue(
     val data: AbstractDataDefinition,
 ) : ValueExpr() {
     override fun value(f: Frame): Value = f.interpreter.getGlobalSymbolTable()[data]
+}
+
+/**
+ * The value of `+=` of an array: [left] (the target, read as the old runtime reads it), then [right], summed by
+ * sumArrays as PlusExpr sums two arrays (an error when they are not both numbers or both strings); anything but two
+ * arrays fails as PlusExpr fails.
+ */
+private class ArraySum(
+    val left: ValueExpr,
+    val right: ValueExpr,
+    val position: Position?,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val l = left.value(f)
+        val r = right.value(f)
+        if (l !is ArrayValue || r !is ArrayValue) {
+            throw UnsupportedOperationException("I do not know how to sum $l and $r at $position")
+        }
+        return sumArrays(l, r, position)
+    }
 }
 
 /** A value that never changes, a figurative constant. */

@@ -241,7 +241,7 @@ class ExpressionEvaluation(
                     DecimalValue(left.bigDecimal.plus(right.bigDecimal))
                 }
                 left is ArrayValue && right is ArrayValue -> {
-                    sum(left, right, expression.position)
+                    sumArrays(left, right, expression.position)
                 }
                 left is StringValue && right is DataStructValue -> {
                     if (left.varying) {
@@ -1075,60 +1075,61 @@ class ExpressionEvaluation(
         MainExecutionContext.getConfiguration().jarikoCallback.onMockExpression(expression)
         return expression.defaultValue
     }
+}
 
-    private fun sum(
-        left: ArrayValue,
-        right: ArrayValue,
-        position: Position?,
-    ): ArrayValue {
-        val listValue =
-            when {
-                left.elementType is StringType && right.elementType is StringType ->
-                    left.elements().mapIndexed { i: Int, v: Value ->
-                        if (right.elements().size > i) {
-                            val rightElement = right.getElement(i + 1)
+/** The sum of two arrays, element by element, as PlusExpr evaluates it (EVAL ARR += ARR2 too). */
+internal fun sumArrays(
+    left: ArrayValue,
+    right: ArrayValue,
+    position: Position?,
+): ArrayValue {
+    val listValue =
+        when {
+            left.elementType is StringType && right.elementType is StringType ->
+                left.elements().mapIndexed { i: Int, v: Value ->
+                    if (right.elements().size > i) {
+                        val rightElement = right.getElement(i + 1)
 
-                            val valueToAdd: String =
-                                if (v.asString().varying) {
-                                    (v.asString().value + rightElement.asString().value)
-                                } else {
-                                    (
-                                        v.asString().value + " ".repeat(left.elementType.elementSize() - v.asString().value.length) +
-                                            rightElement.asString().value
-                                    )
-                                }
-                            StringValue(valueToAdd, left.elementType.hasVariableSize())
-                        } else {
-                            v
-                        }
-                    }
-                left.elementType is NumberType && right.elementType is NumberType ->
-                    left.elements().mapIndexed { i: Int, v: Value ->
-                        if (right.elements().size > i) {
-                            val rightElement = right.getElement(i + 1)
-                            when {
-                                v is IntValue && rightElement is IntValue -> {
-                                    (v + rightElement)
-                                }
-
-                                v is NumberValue && rightElement is NumberValue -> {
-                                    DecimalValue(v.bigDecimal.plus(rightElement.bigDecimal))
-                                }
-
-                                else -> throw UnsupportedOperationException(
-                                    "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
+                        val valueToAdd: String =
+                            if (v.asString().varying) {
+                                (v.asString().value + rightElement.asString().value)
+                            } else {
+                                (
+                                    v.asString().value + " ".repeat(left.elementType.elementSize() - v.asString().value.length) +
+                                        rightElement.asString().value
                                 )
                             }
-                        } else {
-                            v
-                        }
+                        StringValue(valueToAdd, left.elementType.hasVariableSize())
+                    } else {
+                        v
                     }
-                else -> throw UnsupportedOperationException(
-                    "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
-                )
-            } as MutableList<Value>
-        return ConcreteArrayValue(listValue, left.elementType)
-    }
+                }
+            left.elementType is NumberType && right.elementType is NumberType ->
+                left.elements().mapIndexed { i: Int, v: Value ->
+                    if (right.elements().size > i) {
+                        val rightElement = right.getElement(i + 1)
+                        when {
+                            v is IntValue && rightElement is IntValue -> {
+                                (v + rightElement)
+                            }
+
+                            v is NumberValue && rightElement is NumberValue -> {
+                                DecimalValue(v.bigDecimal.plus(rightElement.bigDecimal))
+                            }
+
+                            else -> throw UnsupportedOperationException(
+                                "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
+                            )
+                        }
+                    } else {
+                        v
+                    }
+                }
+            else -> throw UnsupportedOperationException(
+                "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
+            )
+        } as MutableList<Value>
+    return ConcreteArrayValue(listValue, left.elementType)
 }
 
 private fun lookupLinearSearch(

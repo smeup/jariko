@@ -376,8 +376,9 @@ main ones:
   with occurrences or declared as arrays; of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
   declared as arrays;
-- `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=`, of an array of a procedure or of a
-  structure with occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
+- `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=` (or `+=` of an array or `%SUBARR`,
+  which sums them; the old runtime fails on the others), of an array of a procedure or of a structure with
+  occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
 - `EVAL` into a number the old runtime holds (no slot): a division, `X = X + n`;

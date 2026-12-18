@@ -1372,6 +1372,33 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun substBeyondValueInProcedure() = assertSameError("runtime/NATIVE158")
 
+    /** EVAL += of whole arrays: an array, %SUBARR, a data structure array field, strings; none delegated. */
+    @Test
+    fun arrayPlusAssign() {
+        assertSameOutput(
+            "runtime/NATIVE159",
+            listOf(
+                "31,62,93,4,5",
+                "31,62,93,14,25",
+                "51,92,93,14,25",
+                "[Ax x ][By y ][Cz z ] [ab ][cd ]",
+                "20.25,40.25,60.25",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE159"))
+    }
+
+    /** EVAL += of whole arrays of the program in a procedure; none delegated. */
+    @Test
+    fun arrayPlusAssignInProcedures() {
+        assertSameOutput("runtime/NATIVE160", listOf("GROWN:3,7,11|.75,1.50,2.25", "GROWN:6,14,22|1.50,3.00,4.50"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE160"))
+    }
+
+    /** EVAL += of a string array to a numeric array: the same error. */
+    @Test
+    fun arrayPlusAssignOfStrings() = assertSameError("runtime/NATIVE161")
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
