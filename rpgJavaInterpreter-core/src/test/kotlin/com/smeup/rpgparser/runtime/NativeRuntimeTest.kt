@@ -1604,6 +1604,29 @@ open class NativeRuntimeTest : AbstractTest() {
         keepingOnTheOldRuntime("runtime/NATIVE179", "%SQRT") { assertSameError("runtime/NATIVE179") }
 
     /**
+     * %CHAR of divisions (alone, of array elements, inside a sum, of a division), decimals and negative values
+     * included: a division alone written with at least 10 decimals, a sum with a division in it as the old runtime
+     * renders its value; the same output and nothing delegated.
+     */
+    @Test
+    fun charOfDivisions() {
+        assertSameOutput(
+            "runtime/NATIVE180",
+            listOf(
+                "[7.5000000000][-10.0000000000][.1250000000][-1.333333333333333333333333333333333][8.50][-5.0000000000]",
+                "[3.7500000000][-5.0000000000][-1.0625000000][-1.333333333333333333333333333333333][4.75][-2.5000000000]",
+                "[2.5000000000][-3.333333333333333333333333333333333][.7500000000][-1.333333333333333333333333333333333]" +
+                    "[3.50][-1.666666666666666666666666666666666]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE180"))
+    }
+
+    /** %CHAR of a division by zero: the same error on both runtimes. */
+    @Test
+    fun charOfDivisionByZero() = assertSameError("runtime/NATIVE181")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

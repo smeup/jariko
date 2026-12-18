@@ -386,10 +386,11 @@ main ones:
   and a number the old runtime holds read elsewhere than as an operand of a sum, difference, product or negation
   (inside a built-in function, for example);
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
-  the old runtime computes as an integer, or a sum, difference, product or negation of numeric variables, literals,
-  such built-in functions and elements of arrays the old runtime holds (its representation follows the scale of the
-  value the old runtime computes: with elements, the native runtime computes it on the old values; a division is
-  written with 10 decimals), and of an expression with a procedure call;
+  the old runtime computes as an integer, or a sum, difference, product, division or negation of numeric variables,
+  literals, such built-in functions and elements of arrays the old runtime holds (its representation follows the
+  scale of the value the old runtime computes: with elements or divisions, the native runtime computes it on the old
+  values, a division by the function of the old runtime; a division alone is written with at least 10 decimals, by
+  the function of the old runtime too), and of an expression with a procedure call;
 - `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
 - `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
   expression the old runtime gives no type (a product of literals, a procedure call), or with an edit word that is

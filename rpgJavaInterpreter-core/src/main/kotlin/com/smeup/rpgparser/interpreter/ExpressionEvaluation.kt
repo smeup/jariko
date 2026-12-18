@@ -289,20 +289,10 @@ class ExpressionEvaluation(
     override fun eval(expression: CharExpr): Value =
         proxyLogging(expression) {
             val value = expression.value.evalWith(this)
-            val representation = value.stringRepresentation(expression.format)
-
             if (expression.value !is DivExpr) {
-                return@proxyLogging StringValue(representation)
+                return@proxyLogging StringValue(value.stringRepresentation(expression.format))
             }
-
-            // Decimals are always returned with 10 decimal digits
-            // fill with 0 if necessary
-            val numDecimals = value.asDecimal().value.scale()
-            return@proxyLogging when {
-                numDecimals == 0 -> StringValue("$representation.0000000000")
-                numDecimals < 10 -> StringValue(representation + "0".repeat(10 - numDecimals))
-                else -> StringValue(representation.trim())
-            }
+            StringValue(charOfDivision(value, expression.format))
         }
 
     override fun eval(expression: LookupExpr): Value =
@@ -770,45 +760,7 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             val v1 = expression.left.evalWith(this)
             val v2 = expression.right.evalWith(this)
-            require(v1 is NumberValue && v2 is NumberValue)
-
-            if (v2.bigDecimal.isZero()) {
-                throw ProgramStatusCode.DIVIDE_BY_ZERO.toThrowable(
-                    additionalInformation = "v1: $v1, v2: $v2",
-                    position = expression.position,
-                )
-            }
-
-            // Detects what kind of eval must be evaluated
-            val res =
-                if (expression.parent is EvalStmt) {
-                    val parent = (expression.parent as EvalStmt)
-                    val decimalDigits = (parent.target.type() as NumberType).decimalDigits
-                    when {
-                        // EVAL(H)
-                        parent.flags.halfAdjust -> {
-                            // Divide at full operand precision and round half up once, at the result scale
-                            v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.HALF_UP)
-                        }
-                        // Eval(M)
-                        parent.flags.maximumNumberOfDigitsRule -> {
-                            TODO("EVAL(M) not supported yet")
-                        }
-                        // Eval(R)
-                        parent.flags.resultDecimalPositionRule -> {
-                            TODO("EVAL(R) not supported yet")
-                        }
-                        else -> {
-                            // In rpgle when I move 7.500 / 8.1 = 0,9259259259259259 in a variable with precision 4 and scale 3
-                            // it become 0,925 and then, I have to scale and truncate down
-                            v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.DOWN)
-                        }
-                    }
-                } else {
-                    v1.bigDecimal.divide(v2.bigDecimal, MathContext.DECIMAL128)
-                }
-            // TODO rounding and scale???
-            DecimalValue(res)
+            divideValues(expression, v1, v2)
         }
 
     override fun eval(expression: ExpExpr): Value =
@@ -1441,3 +1393,70 @@ internal fun DateValue.toDecimalIn(format: Expression?): DecimalValue =
         is JulFormatExpr -> toDecimal(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.JUL)
         else -> TODO("%DEC(date:format) with the format ${format.render()} is not implemented yet")
     }
+
+/**
+ * The division [expression] of [v1] by [v2], as the old runtime computes it (the native runtime calls it too): to the
+ * decimals of the target when the division is the whole expression of an EVAL, else with MathContext.DECIMAL128.
+ */
+internal fun divideValues(
+    expression: DivExpr,
+    v1: Value,
+    v2: Value,
+): Value {
+    require(v1 is NumberValue && v2 is NumberValue)
+
+    if (v2.bigDecimal.isZero()) {
+        throw ProgramStatusCode.DIVIDE_BY_ZERO.toThrowable(
+            additionalInformation = "v1: $v1, v2: $v2",
+            position = expression.position,
+        )
+    }
+
+    // Detects what kind of eval must be evaluated
+    val res =
+        if (expression.parent is EvalStmt) {
+            val parent = (expression.parent as EvalStmt)
+            val decimalDigits = (parent.target.type() as NumberType).decimalDigits
+            when {
+                // EVAL(H)
+                parent.flags.halfAdjust -> {
+                    // Divide at full operand precision and round half up once, at the result scale
+                    v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.HALF_UP)
+                }
+                // Eval(M)
+                parent.flags.maximumNumberOfDigitsRule -> {
+                    TODO("EVAL(M) not supported yet")
+                }
+                // Eval(R)
+                parent.flags.resultDecimalPositionRule -> {
+                    TODO("EVAL(R) not supported yet")
+                }
+                else -> {
+                    // In rpgle when I move 7.500 / 8.1 = 0,9259259259259259 in a variable with precision 4 and scale 3
+                    // it become 0,925 and then, I have to scale and truncate down
+                    v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.DOWN)
+                }
+            }
+        } else {
+            v1.bigDecimal.divide(v2.bigDecimal, MathContext.DECIMAL128)
+        }
+    // TODO rounding and scale???
+    return DecimalValue(res)
+}
+
+/**
+ * %CHAR of a division whose value is [value], as the old runtime writes it (the native runtime calls it too): always
+ * with 10 decimal digits, filled with 0 if necessary.
+ */
+internal fun charOfDivision(
+    value: Value,
+    format: String?,
+): String {
+    val representation = value.stringRepresentation(format)
+    val numDecimals = value.asDecimal().value.scale()
+    return when {
+        numDecimals == 0 -> "$representation.0000000000"
+        numDecimals < 10 -> representation + "0".repeat(10 - numDecimals)
+        else -> representation.trim()
+    }
+}

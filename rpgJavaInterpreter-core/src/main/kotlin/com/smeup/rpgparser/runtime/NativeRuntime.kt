@@ -72,10 +72,12 @@ import com.smeup.rpgparser.interpreter.ZeroValue
 import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.asValue
 import com.smeup.rpgparser.interpreter.blank
+import com.smeup.rpgparser.interpreter.charOfDivision
 import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.clearFields
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
+import com.smeup.rpgparser.interpreter.divideValues
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
@@ -3679,6 +3681,11 @@ private class Compilation(
             val value = withBig { compileOldScaled(operand)?.let { NumberValueExpr(it) } ?: compileOldValue(operand) } ?: return null
             return StrOfValue(value, expr.format, bufferCount++)
         }
+        // A division: computed on the old values, written with 10 decimals as the old runtime writes it
+        if (operand is DivExpr) {
+            val value = withBig { compileOldValue(operand) } ?: return null
+            return StrOfValue(CharOfDivision(value, expr.format), null, bufferCount++)
+        }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
         // A timestamp, or a number variable that only the old runtime holds: its value as the old runtime reads it
         if (operand is DataRefExpr && (type is NumberType || type is TimeStampType)) {
@@ -3722,7 +3729,8 @@ private class Compilation(
     /**
      * A sum, difference, product or negation with array elements among its operands, computed on the values of the old
      * runtime as it computes them (an element keeps the scale of its old value, a blank zoned element gives 0): the
-     * operands are those of [compileOldScaled] and numeric elements of arrays the old runtime holds.
+     * operands are those of [compileOldScaled] and numeric elements of arrays the old runtime holds. Divisions too, which
+     * the old runtime computes with MathContext.DECIMAL128 there.
      */
     private fun compileOldValue(expr: Expression): ValueExpr? =
         when (expr) {
@@ -3730,6 +3738,7 @@ private class Compilation(
             is MinusExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldArithmetic(expr, l, r) } }
             is MultExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldArithmetic(expr, l, r) } }
             is NegationExpr -> compileOldValue(expr.value1)?.let { OldNegation(it) }
+            is DivExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldDivision(expr, l, r) } }
             is ArrayAccessExpr -> {
                 val data = oldArrayOf(expr.array)
                 if (data != null && (data.type as ArrayType).element is NumberType) {
@@ -6947,6 +6956,29 @@ private class OldArithmetic(
                 }
         }
     }
+}
+
+/**
+ * The division [expr] of the old values [left] and [right], computed by the function of the old runtime (outside an
+ * EVAL that it is the whole expression of: with MathContext.DECIMAL128), with its errors (by zero).
+ */
+private class OldDivision(
+    val expr: DivExpr,
+    val left: ValueExpr,
+    val right: ValueExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val l = left.value(f)
+        return divideValues(expr, l, right.value(f))
+    }
+}
+
+/** %CHAR of a division whose old value is [value]: its text as the old runtime writes it (10 decimals). */
+private class CharOfDivision(
+    val value: ValueExpr,
+    val format: String?,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = StringValue(charOfDivision(value.value(f), format))
 }
 
 /** The negation of the old value [value], as the old runtime computes it: a DecimalValue of its decimal value. */
