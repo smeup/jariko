@@ -907,9 +907,15 @@ class ExpressionEvaluation(
             )
         }
 
-        // Detects what kind of eval must be evaluated
+        // Detects what kind of eval must be evaluated: a division that is the whole value assigned with = is computed
+        // to the decimals of the target; with +=, -=, *= it is computed as in any other expression, the result being cut
+        // only once assigned (verified on IBM i, jariko issue 946)
         val res =
-            if (expression.parent is EvalStmt) {
+            if ((expression.parent as? EvalStmt)?.let {
+                    it.expression === expression && it.operator == AssignmentOperator.NORMAL_ASSIGNMENT
+                } ==
+                true
+            ) {
                 val parent = (expression.parent as EvalStmt)
                 // the target of an array expression is an array: its elements give the decimal positions
                 val decimalDigits = (parent.target.type().let { (it as? ArrayType)?.element ?: it } as NumberType).decimalDigits

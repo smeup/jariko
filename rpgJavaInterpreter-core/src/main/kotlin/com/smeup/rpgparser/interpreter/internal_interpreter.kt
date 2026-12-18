@@ -1226,6 +1226,7 @@ open class InternalInterpreter(
         target: AssignableExpression,
         value: Expression,
         operator: AssignmentOperator,
+        halfAdjust: Boolean,
     ): Value =
         when (operator) {
             NORMAL_ASSIGNMENT -> {
@@ -1239,20 +1240,34 @@ open class InternalInterpreter(
                     val amount = (value.right as IntLiteral).value
                     increment(target.variable.referred!!, amount)
                 } else {
-                    assign(target, eval(value))
+                    assign(target, eval(value).halfAdjusted(target, halfAdjust))
                 }
             }
             PLUS_ASSIGNMENT ->
                 if (target is DataRefExpr && value is IntLiteral && target.variable.referred!!.type !is ArrayType) {
                     increment(target.variable.referred!!, value.value)
                 } else {
-                    assign(target, eval(PlusExpr(target, value, target.position)))
+                    assign(target, eval(PlusExpr(target, value, target.position)).halfAdjusted(target, halfAdjust))
                 }
-            MINUS_ASSIGNMENT -> assign(target, eval(MinusExpr(target, value, target.position)))
-            MULT_ASSIGNMENT -> assign(target, eval(MultExpr(target, value, target.position)))
+            MINUS_ASSIGNMENT -> assign(target, eval(MinusExpr(target, value, target.position)).halfAdjusted(target, halfAdjust))
+            MULT_ASSIGNMENT -> assign(target, eval(MultExpr(target, value, target.position)).halfAdjusted(target, halfAdjust))
+            // /= and **= with (H): not verified on IBM i, not rounded
             DIVIDE_ASSIGNMENT -> assign(target, eval(DivExpr(target, value, target.position)))
             EXP_ASSIGNMENT -> assign(target, eval(ExpExpr(target, value, target.position)))
         }
+
+    /**
+     * EVAL(H): a decimal result is rounded half up (away from zero) to the decimals of a numeric target, whatever the
+     * expression (verified on IBM i, jariko issue 934). Array targets are not verified and keep the truncation.
+     */
+    private fun Value.halfAdjusted(
+        target: AssignableExpression,
+        halfAdjust: Boolean,
+    ): Value {
+        if (!halfAdjust || this !is DecimalValue) return this
+        val type = target.type() as? NumberType ?: return this
+        return DecimalValue(value.setScale(type.decimalDigits, java.math.RoundingMode.HALF_UP))
+    }
 
     override fun assignEachElement(
         target: AssignableExpression,
