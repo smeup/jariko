@@ -475,7 +475,7 @@ fun Expression.type(): Type {
  * Other expressions (division included) keep [type].
  */
 fun Expression.editedType(value: Value): Type {
-    val type = editPrecision() ?: return type()
+    val type = numericPrecision() ?: return type()
     val literalsOnly = (this is MultExpr || this is NegationExpr || this is AbsExpr) && !hasDataRefs()
     if (!literalsOnly) return type
     val number =
@@ -494,20 +494,25 @@ private fun Expression.hasDataRefs(): Boolean {
     return found
 }
 
-private fun Expression.editPrecision(): NumberType? =
+/**
+ * The precision IBM i gives a numeric expression (verified on IBM i, jariko issues 930 and 926), null when
+ * it is not known here. See [editedType] for the rules.
+ */
+internal fun Expression.numericPrecision(): NumberType? =
     when (this) {
         is IntLiteral -> NumberType(max(1, BigDecimal.valueOf(value).abs().precision()), 0)
         is RealLiteral -> NumberType(max(1, precision - value.scale()), value.scale())
         is MultExpr -> {
-            val l = left.editPrecision()
-            val r = right.editPrecision()
+            val l = left.numericPrecision()
+            val r = right.numericPrecision()
             if (l == null || r == null) null else NumberType(l.entireDigits + r.entireDigits, l.decimalDigits + r.decimalDigits)
         }
         is PlusExpr -> sumPrecision(left, right)
         is MinusExpr -> sumPrecision(left, right)
-        is NegationExpr -> value1.editPrecision()
-        is AbsExpr -> value.editPrecision()
+        is NegationExpr -> value1.numericPrecision()
+        is AbsExpr -> value.numericPrecision()
         is DataRefExpr -> (variable.referred?.type as? NumberType)
+        is ArrayAccessExpr -> (array.type() as? ArrayType)?.element as? NumberType
         else -> null
     }
 
@@ -515,8 +520,8 @@ private fun sumPrecision(
     left: Expression,
     right: Expression,
 ): NumberType? {
-    val l = left.editPrecision() ?: return null
-    val r = right.editPrecision() ?: return null
+    val l = left.numericPrecision() ?: return null
+    val r = right.numericPrecision() ?: return null
     return NumberType(max(l.entireDigits, r.entireDigits) + 1, max(l.decimalDigits, r.decimalDigits))
 }
 
