@@ -1872,6 +1872,33 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * MOVE and MOVEL inside a procedure, called by one with locals of the same names, into and from numbers and strings
+     * of the program the old runtime holds (negative with decimals, literals, (P)): the same output, the locals of the
+     * caller unchanged, and only the statement kept on the old runtime delegated (the calls run natively).
+     */
+    @Test
+    fun moveInProceduresOfDataTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE205", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE205",
+                listOf(
+                    "000123M   ab 10.17 | 5.55 LOCAL",
+                    "10.17 -1234 000123MHIJ    ab",
+                    "0001017   ab 20.27 | 5.55 LOCAL",
+                    "20.27 1017 0001017HIJ    ab",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 39"), delegatedStatements("runtime/NATIVE205"))
+        }
+
+    /** MOVE inside a procedure of letters from a string into a number of the program, both held by the old runtime. */
+    @Test
+    fun moveInProcedureOfLettersIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE206", "%SQRT") {
+            assertSameError("runtime/NATIVE206")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

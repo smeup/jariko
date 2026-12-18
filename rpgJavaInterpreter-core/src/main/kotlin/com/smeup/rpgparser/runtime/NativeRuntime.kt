@@ -786,17 +786,17 @@ internal object NativeCompiler {
         // name, rather than excluding them in turn (which can leave nothing native).
         // `%LEN(X) = n` changes the type of X while the program runs: X stays on the old runtime
         val resized = resizedStrings(cu)
-        var compilation = Compilation(interpreter, resized, zaddLegacy)
+        var compilation = Compilation(interpreter, resized, resized, zaddLegacy)
         compilation.compileProgram(cu)
         val excluded = resized + compilation.namedByDelegated()
         if (excluded.size > resized.size) {
-            compilation = Compilation(interpreter, excluded, zaddLegacy)
+            compilation = Compilation(interpreter, excluded, resized, zaddLegacy)
             compilation.compileProgram(cu)
             // A long string still named by a delegated statement in a loop would be copied out and back at every run
             // of that statement, which costs more than leaving its native statements to the old runtime
             val costly = compilation.namedByDelegated().filter { isCostlyToSync(it) }
             if (costly.isNotEmpty()) {
-                compilation = Compilation(interpreter, excluded + costly, zaddLegacy)
+                compilation = Compilation(interpreter, excluded + costly, resized, zaddLegacy)
                 compilation.compileProgram(cu)
             }
         }
@@ -823,6 +823,8 @@ internal object NativeCompiler {
 private class Compilation(
     private val interpreter: InternalInterpreter,
     private val excluded: Set<AbstractDataDefinition>,
+    /** The strings `%LEN(X) = n` resizes, among [excluded]: the only data of [excluded] a local can be (see [isExcluded]). */
+    private val resized: Set<AbstractDataDefinition>,
     /** Z-ADD truncates to the target digits (ZAddLegacyFlag): it stays on the old runtime. */
     private val zaddLegacy: Boolean,
 ) {
@@ -3312,10 +3314,17 @@ private class Compilation(
         val data = ref.variable.referred ?: return null
         val type = data.type as? NumberType ?: return null
         // A constant stays on the old runtime, which refuses assignments to it
-        if (data in excluded || data is FieldDefinition || data.const) return null
+        if (isExcluded(data) || data is FieldDefinition || data.const) return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
         return slotFor(data)
     }
+
+    /**
+     * Whether [data] stays on the old runtime (see [excluded]). A local of the procedure being compiled only when it is
+     * resized: the other excluded data are variables of the program that delegated statements name, which data
+     * definitions equal by name, though a local of that name is another variable.
+     */
+    private fun isExcluded(data: AbstractDataDefinition) = if (scope?.canonical(data) != null) data in resized else data in excluded
 
     /** The decimal digits of a numeric variable; -1 marks a string one. */
     private fun scaleOf(data: AbstractDataDefinition) =
@@ -3328,7 +3337,7 @@ private class Compilation(
     /** The slot of an indicator variable (type N), held as 1 or 0, as [slotOf] for numbers. */
     private fun booleanSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
-        if (data.type !is BooleanType || data in excluded || data is FieldDefinition || data.const) return null
+        if (data.type !is BooleanType || isExcluded(data) || data is FieldDefinition || data.const) return null
         return slotFor(data)
     }
 
@@ -3357,14 +3366,14 @@ private class Compilation(
     private fun stringSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
         val type = data.type as? StringType ?: return null
-        if (type.varying || data in excluded || data is FieldDefinition || data.const) return null
+        if (type.varying || isExcluded(data) || data is FieldDefinition || data.const) return null
         return slotFor(data)
     }
 
     /** The slot of a string variable, fixed-length or varying, the native runtime can hold. */
     private fun anyStringSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
-        if (data.type !is StringType || data in excluded || data is FieldDefinition || data.const) return null
+        if (data.type !is StringType || isExcluded(data) || data is FieldDefinition || data.const) return null
         return slotFor(data)
     }
 
@@ -3597,11 +3606,12 @@ private class Compilation(
     }
 
     /**
-     * A number or a string (not unlimited) of the main program that only the old runtime holds (no slot): MOVE and MOVEL
-     * write it as they write a field of a data structure (see [compileFieldMove]).
+     * A number or a string (not unlimited) of the program that only the old runtime holds (no slot), in the main program
+     * or in a procedure that does not hide it (see [programVariable]): MOVE and MOVEL write and read it as they write
+     * and read a field of a data structure (see [compileFieldMove]).
      */
     private fun oldScalarOf(ref: DataRefExpr): DataDefinition? {
-        val data = globalVariable(ref) ?: return null
+        val data = programVariable(ref) ?: return null
         if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
         return data.takeIf { slotIfAny(it) < 0 }
     }
@@ -3624,7 +3634,10 @@ private class Compilation(
         val sourceType = typeOrNull(value) ?: return null
         val source: ValueExpr =
             when (sourceType) {
-                is StringType -> compileStr(value)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                // In a procedure, compileStr does not read a string of the program the old runtime holds: read as is
+                is StringType ->
+                    compileStr(value)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                        ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
                 is NumberType ->
                     withBig { compileLong(value) }?.let { NumberValueExpr(it) }
                         ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }

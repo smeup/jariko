@@ -165,7 +165,8 @@ old runtime:
   on the old runtime, which raises its own error.
 - **A variable** stays in the old runtime when holding it natively would cost more than it saves, or would be wrong:
   a variable that a delegated statement inside a loop names (it would be synchronized at every iteration), and a
-  string whose length `%LEN(X) = n` changes while the program runs.
+  string whose length `%LEN(X) = n` changes while the program runs. A local of a procedure with the name of a
+  variable of the program kept there for the first reason is another variable: it is held natively.
 - **A whole program** runs on the old runtime when:
   - nothing in it runs natively;
   - a variable it holds has no value, such as a parameter that was not passed (the old runtime reports
@@ -442,9 +443,11 @@ main ones:
   their factors, and `MULT`, `DIV` and the `MVR` that follows it assign into them (the product, the quotient and the
   remainder computed as the old runtime computes them, then assigned there, the remainder first; into a field of a
   data structure too); `MOVE` and `MOVEL`
-  (from a variable or a literal) write into them and into the strings of the main program the old runtime holds,
+  (from a variable or a literal) write into them and into the strings of the program the old runtime holds, in the
+  main program and in procedures that do not hide them (by data of their own of that name),
   through the old runtime's `moveString`, and read them as their source when they write there, into a field of a
-  data structure or into a number or string of the main program the native runtime holds (the number read as the old
+  data structure, into a number or string of the program the native runtime holds or into a local of a native
+  procedure (the number read as the old
   value it holds, whose scale the digits moved follow); `MOVE` and `MOVEL` into a number or string of the program
   the native runtime holds (in the main program or in a procedure that does not hide it), from a number with
   decimals or a string into a number, run the same way (the current
