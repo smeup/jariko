@@ -271,6 +271,7 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.pow
@@ -1229,15 +1230,17 @@ private class Compilation(
      * [compile] for a statement whose [expressions] may call procedures: each call runs as a native procedure before
      * the statement, in the order of the old runtime (arguments first, from left to right), and the statement reads
      * its result. The statement reads its other data after the calls instead of before: allowed only when the
-     * procedures do not name that data. [target], written after the calls in both runtimes, is not checked. A call
-     * under AND or OR, which may not run in the old runtime, leaves the statement to the old runtime.
+     * procedures do not name that data. [target], written after the calls in both runtimes, is not checked: an
+     * element `op=` reads is read before the calls (see [ReadsBeforeCalls]). A call under AND or OR, which may not
+     * run in the old runtime, or one after something that may fail (see [failsBeforeCalls]), leaves the statement to
+     * the old runtime.
      */
     private fun compileCalls(
         expressions: List<Expression>,
         target: Expression?,
         compile: () -> NativeStmt?,
     ): NativeStmt? {
-        val steps = callSteps(expressions) ?: return null
+        val steps = callSteps(expressions, target) ?: return null
         if (steps.isEmpty()) return compile()
         val native = compile() ?: return null
         // A fallback would run the calls again
@@ -1286,14 +1289,19 @@ private class Compilation(
 
     /**
      * The calls in [expressions], compiled to run before them as [compileCalls] describes; empty when there are none,
-     * null when they cannot run natively or when their order would be seen.
+     * null when they cannot run natively or when their order would be seen: also when something of [expressions]
+     * but [readFirst] may fail in the old runtime before one of the calls (see [failsBeforeCalls]).
      */
-    private fun callSteps(expressions: List<Expression>): Array<CallStep>? {
+    private fun callSteps(
+        expressions: List<Expression>,
+        readFirst: Expression? = null,
+    ): Array<CallStep>? {
         val calls = expressions.flatMap { callsIn(it) ?: return null }
         if (calls.isEmpty()) return NO_CALL_STEPS
         // In the order the old runtime makes them: a call ends after its arguments, and before the calls on its right
         if (calls.any { it.position == null }) return null
         val ordered = calls.sortedWith(compareBy({ it.position!!.end.line }, { it.position!!.end.column }))
+        if (failsBeforeCalls(expressions.filter { it !== readFirst }, ordered)) return null
         // The locals of the procedures are their own (a call of a running procedure saves them): only the data of the
         // program can be seen
         val reached = HashMap<String, CompilationUnit>()
@@ -1308,6 +1316,62 @@ private class Compilation(
             }
         if (read.any { it.variable.referred in named }) return null
         return ordered.map { compileCall(it) ?: return null }.toTypedArray()
+    }
+
+    /**
+     * Whether something of [expressions] that may fail (see [cannotFail]: a division by a variable, an element at a
+     * variable index, most built-in functions...) comes, in the old runtime, before one of
+     * the [calls] (in their order, see [callSteps]) that the native runtime makes before it. The old runtime evaluates
+     * from left to right, an operation when its operands are done: it may fail before that call, which the native
+     * runtime would make first. What is in the arguments of a call is computed natively with them, just before it:
+     * only a call inside the same arguments, on its right, comes between.
+     */
+    private fun failsBeforeCalls(
+        expressions: List<Expression>,
+        calls: List<FunctionCall>,
+    ): Boolean {
+        // The innermost call whose arguments hold each expression (the calls are ordered: inner calls end first)
+        val enclosing = IdentityHashMap<Expression, FunctionCall>()
+        for (call in calls) {
+            for (arg in call.args) for (e in arg.collectByType(Expression::class.java)) enclosing.putIfAbsent(e, call)
+        }
+        for (expression in expressions) {
+            for (e in expression.collectByType(Expression::class.java)) {
+                if (cannotFail(e)) continue
+                val end = e.position?.end ?: return true
+                val until = enclosing[e]?.position?.end
+                if (calls.any {
+                        val c = it.position!!.end
+                        c > end && (until == null || c < until)
+                    }
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /** Whether the old runtime cannot fail on [e] itself, once its operands are done (see [failsBeforeCalls]). */
+    private fun cannotFail(e: Expression): Boolean =
+        when (e) {
+            is DataRefExpr, is IntLiteral, is RealLiteral, is StringLiteral, is BlanksRefExpr, is ZeroExpr -> true
+            is PlusExpr, is MinusExpr, is MultExpr, is NegationExpr, is FunctionCall -> true
+            is CharExpr -> e.format == null
+            is TrimExpr -> e.charactersToTrim == null
+            is TrimlExpr -> e.charactersToTrim == null
+            is TrimrExpr -> e.charactersToTrim == null
+            // A division by a constant other than zero
+            is DivExpr -> e.right.let { (it is IntLiteral && it.value != 0L) || (it is RealLiteral && it.value.signum() != 0) }
+            is ArrayAccessExpr -> constantInRange(e)
+            else -> false
+        }
+
+    /** Whether [e] is an element of an array at a constant index within the array, which cannot fail. */
+    private fun constantInRange(e: ArrayAccessExpr): Boolean {
+        val index = (e.index as? IntLiteral)?.value ?: return false
+        val type = (e.array as? DataRefExpr)?.variable?.referred?.type as? ArrayType ?: return false
+        return index >= 1 && index <= type.nElements
     }
 
     /** The calls in [expr], with the ones in its arguments; null when one is under AND or OR. */
@@ -2834,7 +2898,7 @@ private class Compilation(
      * of a data structure, `DS.FIELD`, a numeric element of an array of the old runtime or a numeric local of
      * the procedure being compiled (coerced and checked as the old assign does, see [storeInLocal]). Not with (M) or
      * (R), which the old runtime does not implement for a division. The value may call native procedures, made first
-     * (see [compileCalls]) when nothing the old runtime does before the last call may fail (see [failsOnlyAfterCalls]);
+     * (see [compileCalls]) when nothing the old runtime does before the last call may fail (see [failsBeforeCalls]);
      * an element read by `op=`, which the old runtime reads before the value, is read before the calls.
      */
     private fun compileDivisionEval(stmt: EvalStmt): NativeStmt? {
@@ -2846,10 +2910,9 @@ private class Compilation(
         ) {
             return null
         }
-        // With calls, which the native runtime makes before the statement (see compileCalls): not when the old runtime
-        // would divide, or read an element, before one of them, since that may fail before the call
+        // With calls, which the native runtime makes before the statement when nothing may fail before them (see
+        // compileCalls)
         val calls = whole.collectByType(FunctionCall::class.java)
-        if (calls.isNotEmpty() && !failsOnlyAfterCalls(whole, calls)) return null
         val target = stmt.target
         val position = target.position
         val expression =
@@ -2909,20 +2972,6 @@ private class Compilation(
             }
             else -> null
         }
-    }
-
-    /**
-     * Whether, in the old runtime, no division and no array element of [expr] (the value of an EVAL, evaluated from
-     * left to right, an operation when its operands are done) comes before the last of its [calls]: then what may fail
-     * (a division by zero, an index out of the array) fails after the calls in both runtimes.
-     */
-    private fun failsOnlyAfterCalls(
-        expr: Expression,
-        calls: List<FunctionCall>,
-    ): Boolean {
-        val last = calls.maxOfOrNull { it.position?.end ?: return false } ?: return true
-        val failing = expr.collectByType(DivExpr::class.java) + expr.collectByType(ArrayAccessExpr::class.java)
-        return failing.all { (it.position?.end ?: return false) > last }
     }
 
     /**

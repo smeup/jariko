@@ -146,7 +146,13 @@ every call and saved while the procedure calls itself. STATIC data stays in the 
 A call is run before the statement that contains it, in the order of the old runtime (arguments first, from left to
 right), and the statement reads its result. That is allowed only where the order cannot be seen: the procedure must
 not reach data that the statement reads, and the call must not be under `AND` or `OR`, where the old runtime may skip
-it.
+it. Nor may anything that can fail come before a call in the old runtime, which evaluates from left to right, an
+operation when its operands are done: a division by a variable, an element at a variable index, most built-in
+functions (`X = ARR(I) + P(1)`, `IF ARR(I) > P(1)`, `X += 1 / C + P(1)`: with `I` out of the array or `C` zero the
+old runtime fails before the call, so the statement stays on the old runtime). Data, literals, `+`, `-`, `*`, `%CHAR`,
+`%TRIM`, a division by a constant other than zero and an element at a constant index in its array cannot fail; what
+is in the arguments of a call is computed with them, just before it, in both runtimes; the element of `ARR(I) op= x`
+is read before the calls (an index out of the array fails before any call, as in the old runtime).
 
 A call takes the old path (`FunctionWrapper`, as the old runtime makes it) when:
 
@@ -396,10 +402,8 @@ main ones:
   (34 digits, `MathContext.DECIMAL128`, then the result truncated to the target, or rounded by `(H)`, issue #934),
   and assigned as the old runtime assigns it (into a numeric local of a procedure, or from a procedure into a
   variable of the program the native runtime holds, coerced and checked as the old assignment does: a value too long
-  fails with the same error); not with `(M)` or `(R)`, nor when the value calls a procedure and has a division or an
-  array element that the old runtime computes or reads before the last call (`X += 1 / C + P(1)`: the division may
-  fail before the call; native otherwise, the calls made first, and the element of `ARR(I) op= x` read before them,
-  so an index out of the array fails before any call, as in the old runtime). A division that is the whole
+  fails with the same error); not with `(M)` or `(R)`, nor when something that may fail comes before a call of the
+  value (see [Procedures](#procedures)). A division that is the whole
   expression of `=` is computed to the decimals of the target and rounded by `(H)`, as the old runtime computes it.
   Into a number the old runtime
   holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,

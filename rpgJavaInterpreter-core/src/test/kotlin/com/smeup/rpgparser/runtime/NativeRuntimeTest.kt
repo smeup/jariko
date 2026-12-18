@@ -2445,6 +2445,29 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Values that call procedures and read an element out of the array, or divide by zero, before a call (EVAL into
+     * variables and elements, IF, DOW, RETURN): the old runtime fails before the call, so these statements stay on the
+     * old runtime; inside the arguments of the call, or after it, they run natively.
+     */
+    @Test
+    fun failuresBeforeCallsInValues() {
+        assertSameOutput("runtime/NATIVE249", listOf("0", "0", "0", "0", "0", "0", "0", "0", "1", "5.00", "2"))
+        // Line 75 calls DIVR, a procedure with MONITOR, which runs on the old runtime
+        assertEquals(
+            listOf(
+                "EvalStmt at line 35",
+                "EvalStmt at line 41",
+                "EvalStmt at line 47",
+                "EvalStmt at line 53",
+                "IfStmt at line 59",
+                "DowStmt at line 67",
+                "EvalStmt at line 75",
+            ),
+            delegatedStatements("runtime/NATIVE249"),
+        )
+    }
+
+    /**
      * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
      * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
      * runtime).
