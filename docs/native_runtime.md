@@ -387,7 +387,8 @@ main ones:
   variable of the program (in a procedure, one the old runtime holds), a numeric field of a data structure,
   `DS.FIELD` (`=` only) or a numeric array element, computed on the old values by the old runtime's own `divideValues`
   (34 digits, `MathContext.DECIMAL128`, then the result truncated to the target; `(H)` changes nothing there, issue
-  #934), and assigned as the old runtime assigns it; not into a local of a procedure, with `(M)` or `(R)`, nor in a
+  #934), and assigned as the old runtime assigns it (into a numeric local of a procedure, coerced and checked as the
+  old assignment does: a value too long for the local fails with the same error); not with `(M)` or `(R)`, nor in a
   statement that calls a procedure. A division that is the whole expression of `=`, `+=`, `-=` or `*=` is computed
   to the decimals of the target and rounded by `(H)`, as the old runtime computes it. Into a number the old runtime
   holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,

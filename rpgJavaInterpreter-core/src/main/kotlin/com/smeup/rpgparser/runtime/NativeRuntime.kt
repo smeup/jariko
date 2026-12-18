@@ -2808,7 +2808,8 @@ private class Compilation(
      * `-=`, `*=` or `/=` keeps the EVAL as parent: computed to the decimals of the target, rounded by (H)); `op=` reads
      * the target first, as InternalInterpreter.assign does. It is then assigned as the old runtime assigns it, into a
      * numeric variable of the program (in a procedure, one it does not hide, held by the old runtime), a numeric field
-     * of a data structure, `DS.FIELD` (`=` only) or a numeric element of an array of the old runtime. Not with (M) or
+     * of a data structure, `DS.FIELD` (`=` only), a numeric element of an array of the old runtime or a numeric local of
+     * the procedure being compiled (coerced and checked as the old assign does, see [storeInLocal]). Not with (M) or
      * (R), which the old runtime does not implement for a division, nor in a statement that calls a procedure.
      */
     private fun compileDivisionEval(stmt: EvalStmt): NativeStmt? {
@@ -2852,6 +2853,14 @@ private class Compilation(
                     val field = fieldOf(target) ?: return null
                     if (field.type !is NumberType) return null
                     return FieldAssign(field, value() ?: return null)
+                }
+                // A numeric local of the procedure being compiled, which only its slot holds: stored as the old assign
+                // stores it (see storeInLocal)
+                val local = target.variable.referred?.let { scope?.canonical(it) }
+                if (local != null) {
+                    if (local.type !is NumberType || local.const) return null
+                    val slot = withBig { slotOf(target) } ?: return null
+                    return LocalAssign(local, slot, value() ?: return null)
                 }
                 val data = programVariable(target) ?: return null
                 if (data.type !is NumberType || data.const) return null
@@ -5734,6 +5743,18 @@ private class OldDivValue(
     override fun value(f: Frame): Value {
         val quotient = dividend.big(f).divide(divisor.big(f), MathContext.DECIMAL128)
         return DecimalValue(quotient.setScale(type.decimalDigits, if (halfUp) RoundingMode.HALF_UP else RoundingMode.DOWN))
+    }
+}
+
+/** EVAL of [value] into [local], a numeric local of a native procedure, stored as the old assign stores it (see [storeInLocal]). */
+private class LocalAssign(
+    val local: AbstractDataDefinition,
+    val slot: Int,
+    val value: ValueExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        storeInLocal(f, local, slot, value.value(f))
+        return NORMAL
     }
 }
 
