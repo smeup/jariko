@@ -759,6 +759,7 @@ class RpgParserFacade {
         val mutes = if (muteSupport) findMutes(code, errors) else null
         val profiling = if (profilingSupport) findProfiling(code, errors) else null
         verifyParseTree(parser, errors, root)
+        verifyNotFullyFree(code, errors)
         parserResult =
             RpgParserResult(
                 errors,
@@ -767,6 +768,31 @@ class RpgParserFacade {
                 code,
             )
         return parserResult
+    }
+
+    /**
+     * Fully free-format sources (`**FREE` in the first line) are not supported: the lexer would read the whole source
+     * as compile-time data and produce an empty program, so they are rejected (jariko issue 828).
+     */
+    private fun verifyNotFullyFree(
+        code: String,
+        errors: MutableList<Error>,
+    ) {
+        val firstLine =
+            code
+                .lineSequence()
+                .firstOrNull()
+                ?.removePrefix("\uFEFF")
+                ?.trimEnd() ?: return
+        if (firstLine.equals("**FREE", ignoreCase = true)) {
+            errors.add(
+                Error(
+                    ErrorType.SYNTACTIC,
+                    "Fully free-format sources (**FREE) are not supported",
+                    Position(Point(1, 0), Point(1, firstLine.length)),
+                ),
+            )
+        }
     }
 
     private fun tryToLoadCompilationUnit(): CompilationUnit? =
