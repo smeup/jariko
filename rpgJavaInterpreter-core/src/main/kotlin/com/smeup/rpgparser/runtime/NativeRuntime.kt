@@ -1311,9 +1311,12 @@ private class Compilation(
         // program can be seen
         val globals = interpreter.getGlobalSymbolTable()
         // The data of the program each call reaches (a fresh map for each: procedureData gives nothing for a procedure
-        // already in the map)
+        // already in the map), by storage: the fields of a data structure share it (they may overlap)
         val reachedBy =
-            ordered.map { call -> procedureData(call.function.name, HashMap())?.filterTo(HashSet()) { it in globals } ?: return null }
+            ordered.map { call ->
+                procedureData(call.function.name, HashMap())?.mapTo(HashSet()) { storageOf(it) }?.filterTo(HashSet()) { it in globals }
+                    ?: return null
+            }
         val named = reachedBy.flatMapTo(HashSet()) { it }
         if (named.isEmpty()) return ordered.map { compileCall(it) ?: return null }.toTypedArray()
         // A local of the procedure being compiled is its own: the procedures it calls cannot reach it
@@ -1322,9 +1325,18 @@ private class Compilation(
                 ref.variable.referred?.let { scope?.canonical(it) } ==
                     null
             }
-        if (read.any { it.variable.referred in named && !readInOldOrder(it, ordered, reachedBy) }) return null
+        if (read.any { ref -> ref.variable.referred?.let { storageOf(it) } in named && !readInOldOrder(ref, ordered, reachedBy) }) {
+            return null
+        }
         return ordered.map { compileCall(it) ?: return null }.toTypedArray()
     }
+
+    /**
+     * The data whose storage [data] is: the data structure of a field (its fields overlay each other and the data
+     * structure itself: a call writing one may change another), [data] itself otherwise.
+     */
+    private fun storageOf(data: AbstractDataDefinition): AbstractDataDefinition =
+        (data as? FieldDefinition)?.let { it.overriddenContainer ?: it.parent as? DataDefinition } ?: data
 
     /**
      * Whether the native runtime reads [ref], data that a call of the statement reaches, at the same point of the calls
@@ -1351,6 +1363,7 @@ private class Compilation(
         val data = ref.variable.referred ?: return false
         if (data.type !is NumberType) return false
         val end = ref.position?.end ?: return false
+        val storage = storageOf(data)
         // The innermost call whose arguments hold ref: the calls are ordered, inner calls end first
         val until =
             ordered
@@ -1360,7 +1373,7 @@ private class Compilation(
                 ?.end
         return ordered.indices.none { k ->
             val c = ordered[k].position!!.end
-            c > end && (until == null || c < until) && data in reachedBy[k]
+            c > end && (until == null || c < until) && storage in reachedBy[k]
         }
     }
 

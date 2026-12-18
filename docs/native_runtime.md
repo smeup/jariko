@@ -149,7 +149,10 @@ not reach data that the statement reads, unless the statement reads it at the sa
 and the call must not be under `AND` or `OR`, where the old runtime may skip it. A number the procedure reaches may be
 read as an argument (`Y = P(X)`, `Y = Q(P(X))`, `Y = P(X) + Q(X)`: read just before the call in both runtimes) or after
 all the calls (`Y = P(X) + X` sees the `X` that P wrote in both runtimes); read before a call that reaches it
-(`Y = X + P(X)`, `Y = Q(X + P(1))`, the `X` of `X += P(1)`), the statement stays on the old runtime. A string the
+(`Y = X + P(X)`, `Y = Q(X + P(1))`, the `X` of `X += P(1)`), the statement stays on the old runtime. Reach is decided
+by storage: the fields of a data structure overlay each other and the data structure itself, so a call writing any of
+them (or the whole data structure, `CLEAR`) reaches all of them (`Y = F1 + P(1)` with P writing `F2` over the positions
+of `F1`, an `OVERLAY`, an array field over them: on the old runtime). A string the
 procedure reaches stays there too: the old runtime passes a variable as the value it holds, the same instance, which
 the procedure could change in place. Nor may anything that can fail come before a call in the old runtime, which evaluates from left to right, an
 operation when its operands are done: a division by a variable, an element at a variable index, most built-in

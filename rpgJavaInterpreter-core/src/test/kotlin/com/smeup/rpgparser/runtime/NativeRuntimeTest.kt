@@ -2569,6 +2569,35 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
+     * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
+     * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays
+     * on the old runtime. Read as an argument or after the call, or with a call reaching another data structure, it is
+     * native; also a procedure with its own F1 (native) and one running on the old runtime.
+     */
+    @Test
+    fun callsReachingOverlaidFields() {
+        assertSameOutput(
+            "runtime/NATIVE261",
+            listOf("11 110", "11 110", "11 5", "11 0", "11 21 120 31 130", "41 140", "50 251", "61 252 250 99", "8 170", "81 180"),
+        )
+        assertEquals(
+            listOf(
+                "EvalStmt at line 64",
+                "EvalStmt at line 68",
+                "EvalStmt at line 72",
+                "EvalStmt at line 76",
+                "EvalStmt at line 84",
+                "EvalStmt at line 86",
+                "EvalStmt at line 88",
+                "EvalStmt at line 94",
+                "CallPStmt at line 119",
+            ),
+            delegatedStatements("runtime/NATIVE261"),
+        )
+    }
+
+    /**
      * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
      * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
      * The old runtime resets a data structure only once (later RESETs keep its changed fields): the native one too.
