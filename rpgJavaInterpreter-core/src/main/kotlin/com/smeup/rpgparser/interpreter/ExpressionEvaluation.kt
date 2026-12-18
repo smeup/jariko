@@ -1277,33 +1277,6 @@ class ExpressionEvaluation(
         return bestCandidateIndex
     }
 
-    private inline fun lookupBinarySearchWithCondition(
-        values: List<Value>,
-        predicate: (Value) -> Boolean,
-        target: Value,
-    ): Int {
-        var (left, right) = Pair(0, values.lastIndex)
-
-        while (left <= right) {
-            val mid = left + (right - left) / 2
-            val currentValue = values[mid]
-
-            if (predicate(currentValue)) {
-                return mid
-            }
-
-            if (currentValue < target) {
-                right = mid - 1
-                continue
-            }
-
-            // This means currentValue > target
-            left = mid + 1
-        }
-
-        return -1
-    }
-
     private fun lookupBinarySearch(
         values: List<Value>,
         target: Value,
@@ -1319,7 +1292,17 @@ class ExpressionEvaluation(
                 lookupBinarySearchWithComparator(values, { it >= target }, isAscending, false)
             ComparisonOperator.GT ->
                 lookupBinarySearchWithComparator(values, { it > target }, isAscending, false)
-            ComparisonOperator.EQ -> lookupBinarySearchWithCondition(values, { areEquals(it, target) }, target)
+            ComparisonOperator.EQ -> {
+                // the first element, in the order of the array, that is not before the target, if equal to it: the
+                // first of several equal elements, on ASCEND and DESCEND arrays (verified on IBM i, jariko issue 894)
+                val candidate =
+                    if (isAscending) {
+                        lookupBinarySearchWithComparator(values, { it >= target }, true, false)
+                    } else {
+                        lookupBinarySearchWithComparator(values, { it <= target }, false, true)
+                    }
+                if (candidate != -1 && areEquals(values[candidate], target)) candidate else -1
+            }
             else -> -1
         }
 
