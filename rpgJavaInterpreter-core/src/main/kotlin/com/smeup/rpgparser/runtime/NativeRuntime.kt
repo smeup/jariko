@@ -2641,34 +2641,54 @@ private class Compilation(
         val dividend = compileWithOldNumbers(stmt.dividend) ?: return null
         val divisor = compileWithOldNumbers(stmt.divisor) ?: return null
         val mvr = stmt.mvrStatement
-        if (slot == null) {
+        if (slot == null && mvr == null) {
+            val type = target.variable.referred?.type as? NumberType ?: return null
+            // A field of a data structure, without MVR: the quotient as the old div computes it, then the old assign
+            fieldOf(target)?.let { return FieldAssign(it, OldDivValue(dividend, divisor, type, stmt.halfAdjust)) }
             // A number of the main program the old runtime holds, without MVR: the quotient as the old div computes it,
             // then the old assign
-            if (mvr != null) return null
             val data = globalVariable(target) ?: return null
             oldNumberOf(target) ?: return null
             return OldAssign(stmt, data, -1, OldDivValue(dividend, divisor, data.type as NumberType, stmt.halfAdjust))
         }
-        val restSlot =
+        val oldTarget = if (slot == null) oldDivDestination(target) ?: return null else null
+        val restRef =
             if (mvr == null) {
-                -1
+                null
             } else {
                 if (mvr.indicatorCondition != null || mvr.continuedIndicators.isNotEmpty()) return null
-                (mvr.target as? DataRefExpr)?.let { slotOf(it) } ?: return null
+                mvr.target as? DataRefExpr ?: return null
             }
+        val restSlot = restRef?.let { slotOf(it) }
+        val oldRest = if (restRef != null && restSlot == null) oldDivDestination(restRef) ?: return null else null
+        val type = target.variable.referred!!.type as? NumberType ?: return null
         return NativeDiv(
             stmt,
             dividend,
             divisor,
-            slot,
-            target.variable.referred!!.type as NumberType,
+            slot ?: -1,
+            type,
             stmt.halfAdjust,
-            restSlot,
-            if (restSlot < 0) null else (mvr!!.target as DataRefExpr).variable.referred!!.type as NumberType,
+            restSlot ?: -1,
+            restRef?.let { it.variable.referred!!.type as? NumberType ?: return null },
             DelegatedStmt(stmt, null),
-            fits =
-                mvr == null && !stmt.halfAdjust && quotientFits(stmt.dividend, stmt.divisor, target.variable.referred!!.type as NumberType),
+            fits = mvr == null && !stmt.halfAdjust && quotientFits(stmt.dividend, stmt.divisor, type),
+            oldTarget = oldTarget,
+            oldRest = oldRest,
         )
+    }
+
+    /**
+     * Where DIV or its MVR assigns a number the native runtime does not hold, as the old runtime assigns it: a numeric
+     * field of a data structure (see [fieldOf]) or a number of the main program the old runtime holds (see
+     * [oldNumberOf]).
+     */
+    private fun oldDivDestination(ref: DataRefExpr): AbstractDataDefinition? {
+        if (ref.variable.referred?.type !is NumberType) return null
+        fieldOf(ref)?.let { return it }
+        val data = globalVariable(ref) ?: return null
+        oldNumberOf(ref) ?: return null
+        return data
     }
 
     /**
@@ -7576,9 +7596,16 @@ private class NativeDiv(
     val fallback: DelegatedStmt,
     /** Whether the result is known to fit its target (see Compilation.quotientFits): then there is no fallback. */
     val fits: Boolean = false,
+    /** The target when the native runtime does not hold it ([slot] -1): assigned as the old runtime assigns it. */
+    val oldTarget: AbstractDataDefinition? = null,
+    /** The MVR target when the native runtime does not hold it ([restSlot] -1): assigned as the old runtime does. */
+    val oldRest: AbstractDataDefinition? = null,
 ) : NativeStmt(),
     ReportsOwnErrors {
-    override fun canFallBack() = !fits
+    /** Only a slot needs the fallback: the old assign of the others reports the error of a result too long itself. */
+    private val slotChecked = (slot >= 0 && !fits) || restSlot >= 0
+
+    override fun canFallBack() = slotChecked
 
     override fun exec(f: Frame): Int {
         val rest: BigDecimal?
@@ -7596,14 +7623,29 @@ private class NativeDiv(
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
-        if (result.precision() > type.entireDigits + type.decimalDigits ||
-            (rest != null && rest.precision() > restType!!.entireDigits + restType.decimalDigits)
+        if ((slot >= 0 && result.precision() > type.entireDigits + type.decimalDigits) ||
+            (restSlot >= 0 && rest!!.precision() > restType!!.entireDigits + restType.decimalDigits)
         ) {
             return fallback.exec(f)
         }
-        if (rest != null) storeDecimal(f, restSlot, rest)
-        storeDecimal(f, slot, result)
+        // As the old div: the remainder first, then the quotient (an old assign may fail after the first one)
+        if (rest != null) {
+            if (restSlot >= 0) storeDecimal(f, restSlot, rest) else assignOld(f, oldRest!!, rest)
+        }
+        if (slot >= 0) storeDecimal(f, slot, result) else assignOld(f, oldTarget!!, result)
         return NORMAL
+    }
+
+    private fun assignOld(
+        f: Frame,
+        data: AbstractDataDefinition,
+        value: BigDecimal,
+    ) {
+        try {
+            f.interpreter.assign(data, DecimalValue(value))
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
     }
 }
 

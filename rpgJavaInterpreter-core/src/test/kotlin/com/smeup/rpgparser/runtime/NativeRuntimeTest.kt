@@ -1771,6 +1771,28 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * DIV with MVR into numbers the old runtime holds (quotient, remainder or both, with decimals, negative) and DIV
+     * into fields of a data structure (with (H), with MVR into a field): the same output, and only the statement kept
+     * on the old runtime delegated.
+     */
+    @Test
+    fun divWithMvrIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE196", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE196",
+                listOf("1:-5.8 .10 4.37 .02 .10 -5.83 .01", "-2.91", "2:7.0 -.25 -5.31 -.01 -.25 7.08 -.01", "3.54"),
+            )
+            assertEquals(listOf("EvalStmt at line 54"), delegatedStatements("runtime/NATIVE196"))
+        }
+
+    /** DIV with MVR whose quotient does not fit its target, a number the old runtime holds: the same error. */
+    @Test
+    fun divWithMvrTooLongForTheOldRuntime() =
+        keepingOnTheOldRuntime("runtime/NATIVE197", "%SQRT") {
+            assertSameError("runtime/NATIVE197")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

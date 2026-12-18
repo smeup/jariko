@@ -439,8 +439,9 @@ main ones:
   then increased there by 1), not one whose index is a number with decimals the native runtime holds; `ADD`, `SUB`,
   `Z-ADD` and `Z-SUB` read such numbers as their operands and assign into them natively (the result cut to the
   integer digits of the target, as the old runtime cuts it, then assigned there); `MULT` and `DIV` read them as
-  their factors, and `MULT` and `DIV` without `MVR` assign into them (the product and the quotient computed as the old
-  runtime computes them, then assigned there; `MULT` into a field of a data structure too); `MOVE` and `MOVEL`
+  their factors, and `MULT`, `DIV` and the `MVR` that follows it assign into them (the product, the quotient and the
+  remainder computed as the old runtime computes them, then assigned there, the remainder first; into a field of a
+  data structure too); `MOVE` and `MOVEL`
   (from a variable or a literal) write into them and into the strings of the main program the old runtime holds,
   through the old runtime's `moveString`, and read them as their source when they write there, into a field of a
   data structure or into a number or string of the main program the native runtime holds (the number read as the old
@@ -455,7 +456,7 @@ main ones:
 - **Data structures**, which stay in the old runtime's storage, the bytes their fields share. In the main program and
   in procedures the native statements read and write there the fields of a global structure without occurrences
   (in a procedure, one it does not hide by data of its own of that name): numbers, strings (fields declared with `A`
-  included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`,
+  included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`, `MULT`, `DIV`, `MVR`,
   `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
   by `EVAL` through the structure named, for numeric and fixed-length string fields, in the main program and in
