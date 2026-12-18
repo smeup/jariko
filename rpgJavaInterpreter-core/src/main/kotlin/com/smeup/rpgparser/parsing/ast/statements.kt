@@ -1723,7 +1723,7 @@ data class SetStmt(
 
 @Serializable
 data class ReturnStmt(
-    val expression: Expression?,
+    var expression: Expression?,
     override val position: Position? = null,
 ) : Statement(position) {
     override val loggableEntityName: String
@@ -1732,7 +1732,7 @@ data class ReturnStmt(
     override fun execute(interpreter: InterpreterCore) {
         // set the RT indicator always on
         interpreter.getIndicators()[IndicatorType.RT.name.toIndicatorKey()] = BooleanValue.TRUE
-        val returnValue = expression?.let { interpreter.eval(expression) }
+        val returnValue = expression?.let { interpreter.eval(it) }
         throw ReturnException(returnValue)
     }
 }
