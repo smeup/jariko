@@ -3783,17 +3783,31 @@ private class Compilation(
      * EVAL of an element of a global array of strings (see [compileStringElement]): fixed-length, or varying when the
      * array is not a field of a data structure. Its index may have decimals or read the numbers the old runtime holds
      * (see [compileIndex]): the old runtime reads its integer part.
+     *
+     * `ARR(I) += v` is, in the old runtime, the assignment of `ARR(I) + v` (InternalInterpreter.assign): the element
+     * is read (index first), its trailing blanks dropped when it is varying (ExpressionEvaluation PlusExpr), v added,
+     * then the element is assigned, reading the index again, as the native runtime does. Not when the statement calls
+     * a procedure (which the fallback of an index out of the array would call again); `-=` and the others fail in the
+     * old runtime on strings and stay there.
      */
     private fun compileStringElementEval(
         stmt: EvalStmt,
         target: ArrayAccessExpr,
     ): NativeStmt? {
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val expression =
+            when (stmt.operator) {
+                AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
+                AssignmentOperator.PLUS_ASSIGNMENT -> {
+                    if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+                    PlusExpr(target, stmt.expression, target.position)
+                }
+                else -> return null
+            }
         val data = oldArrayOf(target.array) ?: return null
         val element = (data.type as ArrayType).element as? StringType ?: return null
         if (element.varying && data is FieldDefinition) return null
         val index = compileIndex(target.index) ?: return null
-        val value = compileStr(stmt.expression) ?: return null
+        val value = compileStr(expression) ?: return null
         return StrElementAssign(
             stmt,
             data,

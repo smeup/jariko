@@ -2329,6 +2329,26 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun evalOperatorIntoElementOutOfRange() = assertSameError("runtime/NATIVE234")
 
+    /** EVAL ARR(I) += x into elements of string arrays, fixed and varying, natively (the CALLP of P3 runs on the old runtime). */
+    @Test
+    fun evalPlusIntoStringElements() {
+        assertSameOutput(
+            "runtime/NATIVE235",
+            listOf(
+                "[AB   ][     ][     ][ABC][XZ  ][ABC][X   ][    ]",
+                "[AB!!]",
+                "[AB   ][     ][     ][ABC][XZC][AB!!Z][X   ][    ]",
+                "[AB!!]",
+                "[ABCD ]",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 56"), delegatedStatements("runtime/NATIVE235"))
+    }
+
+    /** EVAL ARR(I) += 'x' with I out of the string array: the same error, raised by the read of the element. */
+    @Test
+    fun evalPlusIntoStringElementOutOfRange() = assertSameError("runtime/NATIVE236")
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.

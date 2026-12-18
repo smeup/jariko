@@ -391,7 +391,9 @@ main ones:
   runtime holds read elsewhere than as an operand of a sum, difference, product or negation (inside a built-in
   function, for example); into an array element, `+=`, `-=` and `*=` in a statement that calls a procedure (the
   old runtime reads the element, index first, before the value and the index again to assign it; a call could change
-  the index in between) and of an element of a string array;
+  the index in between); into an element of a string array, `+=` in a statement that calls a procedure (`+=` of
+  anything else is native: a varying element loses its trailing blanks, then the sum is cut to the element, as in the
+  old runtime; `-=` and the others fail there);
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
   the old runtime computes as an integer, or a sum, difference, product, division or negation of numeric variables
   (of the program the old runtime holds too, in the main program and in procedures that do not hide them),
