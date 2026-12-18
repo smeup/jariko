@@ -1744,6 +1744,25 @@ open class NativeRuntimeTest : AbstractTest() {
             assertEquals(listOf("EvalStmt at line 49"), delegatedStatements("runtime/NATIVE192"))
         }
 
+    /**
+     * MOVE and MOVEL into numbers and strings the native runtime holds, from a negative number with decimals, digits in
+     * a string, a number the old runtime holds (with (P)) and a literal into a varying string: the same output, and
+     * only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun moveIntoDataTheNativeRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE194", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE194",
+                listOf("1:-1234 000123MHIJ 345678 3.21 XYcd 12300321", "2:-11284 001128MHIJ 300321 4.21 XYcd 12300421"),
+            )
+            assertEquals(listOf("EvalStmt at line 46"), delegatedStatements("runtime/NATIVE194"))
+        }
+
+    /** MOVE of letters into a number the native runtime holds: the same error. */
+    @Test
+    fun moveOfLettersIntoANumberTheNativeRuntimeHolds() = assertSameError("runtime/NATIVE195")
+
     /** MOVE of letters into a number the old runtime holds: the same error. */
     @Test
     fun moveOfLettersIntoANumberTheOldRuntimeHolds() =

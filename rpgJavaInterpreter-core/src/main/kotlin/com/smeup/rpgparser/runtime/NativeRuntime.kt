@@ -691,27 +691,33 @@ internal class Sync(
         i: Int,
     ) {
         if (f.dirty[i]) {
-            symbolTable[slots[i]] =
-                if (slotScales[i] == BOOLEAN_SCALE) {
-                    if (f.longs[i] != 0L) BooleanValue.TRUE else BooleanValue.FALSE
-                } else if (slotScales[i] < 0) {
-                    // What the old runtime stores after an assignment: coerced to the type, varying or not
-                    if ((slots[i].type as StringType).varying) {
-                        StringValue(String(f.chars[i]!!, 0, f.lens[i]), true)
-                    } else {
-                        StringValue(String(f.chars[i]!!), false)
-                    }
-                } else if (bigSlots[i] && f.bigs[i] != null) {
-                    // Only a decimal value is kept there (see BigAssign)
-                    DecimalValue(f.bigs[i]!!)
-                } else if (f.decimal[i]) {
-                    DecimalValue(BigDecimal.valueOf(f.longs[i], slotScales[i]))
-                } else {
-                    IntValue(rescale(f.longs[i], slotScales[i], 0))
-                }
+            symbolTable[slots[i]] = valueOf(f, i)
             f.dirty[i] = false
         }
     }
+
+    /** The value of slot [i] as the symbol table would hold it (see [flushSlot]). */
+    fun valueOf(
+        f: Frame,
+        i: Int,
+    ): Value =
+        if (slotScales[i] == BOOLEAN_SCALE) {
+            if (f.longs[i] != 0L) BooleanValue.TRUE else BooleanValue.FALSE
+        } else if (slotScales[i] < 0) {
+            // What the old runtime stores after an assignment: coerced to the type, varying or not
+            if ((slots[i].type as StringType).varying) {
+                StringValue(String(f.chars[i]!!, 0, f.lens[i]), true)
+            } else {
+                StringValue(String(f.chars[i]!!), false)
+            }
+        } else if (bigSlots[i] && f.bigs[i] != null) {
+            // Only a decimal value is kept there (see BigAssign)
+            DecimalValue(f.bigs[i]!!)
+        } else if (f.decimal[i]) {
+            DecimalValue(BigDecimal.valueOf(f.longs[i], slotScales[i]))
+        } else {
+            IntValue(rescale(f.longs[i], slotScales[i], 0))
+        }
 }
 
 private fun execBlock(
@@ -3536,10 +3542,30 @@ private class Compilation(
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { oldScalarOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
-        val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) } ?: return null
-        if (value !is StringLiteral && value !is DataRefExpr) return null
-        val source = compileStr(value) ?: return null
-        return MoveString(source, slot, left, extender != null)
+        val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) }
+        if (slot != null && (value is StringLiteral || value is DataRefExpr)) {
+            compileStr(value)?.let { return MoveString(it, slot, left, extender != null) }
+        }
+        return (target as? DataRefExpr)?.let { compileSlotMove(stmt, it, value, extender, left) }
+    }
+
+    /**
+     * MOVE or MOVEL into a number or a string (not unlimited) of the main program the native runtime holds, of a source
+     * [compileFieldMove] reads (a number with decimals, a number the old runtime holds, a string into a number...): as
+     * into a field of a data structure, the current value read from its slot, the result assigned as the old runtime
+     * assigns it, then read again into the slot.
+     */
+    private fun compileSlotMove(
+        stmt: Statement,
+        target: DataRefExpr,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        val data = globalVariable(target) ?: return null
+        if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
+        val slot = slotIfAny(data).takeIf { it >= 0 } ?: return null
+        return compileFieldMove(stmt, data, value, extender, left, slot)
     }
 
     /**
@@ -3563,6 +3589,7 @@ private class Compilation(
         value: Expression,
         extender: String?,
         left: Boolean,
+        slot: Int = -1,
     ): NativeStmt? {
         if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
         val sourceType = typeOrNull(value) ?: return null
@@ -3574,7 +3601,7 @@ private class Compilation(
                         ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
                 else -> null
             } ?: return null
-        return FieldMove(stmt, field, source, sourceType, left, extender != null)
+        return FieldMove(stmt, field, source, sourceType, left, extender != null, slot)
     }
 
     /**
@@ -7330,8 +7357,8 @@ private class StrField(
 }
 
 /**
- * MOVE or MOVEL into a field of a data structure or a scalar the old runtime holds, as the old runtime does it on a
- * scalar (movel.kt, move and movelFactorAsScalar): the source as a string (by its type), moveString over the current
+ * MOVE or MOVEL into a field of a data structure, a scalar the old runtime holds or one of the main program the native
+ * runtime holds, as the old runtime does it on a scalar (movel.kt, move and movelFactorAsScalar): the source as a string (by its type), moveString over the current
  * value of the target, assigned as the old runtime assigns it.
  */
 private class FieldMove(
@@ -7341,13 +7368,16 @@ private class FieldMove(
     val sourceType: com.smeup.rpgparser.interpreter.Type,
     val left: Boolean,
     val clear: Boolean,
+    /** The slot of the target when the native runtime holds it (its current value is read there), else -1. */
+    val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         val value = source.value(f)
         val valueToMove = valueToString(value, sourceType)
         val negative = value is NumberValue && value.isNegative()
-        val moved = moveString(valueToMove, oldValueOf(f, field), field.type, left, clear, negative)
-        f.interpreter.assign(field, moved)
+        val current = if (slot >= 0) f.sync.valueOf(f, slot) else oldValueOf(f, field)
+        val moved = moveString(valueToMove, current, field.type, left, clear, negative)
+        assignThroughOld(f, field, slot, moved)
         return NORMAL
     }
 }
