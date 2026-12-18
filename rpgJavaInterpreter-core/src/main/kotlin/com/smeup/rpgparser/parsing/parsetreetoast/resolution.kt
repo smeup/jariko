@@ -127,12 +127,22 @@ private fun Node.resolveFunctionCalls(cu: CompilationUnit) {
     }
 }
 
+private fun CompilationUnit.dataDefinitionInScope(name: String): AbstractDataDefinition? {
+    var currentCu: CompilationUnit? = this
+    while (currentCu != null) {
+        currentCu.allDataDefinitions.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it }
+        currentCu = currentCu.parent?.let { it as CompilationUnit }
+    }
+    return null
+}
+
 private fun FunctionCall.tryReplaceWithArrayAccess(cu: CompilationUnit): Optional<Node> {
     // Only said FunctionCalls with 1 arg can be ArrayAccessExpr
     if (this.args.size != 1) return Optional.empty()
 
-    // Replacement can only happen when there is a DataDefinition named like this 'FunctionCall'
-    val data = cu.allDataDefinitions.firstOrNull { it.name.equals(this.function.name, ignoreCase = true) }
+    // Replacement can only happen when there is a DataDefinition named like this 'FunctionCall':
+    // in a procedure it is its own data first, then the data of the program (verified on IBM i, jariko issue 927)
+    val data = cu.dataDefinitionInScope(this.function.name)
     data ?: return Optional.empty()
 
     // Recursively try to process inner expressions
