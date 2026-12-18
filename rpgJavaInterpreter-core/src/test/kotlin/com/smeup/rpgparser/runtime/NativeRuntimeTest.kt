@@ -2350,6 +2350,29 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalPlusIntoStringElementOutOfRange() = assertSameError("runtime/NATIVE236")
 
     /**
+     * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
+     * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
+     * runtime).
+     */
+    @Test
+    fun evalNestedDivisions() {
+        assertSameOutput(
+            "runtime/NATIVE237",
+            listOf(
+                "-6.81 -33.833 -2.27 -14.81 -.10 -2.25 9.48",
+                "-25.165 -6.13",
+                "13.49 33.866 4.49 5.48 13.44 -13.07 2.25",
+                "42.532 14.14",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE237"))
+    }
+
+    /** EVAL X = A + B / Z with Z = 0: the same error, raised by the division. */
+    @Test
+    fun evalNestedDivisionByZero() = assertSameError("runtime/NATIVE238")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

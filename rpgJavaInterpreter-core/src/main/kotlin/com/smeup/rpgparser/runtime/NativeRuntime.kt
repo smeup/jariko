@@ -2393,21 +2393,27 @@ private class Compilation(
             val ref = stmt.target as? DataRefExpr
             if (ref != null && typeOrNull(ref) !is ArrayType) compileBlanking(ref, stmt.position, clear = false)?.let { return it }
         }
-        (stmt.target as? ArrayAccessExpr)?.let { return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) }
+        (stmt.target as? ArrayAccessExpr)?.let {
+            return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) ?: compileDivisionEval(stmt)
+        }
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
-        (stmt.target as? QualifiedAccessExpr)?.let { return compileQualifiedEval(stmt, it) }
+        (stmt.target as? QualifiedAccessExpr)?.let { return compileQualifiedEval(stmt, it) ?: compileDivisionEval(stmt) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
         val field = targetRef.variable.referred as? FieldDefinition
         if (field !=
             null
         ) {
-            return if (field.type is UnlimitedStringType) compileUnlimitedEval(stmt, targetRef) else compileFieldEval(stmt, field)
+            return if (field.type is UnlimitedStringType) {
+                compileUnlimitedEval(stmt, targetRef)
+            } else {
+                compileFieldEval(stmt, field) ?: compileDivisionEval(stmt)
+            }
         }
         if (targetRef.variable.referred?.type is TimeStampType) return compileTimeStampEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is UnlimitedStringType) return compileUnlimitedEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is BooleanType) return compileBooleanEval(stmt, targetRef)
-        return withBig { compileNumericEval(stmt, targetRef) }
+        return withBig { compileNumericEval(stmt, targetRef) } ?: compileDivisionEval(stmt)
     }
 
     /**
@@ -2791,6 +2797,72 @@ private class Compilation(
             AssignmentOperator.MULT_ASSIGNMENT -> target()?.let { MulExpr.of(it, quotient) }
             else -> null
         }
+
+    /**
+     * EVAL into a number with a division the other paths leave to the old runtime: a division inside a larger
+     * expression (`F = A + B / C`, which the old runtime divides with MathContext.DECIMAL128), `/=` (in the old runtime
+     * the assignment of a new DivExpr(target, value), which has no parent: DECIMAL128 too), and a division whose
+     * operands the native runtime does not compute as a long. The value is computed on the old values as the old
+     * runtime computes it (see [compileOldValue]): each division by the old runtime's own divideValues on the node
+     * itself, which reads its parent as the old runtime does (a division that is the whole expression of `=`, `+=`,
+     * `-=`, `*=` or `/=` keeps the EVAL as parent: computed to the decimals of the target, rounded by (H)); `op=` reads
+     * the target first, as InternalInterpreter.assign does. It is then assigned as the old runtime assigns it, into a
+     * numeric variable of the program (in a procedure, one it does not hide, held by the old runtime), a numeric field
+     * of a data structure, `DS.FIELD` (`=` only) or a numeric element of an array of the old runtime. Not with (M) or
+     * (R), which the old runtime does not implement for a division, nor in a statement that calls a procedure.
+     */
+    private fun compileDivisionEval(stmt: EvalStmt): NativeStmt? {
+        if (stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
+        val whole = stmt.expression
+        if (stmt.operator != AssignmentOperator.DIVIDE_ASSIGNMENT &&
+            whole !is DivExpr &&
+            whole.collectByType(DivExpr::class.java).isEmpty()
+        ) {
+            return null
+        }
+        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val target = stmt.target
+        val position = target.position
+        val expression =
+            when (stmt.operator) {
+                AssignmentOperator.NORMAL_ASSIGNMENT -> whole
+                AssignmentOperator.PLUS_ASSIGNMENT -> PlusExpr(target, whole, position)
+                AssignmentOperator.MINUS_ASSIGNMENT -> MinusExpr(target, whole, position)
+                AssignmentOperator.MULT_ASSIGNMENT -> MultExpr(target, whole, position)
+                AssignmentOperator.DIVIDE_ASSIGNMENT -> DivExpr(target, whole, position)
+                else -> return null
+            }
+        val value = { withBig { compileOldValue(expression) } }
+        return when (target) {
+            is ArrayAccessExpr -> {
+                val data = oldArrayOf(target.array) ?: return null
+                val type = data.type as ArrayType
+                if (type.element !is NumberType) return null
+                val index = compileIndex(target.index) ?: return null
+                NumberElementAssign(data, type, index, value() ?: return null)
+            }
+            is QualifiedAccessExpr -> {
+                if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+                val (ds, field) = qualifiedOf(target) ?: return null
+                if (field.type !is NumberType) return null
+                QualifiedFieldAssign(ds, field, value() ?: return null)
+            }
+            is DataRefExpr -> {
+                if (target.variable.referred is FieldDefinition) {
+                    val field = fieldOf(target) ?: return null
+                    if (field.type !is NumberType) return null
+                    return FieldAssign(field, value() ?: return null)
+                }
+                val data = programVariable(target) ?: return null
+                if (data.type !is NumberType || data.const) return null
+                // A variable the native runtime holds: in the main program only (its slot read again after the assign)
+                val slot = withBig { slotOf(target) } ?: -1
+                if (slot >= 0 && scope != null) return null
+                OldAssign(stmt, data, slot, value() ?: return null)
+            }
+            else -> null
+        }
+    }
 
     /**
      * EVAL to a field of a data structure, which stays in the old storage: the value (a number, %EDITC, or for a string

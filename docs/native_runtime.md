@@ -383,17 +383,19 @@ main ones:
   occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
-- `EVAL` into a number the old runtime holds (no slot), into a numeric field of a data structure (`DS.FIELD`
-  included) or into a numeric array element: a division inside a larger expression (a division that is the whole
-  expression of `=`, `+=`, `-=` or `*=` is native, computed to the decimals of the target and rounded by `(H)`, as
-  the old runtime computes it, then added, subtracted or multiplied and the result truncated to the target, as are
-  `+=`, `-=`, `*=` of anything else; anywhere else `(H)` changes nothing in the old runtime, issue #934), `/=`, and a number the old
-  runtime holds read elsewhere than as an operand of a sum, difference, product or negation (inside a built-in
-  function, for example); into an array element, `+=`, `-=` and `*=` in a statement that calls a procedure (the
-  old runtime reads the element, index first, before the value and the index again to assign it; a call could change
-  the index in between); into an element of a string array, `+=` in a statement that calls a procedure (`+=` of
-  anything else is native: a varying element loses its trailing blanks, then the sum is cut to the element, as in the
-  old runtime; `-=` and the others fail there);
+- `EVAL` into a number with a division: a division inside a larger expression and `/=` are native into a numeric
+  variable of the program (in a procedure, one the old runtime holds), a numeric field of a data structure,
+  `DS.FIELD` (`=` only) or a numeric array element, computed on the old values by the old runtime's own `divideValues`
+  (34 digits, `MathContext.DECIMAL128`, then the result truncated to the target; `(H)` changes nothing there, issue
+  #934), and assigned as the old runtime assigns it; not into a local of a procedure, with `(M)` or `(R)`, nor in a
+  statement that calls a procedure. A division that is the whole expression of `=`, `+=`, `-=` or `*=` is computed
+  to the decimals of the target and rounded by `(H)`, as the old runtime computes it. Into a number the old runtime
+  holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,
+  difference, product, division or negation (inside a built-in function, for example); into an array element,
+  `+=`, `-=` and `*=` in a statement that calls a procedure (the old runtime reads the element, index first, before
+  the value and the index again to assign it; a call could change the index in between); into an element of a string
+  array, `+=` in a statement that calls a procedure (`+=` of anything else is native: a varying element loses its
+  trailing blanks, then the sum is cut to the element, as in the old runtime; `-=` and the others fail there);
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
   the old runtime computes as an integer, or a sum, difference, product, division or negation of numeric variables
   (of the program the old runtime holds too, in the main program and in procedures that do not hide them),
@@ -451,8 +453,7 @@ main ones:
   of a numeric or string element, which the old runtime reads by their integer part (a limit or an index with
   decimals the native runtime holds too), of the value of an `EVAL` into a numeric array element, and of the value
   of an `EVAL` into a number the native runtime holds (a variable of the program or a local of a procedure) or into
-  a numeric field of a data structure, with `=`, `+=`, `-=` and `*=` (not with a division, which
-  the old runtime computes to 34 digits inside a larger expression), and of the value of a `RETURN` of a procedure (without divisions, so that the procedure runs
+  a numeric field of a data structure, with `=`, `+=`, `-=` and `*=` (with a division inside a larger expression or `/=`, as above), and of the value of a `RETURN` of a procedure (without divisions, so that the procedure runs
   natively); a `DO` whose
   index is a number of the program the old runtime holds runs natively as the old runtime runs it (the start,
   which may read such numbers but not divide, assigned to the index there, the index compared by its integer part,
