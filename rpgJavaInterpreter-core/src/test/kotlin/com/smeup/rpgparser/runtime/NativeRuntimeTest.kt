@@ -2483,6 +2483,21 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %LEN of %ABS of a variable, an element or an expression (the digits of its operand, issue #926), natively; an
+     * element out of the array fails as in the old runtime; from a procedure, also with callers that have a local of
+     * the same name as the program index (the CALLP inside RP runs on the old runtime).
+     */
+    @Test
+    fun lenOfAbsoluteValues() {
+        assertSameOutput(
+            "runtime/NATIVE258",
+            listOf("5 7 3 12 8 4 6", "5 7 3 12 8 4 7", "5 7 3 12 8 4 8", "ERR", "7", "7", "7"),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 72"), delegatedStatements("runtime/NATIVE258"))
+    }
+
+    /**
      * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
      * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
      * The old runtime resets a data structure only once (later RESETs keep its changed fields): the native one too.

@@ -456,8 +456,8 @@ main ones:
   with a length that is not a literal;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
-  products and negations of variables, literals and elements: the value computed for its errors, then the digits of
-  its result, issue #926): not with `%ABS`, a division or a call inside it;
+  products and negations of variables, literals and elements, or `%ABS` of one: the value computed for its errors,
+  then the digits of its result, issue #926): not with a division, a call or an `%ABS` inside a larger expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number

@@ -3838,7 +3838,12 @@ private class Compilation(
         if (expr.value !is DataRefExpr) {
             val digits = expr.value.numericLenOrNull()
             if (digits != null) {
-                val value = withBig { compileOldValue(expr.value) }?.takeIf { !it.mayFallback } ?: return null
+                // %ABS of such an expression keeps its digits: the old runtime computes it too (see OldAbs)
+                val operand = expr.value
+                val value =
+                    withBig {
+                        if (operand is AbsExpr) compileOldValue(operand.value)?.let { OldAbs(it) } else compileOldValue(operand)
+                    }?.takeIf { !it.mayFallback } ?: return null
                 return NumericLength(value, digits.toLong())
             }
         }
@@ -7957,6 +7962,26 @@ private class OldNegation(
     val value: ValueExpr,
 ) : ValueExpr() {
     override fun value(f: Frame): Value = DecimalValue(-value.value(f).asDecimal().value)
+}
+
+/** %ABS of the old value [value], as the old runtime computes it (eval of AbsExpr: through a double). */
+private class OldAbs(
+    val value: ValueExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value =
+        DecimalValue(
+            BigDecimal.valueOf(
+                abs(
+                    value
+                        .value(f)
+                        .asDecimal()
+                        .value
+                        .toDouble(),
+                ),
+            ),
+        )
+
+    override val mayFallback get() = value.mayFallback
 }
 
 /**
