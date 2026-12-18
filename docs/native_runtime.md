@@ -427,7 +427,9 @@ main ones:
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
-  assigns a string variable kept by the old runtime, comparisons and conditions: numbers of the main program the old
+  assigns a string variable kept by the old runtime, comparisons and conditions (in the main program and in
+  procedures, of variables of the program a procedure does not hide by data of its own of that name; `%CHAR` and
+  `DSPLY` of such a variable, and `EVAL` into such a number, too): numbers of the program the old
   runtime holds are read there, natively, as operands (or operands of sums, differences, products and negations) of
   the comparisons of `IF`, `DOW`, `DOU`, `WHEN` (`IFxx`, `DOWxx`... with their `ANDxx` and `ORxx`), `COMP` and
   `CABxx` (by value: = between a value with decimals and an integer is tested by integer part, as the old runtime

@@ -1872,14 +1872,15 @@ private class Compilation(
 
     /**
      * An operand of DSPLY the old runtime keeps, read as the value it would display: an indicator, a field of a data
-     * structure, or a variable of the main program the native runtime does not hold (an unlimited string, a data
+     * structure, or a variable of the program the native runtime does not hold, in the main program or in a procedure
+     * that does not hide it (an unlimited string, a data
      * structure, a string a delegated statement names...).
      */
     private fun oldDisplayValue(operand: Expression): ValueExpr? {
         if (operand is IndicatorExpr) return compileIndicator(operand)?.let { BooleanValueOf(it) }
         val ref = operand as? DataRefExpr ?: return null
         fieldOf(ref)?.let { return OldValue(it) }
-        val data = globalVariable(ref) ?: return null
+        val data = programVariable(ref) ?: return null
         return if (slotIfAny(data) < 0) OldValue(data) else null
     }
 
@@ -3441,8 +3442,8 @@ private class Compilation(
     }
 
     /**
-     * EVAL into a numeric variable of the main program that the old runtime keeps (no slot: see [compileOldStringEval]
-     * for strings): the value computed natively, as the old runtime computes it, assigned through the old runtime's
+     * EVAL into a numeric variable of the program that the old runtime keeps (no slot: see [compileOldStringEval]
+     * for strings), in the main program or in a procedure that does not hide it (see [programVariable]): the value computed natively, as the old runtime computes it, assigned through the old runtime's
      * assign, with its coercion and its errors (see [OldAssign]). `X = X + n` and `X += n` (n an integer literal) are
      * the old runtime's own increment (see [OldIncrement]); a division that is the whole expression is computed to the
      * decimals of the target, as the old runtime computes it (see [EvalDivExpr]); `+=`, `-=` and `*=` of anything else
@@ -3465,7 +3466,7 @@ private class Compilation(
                 stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT && expression is IntLiteral -> expression.value
                 else -> null
             }
-        val data = globalVariable(targetRef) ?: return null
+        val data = programVariable(targetRef) ?: return null
         val type = data.type as? NumberType ?: return null
         if (data.const) return null
         if (increment != null) return OldIncrement(data, increment)
@@ -3513,11 +3514,11 @@ private class Compilation(
         }
 
     /**
-     * A numeric variable of the main program that only the old runtime holds (no slot), read from its symbol table as
-     * it reads a variable (see [FieldNumber]); null for a constant and for one with more than 18 decimals.
+     * A numeric variable of the program that only the old runtime holds (no slot), in the main program or in a procedure
+     * that does not hide it (see [programVariable]), read from its symbol table as it reads a variable (see [FieldNumber]); null for a constant and for one with more than 18 decimals.
      */
     private fun oldNumberOf(ref: DataRefExpr): LongExpr? {
-        val data = globalVariable(ref) ?: return null
+        val data = programVariable(ref) ?: return null
         val type = data.type as? NumberType ?: return null
         if (data.const || slotIfAny(data) >= 0) return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
@@ -3525,29 +3526,28 @@ private class Compilation(
     }
 
     /**
-     * EVAL of a string variable of the main program that the old runtime keeps (a long one, one a delegated statement
-     * in a loop names...): the characters computed natively, then assigned as the old runtime assigns them (see
+     * EVAL of a string variable of the program that the old runtime keeps (a long one, one a delegated statement
+     * in a loop names...), in the main program or in a procedure that does not hide it (see [programVariable]): the characters computed natively, then assigned as the old runtime assigns them (see
      * [StrToField]).
      */
     private fun compileOldStringEval(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
     ): NativeStmt? {
-        if (scope != null || stmt.expression is AllExpr) return null
-        val data = targetRef.variable.referred as? DataDefinition ?: return null
-        if (data.const || data !in interpreter.getGlobalSymbolTable()) return null
+        if (stmt.expression is AllExpr) return null
+        val data = programVariable(targetRef) ?: return null
+        if (data.const) return null
         val value = compileStr(stmt.expression) ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
 
     /**
-     * A string variable of the main program that the old runtime keeps (see [compileOldStringEval]): read from its
+     * A string variable of the program that the old runtime keeps (see [compileOldStringEval]): read from its
      * symbol table, as a field of a data structure is (see [StrField]).
      */
     private fun oldStringOf(ref: DataRefExpr): StrExpr? {
-        if (scope != null) return null
-        val data = ref.variable.referred as? DataDefinition ?: return null
-        if (data.type !is StringType || data !in interpreter.getGlobalSymbolTable()) return null
+        val data = programVariable(ref) ?: return null
+        if (data.type !is StringType) return null
         return StrField(data, bufferCount++)
     }
 

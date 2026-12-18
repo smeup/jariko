@@ -1899,6 +1899,34 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * EVAL, %CHAR, IF and DSPLY inside procedures reading and assigning numbers and strings of the program that the old
+     * runtime holds, a procedure with locals of the same names calling the one that names them (issue #923).
+     */
+    @Test
+    fun evalInProceduresOfDataTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE207", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE207",
+                listOf(
+                    "8.18-",
+                    "-8.18 20 NEG-8.18  |NEG-8.18-20 | 5.55 LOCAL",
+                    "-8.18 20 NEG-8.18  |NEG-8.18-20",
+                    "3.14",
+                    "3.14 23 POS23     |POS23-23 | 5.55 LOCAL",
+                    "3.14 23 POS23     |POS23-23",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 35"), delegatedStatements("runtime/NATIVE207"))
+        }
+
+    /** EVAL inside a procedure into a number of the program the old runtime holds, of a value too large for it. */
+    @Test
+    fun evalInProcedureOfATooLargeNumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE208", "%SQRT") {
+            assertSameError("runtime/NATIVE208")
+        }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
