@@ -2132,18 +2132,15 @@ private class Compilation(
      * DOUxx does not stop (it goes to the loop around it) while [Dou] would.
      */
     private fun compileDouxx(stmt: DOUxxStmt): NativeStmt? {
-        if (typeOrNull(stmt.factor1) !is NumberType) return null
-        if (typeOrNull(stmt.factor2) !is NumberType) return null
         if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
-        val (l, r) = stmt.factor1 to stmt.factor2
         val until =
             when (stmt.comparisonOperator) {
-                ComparisonOperator.EQ -> compare(l, r) { c -> c != 0 }
-                ComparisonOperator.NE -> compare(l, r) { c -> c == 0 }
-                ComparisonOperator.GT -> compare(l, r) { c -> c <= 0 }
-                ComparisonOperator.GE -> compare(l, r) { c -> c < 0 }
-                ComparisonOperator.LT -> compare(l, r) { c -> c >= 0 }
-                ComparisonOperator.LE -> compare(l, r) { c -> c > 0 }
+                ComparisonOperator.EQ -> compareFactors(stmt.factor1, stmt.factor2) { c -> c != 0 }
+                ComparisonOperator.NE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c == 0 }
+                ComparisonOperator.GT -> compareFactors(stmt.factor1, stmt.factor2) { c -> c <= 0 }
+                ComparisonOperator.GE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c < 0 }
+                ComparisonOperator.LT -> compareFactors(stmt.factor1, stmt.factor2) { c -> c >= 0 }
+                ComparisonOperator.LE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c > 0 }
             } ?: return null
         return traced(stmt, Dou(until, repeated { compileBlock(stmt.body) }))
     }
@@ -2386,20 +2383,17 @@ private class Compilation(
             else -> null
         }
 
-    /** DOWxx with numeric factors, as a DOW of the same comparison; one with ITER stays on the old runtime. */
+    /** DOWxx with numeric or string factors, as a DOW of the same comparison; one with ITER stays on the old runtime. */
     private fun compileDowxx(stmt: DOWxxStmt): NativeStmt? {
-        if (typeOrNull(stmt.factor1) !is NumberType) return null
-        if (typeOrNull(stmt.factor2) !is NumberType) return null
         if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
-        val (l, r) = stmt.factor1 to stmt.factor2
         val cond =
             when (stmt.comparisonOperator) {
-                ComparisonOperator.EQ -> compare(l, r) { c -> c == 0 }
-                ComparisonOperator.NE -> compare(l, r) { c -> c != 0 }
-                ComparisonOperator.GT -> compare(l, r) { c -> c > 0 }
-                ComparisonOperator.GE -> compare(l, r) { c -> c >= 0 }
-                ComparisonOperator.LT -> compare(l, r) { c -> c < 0 }
-                ComparisonOperator.LE -> compare(l, r) { c -> c <= 0 }
+                ComparisonOperator.EQ -> compareFactors(stmt.factor1, stmt.factor2) { c -> c == 0 }
+                ComparisonOperator.NE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c != 0 }
+                ComparisonOperator.GT -> compareFactors(stmt.factor1, stmt.factor2) { c -> c > 0 }
+                ComparisonOperator.GE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c >= 0 }
+                ComparisonOperator.LT -> compareFactors(stmt.factor1, stmt.factor2) { c -> c < 0 }
+                ComparisonOperator.LE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c <= 0 }
             } ?: return null
         return traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) }))
     }
@@ -2882,6 +2876,23 @@ private class Compilation(
             val r = compileLong(right) ?: return@withBig null
             CompareExpr(l, r, test, byIntegerPart && (l.scale > 0 || r.scale > 0))
         }
+
+    /**
+     * The factors of DOWxx and DOUxx compared as ComparisonOperator.verify compares them (compareExpressions): two
+     * numbers by value, two strings (not unlimited ones) as COMP compares them; [test] on the sign of the comparison.
+     */
+    private fun compareFactors(
+        left: Expression,
+        right: Expression,
+        test: (Int) -> Boolean,
+    ): BoolExpr? {
+        val lt = typeOrNull(left)
+        val rt = typeOrNull(right)
+        if (lt is NumberType && rt is NumberType) return compare(left, right, test = test)
+        if (lt !is StringType || rt !is StringType) return null
+        val comparison = compileComparison(left, right) as? StringComparison ?: return null
+        return ComparisonTest(comparison, test)
+    }
 
     /**
      * COMP: the factors compared as the old runtime compares them (numbers by value, strings as they are, see
@@ -4933,6 +4944,14 @@ private class StringComparison(
         right.eval(f)
         return orderedChars(a, aFrom, aTo, f.viewArray, f.viewFrom, f.viewTo, charset)
     }
+}
+
+/** [test] on the sign of [comparison]: the condition of a DOWxx or DOUxx of strings. */
+private class ComparisonTest(
+    val comparison: Comparison,
+    val test: (Int) -> Boolean,
+) : BoolExpr() {
+    override fun eval(f: Frame): Boolean = test(comparison.compare(f))
 }
 
 /** COMP: HI when factor 1 is greater, LO when it is smaller, EQ otherwise, as CompStmt sets them. */

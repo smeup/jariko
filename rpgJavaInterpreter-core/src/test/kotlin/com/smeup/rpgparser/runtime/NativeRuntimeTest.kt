@@ -1154,6 +1154,16 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE128"))
     }
 
+    /**
+     * DOWxx and DOUxx comparing fixed and varying strings, literals, with every operator, LEAVE and lowercase
+     * against uppercase letters; nothing delegated.
+     */
+    @Test
+    fun stringLoops() {
+        assertSameOutput("runtime/NATIVE129", listOf("XXXXX 5", "ABD", "[ABCDE] 5", "1", "- Y 1 1"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE129"))
+    }
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")

@@ -395,7 +395,8 @@ main ones:
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable or a string expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
-- `DOUxx` of strings or with `ITER` in it, `MONITOR` with profiling annotations;
+- `DOWxx` and `DOUxx` with `ITER` in them, or comparing a string with a number or a string the native runtime does not
+  compute; `MONITOR` with profiling annotations;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
