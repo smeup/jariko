@@ -444,7 +444,8 @@ main ones:
   decimals the native runtime holds too), of the value of an `EVAL` into a numeric array element, and of the value
   of an `EVAL` into a number the native runtime holds (a variable of the program or a local of a procedure, with
   `=`, `+=`, `-=` and `*=`; not with a division, which the old runtime computes to 34 digits inside a larger
-  expression); a `DO` whose
+  expression), and of the value of a `RETURN` of a procedure (without divisions, so that the procedure runs
+  natively); a `DO` whose
   index is a number of the program the old runtime holds runs natively as the old runtime runs it (the start,
   which may read such numbers but not divide, assigned to the index there, the index compared by its integer part,
   then increased there by 1), not one whose index is a number with decimals the native runtime holds; `ADD`, `SUB`,

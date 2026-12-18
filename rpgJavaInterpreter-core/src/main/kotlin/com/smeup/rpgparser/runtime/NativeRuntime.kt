@@ -1590,7 +1590,9 @@ private class Compilation(
         expression: Expression,
     ): NativeStmt? {
         val procedure = scope.procedure
-        val value = withBig { compileLong(expression) }
+        // Numbers of the program the old runtime holds are read there (see compileReadingOldNumbers, no divisions): the
+        // old RETURN gives the value its eval computes as it is, of the decimals of their types
+        val value = withBig { compileLong(expression) } ?: compileReadingOldNumbers(expression)
         if (value == null) {
             if (procedure.returnScale >= 0) return null
             val string = compileStr(expression) ?: return null
