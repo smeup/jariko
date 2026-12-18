@@ -3305,20 +3305,40 @@ private class Compilation(
     /**
      * EVAL into a numeric variable of the main program that the old runtime keeps (no slot: see [compileOldStringEval]
      * for strings): the value computed natively, as the old runtime computes it, assigned through the old runtime's
-     * assign, with its coercion and its errors (see [OldAssign]). Not a division, which the old runtime computes with
-     * the decimals of the target, nor `X = X + n`, which it runs as an increment.
+     * assign, with its coercion and its errors (see [OldAssign]). `X = X + n` and `X += n` (n an integer literal) are
+     * the old runtime's own increment (see [OldIncrement]); a division that is the whole expression is computed to the
+     * decimals of the target, as the old runtime computes it (see [EvalDivExpr]). Not a division inside a larger
+     * expression, which the old runtime computes to 34 digits.
      */
     private fun compileOldNumericEval(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
     ): NativeStmt? {
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val expression = stmt.expression
-        if (expression.collectByType(DivExpr::class.java).isNotEmpty() || expression is DivExpr) return null
-        if (expression is PlusExpr && expression.left.render() == targetRef.render() && expression.right is IntLiteral) return null
+        val increment =
+            when {
+                stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT &&
+                    expression is PlusExpr &&
+                    expression.left.render() == targetRef.render() &&
+                    expression.right is IntLiteral ->
+                    (expression.right as IntLiteral).value
+                stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT && expression is IntLiteral -> expression.value
+                else -> null
+            }
+        if (increment == null && stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val data = globalVariable(targetRef) ?: return null
-        if (data.const || data.type !is NumberType) return null
-        val value = withBig { compileLong(expression) } ?: return null
+        val type = data.type as? NumberType ?: return null
+        if (data.const) return null
+        if (increment != null) return OldIncrement(data, increment)
+        val value =
+            if (expression is DivExpr) {
+                val l = withBig { compileLong(expression.left) } ?: return null
+                val r = withBig { compileLong(expression.right) } ?: return null
+                EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position)
+            } else {
+                if (expression.collectByType(DivExpr::class.java).isNotEmpty()) return null
+                withBig { compileLong(expression) } ?: return null
+            }
         return OldAssign(stmt, data, -1, NumberValueExpr(value))
     }
 
@@ -5032,6 +5052,20 @@ private class TimeIntoLocal(
             com.smeup.rpgparser.interpreter
                 .coerce(value, type),
         )
+        return NORMAL
+    }
+}
+
+/**
+ * `X = X + n` or `X += n` into a number the old runtime holds: its own increment, which adds n to the value it holds
+ * without coercing the result, and fails as it does (a value that is not a number).
+ */
+private class OldIncrement(
+    val data: AbstractDataDefinition,
+    val amount: Long,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.increment(data, amount)
         return NORMAL
     }
 }

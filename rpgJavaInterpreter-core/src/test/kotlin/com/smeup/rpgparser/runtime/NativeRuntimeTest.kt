@@ -1465,6 +1465,27 @@ open class NativeRuntimeTest : AbstractTest() {
         )
 
     /**
+     * EVAL into numbers the old runtime holds of an increment (`X = X + n`, `X += n`) and of a division that is the
+     * whole expression (EVAL(H) included): the same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun incrementAndDivisionIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE168", "%SQRT") {
+            assertSameOutput("runtime/NATIVE168", listOf("3.00,12,3,.925,6.67", "13.59,8,6,.925,6.67"))
+            assertEquals(listOf("EvalStmt at line 43"), delegatedStatements("runtime/NATIVE168"))
+        }
+
+    /** `P = P + 1` into a number the old runtime holds, until it has too many digits: the same error on both runtimes. */
+    @Test
+    fun incrementBeyondTheDigitsOfANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE169", "%SQRT") { assertSameError("runtime/NATIVE169") }
+
+    /** A division by zero into a number the old runtime holds: the same error on both runtimes. */
+    @Test
+    fun divisionByZeroIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE170", "%SQRT") { assertSameError("runtime/NATIVE170") }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
