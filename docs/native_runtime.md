@@ -455,8 +455,13 @@ main ones:
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
   of the program or one of its locals; `TIME` in a procedure into a local other than a number of 6, 12 or 14
-  digits; `RESET` in a procedure of anything but one of its locals (not a parameter nor `STATIC`), which the old
-  runtime looks up by name in the procedure's data and the program's (issue #923);
+  digits; `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program, or
+  of a name the procedure declares otherwise than as a local (a field of one of its data structures): the old runtime
+  looks the name up in the procedure's data, then among the names of the program's own data (issue #923), and the
+  native runtime resets a local or a variable of the program (a data structure included) as it does; the old
+  runtime resets a data structure only once (its value then is its initial value itself, which later changes
+  modify), the native runtime too. In a procedure compiled alone (called by one on the old runtime), a variable of
+  the program stays with the old runtime;
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
   with profiling annotations;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is

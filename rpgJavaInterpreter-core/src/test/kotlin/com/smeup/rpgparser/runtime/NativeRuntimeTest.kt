@@ -2483,6 +2483,21 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
+     * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
+     * The old runtime resets a data structure only once (later RESETs keep its changed fields): the native one too.
+     */
+    @Test
+    fun resetProgramDataInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE251",
+            listOf("-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB 2.0 XX", "-1.25 -1.25 AB 3.0 XX", "5.75 -1.25", "6.00 -1.25"),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 55"), delegatedStatements("runtime/NATIVE251"))
+    }
+
+    /**
      * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
      * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
      * runtime).

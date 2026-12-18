@@ -1199,8 +1199,8 @@ private class Compilation(
             when (node) {
                 is FunctionCall -> named += procedureData(node.function.name, calls) ?: return null
                 // RETURN ends the procedure, EXSR runs one of its subroutines, analysed here too
-                // RESET names its data by name: one of its locals, or else data the old runtime finds by name
-                is ResetStmt -> if (node.name.uppercase() !in upperLocals) return null
+                // RESET names its data by name: one of its locals, or else a variable of the program (see programResetData)
+                is ResetStmt -> if (node.name.uppercase() !in upperLocals) named += programResetData(procedure, node.name) ?: return null
                 // IN and OUT name their variable by name too: one of the program, when no procedure declares that name
                 is InStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
                 is OutStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
@@ -1882,6 +1882,24 @@ private class Compilation(
         return build(data, if (data is DataDefinition) slotIfAny(data) else -1)
     }
 
+    /**
+     * The variable of the program RESET [name] in [procedure] resets, when the procedure declares nothing of that name:
+     * the old runtime (dataDefinitionInScope, issue #923) looks the name up in the procedure's data, then among the
+     * names of the program's own data (not the fields of its data structures, nor the caller's data). The variable as
+     * the symbol table of the program holds it; null when the program has no such variable, or when the table is not
+     * the program's (a procedure compiled alone, whose table may hold a local of that name).
+     */
+    private fun programResetData(
+        procedure: CompilationUnit,
+        name: String,
+    ): DataDefinition? {
+        if (declaresName(procedure, name)) return null
+        val program = procedure.getContainingCompilationUnit() ?: return null
+        if (program.isProcedure) return null
+        val data = program.dataDefinitions.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+        return data.takeIf { interpreter.getGlobalSymbolTable().dataDefinitionByName(name) === it }
+    }
+
     /** Whether [procedure] declares data called [name]: data, parameters, fields of its data structures. */
     private fun declaresName(
         procedure: CompilationUnit,
@@ -2185,6 +2203,14 @@ private class Compilation(
     private fun compileReset(stmt: ResetStmt): NativeStmt? {
         scope?.let { return compileLocalReset(stmt, it) }
         val data = interpreter.dataDefinitionByName(stmt.name) ?: return null
+        return programReset(stmt, data)
+    }
+
+    /** RESET of [data], a variable of the program, as the old runtime runs it (see [NativeReset]). */
+    private fun programReset(
+        stmt: ResetStmt,
+        data: AbstractDataDefinition,
+    ): NativeStmt? {
         val initial: (() -> Value)? =
             when (data) {
                 is DataDefinition -> data.defaultValue?.let { v -> { v } }
@@ -2198,14 +2224,18 @@ private class Compilation(
     /**
      * RESET in a procedure of one of its locals, not a parameter nor STATIC, which only its slot holds: to the value
      * the old runtime gives it at every call and keeps as its default value (see [initialValue]), or the blank value
-     * for a variable defined in a statement (see [LocalReset]). A name the procedure does not declare stays with the
-     * old runtime, which looks it up in the procedure's data, then in the program's (issue #923).
+     * for a variable defined in a statement (see [LocalReset]). A name the procedure does not declare is a variable of
+     * the program (see [programResetData]), reset as in the main program.
      */
     private fun compileLocalReset(
         stmt: ResetStmt,
         scope: ProcedureScope,
     ): NativeStmt? {
-        val local = scope.locals.firstOrNull { it.name.equals(stmt.name, ignoreCase = true) } ?: return null
+        val local =
+            scope.locals.firstOrNull { it.name.equals(stmt.name, ignoreCase = true) }
+                ?: return programResetData(scope.procedure.function.compilationUnit, stmt.name)
+                    ?.let { programVariable(it) }
+                    ?.let { programReset(stmt, it) }
         if (local.static || local in scope.procedure.parameters) return null
         val initial =
             when (local) {
