@@ -219,71 +219,91 @@ class ExpressionEvaluation(
 
     override fun eval(expression: PlusExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            return@proxyLogging when {
-                left is StringValue && right is AbstractStringValue -> {
-                    if (left.varying) {
-                        val s = left.value.trimEnd() + right.getWrappedString()
-                        StringValue(s)
-                    } else {
-                        val s = left.value + right.getWrappedString()
-                        StringValue(s)
-                    }
+            plus(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
+        }
+
+    private fun plus(
+        left: Value,
+        right: Value,
+        position: Position?,
+    ): Value =
+        when {
+            left is StringValue && right is AbstractStringValue -> {
+                if (left.varying) {
+                    val s = left.value.trimEnd() + right.getWrappedString()
+                    StringValue(s)
+                } else {
+                    val s = left.value + right.getWrappedString()
+                    StringValue(s)
                 }
-                left is AbstractStringValue && right is AbstractStringValue -> {
-                    UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
+            }
+            left is AbstractStringValue && right is AbstractStringValue -> {
+                UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
+            }
+            left is IntValue && right is IntValue -> {
+                (left + right)
+            }
+            left is NumberValue && right is NumberValue -> {
+                DecimalValue(left.bigDecimal.plus(right.bigDecimal))
+            }
+            left is ArrayValue && right is ArrayValue -> {
+                sumArrays(left, right, position)
+            }
+            // a numeric array with a number (a string array with a string is not verified on IBM i)
+            left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
+                elementByElement(left, right) { l, r -> plus(l, r, position) }
+            left is StringValue && right is DataStructValue -> {
+                if (left.varying) {
+                    val s = left.value.trimEnd() + right.value
+                    StringValue(s)
+                } else {
+                    val s = left.value + right.value
+                    StringValue(s)
                 }
-                left is IntValue && right is IntValue -> {
-                    (left + right)
-                }
-                left is NumberValue && right is NumberValue -> {
-                    DecimalValue(left.bigDecimal.plus(right.bigDecimal))
-                }
-                left is ArrayValue && right is ArrayValue -> {
-                    sumArrays(left, right, expression.position)
-                }
-                left is StringValue && right is DataStructValue -> {
-                    if (left.varying) {
-                        val s = left.value.trimEnd() + right.value
-                        StringValue(s)
-                    } else {
-                        val s = left.value + right.value
-                        StringValue(s)
-                    }
-                }
-                left is StringValue && right is BooleanValue -> {
-                    val s = left.trimEndIfVarying() + right.asString().value
-                    s.asValue()
-                }
-                else -> {
-                    throw UnsupportedOperationException("I do not know how to sum $left and $right at ${expression.position}")
-                }
+            }
+            left is StringValue && right is BooleanValue -> {
+                val s = left.trimEndIfVarying() + right.asString().value
+                s.asValue()
+            }
+            else -> {
+                throw UnsupportedOperationException("I do not know how to sum $left and $right at $position")
             }
         }
 
     override fun eval(expression: MinusExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            return@proxyLogging when {
-                left is IntValue && right is IntValue -> (left - right)
-                left is NumberValue && right is NumberValue -> DecimalValue(left.bigDecimal.minus(right.bigDecimal))
-                else -> throw UnsupportedOperationException("I do not know how to sum $left and $right at ${expression.position}")
-            }
+            minus(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
+        }
+
+    private fun minus(
+        left: Value,
+        right: Value,
+        position: Position?,
+    ): Value =
+        when {
+            left is IntValue && right is IntValue -> (left - right)
+            left is NumberValue && right is NumberValue -> DecimalValue(left.bigDecimal.minus(right.bigDecimal))
+            left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> minus(l, r, position) }
+            else -> throw UnsupportedOperationException("I do not know how to subtract $right from $left at $position")
         }
 
     override fun eval(expression: MultExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            return@proxyLogging when {
-                left is IntValue && right is IntValue -> (left * right)
-                left is NumberValue && right is NumberValue -> {
-                    DecimalValue(left.bigDecimal.multiply(right.bigDecimal))
-                }
-                else -> throw UnsupportedOperationException("I do not know how to multiply $left and $right at ${expression.position}")
+            mult(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
+        }
+
+    private fun mult(
+        left: Value,
+        right: Value,
+        position: Position?,
+    ): Value =
+        when {
+            left is IntValue && right is IntValue -> (left * right)
+            left is NumberValue && right is NumberValue -> {
+                DecimalValue(left.bigDecimal.multiply(right.bigDecimal))
             }
+            left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> mult(l, r, position) }
+            else -> throw UnsupportedOperationException("I do not know how to multiply $left and $right at $position")
         }
 
     override fun eval(expression: CharExpr): Value =
@@ -633,6 +653,8 @@ class ExpressionEvaluation(
                 }
                 is IntValue -> {
                     // see https://www.ibm.com/docs/en/i/7.5?topic=length-len-used-its-value
+                    // the digits of the result: an array element is the digits of the element (verified on IBM i)
+                    expression.value.numericLenOrNull()?.let { return@proxyLogging it.asValue() }
                     var totalSize = 0L
                     // the len is the sum of variable size
                     expression.specificProcess(DataRefExpr::class.java) {
@@ -650,6 +672,7 @@ class ExpressionEvaluation(
                 }
                 is DecimalValue -> {
                     // see https://www.ibm.com/docs/en/i/7.5?topic=length-len-used-its-value
+                    expression.value.numericLenOrNull()?.let { return@proxyLogging it.asValue() }
                     var totalSize = 0L
                     // the len is the sum of variable size
                     expression.specificProcess(DataRefExpr::class.java) {
@@ -761,9 +784,13 @@ class ExpressionEvaluation(
 
     override fun eval(expression: DivExpr): Value =
         proxyLogging(expression) {
-            val v1 = expression.left.evalWith(this)
-            val v2 = expression.right.evalWith(this)
-            divideValues(expression, v1, v2)
+            val left = expression.left.evalWith(this)
+            val right = expression.right.evalWith(this)
+            if (left is ArrayValue || right is ArrayValue) {
+                elementByElement(left, right) { l, r -> divideValues(expression, l, r) }
+            } else {
+                divideValues(expression, left, right)
+            }
         }
 
     override fun eval(expression: ExpExpr): Value =
@@ -816,11 +843,11 @@ class ExpressionEvaluation(
 
     override fun eval(expression: FoundExpr): Value =
         proxyLogging(expression) {
-            // TODO fix this bad implementation
             if (expression.name == null) {
                 return@proxyLogging BooleanValue(interpreterStatus.lastFound.get())
             }
-            TODO("Line ${expression.position?.line()} - %FOUND expression with file names is not implemented yet")
+            // the outcome of the last CHAIN, SETLL or SETGT on that file, the file being named by its name or its format
+            return@proxyLogging BooleanValue(interpreterStatus.dbFileMap[expression.name!!]?.found ?: false)
         }
 
     override fun eval(expression: EofExpr): Value =
@@ -1032,6 +1059,22 @@ class ExpressionEvaluation(
     }
 }
 
+/**
+ * An arithmetic operation with an array operand is applied element by element, up to the smaller number of elements;
+ * a scalar operand is used with every element (verified on IBM i, jariko issue 928).
+ */
+internal fun elementByElement(
+    left: Value,
+    right: Value,
+    operation: (Value, Value) -> Value,
+): ArrayValue {
+    val leftArray = left as? ArrayValue
+    val rightArray = right as? ArrayValue
+    val size = minOf(leftArray?.arrayLength() ?: Int.MAX_VALUE, rightArray?.arrayLength() ?: Int.MAX_VALUE)
+    val elements = (1..size).map { i -> operation(leftArray?.getElement(i) ?: left, rightArray?.getElement(i) ?: right) }
+    return ConcreteArrayValue(elements.toMutableList(), (leftArray ?: rightArray)!!.elementType)
+}
+
 /** The sum of two arrays, element by element, as PlusExpr evaluates it (EVAL ARR += ARR2 too). */
 internal fun sumArrays(
     left: ArrayValue,
@@ -1127,33 +1170,6 @@ private inline fun lookupBinarySearchWithComparator(
     return bestCandidateIndex
 }
 
-private inline fun lookupBinarySearchWithCondition(
-    values: List<Value>,
-    predicate: (Value) -> Boolean,
-    target: Value,
-): Int {
-    var (left, right) = Pair(0, values.lastIndex)
-
-    while (left <= right) {
-        val mid = left + (right - left) / 2
-        val currentValue = values[mid]
-
-        if (predicate(currentValue)) {
-            return mid
-        }
-
-        if (currentValue < target) {
-            right = mid - 1
-            continue
-        }
-
-        // This means currentValue > target
-        left = mid + 1
-    }
-
-    return -1
-}
-
 private fun lookupBinarySearch(
     values: List<Value>,
     target: Value,
@@ -1169,7 +1185,17 @@ private fun lookupBinarySearch(
             lookupBinarySearchWithComparator(values, { it >= target }, isAscending, false)
         ComparisonOperator.GT ->
             lookupBinarySearchWithComparator(values, { it > target }, isAscending, false)
-        ComparisonOperator.EQ -> lookupBinarySearchWithCondition(values, { areEquals(it, target) }, target)
+        ComparisonOperator.EQ -> {
+            // the first element, in the order of the array, that is not before the target, if equal to it: the
+            // first of several equal elements, on ASCEND and DESCEND arrays (verified on IBM i, jariko issue 894)
+            val candidate =
+                if (isAscending) {
+                    lookupBinarySearchWithComparator(values, { it >= target }, true, false)
+                } else {
+                    lookupBinarySearchWithComparator(values, { it <= target }, false, true)
+                }
+            if (candidate != -1 && areEquals(values[candidate], target)) candidate else -1
+        }
         else -> -1
     }
 
@@ -1364,6 +1390,17 @@ fun replaceString(
 }
 
 /**
+ * %LEN of a numeric expression: the digits of its result when its precision is known and it refers to variables
+ * (an expression of literals only is computed at compile time on IBM i: not verified for %LEN, previous path).
+ */
+private fun Expression.numericLenOrNull(): Int? {
+    var hasDataRefs = false
+    specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
+    if (!hasDataRefs) return null
+    return numericPrecision()?.numberOfDigits
+}
+
+/**
  * %LEN of a numeric expression is its number of digits, whatever the internal format
  * (packed, zoned, binary, integer), not the size in bytes.
  */
@@ -1415,11 +1452,18 @@ internal fun divideValues(
         )
     }
 
-    // Detects what kind of eval must be evaluated
+    // Detects what kind of eval must be evaluated: a division that is the whole value assigned with = is computed
+    // to the decimals of the target; with +=, -=, *= it is computed as in any other expression, the result being cut
+    // only once assigned (verified on IBM i, jariko issue 946)
     val res =
-        if (expression.parent is EvalStmt) {
+        if ((expression.parent as? EvalStmt)?.let {
+                it.expression === expression && it.operator == AssignmentOperator.NORMAL_ASSIGNMENT
+            } ==
+            true
+        ) {
             val parent = (expression.parent as EvalStmt)
-            val decimalDigits = (parent.target.type() as NumberType).decimalDigits
+            // the target of an array expression is an array: its elements give the decimal positions
+            val decimalDigits = (parent.target.type().let { (it as? ArrayType)?.element ?: it } as NumberType).decimalDigits
             when {
                 // EVAL(H)
                 parent.flags.halfAdjust -> {

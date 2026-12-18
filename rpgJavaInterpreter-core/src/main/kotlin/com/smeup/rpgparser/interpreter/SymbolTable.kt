@@ -40,7 +40,18 @@ class SymbolTable : ISymbolTable {
     override operator fun get(dataName: String): Value =
         if (MainExecutionContext.isLoggingEnabled) getWithLogging(dataName) else getInternal(dataName)
 
-    override fun dataDefinitionByName(dataName: String): AbstractDataDefinition? {
+    override fun dataDefinitionByName(dataName: String): AbstractDataDefinition? = dataDefinitionByName(dataName, searchCaller = true)
+
+    /**
+     * As [dataDefinitionByName], without the table of the caller: a procedure sees only its own data and the
+     * program's (verified on IBM i for RESET, jariko issue 923).
+     */
+    fun dataDefinitionInScope(dataName: String): AbstractDataDefinition? = dataDefinitionByName(dataName, searchCaller = false)
+
+    private fun dataDefinitionByName(
+        dataName: String,
+        searchCaller: Boolean,
+    ): AbstractDataDefinition? {
         /*
          * Attempts to resolve a Data Definition by its name, searching in the following order:
          * 1. Root scope: Checks if a Data Definition with the given name exists directly within the current scope.
@@ -58,7 +69,7 @@ class SymbolTable : ISymbolTable {
                 }.map { it.value }
                 .flatMap { dataStructure -> (dataStructure as DataDefinition).fields }
                 .firstOrNull { field -> field.name.equals(key, ignoreCase = true) } as AbstractDataDefinition?
-        } ?: parentSymbolTable?.let { (parentSymbolTable as SymbolTable).names[dataName.uppercase()] }
+        } ?: parentSymbolTable?.takeIf { searchCaller }?.let { (it as SymbolTable).names[dataName.uppercase()] }
             ?: programSymbolTable.let { (programSymbolTable as SymbolTable).names[dataName.uppercase()] }
     }
 

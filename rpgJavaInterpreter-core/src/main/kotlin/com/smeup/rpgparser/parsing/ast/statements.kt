@@ -558,7 +558,7 @@ data class EvalStmt(
         ) {
             interpreter.assignEachElement(target, expression, operator)
         } else {
-            interpreter.assign(target, expression, operator)
+            interpreter.assign(target, expression, operator, flags.halfAdjust)
         }
     }
 
@@ -778,6 +778,10 @@ abstract class AbstractReadStmt(
     @Transient open val eqIndicator: IndicatorKey? = null, // EQ indicator
     @Transient override val position: Position? = null,
 ) : Statement(position) {
+    /** Whether the operation sets %FOUND: READ does not (verified on IBM i, jariko issue 918). */
+    protected open val setsFound: Boolean
+        get() = true
+
     override fun execute(interpreter: InterpreterCore) {
         val dbFile = interpreter.dbFile(name, this)
         val result = readOp(dbFile)
@@ -787,7 +791,9 @@ abstract class AbstractReadStmt(
         loIndicator?.let { interpreter.getIndicators()[it] = result.indicatorLO.asValue() }
         eqIndicator?.let { interpreter.getIndicators()[it] = result.indicatorEQ.asValue() }
 
+        val foundBefore = interpreter.getStatus().lastFound.get()
         interpreter.fillDataFrom(dbFile, result.record)
+        if (!setsFound) interpreter.getStatus().lastFound.set(foundBefore)
         dbFile.infdsDataDefinition?.let { infdsDs ->
             interpreter.writeInfdsRrn(infdsDs, result.rrn)
         }
@@ -832,7 +838,9 @@ abstract class AbstractSetStmt(
     override fun execute(interpreter: InterpreterCore) {
         val dbFile = interpreter.dbFile(name, this)
         val kList: List<String> = searchArg.createKList(dbFile.jarikoMetadata, interpreter)
-        interpreter.getStatus().lastFound.set(set(dbFile, kList))
+        val found = set(dbFile, kList)
+        interpreter.getStatus().lastFound.set(found)
+        dbFile.found = found
     }
 
     abstract fun set(
@@ -858,6 +866,12 @@ data class ChainStmt(
     ) {
     override val loggableEntityName: String
         get() = "CHAIN"
+
+    override fun execute(interpreter: InterpreterCore) {
+        super.execute(interpreter)
+        // %FOUND(file): the outcome of this CHAIN, kept by the file (verified on IBM i, jariko issue 918)
+        interpreter.dbFile(name, this).found = interpreter.getStatus().lastFound.get()
+    }
 
     override fun read(
         dbFile: DBFile,
@@ -935,6 +949,9 @@ data class ReadStmt(
     ) {
     override val loggableEntityName: String
         get() = "READ"
+
+    override val setsFound: Boolean
+        get() = false
 
     override fun readOp(dbFile: DBFile) = dbFile.read()
 }
@@ -1723,7 +1740,7 @@ data class SetStmt(
 
 @Serializable
 data class ReturnStmt(
-    val expression: Expression?,
+    var expression: Expression?,
     override val position: Position? = null,
 ) : Statement(position) {
     override val loggableEntityName: String
@@ -1732,7 +1749,7 @@ data class ReturnStmt(
     override fun execute(interpreter: InterpreterCore) {
         // set the RT indicator always on
         interpreter.getIndicators()[IndicatorType.RT.name.toIndicatorKey()] = BooleanValue.TRUE
-        val returnValue = expression?.let { interpreter.eval(expression) }
+        val returnValue = expression?.let { interpreter.eval(it) }
         throw ReturnException(returnValue)
     }
 }
@@ -3476,7 +3493,8 @@ data class ResetStmt(
         get() = "RESET"
 
     override fun execute(interpreter: InterpreterCore) {
-        when (val dataDefinition = interpreter.dataDefinitionByName(name)) {
+        // a procedure resets its own data or the program's, never the caller's
+        when (val dataDefinition = interpreter.dataDefinitionInScope(name)) {
             null -> this.error("Data definition $name not found")
             is DataDefinition -> {
                 require(dataDefinition.defaultValue != null) {

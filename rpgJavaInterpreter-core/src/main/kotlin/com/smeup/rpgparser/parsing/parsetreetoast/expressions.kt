@@ -25,6 +25,13 @@ internal fun RpgParser.SimpleExpressionContext.toAst(conf: ToAstConfiguration = 
 
 fun RpgParser.ExpressionContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): Expression =
     when {
+        // a sign applies to the operand next to it (jariko issue 932)
+        this.sign() != null ->
+            if (this.sign().MINUS() != null) {
+                NegationExpr(this.expression(0).toAst(conf), toPosition(conf.considerPosition))
+            } else {
+                this.expression(0).toAst(conf)
+            }
         this.number() != null -> this.number()!!.toAst(conf)
         this.identifier() != null -> this.identifier().toAst(conf)
         this.bif() != null -> this.bif().toAst(conf)
@@ -94,7 +101,6 @@ fun RpgParser.ExpressionContext.toAst(conf: ToAstConfiguration = ToAstConfigurat
         this.DIV() != null -> DivExpr(this.expression(0).toAst(conf), this.expression(1).toAst(conf), toPosition(conf.considerPosition))
         this.EXP() != null -> ExpExpr(this.expression(0).toAst(conf), this.expression(1).toAst(conf), toPosition(conf.considerPosition))
         this.indicator() != null -> this.indicator().toAst(conf)
-        this.unaryExpression() != null -> this.unaryExpression().toAst(conf)
         // FIXME it is rather ugly that we have to do this: we should get a different parse tree here
         this.children.size == 3 &&
             this.children[0].text == "(" &&
@@ -113,20 +119,6 @@ fun RpgParser.OccurExpressionContext.toAst(conf: ToAstConfiguration = ToAstConfi
         this.indicator() != null -> this.indicator().toAst(conf)
         else -> todo(conf = conf)
     }
-
-internal fun RpgParser.UnaryExpressionContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): Expression {
-    if (this.children.isEmpty()) {
-        todo(conf = conf)
-    }
-
-    val sign = this.sign()
-    val expression = this.expression()
-    return when (sign.text) {
-        "-" -> NegationExpr(expression.toAst(conf), toPosition(conf.considerPosition))
-        "+" -> expression.toAst(conf)
-        else -> todo(conf = conf)
-    }
-}
 
 internal fun RpgParser.IndicatorContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): IndicatorExpr {
     // manage *IN(

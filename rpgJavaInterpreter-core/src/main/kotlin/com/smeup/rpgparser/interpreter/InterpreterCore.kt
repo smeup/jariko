@@ -56,10 +56,15 @@ interface InterpreterCore {
         value: Value,
     ): Value
 
+    /**
+     * Assigns [value] to [target] with [operator]; with [halfAdjust] (EVAL(H)) a decimal result is rounded half up to
+     * the decimals of a numeric target.
+     */
     fun assign(
         target: AssignableExpression,
         value: Expression,
         operator: AssignmentOperator = AssignmentOperator.NORMAL_ASSIGNMENT,
+        halfAdjust: Boolean = false,
     ): Value
 
     fun assignEachElement(
@@ -124,6 +129,11 @@ interface InterpreterCore {
     fun exists(dataName: String): Boolean
 
     fun dataDefinitionByName(name: String): AbstractDataDefinition?
+
+    /**
+     * The data definition [name] as seen by the current procedure: its own data and the program's, not the caller's.
+     */
+    fun dataDefinitionInScope(name: String): AbstractDataDefinition? = dataDefinitionByName(name)
 
     fun rawRender(values: List<Value>): String
 

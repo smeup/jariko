@@ -184,6 +184,9 @@ data class EnrichedDBFile(
     // All files are opened by default when defined in F specs.
     var open = true
 
+    // %FOUND(file): the outcome of the last CHAIN, SETLL or SETGT on this file (verified on IBM i, jariko issue 918)
+    var found = false
+
     private val cacheEnabled = MainExecutionContext.getSystemInterface()?.getFeaturesFactory()?.isChainCacheEnabled() ?: false
     private val cacheKey: MutableMap<String, Result>? = if (cacheEnabled) mutableMapOf() else null
     private val cacheKeys: MutableMap<List<String>, Result>? = if (cacheEnabled) mutableMapOf() else null

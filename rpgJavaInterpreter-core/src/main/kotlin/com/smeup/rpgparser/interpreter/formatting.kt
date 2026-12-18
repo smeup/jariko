@@ -144,8 +144,6 @@ internal fun DecimalValue.formatAs(
     }
 
     // The functions below correspond to the EDITC parameter, one function per value
-    fun toBlank(c: Char) = if (c == '0') ' ' else c
-
     fun appendSign(
         cfgSign: String,
         cfgSignPosition: Boolean,
@@ -547,7 +545,18 @@ internal fun DecimalValue.formatAs(
 
     fun fX(): String {
         if (decValue < ZERO) {
-            throw UnsupportedOperationException("Unsupported format for %EDITC: $format with negative values")
+            // All the digits, the sign in the zone of the last one as in a zoned field (verified on IBM i):
+            // 0 is x'D0' ('}' in CCSID 37), 1-9 are J-R
+            val digits =
+                decValue
+                    .abs()
+                    .movePointRight(t.decimalDigits)
+                    .toBigInteger()
+                    .toString()
+                    .padStart(getWrkTotalLength(), '0')
+                    .takeLast(getWrkTotalLength())
+            val last = digits.last()
+            return digits.dropLast(1) + (if (last == '0') '}' else 'J' + (last - '1'))
         }
 
         // parse to local format
@@ -566,71 +575,34 @@ internal fun DecimalValue.formatAs(
     }
 
     fun fY(): String {
-        // get total length
-        wrkTotalLength = getWrkTotalLength()
-
-        var stringN =
+        // The layout depends on the digits of the field (verified on IBM i for 3 to 9): the leading zeros of the
+        // first group are blanks, except its last digit; no sign.
+        val groups =
+            when (getWrkTotalLength()) {
+                3 -> listOf(2, 1)
+                4 -> listOf(2, 2)
+                5 -> listOf(2, 2, 1)
+                6 -> listOf(2, 2, 2)
+                7 -> listOf(3, 2, 2)
+                8 -> listOf(2, 2, 4)
+                9 -> listOf(3, 2, 4)
+                else -> throw UnsupportedOperationException("Unsupported format for %EDITC: $format with ${getWrkTotalLength()} digits")
+            }
+        val digits =
             decValue
                 .abs()
-                .unscaledValue()
+                .movePointRight(t.decimalDigits)
+                .toBigInteger()
                 .toString()
-                .trim()
-
-        val testLen =
-            if (decValue.isZero()) {
-                wrkTotalLength
-            } else {
-                stringN.length
+                .padStart(getWrkTotalLength(), '0')
+                .takeLast(getWrkTotalLength())
+        var from = 0
+        val parts =
+            groups.map { size ->
+                digits.substring(from, from + size).also { from += size }
             }
-
-        if (testLen <= 2) {
-            throw UnsupportedOperationException("Unsupported format for %EDITC: $format with value length < 3")
-        } else if (testLen == 3) {
-            // "nn⁄n"
-            stringN = stringN.padStart(3, '0')
-            stringN = "${toBlank(stringN[0])}${stringN[1]}/${stringN[2]}".padStart(wrkTotalLength + 2)
-        } else if (testLen == 4) {
-            // "nn⁄nn"
-            stringN = stringN.padStart(4, '0')
-            stringN = "${toBlank(stringN[0])}${stringN[1]}/${stringN[2]}${stringN[3]}".padStart(wrkTotalLength + 2)
-        } else if (testLen == 5) {
-            // "nn⁄nn⁄n"
-            stringN = stringN.padStart(5, '0')
-            stringN = "${toBlank(stringN[0])}${stringN[1]}/${stringN[2]}${stringN[3]}/${stringN[4]}".padStart(wrkTotalLength + 2)
-        } else if (testLen == 6) {
-            // "nn⁄nn⁄nn"
-            stringN = stringN.padStart(6, '0')
-            stringN =
-                "${toBlank(stringN[0])}${stringN[1]}/${stringN[2]}${stringN[3]}/${stringN[4]}${stringN[5]}".padStart(wrkTotalLength + 2)
-        } else if (testLen == 7) {
-            // "nnn⁄nn⁄nn"
-            stringN = stringN.padStart(7, '0')
-            stringN =
-                "${toBlank(stringN[0])}${stringN[1]}${stringN[2]}/${stringN[3]}${stringN[4]}/${stringN[5]}${stringN[6]}".padStart(
-                    wrkTotalLength + 2,
-                )
-        } else if (testLen == 8) {
-            // "nnn⁄nn⁄nn"
-            stringN = stringN.padStart(8, '0')
-            stringN =
-                "${toBlank(
-                    stringN[0],
-                )}${stringN[1]}/${stringN[2]}${stringN[3]}/${stringN[4]}${stringN[5]}${stringN[6]}${stringN[7]}".padStart(
-                    wrkTotalLength + 2,
-                )
-        } else if (testLen == 9) {
-            // "nnn⁄nn⁄nnnn"
-            stringN = stringN.padStart(9, '0')
-            stringN =
-                "${toBlank(
-                    stringN[0],
-                )}${stringN[1]}${stringN[2]}/${stringN[3]}${stringN[4]}/${stringN[5]}${stringN[6]}${stringN[7]}${stringN[8]}".padStart(
-                    wrkTotalLength + 2,
-                )
-        } else {
-            throw UnsupportedOperationException("Unsupported format for %EDITC: $format with value length > 9")
-        }
-        return stringN
+        val first = parts[0].dropLast(1).replace(Regex("^0+")) { " ".repeat(it.value.length) } + parts[0].last()
+        return (listOf(first) + parts.drop(1)).joinToString("/")
     }
 
     fun fZ(): String {

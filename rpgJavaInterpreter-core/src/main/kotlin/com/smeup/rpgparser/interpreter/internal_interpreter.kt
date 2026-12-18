@@ -101,6 +101,9 @@ open class InternalInterpreter(
 
     override fun dataDefinitionByName(name: String) = globalSymbolTable.dataDefinitionByName(name)
 
+    override fun dataDefinitionInScope(name: String) =
+        (globalSymbolTable as? SymbolTable)?.dataDefinitionInScope(name) ?: globalSymbolTable.dataDefinitionByName(name)
+
     override operator fun get(data: AbstractDataDefinition) = globalSymbolTable[data]
 
     override operator fun get(dataName: String) = globalSymbolTable[dataName]
@@ -1231,6 +1234,8 @@ open class InternalInterpreter(
         target: AssignableExpression,
         value: Value,
     ): Value {
+        // a compound operator with a scalar (A += 1) gives an array, assigned as it is
+        if (value is ArrayValue) return assign(target, value)
         val arrayType = target.type().asArray()
         return assign(target, value.toArray(arrayType.nElements, arrayType.element))
     }
@@ -1357,27 +1362,48 @@ open class InternalInterpreter(
         target: AssignableExpression,
         value: Expression,
         operator: AssignmentOperator,
+        halfAdjust: Boolean,
     ): Value =
         when (operator) {
             NORMAL_ASSIGNMENT -> {
-                if (target is DataRefExpr && value is PlusExpr && value.left.render() == target.render() && value.right is IntLiteral) {
+                // the increment shortcut is for scalars: an array is incremented element by element (jariko issue 928)
+                if (target is DataRefExpr &&
+                    value is PlusExpr &&
+                    value.right is IntLiteral &&
+                    target.variable.referred!!.type !is ArrayType &&
+                    value.left.render() == target.render()
+                ) {
                     val amount = (value.right as IntLiteral).value
                     increment(target.variable.referred!!, amount)
                 } else {
-                    assign(target, eval(value))
+                    assign(target, eval(value).halfAdjusted(target, halfAdjust))
                 }
             }
             PLUS_ASSIGNMENT ->
-                if (target is DataRefExpr && value is IntLiteral) {
+                if (target is DataRefExpr && value is IntLiteral && target.variable.referred!!.type !is ArrayType) {
                     increment(target.variable.referred!!, value.value)
                 } else {
-                    assign(target, eval(PlusExpr(target, value, target.position)))
+                    assign(target, eval(PlusExpr(target, value, target.position)).halfAdjusted(target, halfAdjust))
                 }
-            MINUS_ASSIGNMENT -> assign(target, eval(MinusExpr(target, value, target.position)))
-            MULT_ASSIGNMENT -> assign(target, eval(MultExpr(target, value, target.position)))
+            MINUS_ASSIGNMENT -> assign(target, eval(MinusExpr(target, value, target.position)).halfAdjusted(target, halfAdjust))
+            MULT_ASSIGNMENT -> assign(target, eval(MultExpr(target, value, target.position)).halfAdjusted(target, halfAdjust))
+            // /= and **= with (H): not verified on IBM i, not rounded
             DIVIDE_ASSIGNMENT -> assign(target, eval(DivExpr(target, value, target.position)))
             EXP_ASSIGNMENT -> assign(target, eval(ExpExpr(target, value, target.position)))
         }
+
+    /**
+     * EVAL(H): a decimal result is rounded half up (away from zero) to the decimals of a numeric target, whatever the
+     * expression (verified on IBM i, jariko issue 934). Array targets are not verified and keep the truncation.
+     */
+    private fun Value.halfAdjusted(
+        target: AssignableExpression,
+        halfAdjust: Boolean,
+    ): Value {
+        if (!halfAdjust || this !is DecimalValue) return this
+        val type = target.type() as? NumberType ?: return this
+        return DecimalValue(value.setScale(type.decimalDigits, java.math.RoundingMode.HALF_UP))
+    }
 
     override fun assignEachElement(
         target: AssignableExpression,

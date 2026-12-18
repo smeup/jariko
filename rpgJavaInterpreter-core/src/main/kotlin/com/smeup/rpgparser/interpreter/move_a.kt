@@ -14,14 +14,31 @@ fun movea(
             moveaFullArray(operationExtenter, target, valueExpression, 1, interpreterCore)
         }
         is GlobalIndicatorExpr -> {
-            interpreterCore.assign(target, interpreterCore.eval(valueExpression))
+            val value = interpreterCore.eval(valueExpression)
+            if (value is StringValue) {
+                moveaIntoIndicators(value, ALL_PREDEFINED_INDEXES.first, interpreterCore)
+            } else {
+                interpreterCore.assign(target, value)
+            }
         }
         is IndicatorExpr -> {
             val value = interpreterCore.eval(valueExpression)
-            for (index in target.index..ALL_PREDEFINED_INDEXES.last) {
-                interpreterCore.assign(IndicatorExpr(index), value)
+            val start =
+                target.indexExpression?.let {
+                    interpreterCore
+                        .eval(it)
+                        .asInt()
+                        .value
+                        .toInt()
+                } ?: target.index
+            if (value is StringValue) {
+                moveaIntoIndicators(value, start, interpreterCore)
+            } else {
+                for (index in start..ALL_PREDEFINED_INDEXES.last) {
+                    interpreterCore.assign(IndicatorExpr(index), value)
+                }
+                value
             }
-            value
         }
         else -> {
             require(target is ArrayAccessExpr) {
@@ -36,6 +53,22 @@ fun movea(
             )
         }
     }
+
+/**
+ * A character value moved into the indicators sets one indicator per character, from [start] up to the last one
+ * ('1' on, anything else off), and leaves the others unchanged; figurative constants fill all the indicators from
+ * [start] (verified on IBM i, jariko issue 919).
+ */
+private fun moveaIntoIndicators(
+    value: StringValue,
+    start: Int,
+    interpreterCore: InterpreterCore,
+): Value {
+    value.value.take(ALL_PREDEFINED_INDEXES.last - start + 1).forEachIndexed { offset, char ->
+        interpreterCore.assign(IndicatorExpr(start + offset), BooleanValue(char == '1'))
+    }
+    return value
+}
 
 private fun moveaFullArray(
     operationExtenter: String?,
