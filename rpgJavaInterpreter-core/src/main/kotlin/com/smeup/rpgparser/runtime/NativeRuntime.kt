@@ -3075,14 +3075,15 @@ private class Compilation(
     }
 
     /**
-     * CLEAR of another global array (of numbers, of varying strings...), which the old runtime holds: its own
-     * assignment of blanks, which gives each element the blank value of its type (see [StructureClear]).
+     * CLEAR of another global array (of numbers, of varying strings...), or (in the main program) of an array field of
+     * a data structure (see [oldArrayOf]), which the old runtime holds: its own assignment of blanks, which gives each
+     * element the blank value of its type, in the bytes of the data structure for a field (see [StructureClear]).
      */
     private fun compileOldArrayClear(
         ref: DataRefExpr,
         position: Position?,
     ): NativeStmt? {
-        val data = globalVariable(ref) ?: return null
+        val data = globalVariable(ref) ?: oldArrayOf(ref)?.takeIf { it is FieldDefinition } ?: return null
         if (data.type !is ArrayType || data.const) return null
         return StructureClear(ref, BlanksRefExpr(position))
     }

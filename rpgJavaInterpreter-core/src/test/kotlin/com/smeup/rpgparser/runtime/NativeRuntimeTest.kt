@@ -1302,6 +1302,16 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun dataStructureLookupGtWithoutAscend() = assertSameError("runtime/NATIVE147")
 
+    /** CLEAR of array fields of a data structure (strings, zoned and packed numbers) in a loop; nothing delegated. */
+    @Test
+    fun dataStructureArrayClear() {
+        assertSameOutput(
+            "runtime/NATIVE148",
+            listOf("<<|   |   |2.00|4.00|10.00|>>", "<<|AB |AB |.00|.00|20.00|>>", "<<|AB |AB |4.00|6.00|.00|>>"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE148"))
+    }
+
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
