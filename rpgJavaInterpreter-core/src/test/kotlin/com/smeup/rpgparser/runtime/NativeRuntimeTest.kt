@@ -1420,10 +1420,58 @@ open class NativeRuntimeTest : AbstractTest() {
     fun checkrBeyondStringInProcedure() = assertSameError("runtime/NATIVE165")
 
     /**
+     * Runs [programName] on the old and on the native runtime with data area callbacks that number the reads, and
+     * checks the output and the writes; [native] runs it again to check that no statement goes to the old runtime.
+     */
+    private fun assertSameDataAreas(
+        programName: String,
+        expected: List<String>,
+        writes: List<String>,
+        native: Boolean,
+    ) {
+        val written = mutableListOf<String>()
+        var reads = 0
+        val callbacks = { configuration: Configuration ->
+            written.clear()
+            reads = 0
+            configuration.jarikoCallback.readDataArea = { name, _ -> "R${++reads}:$name" }
+            configuration.jarikoCallback.writeDataArea = { name, value -> written += "$name=${value.trim()}" }
+        }
+        for (on in listOf(false, true)) {
+            assertEquals(expected, outputWithNativeRuntime(programName, on, configure = callbacks), "native runtime $on")
+            assertEquals(writes, written, "native runtime $on")
+        }
+        if (native) assertEquals(emptyList(), delegatedStatements(programName, callbacks))
+    }
+
+    /** IN and OUT in a procedure, in a loop, an IN failing on its LO indicator included; none delegated. */
+    @Test
+    fun dataAreasInProcedures() =
+        assertSameDataAreas(
+            "runtime/NATIVE166",
+            listOf("R1:AREA1,1;R2:AREA1,1;R3:AREA1,1;", "W3"),
+            listOf("AREA1=W1", "AREA1=W2", "AREA1=W3"),
+            native = true,
+        )
+
+    /** IN and OUT in a procedure of a local named as the variable of the data area: left to the old runtime. */
+    @Test
+    fun dataAreaNameOfALocal() =
+        assertSameDataAreas(
+            "runtime/NATIVE167",
+            listOf("R1:AR,R2:AR,", "PROGRAM"),
+            listOf("AREA1=L1", "AREA1=L2"),
+            native = false,
+        )
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
-    private fun delegatedStatements(programName: String): List<String>? {
+    private fun delegatedStatements(
+        programName: String,
+        configure: (Configuration) -> Unit = {},
+    ): List<String>? {
         var compiled = false
         var delegated: List<String>? = null
         NativeRuntime.compiled = { cu, statements ->
@@ -1433,7 +1481,7 @@ open class NativeRuntimeTest : AbstractTest() {
             }
         }
         try {
-            outputWithNativeRuntime(programName, on = true)
+            outputWithNativeRuntime(programName, on = true, configure = configure)
         } finally {
             NativeRuntime.compiled = null
         }

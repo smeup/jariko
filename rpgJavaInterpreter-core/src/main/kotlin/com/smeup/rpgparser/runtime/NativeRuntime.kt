@@ -1145,6 +1145,9 @@ private class Compilation(
                 // RETURN ends the procedure, EXSR runs one of its subroutines, analysed here too
                 // RESET names its data by name: one of its locals, or else data the old runtime finds by name
                 is ResetStmt -> if (node.name.uppercase() !in upperLocals) return null
+                // IN and OUT name their variable by name too: one of the program, when no procedure declares that name
+                is InStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
+                is OutStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
                 is Statement -> if (!isTransparent(node) && node !is ReturnStmt && node !is ExecuteSubroutine) return null
                 is DataRefExpr -> {
                     val data = node.variable.referred ?: return null
@@ -1153,6 +1156,19 @@ private class Compilation(
             }
         }
         return named
+    }
+
+    /**
+     * The variable of the program IN or OUT of [procedure] names; null when a procedure of the program declares that
+     * name (the old runtime may find it in a caller).
+     */
+    private fun dataAreaData(
+        procedure: CompilationUnit,
+        name: String,
+    ): AbstractDataDefinition? {
+        val program = procedure.getContainingCompilationUnit() ?: return null
+        if (program.procedures.orEmpty().any { declaresName(it, name) }) return null
+        return interpreter.getGlobalSymbolTable().dataDefinitionByName(name)
     }
 
     /**
@@ -1706,17 +1722,37 @@ private class Compilation(
     }
 
     /**
-     * IN or OUT of a data area of the main program: [build] gets its variable, as the old runtime finds it by name,
-     * and the slot of the variable (-1 when only the old runtime holds it).
+     * IN or OUT of a data area: [build] gets its variable, as the old runtime finds it by name, and the slot of the
+     * variable (-1 when only the old runtime holds it). In a procedure the old runtime looks the name up in the
+     * procedure, then in its caller, and so on up to the program, and takes the data areas of the program: native
+     * only when no procedure of the program declares data of that name (the variable is then the program's,
+     * whatever the caller) and the program is the one running.
      */
     private fun compileDataArea(
         name: String,
         build: (AbstractDataDefinition, Int) -> NativeStmt,
     ): NativeStmt? {
-        if (scope != null) return null
+        val scope = scope
+        if (scope != null) {
+            val program =
+                scope.procedure.function.compilationUnit
+                    .getContainingCompilationUnit() ?: return null
+            if (program.isProcedure || program.dataAreas !== interpreter.getStatus().dataAreas) return null
+            if (program.procedures.orEmpty().any { declaresName(it, name) }) return null
+        }
         val data = interpreter.getGlobalSymbolTable().dataDefinitionByName(name) ?: return null
         return build(data, if (data is DataDefinition) slotIfAny(data) else -1)
     }
+
+    /** Whether [procedure] declares data called [name]: data, parameters, fields of its data structures. */
+    private fun declaresName(
+        procedure: CompilationUnit,
+        name: String,
+    ): Boolean =
+        (procedure.allDataDefinitions + procedure.proceduresParamsDataDefinitions.orEmpty()).any { data ->
+            data.name.equals(name, ignoreCase = true) ||
+                (data as? DataDefinition)?.fields.orEmpty().any { it.name.equals(name, ignoreCase = true) }
+        }
 
     /**
      * TIME into a variable of the program (see [NativeTime]), in the main program or in a procedure, or into a numeric
