@@ -396,10 +396,12 @@ main ones:
   (34 digits, `MathContext.DECIMAL128`, then the result truncated to the target, or rounded by `(H)`, issue #934),
   and assigned as the old runtime assigns it (into a numeric local of a procedure, or from a procedure into a
   variable of the program the native runtime holds, coerced and checked as the old assignment does: a value too long
-  fails with the same error); not with `(M)` or `(R)`, nor in a
-  statement that calls a procedure (so `+=`, `-=`, `*=` of a division with a call, which the old runtime divides with
-  34 digits, issue #946). A division that is the whole expression of `=` is computed to the decimals of the target
-  and rounded by `(H)`, as the old runtime computes it. Into a number the old runtime
+  fails with the same error); not with `(M)` or `(R)`, nor when the value calls a procedure and has a division or an
+  array element that the old runtime computes or reads before the last call (`X += 1 / C + P(1)`: the division may
+  fail before the call; native otherwise, the calls made first, and the element of `ARR(I) op= x` read before them,
+  so an index out of the array fails before any call, as in the old runtime). A division that is the whole
+  expression of `=` is computed to the decimals of the target and rounded by `(H)`, as the old runtime computes it.
+  Into a number the old runtime
   holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,
   difference, product, division or negation (inside a built-in function, for example); into an element of a numeric
   array, `+=`, `-=` and `*=` of a value that calls a procedure naming the array or the data of its index (native

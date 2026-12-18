@@ -2833,7 +2833,9 @@ private class Compilation(
      * numeric variable of the program (in a procedure, one it does not hide), a numeric field
      * of a data structure, `DS.FIELD`, a numeric element of an array of the old runtime or a numeric local of
      * the procedure being compiled (coerced and checked as the old assign does, see [storeInLocal]). Not with (M) or
-     * (R), which the old runtime does not implement for a division, nor in a statement that calls a procedure.
+     * (R), which the old runtime does not implement for a division. The value may call native procedures, made first
+     * (see [compileCalls]) when nothing the old runtime does before the last call may fail (see [failsOnlyAfterCalls]);
+     * an element read by `op=`, which the old runtime reads before the value, is read before the calls.
      */
     private fun compileDivisionEval(stmt: EvalStmt): NativeStmt? {
         if (stmt.flags.maximumNumberOfDigitsRule || stmt.flags.resultDecimalPositionRule) return null
@@ -2844,7 +2846,10 @@ private class Compilation(
         ) {
             return null
         }
-        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        // With calls, which the native runtime makes before the statement (see compileCalls): not when the old runtime
+        // would divide, or read an element, before one of them, since that may fail before the call
+        val calls = whole.collectByType(FunctionCall::class.java)
+        if (calls.isNotEmpty() && !failsOnlyAfterCalls(whole, calls)) return null
         val target = stmt.target
         val position = target.position
         val expression =
@@ -2863,7 +2868,14 @@ private class Compilation(
                 val type = data.type as ArrayType
                 if (type.element !is NumberType) return null
                 val index = compileIndex(target.index) ?: return null
-                NumberElementAssign(data, type, index, value((type.element as NumberType).decimalDigits) ?: return null, null)
+                // `op=` reads the element, index first, before the value and its calls (see compileNumericElementEval)
+                val readFirst =
+                    if (calls.isNotEmpty() && stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) {
+                        ArrayElementExpr(data, index, target)
+                    } else {
+                        null
+                    }
+                NumberElementAssign(data, type, index, value((type.element as NumberType).decimalDigits) ?: return null, readFirst)
             }
             is QualifiedAccessExpr -> {
                 val (ds, field) = qualifiedOf(target) ?: return null
@@ -2897,6 +2909,20 @@ private class Compilation(
             }
             else -> null
         }
+    }
+
+    /**
+     * Whether, in the old runtime, no division and no array element of [expr] (the value of an EVAL, evaluated from
+     * left to right, an operation when its operands are done) comes before the last of its [calls]: then what may fail
+     * (a division by zero, an index out of the array) fails after the calls in both runtimes.
+     */
+    private fun failsOnlyAfterCalls(
+        expr: Expression,
+        calls: List<FunctionCall>,
+    ): Boolean {
+        val last = calls.maxOfOrNull { it.position?.end ?: return false } ?: return true
+        val failing = expr.collectByType(DivExpr::class.java) + expr.collectByType(ArrayAccessExpr::class.java)
+        return failing.all { (it.position?.end ?: return false) > last }
     }
 
     /**

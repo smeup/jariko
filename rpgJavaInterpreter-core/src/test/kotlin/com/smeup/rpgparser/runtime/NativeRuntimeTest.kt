@@ -2404,7 +2404,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "98",
             ),
         )
-        assertEquals(listOf("EvalStmt at line 46", "EvalStmt at line 52", "CallPStmt at line 59"), delegatedStatements("runtime/NATIVE245"))
+        assertEquals(listOf("EvalStmt at line 52", "CallPStmt at line 59"), delegatedStatements("runtime/NATIVE245"))
     }
 
     /** EVAL ARR(I) -= x with I out of the numeric array and a call in x: the read fails before the call, natively too. */
@@ -2412,6 +2412,36 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalOpAssignWithCallIntoNumberElementOutOfRange() {
         assertSameOutput("runtime/NATIVE246", listOf("2.25-", "1"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE246"))
+    }
+
+    /**
+     * EVAL X += x, -= x, *= x and /= x with a division and a procedure call in x, into variables, data structure fields
+     * and array elements, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3
+     * runs on the old runtime); a division before the call stays on the old runtime.
+     */
+    @Test
+    fun evalOpAssignDivisionsWithCalls() {
+        assertSameOutput(
+            "runtime/NATIVE247",
+            listOf(
+                "-2.05 10.458 .28 11.728 -2.85 .76 .30 4.55 10",
+                "20.394 -12.18 14",
+                "8.66 -35.486 .31 -213.727 -15.58 -21.34 -11.08 1.08 24",
+                "-195.726 -34.24 28",
+                "30.64",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 79", "EvalStmt at line 87"), delegatedStatements("runtime/NATIVE247"))
+    }
+
+    /**
+     * EVAL X op= x with a division and a procedure call in x, failing: an element out of the array before the call, a
+     * division by zero after it, and before it (on the old runtime).
+     */
+    @Test
+    fun evalOpAssignDivisionsWithCallsErrors() {
+        assertSameOutput("runtime/NATIVE248", listOf("1.87-", "1", "2", "1.50-", "2"))
+        assertEquals(listOf("EvalStmt at line 46"), delegatedStatements("runtime/NATIVE248"))
     }
 
     /**
