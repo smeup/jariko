@@ -1174,6 +1174,20 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE130"))
     }
 
+    /**
+     * XFOOT into a local and into a variable of the program, %XFOOT and SORTA, of arrays of the program, in procedures
+     * that run natively, in loops; nothing delegated.
+     */
+    @Test
+    fun xfootAndSortaInProcedures() {
+        assertSameOutput("runtime/NATIVE131", listOf("200 60", "3.6", "-5,2,9,16,23,", "ANT,CAT,DOG,EMU,"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE131"))
+    }
+
+    /** A procedure with an array of the name of one of the program: the array it declares, on both runtimes. */
+    @Test
+    fun localArrayHidesProgramArray() = assertSameOutput("runtime/NATIVE132", listOf("134 18 6"))
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")

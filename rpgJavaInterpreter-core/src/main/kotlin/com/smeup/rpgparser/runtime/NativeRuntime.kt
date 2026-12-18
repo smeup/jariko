@@ -1831,9 +1831,23 @@ private class Compilation(
         return withBig { slotOf(ref) } ?: booleanSlotOf(ref) ?: anyStringSlotOf(ref) ?: -1
     }
 
-    /** %XFOOT of a numeric array of the main program (see [XFootOf]). */
+    /**
+     * A variable of the program [ref] names, kept by the old runtime in its global symbol table, in the main program
+     * or in a procedure that does not declare data of that name (which would hide it): an array a procedure sums or
+     * sorts, the result of XFOOT. Not a field of a data structure, whose value lives in the structure.
+     */
+    private fun programVariable(ref: Expression): DataDefinition? =
+        ((ref as? DataRefExpr)?.variable?.referred as? DataDefinition)?.let { programVariable(it) }
+
+    /** [data] when it is a variable of the program that the procedure being compiled, if any, does not hide. */
+    private fun programVariable(data: DataDefinition): DataDefinition? {
+        if (scope?.canonical(data) != null) return null
+        return data.takeIf { it in interpreter.getGlobalSymbolTable() }
+    }
+
+    /** %XFOOT of a numeric array of the program, in the main program or in a procedure (see [XFootOf]). */
     private fun compileXFootOf(expr: XFootExpr): LongExpr? {
-        val array = globalVariable(expr.value) ?: return null
+        val array = programVariable(expr.value) ?: return null
         val element = (array.type as? ArrayType)?.element as? NumberType ?: return null
         return XFootOf(array, element.decimalDigits)
     }
@@ -1901,13 +1915,16 @@ private class Compilation(
         return SubarrOf(data, start, count)
     }
 
-    /** SORTA of an array of the main program (see [NativeSortA]), or of %SUBARR of one (see [SubarrSortA]). */
+    /**
+     * SORTA of an array of the program (see [NativeSortA]), or of %SUBARR of one (see [SubarrSortA]), in the main
+     * program or in a procedure.
+     */
     private fun compileSortA(stmt: SortAStmt): NativeStmt? {
         if (stmt.target is SubarrExpr) {
             val type = typeOrNull(stmt.target) as? ArrayType ?: return null
             return compileSubarr(stmt.target)?.let { SubarrSortA(it, type) }
         }
-        val data = globalVariable(stmt.target) ?: return null
+        val data = programVariable(stmt.target) ?: return null
         val type = data.type as? ArrayType ?: return null
         return NativeSortA(stmt, data, type)
     }
@@ -1925,12 +1942,18 @@ private class Compilation(
         return NativeMoveA(stmt, named, target).also { delegated += it }
     }
 
-    /** XFOOT of a numeric array of the main program into a variable of it (see [NativeXFoot]). */
+    /**
+     * XFOOT of a numeric array of the program into a numeric variable of the program (see [NativeXFoot]) or, in a
+     * procedure, into a local of it (see [XFootIntoLocal]).
+     */
     private fun compileXFoot(stmt: XFootStmt): NativeStmt? {
-        val array = globalVariable(stmt.left) ?: return null
+        val array = programVariable(stmt.left) ?: return null
         if ((array.type as? ArrayType)?.element !is NumberType) return null
-        val result = globalVariable(stmt.result) ?: return null
-        if (result.type !is NumberType) return null
+        val ref = stmt.result as? DataRefExpr ?: return null
+        val target = ref.variable.referred ?: return null
+        val type = target.type as? NumberType ?: return null
+        if (scope?.canonical(target) != null) return withBig { slotOf(ref) }?.let { XFootIntoLocal(array, type, it) }
+        val result = programVariable(ref) ?: return null
         return NativeXFoot(stmt, array, result, slotIfAny(result))
     }
 
@@ -3372,13 +3395,14 @@ private class Compilation(
 
     /**
      * The array [expr] names, kept by the old runtime: a global array, or (in the main program) an array field of a
-     * global data structure that has no occurrences, which the old runtime reads and writes in the data structure.
+     * global data structure that has no occurrences, which the old runtime reads and writes in the data structure. Not
+     * an array a procedure declares, which has no storage here, even when it has the name of a global one.
      */
     private fun oldArrayOf(expr: Expression): AbstractDataDefinition? {
         val data = (expr as? DataRefExpr)?.variable?.referred ?: return null
         if (data.type !is ArrayType) return null
         return when (data) {
-            is DataDefinition -> data.takeIf { it in interpreter.getGlobalSymbolTable() }
+            is DataDefinition -> programVariable(data)
             is FieldDefinition -> {
                 if (scope != null || data.declaredArrayInLine == null) return null
                 val container = data.parent as? DataDefinition ?: return null
@@ -4585,6 +4609,27 @@ private class NativeMoveA(
     }
 }
 
+/**
+ * XFOOT into a local of a native procedure, which only its slot holds: the sum xfoot computes, coerced to the type of
+ * the local as the old runtime's assign coerces it, then stored.
+ */
+private class XFootIntoLocal(
+    val array: AbstractDataDefinition,
+    val type: NumberType,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val sum = xfoot(oldValueOf(f, array).asArray())
+        f.sync.loadValue(
+            f,
+            slot,
+            com.smeup.rpgparser.interpreter
+                .coerce(sum, type),
+        )
+        return NORMAL
+    }
+}
+
 /** XFOOT: the sum xfoot computes, assigned to the result as the old runtime assigns it. */
 private class NativeXFoot(
     val stmt: XFootStmt,
@@ -5214,6 +5259,8 @@ private val TRANSPARENT =
         CatStmt::class,
         ScanStmt::class,
         XFootStmt::class,
+        // The array it names, or the array of the %SUBARR it names
+        SortAStmt::class,
         SubstStmt::class,
         XlateStmt::class,
         CheckStmt::class,

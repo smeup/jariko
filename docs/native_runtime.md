@@ -387,7 +387,8 @@ main ones:
 - `%EDITW`: of anything but a variable, or with an edit word that is not a literal;
 - `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
-- `%XFOOT`: in procedures;
+- `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for
+  arrays: the procedure then runs on the old runtime); `XFOOT` into anything but a numeric variable;
 - `CALLP`: with an error indicator, in procedures, of a procedure that names the data passed, with a parameter passed
   by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
   procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
@@ -397,7 +398,7 @@ main ones:
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST`;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable or a string expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
-- `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
+- `TIME`, `SUBDUR`, `RESET`, `IN`, `OUT`: in procedures;
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
   with profiling annotations;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
