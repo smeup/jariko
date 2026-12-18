@@ -2814,13 +2814,14 @@ private class Compilation(
     }
 
     /**
-     * %LOOKUP of a string in an array of fixed-length strings of the program declared without ASCEND or DESCEND, in
-     * the main program or in a procedure, the old runtime's linear search (see [LookupOf]). Its start and length are
+     * %LOOKUP of a string in an array of fixed-length strings declared without ASCEND or DESCEND, of the program (in
+     * the main program or in a procedure) or a field of a data structure (see [oldArrayOf]), the old runtime's linear
+     * search (see [LookupOf]). Its start and length are
      * literals: a start before the first element fails in the old runtime, which a numeric expression cannot leave to
      * it.
      */
     private fun compileLookupOf(expr: LookupExpr): LongExpr? {
-        val data = programVariable(expr.array) ?: return null
+        val data = oldArrayOf(expr.array) ?: return null
         val type = data.type as? ArrayType ?: return null
         val element = type.element as? StringType ?: return null
         if (element.varying || type.ascend != null) return null
@@ -2832,8 +2833,8 @@ private class Compilation(
     }
 
     /**
-     * %LOOKUP and %LOOKUPxx of a string or a number in an array of the program, in the main program or in a
-     * procedure, other than those [LookupOf] searches: the searched value, start and length computed natively, the
+     * %LOOKUP and %LOOKUPxx of a string or a number in an array of the program (in the main program or in a
+     * procedure) or an array field of a data structure (see [oldArrayOf]), other than those [LookupOf] searches: the searched value, start and length computed natively, the
      * search made by the old runtime's own lookupIndex on the array it holds (see [LookupIndexOf]).
      */
     private fun compileLookupIndex(
@@ -2843,8 +2844,8 @@ private class Compilation(
         length: Expression?,
         operator: ComparisonOperator,
     ): LongExpr? {
-        val data = programVariable(array) ?: return null
-        val type = data.type as? ArrayType ?: return null
+        val data = oldArrayOf(array) ?: return null
+        val type = data.type as ArrayType
         val value: ValueExpr =
             when (typeOrNull(searched)) {
                 is StringType -> compileStr(searched)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }

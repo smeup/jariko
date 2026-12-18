@@ -372,8 +372,9 @@ main ones:
 
 - `LOOKUP`: arrays a procedure declares, array fields of data structures in procedures, varying or of structures
   with occurrences, a number searched in a string array or a string in a numeric one;
-- `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of arrays that are fields of data
-  structures, of a value other than a string or a number;
+- `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares or an array field of a data structure;
+  of array fields of data structures with occurrences or declared as arrays; of a value other than a string or a
+  number;
 - `CLEAR`: data structures with occurrences, fields of data structures that are arrays;
 - `EVAL` into a whole array or into `%SUBARR`: with an operator other than `=`, of an array of a procedure or of a
   structure with occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or

@@ -1286,6 +1286,23 @@ open class NativeRuntimeTest : AbstractTest() {
     fun subDurIntoShortLocal() = assertSameError("runtime/NATIVE144")
 
     /**
+     * %LOOKUP of array fields of a data structure: strings in a loop, with a start and a length, numbers zoned and
+     * packed; nothing delegated.
+     */
+    @Test
+    fun dataStructureLookupFunctions() {
+        assertSameOutput(
+            "runtime/NATIVE146",
+            listOf("1,2,0,3,", "4 0 2", "2 4 3 0", "1,0,3,4,0,"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE146"))
+    }
+
+    /** %LOOKUPGT of an array field of a data structure without ASCEND or DESCEND: the same error. */
+    @Test
+    fun dataStructureLookupGtWithoutAscend() = assertSameError("runtime/NATIVE147")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
