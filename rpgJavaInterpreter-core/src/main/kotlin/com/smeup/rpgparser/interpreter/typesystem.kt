@@ -25,6 +25,7 @@ import com.smeup.rpgparser.parsing.parsetreetoast.todo
 import com.strumenta.kolasu.model.specificProcess
 import kotlinx.serialization.Serializable
 import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -463,6 +464,60 @@ fun Expression.type(): Type {
             return NumberType(size.toInt(), decimalDigits = 0)
         }
     }
+}
+
+/**
+ * The type of a numeric expression as %EDITC and %EDITW edit it: the precision IBM i gives its result
+ * (verified on IBM i, jariko issue 930). Product: digits and decimals of the operands added; sum and difference:
+ * one integer digit more than the larger operand and its decimals; negation and %ABS: those of the operand;
+ * a literal has at least one integer digit (0.5 is 1,1). An expression of literals only (product, negation, %ABS)
+ * is computed at compile time: its integer digits are those of its value.
+ * Other expressions (division included) keep [type].
+ */
+fun Expression.editedType(value: Value): Type {
+    val type = editPrecision() ?: return type()
+    val literalsOnly = (this is MultExpr || this is NegationExpr || this is AbsExpr) && !hasDataRefs()
+    if (!literalsOnly) return type
+    val number =
+        when (value) {
+            is DecimalValue -> value.value
+            is IntValue -> BigDecimal.valueOf(value.value)
+            else -> return type
+        }
+    val integerDigits = max(1, number.abs().setScale(0, RoundingMode.DOWN).precision())
+    return NumberType(integerDigits, type.decimalDigits)
+}
+
+private fun Expression.hasDataRefs(): Boolean {
+    var found = false
+    specificProcess(klass = DataRefExpr::class.java) { found = true }
+    return found
+}
+
+private fun Expression.editPrecision(): NumberType? =
+    when (this) {
+        is IntLiteral -> NumberType(max(1, BigDecimal.valueOf(value).abs().precision()), 0)
+        is RealLiteral -> NumberType(max(1, precision - value.scale()), value.scale())
+        is MultExpr -> {
+            val l = left.editPrecision()
+            val r = right.editPrecision()
+            if (l == null || r == null) null else NumberType(l.entireDigits + r.entireDigits, l.decimalDigits + r.decimalDigits)
+        }
+        is PlusExpr -> sumPrecision(left, right)
+        is MinusExpr -> sumPrecision(left, right)
+        is NegationExpr -> value1.editPrecision()
+        is AbsExpr -> value.editPrecision()
+        is DataRefExpr -> (variable.referred?.type as? NumberType)
+        else -> null
+    }
+
+private fun sumPrecision(
+    left: Expression,
+    right: Expression,
+): NumberType? {
+    val l = left.editPrecision() ?: return null
+    val r = right.editPrecision() ?: return null
+    return NumberType(max(l.entireDigits, r.entireDigits) + 1, max(l.decimalDigits, r.decimalDigits))
 }
 
 fun baseType(type: Type): Type = if (type is ArrayType) type.element else type
