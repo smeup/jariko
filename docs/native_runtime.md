@@ -384,9 +384,10 @@ main ones:
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
 - `EVAL` into a number the old runtime holds (no slot), into a numeric field of a data structure (`DS.FIELD`
-  included) or into a numeric array element: a division inside a larger expression or after `+=`, `-=`, `*=` (a division that is the whole
-  expression of `=` is native, computed to the decimals of the target and rounded by `(H)`, as are `+=`, `-=`, `*=`
-  of anything else; anywhere else `(H)` changes nothing in the old runtime, issue #934), `/=`, and a number the old
+  included) or into a numeric array element: a division inside a larger expression (a division that is the whole
+  expression of `=`, `+=`, `-=` or `*=` is native, computed to the decimals of the target and rounded by `(H)`, as
+  the old runtime computes it, then added, subtracted or multiplied and the result truncated to the target, as are
+  `+=`, `-=`, `*=` of anything else; anywhere else `(H)` changes nothing in the old runtime, issue #934), `/=`, and a number the old
   runtime holds read elsewhere than as an operand of a sum, difference, product or negation (inside a built-in
   function, for example); into an array element, any operator but `=`;
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function

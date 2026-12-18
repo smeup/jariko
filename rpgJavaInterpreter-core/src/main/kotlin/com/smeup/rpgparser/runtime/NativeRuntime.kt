@@ -2451,8 +2451,9 @@ private class Compilation(
         // A big variable incremented goes through BigAssign: the old runtime's increment stores the same value, and one
         // that does not fit (an integer beyond a long) runs there, with its error
         if (increment != null && !isBigSlot(target)) return Increment(target, increment, targetScale, slots.keys[target])
+        // A division that is the whole expression, also after +=, -= and *= (see [compileWholeDivision])
         val value =
-            if (stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT && expression is DivExpr) {
+            if (expression is DivExpr) {
                 val l = compileLong(expression.left) ?: return null
                 val r = compileLong(expression.right) ?: return null
                 EvalDivExpr(l, r, targetScale, stmt.flags.halfAdjust, expression.position)
@@ -2770,6 +2771,26 @@ private class Compilation(
     }
 
     /**
+     * `T = A / B`, `T += A / B`, `T -= A / B` and `T *= A / B` with [quotient] the division: in the old runtime `T op= v`
+     * is the assignment of `T op v` (InternalInterpreter.assign), whose division keeps the EVAL as parent, so
+     * divideValues computes it to the decimals of the target, rounded by (H), as for `=`; the sum, difference or
+     * product is then assigned as any other. [target] compiles T, read before the division as the old runtime does;
+     * null for the other operators (`/=` divides with 34 digits).
+     */
+    private inline fun compileWholeDivision(
+        stmt: EvalStmt,
+        quotient: LongExpr,
+        target: () -> LongExpr?,
+    ): LongExpr? =
+        when (stmt.operator) {
+            AssignmentOperator.NORMAL_ASSIGNMENT -> quotient
+            AssignmentOperator.PLUS_ASSIGNMENT -> target()?.let { AddExpr(it, quotient) }
+            AssignmentOperator.MINUS_ASSIGNMENT -> target()?.let { SubExpr(it, quotient) }
+            AssignmentOperator.MULT_ASSIGNMENT -> target()?.let { MulExpr.of(it, quotient) }
+            else -> null
+        }
+
+    /**
      * EVAL to a field of a data structure, which stays in the old storage: the value (a number, %EDITC, or for a string
      * field any string expression) is computed natively and assigned as the old runtime assigns it (coerced to the
      * field, then written into the data structure). A division that is the whole expression of `=` is computed to the
@@ -2797,11 +2818,13 @@ private class Compilation(
         if (expression !is EditcExpr && type is NumberType) {
             // numbers of the program only the old runtime holds read among the operands of sums, differences, products
             // and negations (see compileReadingOldNumbers), as for an EVAL into a number the native runtime holds
+            val whole = stmt.expression
             val number =
-                if (expression is DivExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
-                    val l = withBig { compileLong(expression.left) ?: compileReadingOldNumbers(expression.left) } ?: return null
-                    val r = withBig { compileLong(expression.right) ?: compileReadingOldNumbers(expression.right) } ?: return null
-                    EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position)
+                if (whole is DivExpr) {
+                    val l = withBig { compileLong(whole.left) ?: compileReadingOldNumbers(whole.left) } ?: return null
+                    val r = withBig { compileLong(whole.right) ?: compileReadingOldNumbers(whole.right) } ?: return null
+                    val quotient = EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position)
+                    compileWholeDivision(stmt, quotient) { withBig { compileLong(stmt.target) } } ?: return null
                 } else {
                     withBig { compileLong(expression) ?: compileReadingOldNumbers(expression) } ?: return null
                 }
@@ -2947,10 +2970,12 @@ private class Compilation(
                     // *ZEROS stays with the old runtime, as for a variable (see compileEval)
                     if (expression is ZeroExpr) return null
                     val type = field.type as NumberType
-                    if (expression is DivExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
-                        val l = withBig { compileLong(expression.left) } ?: return null
-                        val r = withBig { compileLong(expression.right) } ?: return null
-                        NumberValueExpr(EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position))
+                    val whole = stmt.expression
+                    if (whole is DivExpr) {
+                        val l = withBig { compileLong(whole.left) } ?: return null
+                        val r = withBig { compileLong(whole.right) } ?: return null
+                        val quotient = EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position)
+                        NumberValueExpr(compileWholeDivision(stmt, quotient) { withBig { compileLong(target) } } ?: return null)
                     } else {
                         withBig { compileLong(expression) }?.let { NumberValueExpr(it) }
                     }
@@ -3560,7 +3585,7 @@ private class Compilation(
         if (data.const) return null
         if (increment != null) return OldIncrement(data, increment)
         val value =
-            if (expression is DivExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
+            if (expression is DivExpr) {
                 val l = withBig { compileLong(expression.left) } ?: return null
                 val r = withBig { compileLong(expression.right) } ?: return null
                 EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, expression.position)

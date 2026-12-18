@@ -2236,6 +2236,46 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVAL X += A / B, -= and *= into a number, a field of a data structure, a qualified field and an integer: the
+     * division is computed to the decimals of the target (rounded by (H)), then added, subtracted or multiplied.
+     */
+    @Test
+    fun evalOperatorOfDivision() {
+        assertSameOutput(
+            "runtime/NATIVE229",
+            listOf(
+                "-1.86 -5.23 -1.87 2.69 -3.87",
+                "-1.442 .001 -.003 4 5",
+                "-1.442 1.925 -6.479 -3 -2",
+                "9.99",
+                "-7.24",
+                "-9.99",
+                "-10.61",
+                "-7.24 -3.87 -7.24 -10.42 -15.00",
+                "1.441 -.003 -.010 8 7",
+                "-5.035 -8.405 -28.324 1 0",
+                "9.99",
+                "-11.63",
+                "-9.99",
+                "-8.26",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 80"), delegatedStatements("runtime/NATIVE229"))
+    }
+
+    /** EVAL X += A / B, -= and *= into numbers the old runtime holds: the same output, as for numbers it does not hold. */
+    @Test
+    fun evalOperatorOfDivisionIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE231", "%SQRT") {
+            assertSameOutput("runtime/NATIVE231", listOf("-1.86 -5.23 -1.87 2.69 -3.87 4 5", "-.50 2.87 -.50 -.72 -1.03 8 7"))
+            assertEquals(listOf("EvalStmt at line 39"), delegatedStatements("runtime/NATIVE231"))
+        }
+
+    /** EVAL X += A / B of a division by zero: the same error. */
+    @Test
+    fun evalOperatorOfDivisionByZero() = assertSameError("runtime/NATIVE230")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
