@@ -455,8 +455,10 @@ main ones:
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
 - `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for
   arrays: the procedure then runs on the old runtime); `XFOOT` into anything but a numeric variable;
-- `CALLP`: with an error indicator, in procedures, of a procedure that names the data passed, with a parameter passed
-  by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
+- `CALLP`: with an error indicator, in procedures, of a procedure that reaches a string passed or a data structure
+  field passed by reference (a number it reaches is native: both runtimes read the arguments before the call, and a
+  parameter passed by reference comes back only when it changed, over what the procedure wrote to the variable), with
+  a parameter passed by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
   procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
   `VALUE` parameters and a value;
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes

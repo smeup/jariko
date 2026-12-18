@@ -1521,16 +1521,33 @@ private class Compilation(
      * CALLP of an RPG procedure, in the main program and without an error indicator. As the old runtime makes it
      * (FunctionWrapper), a parameter passed by reference gives its value back after the call to the variable passed,
      * when the value changed: only to a numeric variable of the type of the parameter, for which the coercion
-     * changes nothing. The procedure must not name the data passed, which the call could see change.
+     * changes nothing. The procedure may reach a number passed: both runtimes read the arguments before the call, and
+     * a parameter passed by reference gives its value back only when it changed, over what the procedure wrote to the
+     * variable, as the old runtime does. Not a string (the old runtime passes the instance the variable holds, which
+     * the procedure could change in place), nor a field passed by reference that the procedure reaches (by storage,
+     * see [storageOf]).
      */
     private fun compileCallP(stmt: CallPStmt): NativeStmt? {
         if (stmt.errorIndicator != null || scope != null) return null
         val call = stmt.functionCall
         if (call.args.any { it.collectByType(FunctionCall::class.java).isNotEmpty() }) return null
-        val named = procedureData(call.function.name, HashMap())?.filter { it in interpreter.getGlobalSymbolTable() } ?: return null
-        if (call.args.any { arg -> arg.collectByType(DataRefExpr::class.java).any { it.variable.referred in named } }) return null
+        val globals = interpreter.getGlobalSymbolTable()
+        val named =
+            procedureData(call.function.name, HashMap())?.mapTo(HashSet()) { storageOf(it) }?.filterTo(HashSet()) { it in globals }
+                ?: return null
         val parameters = procedureFor(call.function.name)?.parameters ?: return null
         if (call.args.size != parameters.size) return null
+        if (named.isNotEmpty()) {
+            for (k in call.args.indices) {
+                for (ref in call.args[k].collectByType(DataRefExpr::class.java)) {
+                    val data = ref.variable.referred ?: return null
+                    if (storageOf(data) !in named) continue
+                    if (data.type !is NumberType) return null
+                    // Caution: slotOf gives no slot to a field today
+                    if (parameters[k].paramPassedBy == ParamPassedBy.Reference && data is FieldDefinition) return null
+                }
+            }
+        }
         val copyOut =
             IntArray(parameters.size) { k ->
                 val parameter = parameters[k]

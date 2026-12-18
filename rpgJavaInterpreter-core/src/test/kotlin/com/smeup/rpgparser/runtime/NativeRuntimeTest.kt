@@ -2569,6 +2569,21 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * CALLP of a procedure that reads or changes the number passed to it (by value, or by reference: the parameter
+     * comes back only when it changed, over what the procedure wrote to the variable; the same variable passed twice),
+     * natively. A string the procedure reads, a field by reference over storage the procedure writes and a CALLP from
+     * a procedure with its own X (old runtime) stay on the old runtime.
+     */
+    @Test
+    fun callPReachingItsArguments() {
+        assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB 214", "51 322"))
+        assertEquals(
+            listOf("CallPStmt at line 84", "CallPStmt at line 85", "CallPStmt at line 90"),
+            delegatedStatements("runtime/NATIVE262"),
+        )
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays
