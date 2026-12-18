@@ -184,8 +184,14 @@ data class EnrichedDBFile(
     // All files are opened by default when defined in F specs.
     var open = true
 
-    // %FOUND(file): the outcome of the last CHAIN, SETLL or SETGT on this file (verified on IBM i, jariko issue 918)
-    var found = false
+    // %FOUND(file): the outcome of the last CHAIN, SETLL or SETGT on this file (verified on IBM i, jariko issue 918),
+    // for SETLL/SETGT computed only when it is read (jariko issue 859)
+    private val foundIndicator = FoundIndicator()
+    var found: Boolean
+        get() = foundIndicator.get()
+        set(value) = foundIndicator.set(value)
+
+    fun setFoundLazily(probe: FoundProbe) = foundIndicator.setLazily(probe)
 
     private val cacheEnabled = MainExecutionContext.getSystemInterface()?.getFeaturesFactory()?.isChainCacheEnabled() ?: false
     private val cacheKey: MutableMap<String, Result>? = if (cacheEnabled) mutableMapOf() else null
@@ -279,6 +285,10 @@ data class EnrichedDBFile(
     override fun setll(key: String) = checkOpened().setll(key)
 
     override fun setll(keys: List<String>) = checkOpened().setll(keys)
+
+    override fun setllFound(keys: List<String>) = checkOpened().setllFound(keys)
+
+    override fun setgtFound(keys: List<String>) = checkOpened().setgtFound(keys)
 
     override fun update(record: Record): Result = checkOpened().update(record).validate().apply { deleteCache() }
 
