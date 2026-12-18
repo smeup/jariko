@@ -783,6 +783,8 @@ data class FieldInfo(
     val descend: Boolean = false,
     val position: Position?,
     val compileTimeRecordsPerLine: Int? = null,
+    // ASCEND (true) or DESCEND (false) of an array subfield, null without them (verified on IBM i, jariko issue 925)
+    val ascend: Boolean? = null,
 ) {
     var startOffset: Int? = explicitStartOffset // these are mutable as they can be calculated using next
 
@@ -819,7 +821,7 @@ data class FieldInfo(
         if (arraySizeDeclared == null) {
             elementType
         } else {
-            ArrayType(elementType, arraySizeDeclared!!, compileTimeRecordsPerLine)
+            ArrayType(elementType, arraySizeDeclared!!, compileTimeRecordsPerLine).also { it.ascend = ascend }
         }
 
     data class OverlayInfo(
@@ -1078,6 +1080,13 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
 
     // Set the SORTA order
     val descend = this.keyword().find { it.keyword_descend() != null } != null
+    // Sequence of the array for %LOOKUPxx and LOOKUP
+    val ascend =
+        when {
+            this.keyword().any { it.keyword_ascend() != null } -> true
+            descend -> false
+            else -> null
+        }
 
     // Set the CTDATA flag
     val compileTimeArray = this.keyword().find { it.keyword_ctdata() != null } != null
@@ -1163,6 +1172,7 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
         descend = descend,
         position = this.toPosition(conf.considerPosition),
         compileTimeRecordsPerLine = compileTimeRecordsPerLine,
+        ascend = ascend,
     )
 }
 
