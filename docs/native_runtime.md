@@ -223,6 +223,9 @@ The native runtime reproduces what the old runtime does, including behaviours th
   the result takes the sign of the source when its rightmost digit is moved (`MOVE` always, `MOVEL` when the source
   is as long as the target), the target's otherwise, and a negative number moved into characters has its sign in its
   last character (issue #880).
+- `ITER` in a `DOW`, `DOU`, `DOWxx` or `DOUxx` loop leaves it and goes on with the next pass of the `DO` or `FOR`
+  loop around it, as in the old runtime, which catches `LEAVE` but not `ITER` in these loops; on IBM i it goes on with
+  the loop itself.
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 - `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
   there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` it gives
@@ -395,8 +398,8 @@ main ones:
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable or a string expression;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable;
 - `TIME`, `SUBDUR`, `SORTA`, `XFOOT`, `RESET`, `IN`, `OUT`: in procedures;
-- `DOWxx` and `DOUxx` with `ITER` in them, or comparing a string with a number or a string the native runtime does not
-  compute; `MONITOR` with profiling annotations;
+- `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
+  with profiling annotations;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or

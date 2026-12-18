@@ -1164,6 +1164,16 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE129"))
     }
 
+    /**
+     * ITER in DOWxx and DOUxx: as in the old runtime it leaves them for the next pass of the DO or FOR around them,
+     * while an ITER of a DO inside them stays in that DO; nothing delegated.
+     */
+    @Test
+    fun iterInCompareLoops() {
+        assertSameOutput("runtime/NATIVE130", listOf("A1B1C1", "A12B12", "1313", " x x x", "A1B1C1"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE130"))
+    }
+
     /** %SUBARR past the end of the array: the same error. */
     @Test
     fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")

@@ -2128,11 +2128,9 @@ private class Compilation(
 
     /**
      * DOUxx: the parser keeps the opposite comparison (DOUEQ is NE), and the old runtime runs the body again while it
-     * holds: [Dou] runs it until its negation holds. As for DOWxx, numbers only; and without an ITER, which the old
-     * DOUxx does not stop (it goes to the loop around it) while [Dou] would.
+     * holds: [Dou] runs it until its negation holds. As for DOWxx, numeric or string factors; an ITER leaves the loop.
      */
     private fun compileDouxx(stmt: DOUxxStmt): NativeStmt? {
-        if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
         val until =
             when (stmt.comparisonOperator) {
                 ComparisonOperator.EQ -> compareFactors(stmt.factor1, stmt.factor2) { c -> c != 0 }
@@ -2383,9 +2381,8 @@ private class Compilation(
             else -> null
         }
 
-    /** DOWxx with numeric or string factors, as a DOW of the same comparison; one with ITER stays on the old runtime. */
+    /** DOWxx with numeric or string factors, as a DOW of the same comparison (an ITER leaves the loop, see [Dow]). */
     private fun compileDowxx(stmt: DOWxxStmt): NativeStmt? {
-        if (stmt.body.any { it is IterStmt || it.collectByType(IterStmt::class.java).isNotEmpty() }) return null
         val cond =
             when (stmt.comparisonOperator) {
                 ComparisonOperator.EQ -> compareFactors(stmt.factor1, stmt.factor2) { c -> c == 0 }
@@ -6955,6 +6952,10 @@ private class ForLoop(
     }
 }
 
+/**
+ * DOW and DOWxx. As in the old runtime, which catches LEAVE but not ITER in these loops, an ITER does not go on with
+ * the loop: it leaves it and goes to the loop around it (a DO or FOR goes on with its next pass).
+ */
 private class Dow(
     val condition: BoolExpr,
     val body: Array<NativeStmt>,
@@ -6962,13 +6963,15 @@ private class Dow(
     override fun exec(f: Frame): Int {
         while (condition.eval(f)) {
             val signal = execBlock(body, f)
+            if (signal == NORMAL) continue
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            return signal
         }
         return NORMAL
     }
 }
 
+/** DOU and DOUxx: an ITER leaves the loop as in [Dow], without evaluating the condition. */
 private class Dou(
     val condition: BoolExpr,
     val body: Array<NativeStmt>,
@@ -6976,8 +6979,9 @@ private class Dou(
     override fun exec(f: Frame): Int {
         do {
             val signal = execBlock(body, f)
+            if (signal == NORMAL) continue
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            return signal
         } while (!condition.eval(f))
         return NORMAL
     }
