@@ -262,7 +262,10 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 - `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
   there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` a
-  character value sets one indicator per character (issue #919, fixed in the old runtime).
+  character value sets one indicator per character (issue #919, fixed in the old runtime). In a procedure it runs the same
+  way on the program's data: into a whole array or string of the program or an element of an array of the program.
+  A figurative constant moved into an element fills the whole array, as in the old runtime (IBM i fills it from
+  that element on).
 - `EVAL(H)` with `=`, `+=`, `-=` or `*=` rounds any decimal result half up to the decimals of a numeric target, as
   the old runtime's `assign` does (issue #934); `/=` is not rounded. After `+=`, `-=` and `*=` a division is computed
   with 34 digits before the operation, the result being cut only once assigned (issue #946).
@@ -489,6 +492,8 @@ main ones:
   procedure declares or an array field of a structure with occurrences or declared as an array, into an element
   whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native), and `*ZEROS` into
   a number the native runtime holds (see above);
+- `MOVEA`: with a procedure call; in a procedure, into indicators or a field of a data structure, from indicators, or
+  naming data the procedure declares (its parameters included) or a field of a data structure;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
   runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
   string array (the value handed to the old runtime's assignment, which repeats the characters to the target);

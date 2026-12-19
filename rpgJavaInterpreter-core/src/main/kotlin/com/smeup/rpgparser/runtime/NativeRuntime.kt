@@ -2350,14 +2350,21 @@ private class Compilation(
     }
 
     /**
-     * MOVEA of the main program (see [NativeMoveA]); its operands must not call procedures, which could reach data it
-     * does not name.
+     * MOVEA (see [NativeMoveA]); its operands must not call procedures, which could reach data it does not name. In a
+     * procedure, movea runs on the symbol table of the program: only into a whole array or string of the program or an
+     * element of an array of the program, from data of the program the procedure does not hide (not indicators),
+     * literals and figurative constants.
      */
     private fun compileMoveA(stmt: MoveAStmt): NativeStmt? {
-        if (scope != null) return null
         if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        if (scope != null) {
+            if (stmt.target !is DataRefExpr && stmt.target !is ArrayAccessExpr) return null
+            if (stmt.expression is IndicatorExpr || stmt.expression is GlobalIndicatorExpr) return null
+        }
         val named = HashSet<AbstractDataDefinition>()
-        for (ref in stmt.collectByType(DataRefExpr::class.java)) named += ref.variable.referred ?: return null
+        for (ref in stmt.collectByType(DataRefExpr::class.java)) {
+            named += if (scope == null) ref.variable.referred ?: return null else programVariable(ref) ?: return null
+        }
         val target = (stmt.target as? DataRefExpr)?.variable?.referred
         return NativeMoveA(stmt, named, target).also { delegated += it }
     }
