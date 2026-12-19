@@ -27,10 +27,8 @@ import kotlin.test.assertEquals
 /**
  * The program runs the operations of `docs/ibmi-proof/FOUNDF2` (smeuperp) on the same data, and the expected lines are
  * its output on IBM i (V7R5, jariko issue 918): logical P17L1 has `KA DESCEND, KC`, logical P17L2 `KA, KC DESCEND`
- * (record format renamed), rows KA/KC 200/10, 100/20, 300/10, 200/30, 200/10, 100/10, 300/20.
- *
- * Left out: S07, S10, S13, a SETLL/SETGT positioned on no record (%FOUND off on IBM i, on in jariko: reload's
- * setll/setgt do not query, followed in its own issue).
+ * (record format renamed), rows KA/KC 200/10, 100/20, 300/10, 200/30, 200/10, 100/10, 300/20. S07, S10, S13 are a
+ * SETLL/SETGT positioned on no record (jariko issue 859).
  */
 open class Ibmi918Test : AbstractTest() {
     /**
@@ -48,10 +46,13 @@ open class Ibmi918Test : AbstractTest() {
                 "S04-11-1",
                 "S05-01-0",
                 "S06-01-0",
+                "S07-00-0",
                 "S08-01-1",
                 "S09-01-1",
+                "S10-00-0",
                 "S11-01-1",
                 "S12-11-1",
+                "S13-01-0",
             ),
             outputOfDBPgm(
                 "db/IBMI918",
