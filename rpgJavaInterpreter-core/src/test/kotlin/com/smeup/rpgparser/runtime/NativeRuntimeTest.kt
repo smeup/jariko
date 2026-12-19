@@ -2798,6 +2798,33 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVAL of figurative constants into elements of arrays of the program and of array fields of a data structure
+     * (*ZEROS into a varying element coerced as any value, unlike MOVE), also from a native procedure called by a caller
+     * with locals of the same names and from a procedure called by one on the old runtime.
+     */
+    @Test
+    fun figurativeConstantsEvaluatedIntoElements() {
+        assertSameOutput(
+            "runtime/NATIVE280",
+            listOf(
+                "[kkkkkk|000000|      ]6 6 6[    |    |xyxy] .00 999.99 .00",
+                "H -999.99 555.55 6",
+                "[000|   |aba] 99.9 .0 -99.9",
+                "rp 3/[a|000000|]1 6 0[    |efgh|ijkl] 1.00 999.99 3.00",
+                "nc 1/7/[a|000000|]1 6 0[abcd|nnnn|ijkl] 1.00 2.00 3.00 -99.9",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 97"), delegatedStatements("runtime/NATIVE280"))
+    }
+
+    /** EVAL *ZEROS into a varying element and *HIVAL into a numeric element of a data structure out of the array: the same errors. */
+    @Test
+    fun figurativeConstantEvaluatedOutOfArray() {
+        assertSameError("runtime/NATIVE281")
+        assertSameError("runtime/NATIVE282")
+    }
+
+    /**
      * MOVEA in native procedures between arrays and strings of the program (a string into an array, a literal from an
      * element on, an array into a string, a numeric array into another, *BLANKS from an element on, which the old
      * runtime moves into the whole array), also from a procedure called by a caller with locals of the same names, and

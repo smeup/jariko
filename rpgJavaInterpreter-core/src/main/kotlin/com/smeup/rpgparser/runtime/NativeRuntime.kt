@@ -2726,6 +2726,13 @@ private class Compilation(
         }
         // A whole array or %SUBARR of one: its elements, which the old runtime keeps (see compileArrayEval)
         if (stmt.target is SubarrExpr || typeOrNull(stmt.target) is ArrayType) compileArrayEval(stmt)?.let { return it }
+        // A figurative constant into an element of an array the old runtime keeps: InternalInterpreter.assign coerces the
+        // constant to the element as for MOVE (see compileFigurativeMove), *ZEROS into a varying element too (EVAL has no
+        // zerosOfLength: it gets the whole length of the element)
+        val element = stmt.target
+        if (element is ArrayAccessExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
+            figurativeValueOf(stmt.expression)?.let { compileFigurativeMove(stmt, element, false, it)?.let { s -> return s } }
+        }
         // *ZEROS assigned: the old runtime stores the figurative constant itself, which the symbol table shows and which
         // reads back as 0 where a zero with decimals reads .00 (issue #884), so the assignment stays there. Compared or
         // computed with, *ZEROS is the number 0 (see compileLong). Into `DS.FIELD` the old runtime writes it into the data

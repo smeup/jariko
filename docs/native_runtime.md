@@ -220,6 +220,10 @@ The native runtime reproduces what the old runtime does, including behaviours th
   varying element, `zerosOfLength` of the element, read with its index first) is assigned as the old runtime assigns
   an element; into a whole array, `*BLANKS`, `*HIVAL` and `*LOVAL` are given to every element by the old assignment of
   the constant itself, not element by element.
+- `EVAL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into an element of an array of the program or an
+  array field of a data structure is native, in the main program and in procedures: the constant is coerced to the
+  element and assigned as the old runtime assigns an element; `*ZEROS` into a varying element fills its whole length
+  (`EVAL` has no `zerosOfLength`), and `*BLANKS`, `*LOVAL` (blanks, issue #959) and `*ALL'x'` too.
 - `MOVE` and `MOVEL` of `*ZEROS` or `*ALL'x'` into a whole array replace the array with a value that is not one (the
   old `coerce` has no array case for `*ZEROS`, and makes a string of `*ALL'x'`), so a later element read fails; IBM i
   sets every element. They stay on the old runtime.
@@ -493,6 +497,8 @@ main ones:
   procedure declares or an array field of a structure with occurrences or declared as an array, into an element
   whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native), and `*ZEROS` into
   a number the native runtime holds (see above);
+- `EVAL` of a figurative constant into an element: of an array a procedure declares or an array field of a structure
+  with occurrences or declared as an array, or whose index calls a procedure;
 - `MOVEA`: with a procedure call; in a procedure, into indicators, from indicators, or naming data the procedure
   declares (its parameters included), or a field of a data structure of the program when the procedure declares data
   of the name of the field or of its data structure;
