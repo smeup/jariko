@@ -3133,6 +3133,16 @@ open class NativeRuntimeTest : AbstractTest() {
     fun charOfDecOfInvalidString() = assertSameError("runtime/NATIVE289")
 
     /**
+     * XFOOT into numeric fields of a data structure (fewer decimals cut), into `DS.FIELD` of a qualified one, and of an
+     * array field of a data structure, in a loop; nothing delegated.
+     */
+    @Test
+    fun xfootIntoDataStructureFields() {
+        assertSameOutput("runtime/NATIVE290", listOf("7.53 7 7.5 7.53 60"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE290"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

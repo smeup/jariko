@@ -2393,11 +2393,13 @@ private class Compilation(
 
     /**
      * XFOOT of a numeric array of the program into a numeric variable of the program (see [NativeXFoot]) or, in a
-     * procedure, into a local of it (see [XFootIntoLocal]).
+     * procedure, into a local of it (see [XFootIntoLocal]). In the main program, also of an array field of a data
+     * structure (see [oldArrayOf]) and into a numeric field of a data structure or `DS.FIELD` (see [XFootIntoField]).
      */
     private fun compileXFoot(stmt: XFootStmt): NativeStmt? {
-        val array = programVariable(stmt.left) ?: return null
+        val array = programVariable(stmt.left) ?: (if (scope == null) oldArrayOf(stmt.left) else null) ?: return null
         if ((array.type as? ArrayType)?.element !is NumberType) return null
+        if (scope == null) compileXFootIntoField(stmt, array)?.let { return it }
         val ref = stmt.result as? DataRefExpr ?: return null
         val target = ref.variable.referred ?: return null
         val type = target.type as? NumberType ?: return null
@@ -2405,6 +2407,20 @@ private class Compilation(
         val result = programVariable(ref) ?: return null
         return NativeXFoot(stmt, array, result, slotIfAny(result))
     }
+
+    /**
+     * XFOOT into a numeric field of a data structure (see [fieldOf]) or a numeric `DS.FIELD` (see [qualifiedNumberOf]):
+     * the sum xfoot computes, assigned as InternalInterpreter.assign assigns it (see [XFootIntoField]).
+     */
+    private fun compileXFootIntoField(
+        stmt: XFootStmt,
+        array: AbstractDataDefinition,
+    ): NativeStmt? =
+        when (val result = stmt.result) {
+            is DataRefExpr -> fieldOf(result)?.takeIf { it.type is NumberType }?.let { XFootIntoField(array, it, null) }
+            is QualifiedAccessExpr -> qualifiedNumberOf(result)?.let { (ds, field) -> XFootIntoField(array, field, ds) }
+            else -> null
+        }
 
     /**
      * RESET of a standalone variable of the main program to its initial value, or of a variable defined in a
@@ -6250,6 +6266,30 @@ private class XFootIntoLocal(
             com.smeup.rpgparser.interpreter
                 .coerce(sum, type),
         )
+        return NORMAL
+    }
+}
+
+/**
+ * XFOOT into a field of a data structure: the sum xfoot computes, assigned as InternalInterpreter.assign assigns it,
+ * to the field (assign of the field) or, for `DS.FIELD`, to the field of [ds], coerced to its type.
+ */
+private class XFootIntoField(
+    val array: AbstractDataDefinition,
+    val field: FieldDefinition,
+    val ds: DataDefinition?,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val sum = xfoot(oldValueOf(f, array).asArray())
+        if (ds == null) {
+            f.interpreter.assign(field, sum)
+        } else {
+            qualifiedContainer(f, ds).set(
+                field,
+                com.smeup.rpgparser.interpreter
+                    .coerce(sum, field.type),
+            )
+        }
         return NORMAL
     }
 }

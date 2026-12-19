@@ -483,7 +483,9 @@ main ones:
 - `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
 - `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for
-  arrays: the procedure then runs on the old runtime); `XFOOT` into anything but a numeric variable;
+  arrays: the procedure then runs on the old runtime); `XFOOT` into anything but a numeric variable, or, in the main
+  program, a numeric field of a data structure or `DS.FIELD` (assigned as the old runtime assigns them); `XFOOT` in a
+  procedure of an array field of a data structure;
 - `CALLP`: with an error indicator, in procedures, of a procedure that reaches a string passed or a data structure
   field passed by reference (a number it reaches is native: both runtimes read the arguments before the call, and a
   parameter passed by reference comes back only when it changed, over what the procedure wrote to the variable), with
