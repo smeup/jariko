@@ -2429,30 +2429,59 @@ private class Compilation(
         return LocalReset(initial, slot)
     }
 
-    /** EVALR of a string into a fixed-length string variable (see [RightAdjusted]); a varying one stays with the old runtime. */
+    /**
+     * EVALR of a string into a fixed-length string variable or `DS.FIELD` (see [RightAdjusted]); a varying one stays
+     * with the old runtime.
+     */
     private fun compileEvalR(stmt: EvalRStmt): NativeStmt? {
-        val ref = stmt.target as? DataRefExpr ?: return null
-        val type = ref.variable.referred?.type as? StringType ?: return null
-        if (type.varying || !isStringTarget(ref)) return null
+        val target = stmt.target
+        val type =
+            when (target) {
+                is DataRefExpr -> target.variable.referred?.type as? StringType
+                is QualifiedAccessExpr -> qualifiedStringOf(target)?.second?.type as? StringType
+                else -> null
+            } ?: return null
+        if (type.varying || !isStringTarget(target)) return null
         val value = compileStr(stmt.expression) ?: return null
         if (value.mayFallback) return null
-        return stringTarget(stmt, ref, RightAdjusted(value, type.size))
+        return stringTarget(stmt, target, RightAdjusted(value, type.size))
     }
 
-    /** Whether [ref] is a string variable the native runtime holds or a string field of a data structure. */
-    private fun isStringTarget(ref: DataRefExpr) = anyStringSlotOf(ref) != null || fieldOf(ref)?.let { isCharacters(it.type) } == true
+    /**
+     * Whether [target] is a string variable the native runtime holds, a string field of a data structure or a
+     * fixed-length string `DS.FIELD` (see [qualifiedStringOf]).
+     */
+    private fun isStringTarget(target: AssignableExpression) =
+        when (target) {
+            is DataRefExpr -> anyStringSlotOf(target) != null || fieldOf(target)?.let { isCharacters(it.type) } == true
+            is QualifiedAccessExpr -> qualifiedStringOf(target) != null
+            else -> false
+        }
 
     /**
-     * The assignment of [value] to [ref] (see [isStringTarget]) a statement that computes a fixed-length string makes:
-     * to the slot of a variable (see [StrAssign]), or as the old runtime assigns it to a field (see [StrToField]).
+     * The data structure and the field of a fixed-length string `DS.FIELD` (see [qualifiedOf]); a varying one stays
+     * with the old runtime, as for MOVE (see compileQualifiedMove).
+     */
+    private fun qualifiedStringOf(target: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? =
+        qualifiedOf(target)?.takeIf { (it.second.type as? StringType)?.varying == false }
+
+    /**
+     * The assignment of [value] to [target] (see [isStringTarget]) a statement that computes a fixed-length string
+     * makes: to the slot of a variable (see [StrAssign]), or as the old runtime assigns it to a field (see
+     * [StrToField]) or to `DS.FIELD` (see [StrToQualifiedField]).
      */
     private fun stringTarget(
         stmt: Statement,
-        ref: DataRefExpr,
+        target: AssignableExpression,
         value: StrExpr,
     ): NativeStmt {
-        val slot = anyStringSlotOf(ref)
         val fallback = DelegatedStmt(stmt, null)
+        if (target is QualifiedAccessExpr) {
+            val (ds, field) = qualifiedStringOf(target)!!
+            return StrToQualifiedField(stmt, ds, field, value, fallback)
+        }
+        val ref = target as DataRefExpr
+        val slot = anyStringSlotOf(ref)
         if (slot != null) return StrAssign(stmt, slot, (ref.variable.referred!!.type as StringType).varying, value, fallback)
         return StrToField(stmt, ref, value, fallback)
     }
@@ -2466,11 +2495,11 @@ private class Compilation(
     }
 
     /**
-     * XLATE into a string variable (see [XlateValue]); a start that is not a literal is an integer read as the old
+     * XLATE into a string variable or `DS.FIELD` (see [XlateValue]); a start that is not a literal is an integer read as the old
      * runtime reads it (see [TextPosition]), computed after from and to.
      */
     private fun compileXlate(stmt: XlateStmt): NativeStmt? {
-        val ref = stmt.target as? DataRefExpr ?: return null
+        val ref = stmt.target
         if (!isStringTarget(ref)) return null
         val (start, startExpr) = positionOf(stmt.startPosition, 1) ?: return null
         val from = compileStr(stmt.from) ?: return null
@@ -2518,11 +2547,11 @@ private class Compilation(
     }
 
     /**
-     * SUBST into a string variable (see [SubstValue]); a start or length that is not a literal as [positionOf]. In a
+     * SUBST into a string variable or `DS.FIELD` (see [SubstValue]); a start or length that is not a literal as [positionOf]. In a
      * procedure, which has no fallback, a start or length the old runtime rejects raises its error.
      */
     private fun compileSubstStmt(stmt: SubstStmt): NativeStmt? {
-        val ref = stmt.target as? DataRefExpr ?: return null
+        val ref = stmt.target
         if (!isStringTarget(ref)) return null
         val (start, startExpr) = positionOf(stmt.startPosition, 1) ?: return null
         val (length, lengthExpr) = positionOf(stmt.length, 0) ?: return null
@@ -7687,6 +7716,39 @@ private class StrToField(
         try {
             value.eval(f)
             f.interpreter.assign(target, StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), false))
+        } catch (e: NativeFallback) {
+            return fallback.exec(f)
+        } catch (t: Throwable) {
+            throw f.statementError(stmt, t)
+        }
+        return NORMAL
+    }
+}
+
+/**
+ * A fixed-length string computed by EVALR, XLATE or SUBST into `DS.FIELD`, assigned as InternalInterpreter.assign
+ * assigns a QualifiedAccessExpr (see [QualifiedFieldAssign]): the value, then the data structure named, and the value
+ * coerced to the field set in it. Errors and fallbacks as for [StrToField].
+ */
+private class StrToQualifiedField(
+    override val stmt: Statement,
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+    val value: StrExpr,
+    val fallback: DelegatedStmt,
+) : NativeStmt(),
+    ReportsOwnErrors {
+    override fun canFallBack() = value.mayFallback
+
+    override fun exec(f: Frame): Int {
+        try {
+            value.eval(f)
+            val v = StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), false)
+            qualifiedContainer(f, ds).set(
+                field,
+                com.smeup.rpgparser.interpreter
+                    .coerce(v, field.type),
+            )
         } catch (e: NativeFallback) {
             return fallback.exec(f)
         } catch (t: Throwable) {

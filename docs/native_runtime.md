@@ -542,8 +542,11 @@ main ones:
   the old runtime assigns it), and `MOVE` and `MOVEL` (`(P)` included, from a string or number variable or literal:
   the old runtime's `moveString` over the current value of the field, then that assignment), and `MULT` and `DIV`
   (`(H)` included: the product or the quotient as the old runtime computes it into a field, then that assignment;
-  the remainder of a following `MVR` goes to its own target as for any `DIV`). Still with the old
-  runtime: other statements on qualified names (`CLEAR`…), qualified varying strings and arrays,
+  the remainder of a following `MVR` goes to its own target as for any `DIV`), and `EVALR`, `XLATE` and `SUBST`
+  (fixed-length string fields: the string computed as for a variable, then coerced and set in the structure named);
+  `CLEAR` of a qualified name in the main program is native as of any field (in fixed format its result is a
+  reference to the field).
+  Still with the old runtime: other statements on qualified names, qualified varying strings and arrays,
   structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`

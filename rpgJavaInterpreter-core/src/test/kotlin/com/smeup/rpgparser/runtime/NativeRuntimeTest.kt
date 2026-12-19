@@ -2657,6 +2657,31 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVALR, XLATE (with a start) and SUBST (with a start, a length, (P)) into fixed-length string fields of QUALIFIED
+     * and LIKEDS data structures (`DS.FIELD`), in the main program and in procedures called by a native caller and by
+     * one on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs them.
+     */
+    @Test
+    fun fixedStringOpcodesIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE268",
+            listOf(
+                "|    ab|jkefgh|abz2|xyz2|1.25|",
+                "mn    |",
+                "|    pa|xyyr|zzefgh|",
+                "loc     pa",
+                "nc  7 7 pf  pa|   f",
+            ),
+        )
+        // RP stays on the old runtime (it calls NOP by CALLP)
+        assertEquals(listOf("CallPStmt at line 81"), delegatedStatements("runtime/NATIVE268"))
+    }
+
+    /** SUBST into `DS.FIELD` from position 0, in a procedure: the same error on both runtimes. */
+    @Test
+    fun substIntoQualifiedFieldFails() = assertSameError("runtime/NATIVE269")
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays
