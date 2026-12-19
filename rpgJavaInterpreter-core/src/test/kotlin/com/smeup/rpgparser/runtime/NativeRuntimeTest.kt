@@ -2742,6 +2742,34 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * MOVE and MOVEL (with and without (P)) of *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' into string, varying and
+     * numeric variables, fields of a data structure and `DS.FIELD`, in a loop, and in procedures: into the program's
+     * data from procedures called by the main program, by a native caller and by one on the old runtime, both with
+     * locals of the same names, and into a procedure's own locals. Run natively as the old runtime assigns them (*ZEROS
+     * into a varying string keeps its current length); only the CALLP of the procedure on the old runtime stays there.
+     */
+    @Test
+    fun figurativeConstantsMoved() {
+        assertSameOutput(
+            "runtime/NATIVE273",
+            listOf(
+                "[      ][ababab][000][]99999[kkkkkk] 11111.11 .00 -99999",
+                "[0000][0][00]999.99 -999.99 [xxxx]",
+                "[0000].00[0000][ ]999.99[    ][qrqrqr]",
+                "[      ][00]99999.99[zzzz]-999.99",
+                "rp |rp|1.0/[      ][000]99999.99[zzzz]-999.99",
+                "nc |nc|2.0/7/[nnnnnn][000]-99999.99[zzzz]-999.99",
+                "[   ][0000]99.9[kkk]",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 131"), delegatedStatements("runtime/NATIVE273"))
+    }
+
+    /** MOVE *ALL'xy' into a number its repeated characters overflow: the same error on both runtimes. */
+    @Test
+    fun figurativeConstantMovedIntoShortNumber() = assertSameError("runtime/NATIVE274")
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays

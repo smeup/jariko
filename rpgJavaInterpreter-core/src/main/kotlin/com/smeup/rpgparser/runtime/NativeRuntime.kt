@@ -107,6 +107,7 @@ import com.smeup.rpgparser.interpreter.truncatedToIntegerDigitsOf
 import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
+import com.smeup.rpgparser.interpreter.zerosOfLength
 import com.smeup.rpgparser.parsing.ast.AbsExpr
 import com.smeup.rpgparser.parsing.ast.AbstractReadEqualStmt
 import com.smeup.rpgparser.parsing.ast.AbstractReadStmt
@@ -4162,14 +4163,63 @@ private class Compilation(
      * for another operator or another value.
      */
     private fun figurativeOf(stmt: EvalStmt): ValueExpr? {
-        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        return when (stmt.expression) {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.expression is AllExpr) return null
+        return figurativeValueOf(stmt.expression)
+    }
+
+    /**
+     * *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' (of at least one character) as the old runtime evaluates them
+     * (BlanksValue and the others, AllValue of the characters, ExpressionEvaluation); null for anything else.
+     */
+    private fun figurativeValueOf(value: Expression): ValueExpr? =
+        when (value) {
             is BlanksRefExpr -> ConstantValue(BlanksValue)
             is ZeroExpr -> ConstantValue(ZeroValue)
             is HiValExpr -> ConstantValue(HiValValue)
             is LowValExpr -> ConstantValue(LowValValue)
+            is AllExpr ->
+                value.charsToRepeat.value
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { ConstantValue(AllValue(it)) }
             else -> null
         }
+
+    /**
+     * MOVE or MOVEL of a figurative constant, [figurative] as [figurativeValueOf] gives it: the old runtime assigns it
+     * to the target as EVAL does, whatever the extender, but *ZEROS ([zeros]) into a varying string gives as many zeros
+     * as its current length (movel.kt, figurativeConstantFor and zerosOfLength). Into `DS.FIELD` (see [qualifiedOf]), a
+     * field of a data structure or a number or string only the old runtime holds: through the old assignment. Into a
+     * number or string of the program the native runtime holds (in a procedure, one it does not hide): assigned by the
+     * old runtime, then its slot read again. In a procedure, into a number or string of its locals, which only its slot
+     * holds: coerced, checked and stored as the old assign does. *ZEROS into a number held in a slot stays with the old
+     * runtime, which stores the figurative constant itself there (issue #884, as for EVAL, see [compileEval]).
+     */
+    private fun compileFigurativeMove(
+        stmt: Statement,
+        target: AssignableExpression,
+        zeros: Boolean,
+        figurative: ValueExpr,
+    ): NativeStmt? {
+        fun valueFor(
+            type: com.smeup.rpgparser.interpreter.Type,
+            current: () -> ValueExpr,
+        ): ValueExpr = if (zeros && type is StringType && type.varying) ZerosOfLength(current()) else figurative
+        if (target is QualifiedAccessExpr) {
+            val (ds, field) = qualifiedOf(target) ?: return null
+            return QualifiedFieldAssign(ds, field, valueFor(field.type) { QualifiedFieldValue(ds, field) })
+        }
+        val ref = target as? DataRefExpr ?: return null
+        (fieldOf(ref) ?: oldScalarOf(ref))?.let { data ->
+            return OldAssign(stmt, data, -1, valueFor(data.type) { OldValue(data) })
+        }
+        val referred = ref.variable.referred
+        val local = referred != null && scope?.canonical(referred) != null
+        val data = (if (local) referred else programVariable(ref)) ?: return null
+        if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
+        if (zeros && data.type is NumberType) return null
+        val slot = slotIfAny(data).takeIf { it >= 0 } ?: return null
+        val value = valueFor(data.type) { SlotValueOf(slot) }
+        return if (local) LocalAssign(data, slot, value) else OldAssign(stmt, data, slot, value)
     }
 
     /**
@@ -4198,6 +4248,10 @@ private class Compilation(
         if ((value is OnRefExpr || value is OffRefExpr) && target is IndicatorExpr) {
             val index = target.indexExpression?.let { compileInt(it) ?: return null }
             return IndicatorAssign(target.index, index, BooleanConst(value is OnRefExpr))
+        }
+        // *BLANKS, *ZEROS, *HIVAL, *LOVAL, *ALL'x': assigned as the old runtime assigns them (see compileFigurativeMove)
+        if (value is FigurativeConstantRef) {
+            return figurativeValueOf(value)?.let { compileFigurativeMove(stmt, target, value is ZeroExpr, it) }
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         if (target is QualifiedAccessExpr) return compileQualifiedMove(target, value, extender, left)
@@ -8105,6 +8159,20 @@ private class OldValue(
     val data: AbstractDataDefinition,
 ) : ValueExpr() {
     override fun value(f: Frame): Value = oldValueOf(f, data)
+}
+
+/** The value of a [slot] as the symbol table would hold it (see Sync.valueOf). */
+private class SlotValueOf(
+    val slot: Int,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = f.sync.valueOf(f, slot)
+}
+
+/** *ZEROS moved into a varying string whose value [current] reads: zerosOfLength, as the old MOVE and MOVEL give it. */
+private class ZerosOfLength(
+    val current: ValueExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = zerosOfLength(current.value(f))
 }
 
 /** A condition as the BooleanValue the old runtime would give. */

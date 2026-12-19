@@ -295,18 +295,21 @@ private fun figurativeConstantFor(
     val figurative = interpreterCore.eval(value)
     val targetType = target.type()
     if (figurative is ZeroValue && targetType is StringType && targetType.varying) {
-        return StringValue(
-            "0".repeat(
-                interpreterCore
-                    .eval(target)
-                    .asString()
-                    .value.length,
-            ),
-            true,
-        )
+        return zerosOfLength(interpreterCore.eval(target))
     }
     return figurative
 }
+
+/** *ZEROS moved into a varying string that holds [current]: as many zeros as its current length, varying. */
+fun zerosOfLength(current: Value): Value =
+    StringValue(
+        "0".repeat(
+            current
+                .asString()
+                .value.length,
+        ),
+        true,
+    )
 
 /**
  * What MOVE/MOVEL moves: the characters (for a number its digits, without sign) and, for a negative number,

@@ -208,7 +208,14 @@ The native runtime reproduces what the old runtime does, including behaviours th
   holds a decimal value, except in an integer or unsigned field, which refuses it as `EVAL` does (issue #883).
 - `*ZEROS` assigned directly stays on the old runtime, which gives the zero of the target's type (issue #884),
   except into `DS.FIELD`, where it is written into the data structure as any value; compared or computed with, it is
-  `0`.
+  `0`. `MOVE` and `MOVEL` of `*ZEROS` into a number the native runtime holds stay there too.
+- `MOVE` and `MOVEL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` assign the constant as `EVAL` does,
+  whatever the extender (`(P)` changes nothing), through the old runtime's assignment (into a local of a native
+  procedure: coerced, checked and stored in its slot as that assignment does it); `*ZEROS` into a varying string
+  gives as many zeros as its current length (the old runtime's `zerosOfLength`, over the value as it reads it: a
+  varying field of a data structure reads as its characters up to the last that is not a blank, at least one).
+  Native into string and numeric variables of the program, fields of data structures, `DS.FIELD` and string and
+  numeric locals of a procedure, in the main program and in procedures (of data of the program they do not hide).
 - `%LEN` of a number is its number of digits (issue #876).
 - An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
   always holds a `DecimalValue` with the scale of its type.
@@ -471,6 +478,8 @@ main ones:
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
   digits of its result, issue #926): not with a division or a call;
+- `MOVE` and `MOVEL` of a figurative constant: into an array, an array element or an indicator (`*ON` and `*OFF`
+  into an indicator are native), and `*ZEROS` into a number the native runtime holds (see above);
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
   runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
   string array (the value handed to the old runtime's assignment, which repeats the characters to the target);
