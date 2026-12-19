@@ -2770,6 +2770,34 @@ open class NativeRuntimeTest : AbstractTest() {
     fun figurativeConstantMovedIntoShortNumber() = assertSameError("runtime/NATIVE274")
 
     /**
+     * MOVE and MOVEL of *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' into whole arrays and array elements (string,
+     * numeric, varying, array fields of a data structure), from the main program and from procedures (one with
+     * same-named locals called by CALLP from the old runtime, one called natively in an expression).
+     */
+    @Test
+    fun figurativeConstantsMovedIntoArrays() {
+        assertSameOutput(
+            "runtime/NATIVE275",
+            listOf(
+                "[a|abc|][    |    |    ] .00 .00 .00/[a|abc|][xyxy|    |xyxy] 999.99 999.99 999.99/" +
+                    "[kkkkkk|000|][xyxy|    |xyxy] 999.99 999.99 -999.99",
+                "H -999.99 -999.99",
+                "[000|   |000] 77.7 99.9 -99.9",
+                "rp 3/[a|000|][    |    |    ] 1.00 999.99 3.00",
+                "nc 1/7/[a|000|][abcd|nnnn|ijkl] 1.00 2.00 3.00",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 106"), delegatedStatements("runtime/NATIVE275"))
+    }
+
+    /** MOVE *ZEROS into a varying element and MOVEL *BLANKS into a numeric element out of the array: the same errors. */
+    @Test
+    fun figurativeConstantMovedOutOfArray() {
+        assertSameError("runtime/NATIVE276")
+        assertSameError("runtime/NATIVE277")
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays

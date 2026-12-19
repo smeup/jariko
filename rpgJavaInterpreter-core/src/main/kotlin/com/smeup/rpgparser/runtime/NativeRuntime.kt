@@ -4208,6 +4208,24 @@ private class Compilation(
             val (ds, field) = qualifiedOf(target) ?: return null
             return QualifiedFieldAssign(ds, field, valueFor(field.type) { QualifiedFieldValue(ds, field) })
         }
+        // An element of an array the old runtime keeps: the constant (for *ZEROS into a varying element, zerosOfLength
+        // of the element, read with its index first) assigned as InternalInterpreter.assign assigns an element. An index
+        // with a call would be computed twice by the old runtime for *ZEROS: left there
+        if (target is ArrayAccessExpr) {
+            if (target.index.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+            val data = oldArrayOf(target.array) ?: return null
+            val type = data.type as ArrayType
+            val index = compileIndex(target.index) ?: return null
+            return NumberElementAssign(data, type, index, valueFor(type.element) { ArrayElementExpr(data, index, target) }, null)
+        }
+        // A whole array the old runtime keeps: the old assignment of the constant itself (not element by element), which
+        // coerce makes an array of it for *BLANKS, *HIVAL and *LOVAL; *ZEROS and *ALL'x' are coerced to something that
+        // is not an array, which breaks it: left to the old runtime
+        if (target is DataRefExpr && typeOrNull(target) is ArrayType) {
+            val constant = (figurative as? ConstantValue)?.constant
+            if (constant !is BlanksValue && constant !is HiValValue && constant !is LowValValue) return null
+            return oldArrayOf(target)?.let { WholeArrayAssign(target, it, figurative, false) }
+        }
         val ref = target as? DataRefExpr ?: return null
         (fieldOf(ref) ?: oldScalarOf(ref))?.let { data ->
             return OldAssign(stmt, data, -1, valueFor(data.type) { OldValue(data) })

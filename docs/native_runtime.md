@@ -216,6 +216,13 @@ The native runtime reproduces what the old runtime does, including behaviours th
   varying field of a data structure reads as its characters up to the last that is not a blank, at least one).
   Native into string and numeric variables of the program, fields of data structures, `DS.FIELD` and string and
   numeric locals of a procedure, in the main program and in procedures (of data of the program they do not hide).
+  Into an element of an array of the program or an array field of a data structure, the constant (for `*ZEROS` into a
+  varying element, `zerosOfLength` of the element, read with its index first) is assigned as the old runtime assigns
+  an element; into a whole array, `*BLANKS`, `*HIVAL` and `*LOVAL` are given to every element by the old assignment of
+  the constant itself, not element by element.
+- `MOVE` and `MOVEL` of `*ZEROS` or `*ALL'x'` into a whole array replace the array with a value that is not one (the
+  old `coerce` has no array case for `*ZEROS`, and makes a string of `*ALL'x'`), so a later element read fails; IBM i
+  sets every element. They stay on the old runtime.
 - `%LEN` of a number is its number of digits (issue #876).
 - An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
   always holds a `DecimalValue` with the scale of its type.
@@ -478,8 +485,10 @@ main ones:
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
   digits of its result, issue #926): not with a division or a call;
-- `MOVE` and `MOVEL` of a figurative constant: into an array, an array element or an indicator (`*ON` and `*OFF`
-  into an indicator are native), and `*ZEROS` into a number the native runtime holds (see above);
+- `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, into an array a
+  procedure declares or an array field of a structure with occurrences or declared as an array, into an element
+  whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native), and `*ZEROS` into
+  a number the native runtime holds (see above);
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
   runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
   string array (the value handed to the old runtime's assignment, which repeats the characters to the target);
