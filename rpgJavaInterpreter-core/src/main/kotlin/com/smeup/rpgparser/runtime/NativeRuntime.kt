@@ -1718,11 +1718,15 @@ private class Compilation(
         return dateLikeValue(expr.timestamp)?.let { DecOfTime(it, format) }
     }
 
-    /** %DEC of a number with no decimals: the old runtime reads its plain string and keeps the integer part (toLong). */
+    /**
+     * %DEC of a number: the old runtime reads its plain string; with no decimals it keeps the integer part (toLong),
+     * with decimals the whole value, whatever the digits and decimals asked for (see [DecimalOf]).
+     */
     private fun compileDecOfNumber(expr: DecNumericExpr): LongExpr? {
-        if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
+        val decimals = (expr.decDigits as? IntLiteral)?.value ?: return null
         if (typeOrNull(expr.value) !is NumberType) return null
-        return withBig { compileLong(expr.value) }?.let { DecOfNumber(it) }
+        val value = withBig { compileLong(expr.value) } ?: return null
+        return if (decimals == 0L) DecOfNumber(value) else DecimalOf(value)
     }
 
     /** `**` of integers that fit a long: the old runtime raises them as doubles (see [Power]). */
@@ -10007,6 +10011,21 @@ private class DecOfNumber(
     override fun isDecimal(f: Frame) = false
 
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/**
+ * %DEC of a number with decimals, as the old runtime computes it (ExpressionEvaluation.eval(DecNumericExpr)): the plain
+ * string of the value read back as a BigDecimal, so the same value with the same decimals, a DecimalValue, whatever the
+ * digits and decimals asked for (IBM i cuts it to them).
+ */
+private class DecimalOf(
+    val value: LongExpr,
+) : LongExpr(value.scale) {
+    override fun eval(f: Frame): Long = value.eval(f)
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = BigDecimal(value.big(f).toPlainString())
 }
 
 /**

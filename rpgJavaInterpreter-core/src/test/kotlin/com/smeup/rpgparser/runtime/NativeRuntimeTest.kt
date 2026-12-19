@@ -3078,6 +3078,23 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalNestedDivisionIntoShortProgramVariableFromProcedure() = assertSameError("runtime/NATIVE242")
 
     /**
+     * %DEC of numbers with decimals, in expressions, a loop and a procedure: the old runtime keeps the value with its
+     * own decimals, whatever the digits and decimals asked for, and the native runtime too.
+     */
+    @Test
+    fun decOfNumberWithDecimals() {
+        assertSameOutput(
+            "runtime/NATIVE283",
+            listOf("42.00-", "7.50", "3.0862", "12345.00", "83.00-", "2", "GT", "15.00", "25.00"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE283"))
+    }
+
+    /** %DEC of a number with decimals too long for the variable it is assigned to: the same error. */
+    @Test
+    fun decOfNumberTooLong() = assertSameError("runtime/NATIVE284")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
