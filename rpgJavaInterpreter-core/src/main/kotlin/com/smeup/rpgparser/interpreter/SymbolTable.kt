@@ -20,9 +20,13 @@ import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.logging.ProgramUsageType
 import kotlin.time.Duration.Companion.nanoseconds
 
+private const val INITIAL_CAPACITY = 64
+
 class SymbolTable : ISymbolTable {
-    private val values = LinkedHashMap<AbstractDataDefinition, Value>()
-    private val names = mutableMapOf<String, AbstractDataDefinition>()
+    // Sized for a procedure's variables: a table is created at every procedure call, and growing it from the default
+    // capacity rehashes it twice before twenty variables are stored. The table array is only allocated at the first put
+    private val values = LinkedHashMap<AbstractDataDefinition, Value>(INITIAL_CAPACITY)
+    private val names = LinkedHashMap<String, AbstractDataDefinition>(INITIAL_CAPACITY)
 
     override operator fun contains(dataName: String): Boolean = dataDefinitionByName(dataName) != null
 
@@ -148,6 +152,25 @@ class SymbolTable : ISymbolTable {
                 names[data.upperCaseName] = data
             }
             return previous
+        }
+    }
+
+    /**
+     * Stores the initial value of [data], which is not static, without the checks of [set]: the caller guarantees
+     * that [value] already has the form [set] would store.
+     */
+    internal fun putInitial(
+        data: AbstractDataDefinition,
+        value: Value,
+    ) {
+        val table = if (data.scope.visibility == Visibility.Program) programSymbolTable as SymbolTable else this
+        val previous = table.values.put(data, value)
+        if (previous == null) {
+            if (data.name in table.names) {
+                table.values.remove(data)
+                throw IllegalArgumentException(table.conflictMessage(data))
+            }
+            table.names[data.upperCaseName] = data
         }
     }
 

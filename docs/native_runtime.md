@@ -1,0 +1,637 @@
+# Native runtime
+
+The native runtime is a new way of running RPG programs in jariko. It is being developed on the branch
+`refactor/native-runtime`, behind the feature flag `jariko.features.NativeRuntimeFlag` (off by default). This
+document explains why it exists, how it works, how it is kept faithful to the existing interpreter, and what is left
+before it can replace it.
+
+In this document, **old runtime** means the existing interpreter (`InternalInterpreter`), as it is on `develop`.
+
+## Why
+
+The old runtime walks the AST and keeps every variable in the symbol table as a `Value` object (`IntValue`,
+`DecimalValue`, `StringValue`, ...), shaped after RPG storage. Every read is a lookup, and every computation creates
+new values. Small optimizations of this model (smeup/jariko#872) and compiling statements to closures that still
+used `Value` objects did not make the MUTE performance tests fast enough: the cost is in the data model itself.
+
+The native runtime keeps the values of a program as plain JVM values instead: a number is a `long` scaled by its
+decimal digits, a string is a `char[]`. What matters is the result of the RPG program, not how jariko stores it
+internally.
+
+## Constraints
+
+- **Every test stays green**, with the flag on and off.
+- **The API used by the clients does not change.** jardis and kokos-sdk-java-rpgle use jariko as a library; every
+  class, method and field their compiled code references must keep its JVM signature (for example
+  `interpreterCore.getIndicators()`, `JarikoCallback.onEnterFunction`/`onExitFunction`,
+  `RpgFunction.compilationUnit`, `SystemInterface.findFunction`).
+- **The language semantics are kept**: data structure overlays, parameters by reference, fixed-length strings, and
+  the errors the old runtime raises.
+- **The symbol table and memory slices stay compatible**: clients build `DataStructValue` from raw strings and save
+  program state through `ValueMapSerializer`.
+
+## Plan
+
+1. **Contract tests** (done). `contract/ClientApiContractTest` checks that the API the clients use still exists
+   (the list in `contract/client-api.txt` is extracted from their bytecode by `scripts/extract-client-api.py`);
+   `contract/MemorySliceContractTest` checks what is saved in memory slices; `scripts/check-clients.sh` builds and
+   tests jardis and kokos-sdk-java-rpgle against the local jariko.
+2. **Prototype** (done): numbers, arithmetic, `EVAL`, `IF` and loops on native values, measured against `develop`.
+3. **Migration behind the flag** (in progress): more statements, built-in functions and data run natively; every
+   test program runs on both runtimes.
+4. **Switch-over**: the native runtime becomes the default, with the old runtime kept as the way back; the old
+   runtime is deleted only after the native one has proved itself in production. See
+   [Switch-over and rollback](#switch-over-and-rollback).
+
+## Switch-over and rollback
+
+The switch-over changes a default; it does not remove the way back. Going back to the old runtime must take one
+setting, without a rebuild, a new release or a code change in the client.
+
+### Phases
+
+1. **Default on, old runtime kept.** One commit changes `NativeRuntimeFlag(on = false)` to `on = true` in
+   `interpreter/IFeaturesFactory.kt` and nothing else, so that reverting it is trivial. It goes out in a release of
+   its own, whose notes say how to go back (below).
+2. **Observation.** kokos-sdk-java-rpgle and jardis run with the native runtime on, in test and then in
+   production. The old runtime stays whole and tested: the CI runs the full test suite with the flag on and off,
+   so that the way back works as well as on the day of the switch.
+3. **Deletion of the old runtime**, only when all of these hold:
+   - several releases have gone by without anyone needing to go back;
+   - no statement is delegated any more (see [Fallback](#fallback)): until then the native runtime needs the old one
+     anyway;
+   - the clients' own test suites pass (`scripts/check-clients.sh`).
+
+   The deletion is a release of its own. From then on the way back is the previous jariko version.
+
+### How to go back to the old runtime
+
+From the quickest to the broadest:
+
+| Scope | How | Takes effect |
+|---|---|---|
+| A JVM | `-Djariko.features.NativeRuntimeFlag=false` | at the next program start: the property is read every time a program starts and wins over the callback |
+| A JVM, while it runs | `System.setProperty("jariko.features.NativeRuntimeFlag", "false")` | at the next program call, no restart |
+| Chosen by the client (an environment, a user, a request) | `JarikoCallback.featureFlagIsOn` returning false for `NativeRuntimeFlag` | at the next program call; applies only when the system property is not set |
+| One program | the programs that always run on the old runtime, with their procedures: `-Djariko.nativeRuntime.exclude=PGM1,PGM2` (names compared without folders, extension or case) | at the next call of those programs, the others stay native |
+| Everyone | revert the default commit and release, or go back to the previous jariko version | at the next release |
+
+Some runs already use the old runtime by themselves: with logging on, with statement callbacks (jardis' debugger)
+or with copy blocks and profiling (see `nativeRuntimeAllowed` in `internal_interpreter.kt`).
+
+Going back is safe between two calls: the native runtime writes its variables back to the symbol table when a
+program ends (see [Synchronization](#synchronization-with-the-symbol-table)), so what a program leaves behind,
+including memory slices, is the same on both runtimes. `MemorySliceContractTest` checks the memory slices.
+
+### When a program behaves differently
+
+1. Run it again with `NativeRuntimeFlag=false`: if the old runtime gives the expected result, the difference is in
+   the native runtime.
+2. Switch that program back (per-program list, or the flag for the whole JVM) so that work goes on.
+3. Reproduce the difference in a test program under `src/test/resources/runtime/` and add it to
+   `NativeRuntimeTest` (`assertSameOutput` or `assertSameError`): it must fail before the fix.
+4. Fix it, make sure the full suite passes with the flag on and off, release, and remove the program from the list.
+
+## Architecture
+
+The code is in `rpgJavaInterpreter-core/src/main/kotlin/com/smeup/rpgparser/runtime/NativeRuntime.kt`. The old
+runtime calls `NativeRuntime.executeMain` before running the main body of a program; it returns false when the old
+runtime has to run the program itself.
+
+### Compilation
+
+The first time a program runs, `NativeCompiler` turns its statements into a tree of small objects: `NativeStmt` for
+statements, `LongExpr` for numeric expressions, `StrExpr` for string expressions, `BoolExpr` for conditions. Each
+one already knows where its data is, so running it involves no lookup and no `Value` object. The compiled program is
+kept with its `CompilationUnit` (compiled again if `ZAddLegacyFlag` changes, since `Z-ADD` depends on it).
+
+### Slots and frame
+
+Every variable the native runtime holds gets a **slot**, an index in the arrays of a `Frame`:
+
+| Data | Held as |
+|---|---|
+| Number of up to 18 digits | `long`, scaled by its decimal digits (`12.34` with 2 decimals is `1234`), plus whether the old runtime would hold an `IntValue` or a `DecimalValue` |
+| Number of more than 18 digits | the same `long` while it fits, a `BigDecimal` when it does not |
+| Fixed-length string | `char[]` of its length, plus where its trailing blanks start |
+| Varying string | `char[]` of its maximum length, plus its current length |
+| Indicator variable (type N) | `1` or `0` in the `long` array |
+
+A string expression does not allocate its result: it publishes a view (array, start, end) on the frame, which the
+next expression or statement reads. Each frame is one activation of a program, so recursive and nested calls do not
+share their values.
+
+Data structures, arrays and files stay in the old runtime's storage: the native statements read and write them there
+(for example an element of an array, or a field of a data structure written in place in its storage).
+
+### Synchronization with the symbol table
+
+The symbol table stays the source of truth whenever something outside the native code can look at the data. At the
+start of a program the frame loads its slots from the symbol table; at the end it writes back the slots that changed.
+In between, a statement the native runtime does not support runs on the old runtime (`DelegatedStmt`): the slots it
+can reach are written to the symbol table before it, and read again after it. When the statement names its data
+(`EVAL`, `MOVE`, `LOOKUP`, ...), only those slots are synchronized; when it can reach any data (a `CALL`, SQL), all
+of them are. A statement on a database file (`CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`,
+`UPDATE`, `DELETE`, `OPEN`, `CLOSE`) synchronizes the data it names, the fields of its record (by their names in the
+program and in the database), the fields of its `KLIST` and its `INFDS`; when its file has no fields related to its
+data, or its `KLIST` is not found, all of them. A name matching no file of the program (the format name of a renamed
+file) counts the fields of all its database files. Callbacks, parameters and memory slices therefore see the same values as before.
+
+### Procedures
+
+A procedure of the program runs natively when all of its statements do, with no fallback: there is no symbol table
+for it. It runs in the frame of its caller: its parameters, locals and result are slots of that frame, initialized at
+every call and saved while the procedure calls itself. STATIC data stays in the static symbol table of the procedure.
+
+A call is run before the statement that contains it, in the order of the old runtime (arguments first, from left to
+right), and the statement reads its result. That is allowed only where the order cannot be seen: the procedure must
+not reach data that the statement reads, unless the statement reads it at the same point of the calls in both runtimes,
+and the call must not be under `AND` or `OR`, where the old runtime may skip it. A number the procedure reaches may be
+read as an argument (`Y = P(X)`, `Y = Q(P(X))`, `Y = P(X) + Q(X)`: read just before the call in both runtimes) or after
+all the calls (`Y = P(X) + X` sees the `X` that P wrote in both runtimes); read before a call that reaches it
+(`Y = X + P(X)`, `Y = Q(X + P(1))`, the `X` of `X += P(1)`), the statement stays on the old runtime. Reach is decided
+by storage: the fields of a data structure overlay each other and the data structure itself, so a call writing any of
+them (or the whole data structure, `CLEAR`) reaches all of them (`Y = F1 + P(1)` with P writing `F2` over the positions
+of `F1`, an `OVERLAY`, an array field over them: on the old runtime). A string the
+procedure reaches stays there too: the old runtime passes a variable as the value it holds, the same instance, which
+the procedure could change in place. Nor may anything that can fail come before a call in the old runtime, which evaluates from left to right, an
+operation when its operands are done: a division by a variable, an element at a variable index, most built-in
+functions (`X = ARR(I) + P(1)`, `IF ARR(I) > P(1)`, `X += 1 / C + P(1)`: with `I` out of the array or `C` zero the
+old runtime fails before the call, so the statement stays on the old runtime). Data, literals, `+`, `-`, `*`, `%CHAR`,
+`%TRIM`, a division by a constant other than zero and an element at a constant index in its array cannot fail; what
+is in the arguments of a call is computed with them, just before it, in both runtimes; the element of `ARR(I) op= x`
+is read before the calls (an index out of the array fails before any call, as in the old runtime).
+
+A call takes the old path (`FunctionWrapper`, as the old runtime makes it) when:
+
+- the configuration has callbacks that must see the call (`onEnterFunction`, `onExitFunction`, traces);
+- `SystemInterface.findFunction` gives another function than the procedure compiled;
+- an argument does not fit its parameter (the old runtime reports the error).
+
+### Fallback
+
+The native runtime never guesses. When it cannot reproduce exactly what the old runtime does, the work goes to the
+old runtime:
+
+- **A statement it does not support** runs there, as described above.
+- **A statement whose rare case it does not model** checks for that case at run time and hands itself over before
+  changing anything (`ReportsOwnErrors`): for example an `EVAL` of an array element whose index is out of range runs
+  on the old runtime, which raises its own error.
+- **A variable** stays in the old runtime when holding it natively would cost more than it saves, or would be wrong:
+  a variable that a delegated statement inside a loop names (it would be synchronized at every iteration), and a
+  string whose length `%LEN(X) = n` changes while the program runs. A local of a procedure with the name of a
+  variable of the program kept there for the first reason is another variable: it is held natively.
+- **A whole program** runs on the old runtime when:
+  - nothing in it runs natively;
+  - a variable it holds has no value, such as a parameter that was not passed (the old runtime reports
+    "Void value for ..." where the program reads it);
+  - it is a procedure without a native loop: the cost of setting up the frame would exceed what it saves.
+- **A procedure called by one the old runtime runs** (which the native runtime compiles alone, as a program) runs on
+  the old runtime too when it names data of the program with the name of data of that caller: there data is found by
+  name, so the native procedure would reach the caller's own data, where the old runtime reaches the program's.
+
+## Fidelity rules
+
+The native runtime reproduces what the old runtime does, including behaviours that may look odd. Each one has a test
+(see Verification). The main ones:
+
+**Numbers**
+
+- Integer arithmetic beyond a `long` gives a decimal value, as `IntValue` computes it (issue #878); decimal arithmetic
+  is exact. When a `long` overflows, the expression is computed again with `BigDecimal`, which fails only where the
+  old runtime fails.
+- An assignment does not cut a value to the digits of its target (`coerce` gives an integer back as it is): a value
+  with more digits, or beyond the byte range of an integer (`I`) or unsigned (`U`) field (an unsigned one refuses
+  negative values), raises status 00103 in `InternalInterpreter.set`, before anything is stored (issue #913). Native
+  assignments, increments and `DO` and `FOR` indexes raise that same status, through the old runtime's `assign`.
+- `ADD`, `SUB`, `Z-ADD` and `Z-SUB` instead drop the high-order digits of a result too large for the target, which then
+  holds a decimal value, except in an integer or unsigned field, which refuses it as `EVAL` does (issue #883).
+- `*ZEROS` assigned directly stays on the old runtime, which gives the zero of the target's type (issue #884),
+  except into `DS.FIELD`, where it is written into the data structure as any value; compared or computed with, it is
+  `0`. `MOVE` and `MOVEL` of `*ZEROS` into a number the native runtime holds stay there too.
+- `MOVE` and `MOVEL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` assign the constant as `EVAL` does,
+  whatever the extender (`(P)` changes nothing), through the old runtime's assignment (into a local of a native
+  procedure: coerced, checked and stored in its slot as that assignment does it); `*ZEROS` into a varying string
+  gives as many zeros as its current length (the old runtime's `zerosOfLength`, over the value as it reads it: a
+  varying field of a data structure reads as its characters up to the last that is not a blank, at least one).
+  Native into string and numeric variables of the program, fields of data structures, `DS.FIELD` and string and
+  numeric locals of a procedure, in the main program and in procedures (of data of the program they do not hide).
+  Into an element of an array of the program or an array field of a data structure, the constant (for `*ZEROS` into a
+  varying element, `zerosOfLength` of the element, read with its index first) is assigned as the old runtime assigns
+  an element; into a whole array, `*BLANKS`, `*HIVAL` and `*LOVAL` are given to every element by the old assignment of
+  the constant itself, not element by element.
+- `EVAL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into an element of an array of the program or an
+  array field of a data structure is native, in the main program and in procedures: the constant is coerced to the
+  element and assigned as the old runtime assigns an element; `*ZEROS` into a varying element fills its whole length
+  (`EVAL` has no `zerosOfLength`), and `*BLANKS`, `*LOVAL` (blanks, issue #959) and `*ALL'x'` too.
+- `MOVE` and `MOVEL` of `*ZEROS` or `*ALL'x'` into a whole array replace the array with a value that is not one (the
+  old `coerce` has no array case for `*ZEROS`, and makes a string of `*ALL'x'`), so a later element read fails; IBM i
+  sets every element. They stay on the old runtime.
+- `%LEN` of a number is its number of digits (issue #876).
+- An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
+  always holds a `DecimalValue` with the scale of its type.
+- `%DEC` of a string reads it, without leading and trailing blanks and with `,` read as `.`, as a `BigDecimal`: with
+  0 decimals it keeps the integer part, with decimals the value with the decimals of the string, whatever the digits
+  and decimals asked for (`%DEC('3.14159':9:2)` keeps 3.14159; IBM i cuts it to 3.14).
+- `%DEC` of a number with decimals gives the number itself, with its own decimals, whatever the digits and decimals
+  asked for (`%DEC(X:9:2)` of 3.08625 keeps 3.08625, and of 12345 with 3 digits keeps 12345); IBM i cuts the
+  decimals and fails when the integer part does not fit.
+- `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
+- `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
+  and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
+  Inside an expression computed on the old values (`%CHAR(%ABS(X))`, `%CHAR(%ABS(A(K)) + X)`, `%LEN(%ABS(A) + B)`,
+  `EVAL N = %ABS(A) / 4 + X`, `EVAL ARR -= %ABS(A)`) the native runtime computes it the same way (issue #956).
+- `%LOOKUP` (other than the string search of a fixed-length array) and `%LOOKUPxx` call the old runtime's own search
+  (`lookupIndex`): on an `ASCEND` or `DESCEND` array it follows their order and gives the first equal element
+  (issue #894, fixed in the old runtime), also on array fields of data structures (issue #925).
+- `=`, `<>` and `>=` (and their fixed forms) compare an integer and a decimal number by their integer part, as the
+  old runtime's `areEquals` does: `2 = 2.50` holds, where IBM i compares by value (issue #895). `<`, `<=` and `>`
+  compare by value.
+- A `VARYING` left operand of `+` loses its trailing blanks, as in the old runtime (issue #896).
+- `%SQRT` is computed through a `double`, as `BigDecimal.valueOf(sqrt(x))`; of a negative value it fails with the
+  error of `BigDecimal.valueOf(NaN)`, as the old runtime does, instead of status 00101 (issue #893).
+- `%XFOOT`, `%EDITW` and `%DIFF` call the old runtime's own `xfoot`, `formatAsWord` and `durationBetween`, so a fix
+  there applies to both runtimes (issues #886, #887, #888 and #891).
+- `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`): a
+  varying string gets its whole length of blanks, where IBM i empties it on `CLEAR` (issue #892). `CLEAR` of a data
+  structure then zeroes its numeric subfields (`clearFields`, issue #879).
+- `EVAL` into a whole array or into `%SUBARR`, and `SORTA` of `%SUBARR`, compute the start and the number of elements
+  natively, then use the old runtime's own `take`, `assign`, `assignEachElement` and `sortA` on the arrays it keeps:
+  an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
+  errors.
+- `%DEC` of a string that is not a number raises status 00105 (issue #875).
+- `%PARMS` in a procedure that runs natively is the number of its parameters: a call runs it natively only when it
+  passes all of them, and the old runtime gives the number of arguments the procedure received.
+- `%DEC` of a date or timestamp calls the old runtime's own `toDecimal` and `toDecimalIn`; a timestamp gives 20
+  digits, computed on `BigDecimal`.
+- Numeric `MOVE` and `MOVEL` work on zero-padded digit strings without sign, through the old runtime's `moveString`:
+  the result takes the sign of the source when its rightmost digit is moved (`MOVE` always, `MOVEL` when the source
+  is as long as the target), the target's otherwise, and a negative number moved into characters has its sign in its
+  last character (issue #880).
+- `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
+- `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
+  there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` a
+  character value sets one indicator per character (issue #919, fixed in the old runtime). In a procedure it runs the same
+  way on the program's data: into a whole array, string or data structure of the program, a field of a data structure
+  of the program or an element of an array of the program.
+  A figurative constant moved into an element fills the whole array, as in the old runtime (IBM i fills it from
+  that element on).
+- `EVAL(H)` with `=`, `+=`, `-=` or `*=` rounds any decimal result half up to the decimals of a numeric target, as
+  the old runtime's `assign` does (issue #934); `/=` is not rounded. After `+=`, `-=` and `*=` a division is computed
+  with 34 digits before the operation, the result being cut only once assigned (issue #946).
+- `%EDITC` and `%EDITW` call the old runtime's own `formatAs` and `formatAsWord`: `X` of a negative value and `Y` by
+  the digits of the field follow IBM i (issue #931). `%FOUND(file)` is evaluated by the old runtime (issue #918).
+
+**Jumps**
+
+- `GOTO`, `TAG` and `CABxx` jump as in the old runtime (`InternalInterpreter.execute(MainBody)` and
+  `ExecuteSubroutine.execute`): the main body and each subroutine are flattened as `unwrap()` flattens them, and a
+  jump resumes at the first `TAG` of that name (case ignored) in the flat list. From there each statement runs whole,
+  then the next one of the flat list, as `executeUnwrappedAt` runs them: a `GOTO` into an `IF` or a loop runs the rest
+  of that block once and goes on after it, without testing a condition or looping again.
+- In a subroutine, a jump to the label of its `ENDSR` ends it; one to a `TAG` of the main body (looked up first)
+  leaves it, and the subroutines that called it, for the main body; one to a `TAG` of neither raises the old
+  runtime's error (`Offset -1 is not valid.`). In the main body, a jump to a `TAG` it does not have is left to the old
+  runtime, which reports it.
+- A jump thrown by a statement left to the old runtime is resumed natively in the same way.
+- `CABxx` compares as `COMP` does and sets the same indicators; without an operator it always jumps.
+- A procedure that runs natively in the frame of its caller jumps in its body and its subroutines in the same way, as
+  `FunctionInterpreter` does; a jump to a `TAG` it does not have raises the old runtime's error ("Cannot find TAG").
+
+**Strings**
+
+- `=` and `<>` compare strings without their trailing blanks.
+- `<`, `<=` and `>` compare them as they are, in the byte order of the program's charset (EBCDIC by default:
+  lowercase letters, then uppercase letters, then digits). So `'AB   ' = 'AB'` is true but `'AB   ' <= 'AB'` is
+  false.
+- `>=` is true when the left value is greater, or equal without trailing blanks.
+- `+` removes the trailing blanks of a varying value on its left.
+- A string parameter passed by value is cut to the parameter, and a fixed-length one is padded with blanks.
+- A procedure returns its string value as computed, length included, without converting it to its declared type.
+
+**Data**
+
+- `AbstractDataDefinition.equals` compares names only, so same-named data of different procedures are told apart
+  by identity (`SlotMap`).
+- STATIC data is prepared and saved as `FunctionInterpreter` does.
+- The `RT` indicator is set by `RETURN`, and indicators always live in the old runtime.
+
+## Verification
+
+- **Differential tests.** `runtime/NativeRuntimeTest` runs each `runtime/NATIVExx.rpgle` program on both runtimes
+  and checks that the output is the same (or that the error is the same). Each program is commented for a reader who
+  does not know RPG. A test of how native statements work with statements left to the old runtime names those
+  statements (`keepingOnTheOldRuntime`, through the hook `NativeRuntime.keptOnOldRuntime`), instead of relying on a
+  feature the native runtime does not run yet.
+- **Mutation checks.** For each new native feature, its code is broken on purpose (for example the varying flag of a
+  returned string forced off): the tests must then fail. This shows that the program really runs natively and does
+  not pass through a fallback.
+- **The whole suite on both runtimes**:
+  `./gradlew :rpgJavaInterpreter-core:test -Djariko.features.NativeRuntimeFlag=true`, and without the property. The
+  property wins over the switch the differential tests use, so with it set they run the native runtime twice: they
+  compare the two runtimes in the run without the property.
+- **Clients**: `scripts/check-clients.sh` and the contract tests.
+- **Performance**: `./gradlew :rpgJavaInterpreter-core:testPerformance -Djariko.features.NativeRuntimeFlag=true`,
+  and `performance/ProcedureCallBenchmark`, which reports the CPU time and the memory of PERFPROC01 in
+  `build/reports/benchmark/procedure-calls.txt`.
+
+### Results so far
+
+Measured on 2026-12-13 on this machine:
+
+| | |
+|---|---|
+| Computer | Apple M4 Pro, 12 cores, 24 GB of memory, on AC power |
+| Operating system | macOS 26.7.1 |
+| Java | Amazon Corretto 21.0.8 (OpenJDK 21) |
+| Build | Gradle 9.7.1, Kotlin 2.4.0; the test JVM has a 2 GB heap (`maxHeapSize` of `testPerformance`) |
+
+| | `develop` | Old runtime on the branch | Native runtime |
+|---|---|---|---|
+| Performance suite (211 tests), total duration | 224 s | 198 s | 76 s |
+| Performance tests passed | 167 | 171 | 186 |
+| PERFPROC01, CPU per run (benchmark) | — | 89.5 ms | 10.7 ms (limit 20 ms) |
+| PERFPROC01, memory allocated per run | — | 319 MB | 7.3 MB |
+
+No performance test that passes on `develop` fails with the native runtime. The old runtime on the branch is faster
+than `develop` because the branch also optimizes it.
+
+How to read these numbers:
+
+- **They depend on the machine.** The M4 Pro is a fast processor. On a slower machine, a CI runner or a laptop on
+  battery, every duration is longer, for both runtimes.
+- **Compare the runtimes on the same machine.** The ratio between the old and the native runtime is more stable
+  across machines than the durations themselves, but it is not guaranteed to be the same either.
+- **Passed and failed depend on the machine.** Many performance tests fail when a program takes longer than its
+  `MU* TIMEOUT`, a fixed number of milliseconds measured on the clock. On a slower machine fewer tests pass, on both
+  runtimes, and a test close to its limit can pass or fail from one run to the next (MUTE10_52 did: 1.17 s on the
+  old runtime and 1.34 s on the native one in the full suite, but 1.94 s and 1.97 s, both passing, when run alone
+  three times each).
+- **The suite results are single runs.** Each of the 211 tests ran once per column, with a cold JVM: the first
+  executions include JIT compilation. A difference of about 5% or less between two runs is noise.
+- **The benchmark is more precise.** `ProcedureCallBenchmark` runs PERFPROC01 5 times to warm up the JVM, then
+  measures 10 executions and reports the median CPU time of its thread, which does not count the time the
+  thread waits. Three benchmark runs each gave a median of 10.7 ms.
+
+To know what to expect on another machine, run the same commands there (see Verification) on `develop` and on the
+branch, with the flag on and off.
+
+## Keeping up with develop
+
+Until the old runtime is deleted, `develop` keeps changing it. How the two stay aligned:
+
+- **What is delegated needs nothing.** A statement the native runtime hands over runs the old code itself: a fix on
+  `develop` to `CHAIN`, say, reaches the native runtime with the merge of `develop` into this branch.
+- **What is native can drift**, when `develop` changes the behaviour the native code reproduces. Against that:
+  1. merge `develop` into the branch often (every week, or after each jariko release), so that each merge is small;
+  2. run the whole test suite with `NativeRuntimeFlag` on and off, in the CI as well: the test that comes with a fix
+     on `develop` fails on the native runtime when the native code still behaves the old way, and says what to port;
+  3. every native piece names, in its comment, the old function it reproduces (for example "as `lookUp` does it"):
+     after a merge, the commits of `develop` that touched those functions are the ones to review.
+- **After the switch-over the rule turns round**: a change of behaviour goes into the native runtime first, and into
+  the old one too only while it is kept as the way back.
+
+The sooner the old runtime is deleted, the shorter this double maintenance lasts.
+
+## Checklist to delete the old runtime
+
+The old runtime can go when nothing is left in this list. `scripts/native-coverage.sh` prints, from the code, the
+statements and built-in functions compiled natively and those handed to the old runtime; the groups below are its
+output of December 2026, sorted for the work, updated as the batches land.
+
+### Statements still handed to the old runtime (21 of 79)
+
+| Group | Statements |
+|---|---|
+| Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures of the main program (see below) |
+| Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` (those on database files synchronize only the data they reach, see [Synchronization](#synchronization-with-the-symbol-table)) |
+| SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
+
+### Built-in functions still handed to the old runtime (3 of 39, and 3 in part)
+
+| Group | Functions |
+|---|---|
+| Numbers | `%INTH` of an integer variable (refused by the old runtime) |
+| Dates and times | `%DEC` of a date or time other than `%TIMESTAMP` or a variable of the main program, or with a format other than `*ISO` and `*JUL` |
+| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps; `%FOUND` in procedures too, whose old interpreter shares the flag of its caller |
+| Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
+
+### Statements native only in part
+
+A statement listed as native still goes to the old runtime in the cases its compile function does not handle. The
+main ones:
+
+- `LOOKUP`: arrays a procedure declares, array fields of data structures varying or of structures with occurrences,
+  a number searched in a string array or a string in a numeric one (a starting index out of the array fails natively
+  with status 00121, as in the old runtime);
+- `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of array fields of data structures
+  with occurrences or declared as arrays; of a value other than a string or a number;
+- `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
+  declared as arrays;
+- `EVAL` into a whole array or into `%SUBARR`: with `**=`; into a numeric array, with `+=`, `-=`, `*=` or `/=` of
+  anything but an array, `%SUBARR`, a number computed natively on the old values or a value with array operands
+  computed natively as below (`ND -= NA * 2`: these run element by element by the old runtime's own functions, issue
+  #928, and are not rounded by `(H)`, as in the old runtime); into another
+  array, with an operator other than `=` (or `+=` of an array or `%SUBARR`, which sums them); or a value
+  with an array operand other than a sum, difference, product or division of numeric arrays of the program, `%SUBARR`
+  of them (as the left operand of a product or a division, the old runtime gives it no array type) and numbers
+  computed natively on the old values, without procedure calls (these run element by element by the old runtime's own
+  functions, issue #928; a division that is the whole value is computed to the decimals of the target and rounded by
+  `(H)`, the rest is cut, as in the old runtime); of an array of a procedure or of a structure with
+  occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
+  number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
+  `SORTA` (in array arithmetic, for example);
+- `EVAL` into a number with a division: a division inside a larger expression and `/=` are native into a numeric
+  variable of the program (in a procedure, one it does not hide), a numeric field of a data structure,
+  `DS.FIELD` or a numeric array element, computed on the old values by the old runtime's own `divideValues`
+  (34 digits, `MathContext.DECIMAL128`, then the result truncated to the target, or rounded by `(H)`, issue #934),
+  and assigned as the old runtime assigns it (into a numeric local of a procedure, or from a procedure into a
+  variable of the program the native runtime holds, coerced and checked as the old assignment does: a value too long
+  fails with the same error); not with `(M)` or `(R)`, nor when something that may fail comes before a call of the
+  value (see [Procedures](#procedures)). A division that is the whole
+  expression of `=` is computed to the decimals of the target and rounded by `(H)`, as the old runtime computes it.
+  Into a number the old runtime
+  holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,
+  difference, product, division or negation (inside a built-in function, for example); into an element of a numeric
+  array, `+=`, `-=` and `*=` of a value that calls a procedure naming the array or the data of its index (native
+  otherwise: the old runtime reads the element, index first, before the value, so with calls the element is read
+  before them and an index out of the array fails before any call, as in the old runtime); into an element of a string
+  array, `+=` of a value that calls a procedure naming the array or the data of its index (`+=` is native otherwise:
+  a varying element loses its trailing blanks, then the sum is cut to the element, as in the old runtime; with calls,
+  the element is read before them, so an index out of the array fails before any call, as in the old runtime; `-=`
+  and the others fail there);
+- `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
+  the old runtime computes as an integer, `%DEC` of a string or of such a sum, variable or literal (the value the old
+  runtime gives it: with the decimals of the value, not the ones asked), or a sum, difference, product, division or
+  negation of numeric variables (of the program the old runtime holds too, in the main program and in procedures that
+  do not hide them), literals, such built-in functions and elements of arrays the old runtime holds (its representation follows the
+  scale of the value the old runtime computes: with elements or divisions, the native runtime computes it on the old
+  values, a division by the function of the old runtime; a division alone is written with at least 10 decimals, by
+  the function of the old runtime too), and of an expression with a procedure call other than a call of a native
+  procedure, alone or as an operand of such sums, differences, products, divisions and negations (`%CHAR(P(x))` and
+  `%CHAR(P(x) + 1)` use the value its `RETURN` computed, not coerced to the type of the procedure: a
+  string, or a number whose `RETURN` statements all give the scale the old runtime gives them, as a sum of variables
+  does and `%ABS` or a division does not); `DSPLY` of a call (in fixed format, the parser reads factor 1 as an array element and fails);
+- `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
+- `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
+  expression the old runtime gives no type (a procedure call), or with an edit word that is
+  neither a literal nor a string the native runtime computes;
+- `%EDITC`: of a number the native runtime does not compute, of an expression the old runtime gives no type, with an
+  edit code that is neither a literal nor a string the native runtime computes, and with the code `Y` (whose digits
+  follow the scale of the value the old runtime computes) or a code that is not a literal (it may be `Y`) of anything
+  but a variable or an integer literal;
+- `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
+  `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
+- `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for
+  arrays: the procedure then runs on the old runtime); `XFOOT` into anything but a numeric variable, or, in the main
+  program, a numeric field of a data structure or `DS.FIELD` (assigned as the old runtime assigns them); `XFOOT` in a
+  procedure of an array field of a data structure;
+- `CALLP`: with an error indicator, in procedures, of a procedure that reaches a string passed or a data structure
+  field passed by reference (a number it reaches is native: both runtimes read the arguments before the call, and a
+  parameter passed by reference comes back only when it changed, over what the procedure wrote to the variable), with
+  a parameter passed by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
+  procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
+  `VALUE` parameters and a value;
+- `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
+  (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
+  a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
+  procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
+  with a length that is not a literal;
+- `%DEC`: with decimals that are not a literal, or more than 18; inside `%CHAR`, of a number that is an array element, a
+  division or a procedure call;
+- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
+  expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
+  products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
+  digits of its result, issue #926): not with a division or a call;
+- `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, into an array a
+  procedure declares or an array field of a structure with occurrences or declared as an array, into an element
+  whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native), and `*ZEROS` into
+  a number the native runtime holds (see above);
+- `EVAL` of a figurative constant into an element: of an array a procedure declares or an array field of a structure
+  with occurrences or declared as an array, or whose index calls a procedure;
+- `MOVEA`: with a procedure call; in a procedure, into indicators, from indicators, or naming data the procedure
+  declares (its parameters included), or a field of a data structure of the program when the procedure declares data
+  of the name of the field or of its data structure;
+- `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
+  runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
+  string array (the value handed to the old runtime's assignment, which repeats the characters to the target);
+- `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
+  in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
+  of the program or one of its locals; `TIME` in a procedure into a local other than a number of 6, 12 or 14
+  digits; `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program, or
+  of a name the procedure declares otherwise than as a local (a field of one of its data structures): the old runtime
+  looks the name up in the procedure's data, then among the names of the program's own data (issue #923), and the
+  native runtime resets a local or a variable of the program (a data structure included) as it does; the old
+  runtime resets a data structure only once (its value then is its initial value itself, which later changes
+  modify), the native runtime too. In a procedure compiled alone (called by one on the old runtime), a variable of
+  the program stays with the old runtime;
+- `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
+  with profiling annotations;
+- comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
+  native;
+- any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
+  assigns a string variable kept by the old runtime, comparisons and conditions (in the main program and in
+  procedures, of variables of the program a procedure does not hide by data of its own of that name; `%CHAR` and
+  `DSPLY` of such a variable, `%CHAR` of sums, differences, products, divisions and negations of such numbers,
+  and `EVAL` into such a number, too): numbers of the program the old
+  runtime holds are read there, natively, as operands (or operands of sums, differences, products and negations) of
+  the comparisons of `IF`, `DOW`, `DOU`, `WHEN` (`IFxx`, `DOWxx`... with their `ANDxx` and `ORxx`), `COMP` and
+  `CABxx` (by value: = between a value with decimals and an integer is tested by integer part, as the old runtime
+  does, also when the value held has decimals its type has not), and as operands of the limits of a `DO` (not the
+  start of a `DO` with an index) and of the indexes of array elements read in expressions or assigned by an `EVAL`
+  of a numeric or string element, which the old runtime reads by their integer part (a limit or an index with
+  decimals the native runtime holds too), of the value of an `EVAL` into a numeric array element, and of the value
+  of an `EVAL` into a number the native runtime holds (a variable of the program or a local of a procedure) or into
+  a numeric field of a data structure, with `=`, `+=`, `-=` and `*=` (with a division inside a larger expression or `/=`, as above), and of the value of a `RETURN` of a procedure (without divisions, so that the procedure runs
+  natively); a `DO` whose
+  index is a number of the program the old runtime holds runs natively as the old runtime runs it (the start,
+  which may read such numbers but not divide, assigned to the index there, the index compared by its integer part,
+  then increased there by 1), not one whose index is a number with decimals the native runtime holds; `ADD`, `SUB`,
+  `Z-ADD` and `Z-SUB` read such numbers as their operands and assign into them natively (the result cut to the
+  integer digits of the target, as the old runtime cuts it, then assigned there); `MULT` and `DIV` read them as
+  their factors, and `MULT`, `DIV` and the `MVR` that follows it assign into them (the product, the quotient and the
+  remainder computed as the old runtime computes them, then assigned there, the remainder first; into a field of a
+  data structure too); that `DO` and these assignments run in the main program and in procedures that do not hide
+  the number (in a procedure, where there is no old runtime to hand a result too long to, `DIV` and `MVR` into data
+  the native runtime holds check each result as the old assign checks it, the remainder first, and raise its error);
+  `MOVE` and `MOVEL`
+  (from a variable or a literal) write into them and into the strings of the program the old runtime holds, in the
+  main program and in procedures that do not hide them (by data of their own of that name),
+  through the old runtime's `moveString`, and read them as their source when they write there, into a field of a
+  data structure, into a number or string of the program the native runtime holds or into a local of a native
+  procedure (the number read as the old
+  value it holds, whose scale the digits moved follow); `MOVE` and `MOVEL` into a number or string of the program
+  the native runtime holds (in the main program or in a procedure that does not hide it), from a number with
+  decimals or a string into a number, run the same way (the current
+  value read from its slot, the result assigned by the old runtime, then read again), and so do they into a number
+  or string local of a procedure the native runtime runs (the result coerced, checked and stored in its slot as the
+  old runtime's assign does it); a condition
+  the native runtime does not compute
+  is evaluated by the old runtime alone, and its `IF`, `DOW`, `DOU` or `WHEN` and their blocks stay native.
+
+### Data the native runtime does not hold
+
+- **Data structures**, which stay in the old runtime's storage, the bytes their fields share. In the main program and
+  in procedures the native statements read and write there the fields of a global structure without occurrences
+  (in a procedure, one it does not hide by data of its own of that name): numbers, strings (fields declared with `A`
+  included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`, `MULT`, `DIV`, `MVR`,
+  `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
+  names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
+  by `EVAL` (`EVAL(H)` and divisions included, as for other fields; `*BLANKS`, `*ZEROS`, `*HIVAL` and `*LOVAL` as
+  well, coerced to the field and written into the structure as the old runtime does, which fills a string with blanks
+  for `*LOVAL`) through the structure named, for numeric and string fields (a varying field is read as the old
+  runtime reads it: its characters up to the last that is not a blank, at least one, not varying), in the main
+  program and in procedures (of a global structure the procedure does not hide); `ADD`, `SUB`, `Z-ADD` and `Z-SUB` assign them too
+  (numeric fields: the result cut to the integer digits of the field, then coerced and set in the structure named, as
+  the old runtime assigns it), and `MOVE` and `MOVEL` (`(P)` included, from a string or number variable or literal:
+  the old runtime's `moveString` over the current value of the field, as the old runtime reads it, then that
+  assignment), and `MULT` and `DIV`
+  (`(H)` included: the product or the quotient as the old runtime computes it into a field, then that assignment;
+  the remainder of a following `MVR` goes to its own target as for any `DIV`), and `EVALR`, `XLATE` and `SUBST`
+  (string fields, fixed-length or varying: the string computed as for a variable, over the current value of a varying
+  field as the old runtime reads it, so without its trailing blanks, then coerced and set in the structure named;
+  into a varying field `EVALR` right-adjusts the value to the length of the field plus 2, the size of its type, and
+  the coercion cuts it to the length, so its last 2 characters are lost, as in the old runtime);
+  `CLEAR` of a qualified name in the main program is native as of any field (in fixed format its result is a
+  reference to the field).
+  Still with the old runtime: other statements on qualified names, qualified arrays,
+  structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
+  name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
+  procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`
+  and `DIV` without factor 1 (which read their result as factor 1).
+- **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
+- **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
+  (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and
+  fixed-length strings of array fields of data structures).
+- **Indicators**, which stay in the old runtime's map (the client API reads it): the native runtime reads them in
+  conditions and `%CHAR`, and writes them by `SETON`, `SETOFF` and `EVAL`, there.
+- **Unlimited strings** (type `0`), which stay in the old runtime's symbol table: an `EVAL` into one is native, the
+  statements that read one are not.
+
+### Hooks
+
+The native runtime steps aside whenever something observes each statement: logging, statement callbacks (the
+jardis debugger), copy blocks and profiling (kokos). To delete the old runtime, it has to call those hooks itself,
+at the same points and with the same data.
+
+### What stays
+
+The client API (`getIndicators()`, `SystemInterface`, `setOnEnterFunction`, …) and the data model (`Value` and its
+subclasses, the symbol table, the memory slices) are not part of the deletion: they stay, or are rewritten behind the
+same signatures. The contract tests check them.
+
+### Order of the work
+
+1. control flow, indicators, data and strings: small statements, often in loops;
+2. data structures, the largest piece (its starting point, per performance test: times with the native runtime on
+   and off, the statements handed to the old runtime and the items to start with, is
+   [native_runtime_perf_baseline.md](native_runtime_perf_baseline.md));
+3. dates and times, `DSPLY`, the remaining built-in functions;
+4. `CALL` and `CALLP`;
+5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed;
+6. the hooks;
+7. then the phases of [Switch-over and rollback](#switch-over-and-rollback).
+
+Before phase 1 of the switch-over, both are in place: the per-program list of programs that stay on the old runtime
+(`jariko.nativeRuntime.exclude`), and the CI job that runs the suite with the flag on (`unit-test-native-runtime` in
+`.github/workflows/unit-test.yml`) next to the one with the flag off.

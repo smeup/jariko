@@ -44,7 +44,11 @@ class InterpreterStatus(
     var displayFiles: Map<String, DSPF>? = null
     var klists: HashMap<String, List<String>> = HashMap<String, List<String>>()
 
-    fun indicator(key: IndicatorKey) = indicators[key] ?: BooleanValue.FALSE
+    /** The value of the indicator [key], off when it was never set; read for every conditioned statement. */
+    fun indicator(key: IndicatorKey): BooleanValue {
+        val indicators = indicators
+        return if (indicators is IndicatorMap) indicators.valueOf(key) else indicators[key] ?: BooleanValue.FALSE
+    }
 
     fun getVar(abstractDataDefinition: AbstractDataDefinition): Value {
         val tmpValue = symbolTable[abstractDataDefinition]

@@ -219,115 +219,31 @@ class ExpressionEvaluation(
 
     override fun eval(expression: PlusExpr): Value =
         proxyLogging(expression) {
-            plus(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
-        }
-
-    private fun plus(
-        left: Value,
-        right: Value,
-        position: Position?,
-    ): Value =
-        when {
-            left is StringValue && right is AbstractStringValue -> {
-                if (left.varying) {
-                    val s = left.value.trimEnd() + right.getWrappedString()
-                    StringValue(s)
-                } else {
-                    val s = left.value + right.getWrappedString()
-                    StringValue(s)
-                }
-            }
-            left is AbstractStringValue && right is AbstractStringValue -> {
-                UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
-            }
-            left is IntValue && right is IntValue -> {
-                (left + right)
-            }
-            left is NumberValue && right is NumberValue -> {
-                DecimalValue(left.bigDecimal.plus(right.bigDecimal))
-            }
-            left is ArrayValue && right is ArrayValue -> {
-                sum(left, right, position)
-            }
-            // a numeric array with a number (a string array with a string is not verified on IBM i)
-            left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
-                elementByElement(left, right) { l, r -> plus(l, r, position) }
-            left is StringValue && right is DataStructValue -> {
-                if (left.varying) {
-                    val s = left.value.trimEnd() + right.value
-                    StringValue(s)
-                } else {
-                    val s = left.value + right.value
-                    StringValue(s)
-                }
-            }
-            left is StringValue && right is BooleanValue -> {
-                val s = left.trimEndIfVarying() + right.asString().value
-                s.asValue()
-            }
-            else -> {
-                throw UnsupportedOperationException("I do not know how to sum $left and $right at $position")
-            }
+            plusValues(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
         }
 
     override fun eval(expression: MinusExpr): Value =
         proxyLogging(expression) {
-            minus(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
-        }
-
-    private fun minus(
-        left: Value,
-        right: Value,
-        position: Position?,
-    ): Value =
-        when {
-            left is IntValue && right is IntValue -> (left - right)
-            left is NumberValue && right is NumberValue -> DecimalValue(left.bigDecimal.minus(right.bigDecimal))
-            left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> minus(l, r, position) }
-            else -> throw UnsupportedOperationException("I do not know how to subtract $right from $left at $position")
+            minusValues(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
         }
 
     override fun eval(expression: MultExpr): Value =
         proxyLogging(expression) {
-            mult(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
-        }
-
-    private fun mult(
-        left: Value,
-        right: Value,
-        position: Position?,
-    ): Value =
-        when {
-            left is IntValue && right is IntValue -> (left * right)
-            left is NumberValue && right is NumberValue -> {
-                DecimalValue(left.bigDecimal.multiply(right.bigDecimal))
-            }
-            left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> mult(l, r, position) }
-            else -> throw UnsupportedOperationException("I do not know how to multiply $left and $right at $position")
+            multValues(expression.left.evalWith(this), expression.right.evalWith(this), expression.position)
         }
 
     override fun eval(expression: CharExpr): Value =
         proxyLogging(expression) {
             val value = expression.value.evalWith(this)
-            val representation = value.stringRepresentation(expression.format)
-
             if (expression.value !is DivExpr) {
-                return@proxyLogging StringValue(representation)
+                return@proxyLogging StringValue(value.stringRepresentation(expression.format))
             }
-
-            // Decimals are always returned with 10 decimal digits
-            // fill with 0 if necessary
-            val numDecimals = value.asDecimal().value.scale()
-            return@proxyLogging when {
-                numDecimals == 0 -> StringValue("$representation.0000000000")
-                numDecimals < 10 -> StringValue(representation + "0".repeat(10 - numDecimals))
-                else -> StringValue(representation.trim())
-            }
+            StringValue(charOfDivision(value, expression.format))
         }
 
     override fun eval(expression: LookupExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValued.evalWith(this),
@@ -339,7 +255,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupGtExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -351,7 +267,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupGeExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -363,7 +279,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupLtExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -375,7 +291,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupLeExpr): Value =
         proxyLogging(expression) {
-            lookup(
+            lookupIndex(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
@@ -789,97 +705,7 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             val v1 = expression.value1.evalWith(this)
             val v2 = expression.value2.evalWith(this)
-            return@proxyLogging when (expression.durationCode) {
-                is DurationInMSecs ->
-                    IntValue(
-                        ChronoUnit.MICROS.between(
-                            v2
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInDays ->
-                    IntValue(
-                        ChronoUnit.DAYS.between(
-                            v2
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInSecs ->
-                    IntValue(
-                        ChronoUnit.SECONDS.between(
-                            v2
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInMinutes ->
-                    IntValue(
-                        ChronoUnit.MINUTES.between(
-                            v2
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInHours ->
-                    IntValue(
-                        ChronoUnit.HOURS.between(
-                            v2
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                            v1
-                                .asTimeStampForDuration()
-                                .value
-                                .atZone(ZoneId.systemDefault())
-                                .toInstant(),
-                        ),
-                    )
-                is DurationInMonths ->
-                    IntValue(
-                        ChronoUnit.MONTHS.between(
-                            v2.asTimeStampForDuration().localDate,
-                            v1.asTimeStampForDuration().localDate,
-                        ),
-                    )
-                is DurationInYears ->
-                    IntValue(
-                        ChronoUnit.YEARS.between(
-                            v2.asTimeStampForDuration().localDate,
-                            v1.asTimeStampForDuration().localDate,
-                        ),
-                    )
-            }
+            durationBetween(v1, v2, expression.durationCode)
         }
 
     override fun eval(expression: DivExpr): Value =
@@ -887,64 +713,11 @@ class ExpressionEvaluation(
             val left = expression.left.evalWith(this)
             val right = expression.right.evalWith(this)
             if (left is ArrayValue || right is ArrayValue) {
-                elementByElement(left, right) { l, r -> divide(expression, l, r) }
+                elementByElement(left, right) { l, r -> divideValues(expression, l, r) }
             } else {
-                divide(expression, left, right)
+                divideValues(expression, left, right)
             }
         }
-
-    private fun divide(
-        expression: DivExpr,
-        v1: Value,
-        v2: Value,
-    ): Value {
-        require(v1 is NumberValue && v2 is NumberValue)
-
-        if (v2.bigDecimal.isZero()) {
-            throw ProgramStatusCode.DIVIDE_BY_ZERO.toThrowable(
-                additionalInformation = "v1: $v1, v2: $v2",
-                position = expression.position,
-            )
-        }
-
-        // Detects what kind of eval must be evaluated: a division that is the whole value assigned with = is computed
-        // to the decimals of the target; with +=, -=, *= it is computed as in any other expression, the result being cut
-        // only once assigned (verified on IBM i, jariko issue 946)
-        val res =
-            if ((expression.parent as? EvalStmt)?.let {
-                    it.expression === expression && it.operator == AssignmentOperator.NORMAL_ASSIGNMENT
-                } ==
-                true
-            ) {
-                val parent = (expression.parent as EvalStmt)
-                // the target of an array expression is an array: its elements give the decimal positions
-                val decimalDigits = (parent.target.type().let { (it as? ArrayType)?.element ?: it } as NumberType).decimalDigits
-                when {
-                    // EVAL(H)
-                    parent.flags.halfAdjust -> {
-                        // Divide at full operand precision and round half up once, at the result scale
-                        v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.HALF_UP)
-                    }
-                    // Eval(M)
-                    parent.flags.maximumNumberOfDigitsRule -> {
-                        TODO("EVAL(M) not supported yet")
-                    }
-                    // Eval(R)
-                    parent.flags.resultDecimalPositionRule -> {
-                        TODO("EVAL(R) not supported yet")
-                    }
-                    else -> {
-                        // In rpgle when I move 7.500 / 8.1 = 0,9259259259259259 in a variable with precision 4 and scale 3
-                        // it become 0,925 and then, I have to scale and truncate down
-                        v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.DOWN)
-                    }
-                }
-            } else {
-                v1.bigDecimal.divide(v2.bigDecimal, MathContext.DECIMAL128)
-            }
-        // TODO rounding and scale???
-        return DecimalValue(res)
-    }
 
     override fun eval(expression: ExpExpr): Value =
         proxyLogging(expression) {
@@ -1109,36 +882,10 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             val replacement = evalAsString(expression.replacement)
             val sourceString = evalAsString(expression.source)
-            val replacementLength: Int = replacement.length
-            val result: String =
-                if (expression.start == null) {
-                    // case of %REPLACE(stringToReplaceWith:stringSource)
-                    // replace text at beginning of variable
-                    sourceString.replaceRange(0 until replacementLength, replacement)
-                } else {
-                    val start = evalAsInt(expression.start) - 1
-                    if (expression.length == null) {
-                        // case of %REPLACE(stringToReplaceWith:stringSource:startIndex)
-                        // replace text at specified position
-                        val truncatedSource = sourceString.substring(0, start)
-                        if (truncatedSource.length + replacement.length < sourceString.length) {
-                            (truncatedSource + replacement + sourceString.substring(truncatedSource.length + replacementLength))
-                        } else {
-                            truncatedSource + replacement
-                        }
-                    } else {
-                        // case of %REPLACE(stringToReplaceWith:stringSource:startIndex:nrOfCharsToReplace)
-                        // replace to insert or delete text
-                        val characterToReplace = evalAsInt(expression.length)
-                        sourceString.replaceRange(start, (start + characterToReplace), replacement)
-                    }
-                }
-            // truncated if length is greater than type.elementSize
-            return@proxyLogging if (result.length > expression.source.type().elementSize()) {
-                StringValue(result.substring(0, expression.source.type().elementSize()), expression.source.type().hasVariableSize())
-            } else {
-                StringValue(result, expression.source.type().hasVariableSize())
-            }
+            val start = expression.start?.let { evalAsInt(it) }
+            val length = if (start == null) null else expression.length?.let { evalAsInt(it) }
+            val type = expression.source.type()
+            StringValue(replaceString(replacement, sourceString, start, length, type.elementSize()), type.hasVariableSize())
         }
 
     override fun eval(expression: SqrtExpr): Value =
@@ -1236,197 +983,420 @@ class ExpressionEvaluation(
         MainExecutionContext.getConfiguration().jarikoCallback.onMockExpression(expression)
         return expression.defaultValue
     }
+}
 
-    private fun lookupLinearSearch(
-        values: List<Value>,
-        target: Value,
-    ): Int {
-        for ((index, value) in values.withIndex()) {
-            if (areEquals(value, target)) {
-                return index
-            }
-        }
-
-        return -1
-    }
-
-    private inline fun lookupBinarySearchWithComparator(
-        values: List<Value>,
-        predicate: (Value) -> Boolean,
-        isAscending: Boolean,
-        searchingForLower: Boolean,
-    ): Int {
-        var (left, right) = Pair(0, values.lastIndex)
-        var bestCandidateIndex = -1
-
-        while (left <= right) {
-            val mid = left + (right - left) / 2
-            val currentValue = values[mid]
-            val matchesCondition = predicate(currentValue)
-            if (matchesCondition) bestCandidateIndex = mid
-
-            /*
-             * Detect if sorting order follows search direction in order to decide which endpoint to move
-             * - if it follows direction: move left on match and move right else-wise
-             * - if it does not follow direction: move right on match and move left else-wise
-             */
-            val shouldSearchRight = if (isAscending == searchingForLower) matchesCondition else !matchesCondition
-            if (shouldSearchRight) left = mid + 1 else right = mid - 1
-        }
-
-        return bestCandidateIndex
-    }
-
-    private fun lookupBinarySearch(
-        values: List<Value>,
-        target: Value,
-        operator: ComparisonOperator,
-        isAscending: Boolean,
-    ): Int =
-        when (operator) {
-            ComparisonOperator.LE ->
-                lookupBinarySearchWithComparator(values, { it <= target }, isAscending, true)
-            ComparisonOperator.LT ->
-                lookupBinarySearchWithComparator(values, { it < target }, isAscending, true)
-            ComparisonOperator.GE ->
-                lookupBinarySearchWithComparator(values, { it >= target }, isAscending, false)
-            ComparisonOperator.GT ->
-                lookupBinarySearchWithComparator(values, { it > target }, isAscending, false)
-            ComparisonOperator.EQ -> {
-                // the first element, in the order of the array, that is not before the target, if equal to it: the
-                // first of several equal elements, on ASCEND and DESCEND arrays (verified on IBM i, jariko issue 894)
-                val candidate =
-                    if (isAscending) {
-                        lookupBinarySearchWithComparator(values, { it >= target }, true, false)
-                    } else {
-                        lookupBinarySearchWithComparator(values, { it <= target }, false, true)
-                    }
-                if (candidate != -1 && areEquals(values[candidate], target)) candidate else -1
-            }
-            else -> -1
-        }
-
-    private fun lookup(
-        array: ArrayValue,
-        arrayType: ArrayType,
-        searchedValue: Value,
-        start: IntValue?,
-        length: IntValue?,
-        operator: ComparisonOperator,
-    ): IntValue {
-        val arrayLength = arrayType.numberOfElements()
-        val isSequenced = arrayType.ascend != null
-
-        when (operator) {
-            ComparisonOperator.GE, ComparisonOperator.GT, ComparisonOperator.LE, ComparisonOperator.LT -> {
-                if (!isSequenced) {
-                    throw UnsupportedOperationException("Array must be defined with ASCEND or DESCEND keyword")
-                }
-            }
-            else -> {}
-        }
-
-        val computedLength = length?.value?.toInt() ?: arrayLength
-        val lowerBound: Int = start?.value?.let { it - 1 }?.toInt() ?: 0
-        val upperBound = min(lowerBound + computedLength, arrayLength)
-        val searchRange = array.elements().slice(lowerBound until upperBound)
-
-        val index =
-            if (isSequenced) {
-                lookupBinarySearch(searchRange, searchedValue, operator, arrayType.ascend!!)
+/** The sum of two values, as PlusExpr evaluates it (the native runtime calls it too). */
+internal fun plusValues(
+    left: Value,
+    right: Value,
+    position: Position?,
+): Value =
+    when {
+        left is StringValue && right is AbstractStringValue -> {
+            if (left.varying) {
+                val s = left.value.trimEnd() + right.getWrappedString()
+                StringValue(s)
             } else {
-                lookupLinearSearch(searchRange, searchedValue)
+                val s = left.value + right.getWrappedString()
+                StringValue(s)
             }
-
-        val offsetIndex = if (index == -1) 0 else index + lowerBound + 1
-        return offsetIndex.asValue()
-    }
-
-    private fun cleanNumericString(s: String): String {
-        val result = s.moveEndingString("-")
-        return when {
-            result.contains(".") -> result.substringBefore(".")
-            result.contains(",") -> result.substringBefore(",")
-            else -> result
+        }
+        left is AbstractStringValue && right is AbstractStringValue -> {
+            UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
+        }
+        left is IntValue && right is IntValue -> {
+            (left + right)
+        }
+        left is NumberValue && right is NumberValue -> {
+            DecimalValue(left.bigDecimal.plus(right.bigDecimal))
+        }
+        left is ArrayValue && right is ArrayValue -> {
+            sumArrays(left, right, position)
+        }
+        // a numeric array with a number (a string array with a string is not verified on IBM i)
+        left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
+            elementByElement(left, right) { l, r -> plusValues(l, r, position) }
+        left is StringValue && right is DataStructValue -> {
+            if (left.varying) {
+                val s = left.value.trimEnd() + right.value
+                StringValue(s)
+            } else {
+                val s = left.value + right.value
+                StringValue(s)
+            }
+        }
+        left is StringValue && right is BooleanValue -> {
+            val s = left.trimEndIfVarying() + right.asString().value
+            s.asValue()
+        }
+        else -> {
+            throw UnsupportedOperationException("I do not know how to sum $left and $right at $position")
         }
     }
 
-    /**
-     * An arithmetic operation with an array operand is applied element by element, up to the smaller number of elements;
-     * a scalar operand is used with every element (verified on IBM i, jariko issue 928).
-     */
-    private fun elementByElement(
-        left: Value,
-        right: Value,
-        operation: (Value, Value) -> Value,
-    ): ArrayValue {
-        val leftArray = left as? ArrayValue
-        val rightArray = right as? ArrayValue
-        val size = minOf(leftArray?.arrayLength() ?: Int.MAX_VALUE, rightArray?.arrayLength() ?: Int.MAX_VALUE)
-        val elements = (1..size).map { i -> operation(leftArray?.getElement(i) ?: left, rightArray?.getElement(i) ?: right) }
-        return ConcreteArrayValue(elements.toMutableList(), (leftArray ?: rightArray)!!.elementType)
+/** The difference of two values, as MinusExpr evaluates it (the native runtime calls it too). */
+internal fun minusValues(
+    left: Value,
+    right: Value,
+    position: Position?,
+): Value =
+    when {
+        left is IntValue && right is IntValue -> (left - right)
+        left is NumberValue && right is NumberValue -> DecimalValue(left.bigDecimal.minus(right.bigDecimal))
+        left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> minusValues(l, r, position) }
+        else -> throw UnsupportedOperationException("I do not know how to subtract $right from $left at $position")
     }
 
-    private fun sum(
-        left: ArrayValue,
-        right: ArrayValue,
-        position: Position?,
-    ): ArrayValue {
-        val listValue =
-            when {
-                left.elementType is StringType && right.elementType is StringType ->
-                    left.elements().mapIndexed { i: Int, v: Value ->
-                        if (right.elements().size > i) {
-                            val rightElement = right.getElement(i + 1)
+/** The product of two values, as MultExpr evaluates it (the native runtime calls it too). */
+internal fun multValues(
+    left: Value,
+    right: Value,
+    position: Position?,
+): Value =
+    when {
+        left is IntValue && right is IntValue -> (left * right)
+        left is NumberValue && right is NumberValue -> {
+            DecimalValue(left.bigDecimal.multiply(right.bigDecimal))
+        }
+        left is ArrayValue || right is ArrayValue -> elementByElement(left, right) { l, r -> multValues(l, r, position) }
+        else -> throw UnsupportedOperationException("I do not know how to multiply $left and $right at $position")
+    }
 
-                            val valueToAdd: String =
-                                if (v.asString().varying) {
-                                    (v.asString().value + rightElement.asString().value)
-                                } else {
-                                    (
-                                        v.asString().value + " ".repeat(left.elementType.elementSize() - v.asString().value.length) +
-                                            rightElement.asString().value
-                                    )
-                                }
-                            StringValue(valueToAdd, left.elementType.hasVariableSize())
-                        } else {
-                            v
-                        }
-                    }
-                left.elementType is NumberType && right.elementType is NumberType ->
-                    left.elements().mapIndexed { i: Int, v: Value ->
-                        if (right.elements().size > i) {
-                            val rightElement = right.getElement(i + 1)
-                            when {
-                                v is IntValue && rightElement is IntValue -> {
-                                    (v + rightElement)
-                                }
+/**
+ * An arithmetic operation with an array operand is applied element by element, up to the smaller number of elements;
+ * a scalar operand is used with every element (verified on IBM i, jariko issue 928).
+ */
+internal fun elementByElement(
+    left: Value,
+    right: Value,
+    operation: (Value, Value) -> Value,
+): ArrayValue {
+    val leftArray = left as? ArrayValue
+    val rightArray = right as? ArrayValue
+    val size = minOf(leftArray?.arrayLength() ?: Int.MAX_VALUE, rightArray?.arrayLength() ?: Int.MAX_VALUE)
+    val elements = (1..size).map { i -> operation(leftArray?.getElement(i) ?: left, rightArray?.getElement(i) ?: right) }
+    return ConcreteArrayValue(elements.toMutableList(), (leftArray ?: rightArray)!!.elementType)
+}
 
-                                v is NumberValue && rightElement is NumberValue -> {
-                                    DecimalValue(v.bigDecimal.plus(rightElement.bigDecimal))
-                                }
+/** The sum of two arrays, element by element, as PlusExpr evaluates it (EVAL ARR += ARR2 too). */
+internal fun sumArrays(
+    left: ArrayValue,
+    right: ArrayValue,
+    position: Position?,
+): ArrayValue {
+    val listValue =
+        when {
+            left.elementType is StringType && right.elementType is StringType ->
+                left.elements().mapIndexed { i: Int, v: Value ->
+                    if (right.elements().size > i) {
+                        val rightElement = right.getElement(i + 1)
 
-                                else -> throw UnsupportedOperationException(
-                                    "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
+                        val valueToAdd: String =
+                            if (v.asString().varying) {
+                                (v.asString().value + rightElement.asString().value)
+                            } else {
+                                (
+                                    v.asString().value + " ".repeat(left.elementType.elementSize() - v.asString().value.length) +
+                                        rightElement.asString().value
                                 )
                             }
-                        } else {
-                            v
-                        }
+                        StringValue(valueToAdd, left.elementType.hasVariableSize())
+                    } else {
+                        v
                     }
-                else -> throw UnsupportedOperationException(
-                    "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
-                )
-            } as MutableList<Value>
-        return ConcreteArrayValue(listValue, left.elementType)
+                }
+            left.elementType is NumberType && right.elementType is NumberType ->
+                left.elements().mapIndexed { i: Int, v: Value ->
+                    if (right.elements().size > i) {
+                        val rightElement = right.getElement(i + 1)
+                        when {
+                            v is IntValue && rightElement is IntValue -> {
+                                (v + rightElement)
+                            }
+
+                            v is NumberValue && rightElement is NumberValue -> {
+                                DecimalValue(v.bigDecimal.plus(rightElement.bigDecimal))
+                            }
+
+                            else -> throw UnsupportedOperationException(
+                                "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
+                            )
+                        }
+                    } else {
+                        v
+                    }
+                }
+            else -> throw UnsupportedOperationException(
+                "Unable to sum ${left.elementType} and ${right.elementType} as Array elements at $position",
+            )
+        } as MutableList<Value>
+    return ConcreteArrayValue(listValue, left.elementType)
+}
+
+private fun lookupLinearSearch(
+    values: List<Value>,
+    target: Value,
+): Int {
+    for ((index, value) in values.withIndex()) {
+        if (areEquals(value, target)) {
+            return index
+        }
     }
+
+    return -1
+}
+
+private inline fun lookupBinarySearchWithComparator(
+    values: List<Value>,
+    predicate: (Value) -> Boolean,
+    isAscending: Boolean,
+    searchingForLower: Boolean,
+): Int {
+    var (left, right) = Pair(0, values.lastIndex)
+    var bestCandidateIndex = -1
+
+    while (left <= right) {
+        val mid = left + (right - left) / 2
+        val currentValue = values[mid]
+        val matchesCondition = predicate(currentValue)
+        if (matchesCondition) bestCandidateIndex = mid
+
+        /*
+         * Detect if sorting order follows search direction in order to decide which endpoint to move
+         * - if it follows direction: move left on match and move right else-wise
+         * - if it does not follow direction: move right on match and move left else-wise
+         */
+        val shouldSearchRight = if (isAscending == searchingForLower) matchesCondition else !matchesCondition
+        if (shouldSearchRight) left = mid + 1 else right = mid - 1
+    }
+
+    return bestCandidateIndex
+}
+
+private fun lookupBinarySearch(
+    values: List<Value>,
+    target: Value,
+    operator: ComparisonOperator,
+    isAscending: Boolean,
+): Int =
+    when (operator) {
+        ComparisonOperator.LE ->
+            lookupBinarySearchWithComparator(values, { it <= target }, isAscending, true)
+        ComparisonOperator.LT ->
+            lookupBinarySearchWithComparator(values, { it < target }, isAscending, true)
+        ComparisonOperator.GE ->
+            lookupBinarySearchWithComparator(values, { it >= target }, isAscending, false)
+        ComparisonOperator.GT ->
+            lookupBinarySearchWithComparator(values, { it > target }, isAscending, false)
+        ComparisonOperator.EQ -> {
+            // the first element, in the order of the array, that is not before the target, if equal to it: the
+            // first of several equal elements, on ASCEND and DESCEND arrays (verified on IBM i, jariko issue 894)
+            val candidate =
+                if (isAscending) {
+                    lookupBinarySearchWithComparator(values, { it >= target }, true, false)
+                } else {
+                    lookupBinarySearchWithComparator(values, { it <= target }, false, true)
+                }
+            if (candidate != -1 && areEquals(values[candidate], target)) candidate else -1
+        }
+        else -> -1
+    }
+
+/**
+ * The index (from 1, 0 when none) %LOOKUP and %LOOKUPxx give: a binary search in an array declared with ASCEND or
+ * DESCEND, a linear one otherwise. Also called by the native runtime.
+ */
+internal fun lookupIndex(
+    array: ArrayValue,
+    arrayType: ArrayType,
+    searchedValue: Value,
+    start: IntValue?,
+    length: IntValue?,
+    operator: ComparisonOperator,
+): IntValue {
+    val arrayLength = arrayType.numberOfElements()
+    val isSequenced = arrayType.ascend != null
+
+    when (operator) {
+        ComparisonOperator.GE, ComparisonOperator.GT, ComparisonOperator.LE, ComparisonOperator.LT -> {
+            if (!isSequenced) {
+                throw UnsupportedOperationException("Array must be defined with ASCEND or DESCEND keyword")
+            }
+        }
+        else -> {}
+    }
+
+    val computedLength = length?.value?.toInt() ?: arrayLength
+    val lowerBound: Int = start?.value?.let { it - 1 }?.toInt() ?: 0
+    val upperBound = min(lowerBound + computedLength, arrayLength)
+    val searchRange = array.elements().slice(lowerBound until upperBound)
+
+    val index =
+        if (isSequenced) {
+            lookupBinarySearch(searchRange, searchedValue, operator, arrayType.ascend!!)
+        } else {
+            lookupLinearSearch(searchRange, searchedValue)
+        }
+
+    val offsetIndex = if (index == -1) 0 else index + lowerBound + 1
+    return offsetIndex.asValue()
+}
+
+/** The integer part of a number written in [s], as %INT reads it: a trailing minus moved first, decimals dropped. */
+internal fun cleanNumericString(s: String): String {
+    val result = s.moveEndingString("-")
+    return when {
+        result.contains(".") -> result.substringBefore(".")
+        result.contains(",") -> result.substringBefore(",")
+        else -> result
+    }
+}
+
+/**
+ * The duration between [v1] and [v2] (v1 - v2) in the unit of [code], as %DIFF and SUBDUR give it: an IntValue of
+ * whole units, counted on the instants for times and on the dates for months and years.
+ */
+fun durationBetween(
+    v1: Value,
+    v2: Value,
+    code: DurationCode,
+): Value =
+    when (code) {
+        is DurationInMSecs ->
+            IntValue(
+                ChronoUnit.MICROS.between(
+                    v2
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInDays ->
+            IntValue(
+                ChronoUnit.DAYS.between(
+                    v2
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInSecs ->
+            IntValue(
+                ChronoUnit.SECONDS.between(
+                    v2
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInMinutes ->
+            IntValue(
+                ChronoUnit.MINUTES.between(
+                    v2
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInHours ->
+            IntValue(
+                ChronoUnit.HOURS.between(
+                    v2
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                    v1
+                        .asTimeStampForDuration()
+                        .value
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant(),
+                ),
+            )
+        is DurationInMonths ->
+            IntValue(
+                ChronoUnit.MONTHS.between(
+                    v2.asTimeStampForDuration().localDate,
+                    v1.asTimeStampForDuration().localDate,
+                ),
+            )
+        is DurationInYears ->
+            IntValue(
+                ChronoUnit.YEARS.between(
+                    v2.asTimeStampForDuration().localDate,
+                    v1.asTimeStampForDuration().localDate,
+                ),
+            )
+    }
+
+/**
+ * The string %REPLACE gives: [replacement] in place of the beginning of [source] (no [start]), or from [start] (1 for
+ * the first character) over as many characters as it has, or over [length] of them; cut to [maxLength]. It fails
+ * where substring and replaceRange fail.
+ */
+fun replaceString(
+    replacement: String,
+    source: String,
+    start: Int?,
+    length: Int?,
+    maxLength: Int,
+): String {
+    val replacementLength = replacement.length
+    val result: String =
+        if (start == null) {
+            // case of %REPLACE(stringToReplaceWith:stringSource)
+            // replace text at beginning of variable
+            source.replaceRange(0 until replacementLength, replacement)
+        } else {
+            val first = start - 1
+            if (length == null) {
+                // case of %REPLACE(stringToReplaceWith:stringSource:startIndex)
+                // replace text at specified position
+                val truncatedSource = source.substring(0, first)
+                if (truncatedSource.length + replacement.length < source.length) {
+                    (truncatedSource + replacement + source.substring(truncatedSource.length + replacementLength))
+                } else {
+                    truncatedSource + replacement
+                }
+            } else {
+                // case of %REPLACE(stringToReplaceWith:stringSource:startIndex:nrOfCharsToReplace)
+                // replace to insert or delete text
+                source.replaceRange(first, (first + length), replacement)
+            }
+        }
+    // truncated if length is greater than type.elementSize
+    return if (result.length > maxLength) result.substring(0, maxLength) else result
 }
 
 /**
  * %LEN of a numeric expression: the digits of its result when its precision is known and it refers to variables
  * (an expression of literals only is computed at compile time on IBM i: not verified for %LEN, previous path).
  */
-private fun Expression.numericLenOrNull(): Int? {
+internal fun Expression.numericLenOrNull(): Int? {
     var hasDataRefs = false
     specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
     if (!hasDataRefs) return null
@@ -1459,10 +1429,84 @@ private fun Value.asTimeStampForDuration(): TimeStampValue =
  * %DEC(date : format): the digits of the date in the format given, or in its own format without one.
  * The import of DateFormat is avoided on purpose: the ktlint baseline of this file is keyed by line number.
  */
-private fun DateValue.toDecimalIn(format: Expression?): DecimalValue =
+internal fun DateValue.toDecimalIn(format: Expression?): DecimalValue =
     when (format) {
         null -> toDecimal()
         is IsoFormatExpr -> toDecimal(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.ISO)
         is JulFormatExpr -> toDecimal(com.smeup.rpgparser.parsing.parsetreetoast.DateFormat.JUL)
         else -> TODO("%DEC(date:format) with the format ${format.render()} is not implemented yet")
     }
+
+/**
+ * The division [expression] of [v1] by [v2], as the old runtime computes it (the native runtime calls it too): to the
+ * decimals of the target when the division is the whole expression of an EVAL, else with MathContext.DECIMAL128.
+ */
+internal fun divideValues(
+    expression: DivExpr,
+    v1: Value,
+    v2: Value,
+): Value {
+    require(v1 is NumberValue && v2 is NumberValue)
+
+    if (v2.bigDecimal.isZero()) {
+        throw ProgramStatusCode.DIVIDE_BY_ZERO.toThrowable(
+            additionalInformation = "v1: $v1, v2: $v2",
+            position = expression.position,
+        )
+    }
+
+    // Detects what kind of eval must be evaluated: a division that is the whole value assigned with = is computed
+    // to the decimals of the target; with +=, -=, *= it is computed as in any other expression, the result being cut
+    // only once assigned (verified on IBM i, jariko issue 946)
+    val res =
+        if ((expression.parent as? EvalStmt)?.let {
+                it.expression === expression && it.operator == AssignmentOperator.NORMAL_ASSIGNMENT
+            } ==
+            true
+        ) {
+            val parent = (expression.parent as EvalStmt)
+            // the target of an array expression is an array: its elements give the decimal positions
+            val decimalDigits = (parent.target.type().let { (it as? ArrayType)?.element ?: it } as NumberType).decimalDigits
+            when {
+                // EVAL(H)
+                parent.flags.halfAdjust -> {
+                    // Divide at full operand precision and round half up once, at the result scale
+                    v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.HALF_UP)
+                }
+                // Eval(M)
+                parent.flags.maximumNumberOfDigitsRule -> {
+                    TODO("EVAL(M) not supported yet")
+                }
+                // Eval(R)
+                parent.flags.resultDecimalPositionRule -> {
+                    TODO("EVAL(R) not supported yet")
+                }
+                else -> {
+                    // In rpgle when I move 7.500 / 8.1 = 0,9259259259259259 in a variable with precision 4 and scale 3
+                    // it become 0,925 and then, I have to scale and truncate down
+                    v1.bigDecimal.divide(v2.bigDecimal, decimalDigits, RoundingMode.DOWN)
+                }
+            }
+        } else {
+            v1.bigDecimal.divide(v2.bigDecimal, MathContext.DECIMAL128)
+        }
+    // TODO rounding and scale???
+    return DecimalValue(res)
+}
+
+/**
+ * %CHAR of a division whose value is [value], as the old runtime writes it (the native runtime calls it too): always
+ * with 10 decimal digits, filled with 0 if necessary.
+ */
+internal fun charOfDivision(
+    value: Value,
+    format: String?,
+): String {
+    val representation = value.stringRepresentation(format)
+    val numDecimals = value.asDecimal().value.scale()
+    return when {
+        numDecimals == 0 -> "$representation.0000000000"
+        numDecimals < 10 -> representation + "0".repeat(10 - numDecimals)
+        else -> representation.trim()
+    }
+}

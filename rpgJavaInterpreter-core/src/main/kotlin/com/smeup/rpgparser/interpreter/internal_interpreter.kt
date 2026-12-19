@@ -52,6 +52,12 @@ val ALL_PREDEFINED_INDEXES = IndicatorType.Predefined.range
 
 private const val PREV_STMT_EXEC_LINE_ATTRIBUTE = "com.smeup.rpgparser.interpreter.prevStmtExecLine"
 
+/** The initial value of a data definition that is the same at every run, with the type it was computed for. */
+internal class InitialValue(
+    val type: Type,
+    val value: Value,
+)
+
 open class InternalInterpreter(
     private val systemInterface: SystemInterface,
     private val localizationContext: LocalizationContext = LocalizationContext(),
@@ -81,7 +87,7 @@ open class InternalInterpreter(
         this._interpretationContext = interpretationContext
     }
 
-    private val status = InterpreterStatus(globalSymbolTable, HashMap<IndicatorKey, BooleanValue>(), mapOf())
+    private val status = InterpreterStatus(globalSymbolTable, IndicatorMap(), mapOf())
 
     override fun getStatus(): InterpreterStatus = status
 
@@ -124,10 +130,12 @@ open class InternalInterpreter(
         when (data) {
             // Field are stored within the Data Structure definition
             is FieldDefinition -> {
+                // The data structure by its definition: by its name, a variable of a procedure with the same name
+                // would hide it, and the name lookup costs a case conversion for every assignment
                 val ds = data.parent as DataDefinition
                 if (data.declaredArrayInLine != null) {
                     val dataStructValue: DataStructValue =
-                        get(ds.name).let {
+                        get(ds).let {
                             if (it is OccurableDataStructValue) {
                                 return@let it.get(it.occurrence)
                             }
@@ -165,7 +173,7 @@ open class InternalInterpreter(
                         }
                     }
                 } else {
-                    when (val containerValue = get(ds.name)) {
+                    when (val containerValue = get(ds)) {
                         is ArrayValue -> {
                             val valuesToAssign = value as ArrayValue
                             require(containerValue.arrayLength() == valuesToAssign.arrayLength())
@@ -240,7 +248,35 @@ open class InternalInterpreter(
             // Assigning initial values received from outside and consider INZ clauses
             if (needsReinitialization) {
                 beforeInitialization()
-                compilationUnit.allDataDefinitions.forEach {
+                // Logging must see every assignment: the template, which skips them, is only used when it is off
+                val symbolTable = globalSymbolTable as? SymbolTable
+                val template =
+                    if (symbolTable == null || loggingContext.logsEnabled || MainExecutionContext.isLoggingEnabled) {
+                        null
+                    } else {
+                        compilationUnit.initialValuesTemplate
+                    }
+                val recording =
+                    if (compilationUnit.initialValuesTemplate == null && compilationUnit.compileTimeArrays.isEmpty()) {
+                        arrayOfNulls<InitialValue>(compilationUnit.allDataDefinitions.size)
+                    } else {
+                        null
+                    }
+                // The passed values are looked up by name once, instead of once per data definition: the template is
+                // not used for them. A comparison ignoring case can only send more definitions to the full path
+                val passedNames =
+                    if (template == null || initialValues.isEmpty()) emptyList() else initialValues.keys.map { it.uppercase() }
+                compilationUnit.allDataDefinitions.forEachIndexed { position, it ->
+                    if (template != null) {
+                        val initial = template[position]
+                        // The type is compared because %LEN can change it, together with the INZ value, at run time
+                        if (initial != null && initial.type === it.type && (passedNames.isEmpty() || it.upperCaseName !in passedNames)) {
+                            val value = initial.value.independentCopy()!!
+                            symbolTable!!.putInitial(it, value)
+                            if (it is DataDefinition) it.defaultValue = value.copy()
+                            return@forEachIndexed
+                        }
+                    }
                     var value: Value? = null
                     when (it) {
                         is DataDefinition -> {
@@ -349,8 +385,17 @@ open class InternalInterpreter(
                             }
                         }
                         executeMutes(it.muteAnnotations, compilationUnit, "(data definition)")
+                        if (recording != null && hasConstantInitialValue(it, compilationUnit, initialValues)) {
+                            try {
+                                val initial = globalSymbolTable[it].independentCopy()
+                                if (initial != null) recording[position] = InitialValue(it.type, initial)
+                            } catch (exc: IllegalArgumentException) {
+                                // Not readable back: it keeps being initialized as above
+                            }
+                        }
                     }
                 }
+                if (recording != null) compilationUnit.initialValuesTemplate = recording
             } else {
                 initialValues.forEach { iv ->
                     val def = compilationUnit.allDataDefinitions.find { it.name.equals(iv.key, ignoreCase = true) }!!
@@ -475,6 +520,52 @@ open class InternalInterpreter(
     }
 
     /**
+     * True if [data] gets the same initial value at every run: it is not static, not a parameter, not a
+     * compile-time array, has no MUTE annotation, and its INZ values (its own and its fields') are literals.
+     */
+    private fun hasConstantInitialValue(
+        data: AbstractDataDefinition,
+        compilationUnit: CompilationUnit,
+        initialValues: Map<String, Value>,
+    ): Boolean {
+        if (data.static || data.basedOn != null || data.muteAnnotations.isNotEmpty() || initialValues[data.name] != null) return false
+        return when (data) {
+            is DataDefinition ->
+                !data.isCompileTimeArray() &&
+                    !data.isInPlist(compilationUnit) &&
+                    data.initializationValue.isLiteral() &&
+                    data.fields.all { it.initializationValue.isLiteral() }
+            is InStatementDataDefinition -> data.parent !is PlistParam
+            else -> false
+        }
+    }
+
+    private fun Expression?.isLiteral() =
+        this == null ||
+            this is IntLiteral ||
+            this is RealLiteral ||
+            this is StringLiteral ||
+            this is BlanksRefExpr ||
+            this is ZeroExpr ||
+            this is HiValExpr ||
+            this is LowValExpr
+
+    /**
+     * A copy that shares nothing mutable with this value (a [StringValue] can be changed in place, and its
+     * [Value.copy] returns it as it is), or null if this kind of value has no such copy.
+     */
+    private fun Value.independentCopy(): Value? =
+        when (this) {
+            is StringValue -> StringValue(value, varying)
+            is IntValue, is DecimalValue, is BooleanValue -> this
+            // The copy of a data structure value loses its external length: it is used only when it is equal
+            is DataStructValue -> copy().takeIf { it == this }
+            is ConcreteArrayValue ->
+                ConcreteArrayValue(MutableList(elements.size) { elements[it].independentCopy() ?: return null }, elementType)
+            else -> null
+        }
+
+    /**
      * Checks if the current `AbstractDataDefinition` instance is present in the parameter list (PList)
      * of the specified `CompilationUnit`.
      *
@@ -542,7 +633,11 @@ open class InternalInterpreter(
         var throwable =
             kotlin
                 .runCatching {
-                    execute(main.stmts)
+                    if (!com.smeup.rpgparser.runtime.NativeRuntime
+                            .executeMain(this, main)
+                    ) {
+                        execute(main.stmts)
+                    }
                 }.exceptionOrNull()
 
         val unwrappedStatement = main.stmts.unwrap()
@@ -716,25 +811,8 @@ open class InternalInterpreter(
                     execute(statement)
                 }
             }
-        } catch (e: ControlFlowException) {
-            throw e
-        } catch (e: InterpreterProgramStatusErrorException) {
-            // If statement information are unknown, inject them here
-            if (e.statement == null) e.statement = statement
-            if (e.position == null) e.position = statement.position
-            throw e
-        } catch (e: IllegalArgumentException) {
-            val message = e.toString()
-            if (!message.contains(statement.position.line())) {
-                throw IllegalArgumentException(statement.errorDescription(e), e).fireErrorEvent(statement.position)
-            }
-            throw e
-        } catch (e: NotImplementedError) {
-            throw RuntimeException(statement.errorDescription(e), e).fireErrorEvent(statement.position)
-        } catch (e: RuntimeException) {
-            throw RuntimeException(statement.errorDescription(e), e).fireErrorEvent(statement.position)
         } catch (t: Throwable) {
-            throw RuntimeException(statement.errorDescription(t), t).fireErrorEvent(statement.position)
+            throw statementError(statement, t)
         } finally {
             if (statement.muteAnnotations.isNotEmpty()) {
                 executeMutes(
@@ -745,6 +823,64 @@ open class InternalInterpreter(
             }
         }
     }
+
+    /** What a failure of [statement] is reported as: control flow passes through, errors get the statement position. */
+    internal fun statementError(
+        statement: Statement,
+        t: Throwable,
+        /** The program the error names: the one running, or the procedure the native runtime runs. */
+        programName: String = getInterpretationContext().currentProgramName,
+    ): Throwable =
+        when (t) {
+            is ControlFlowException -> t
+            is InterpreterProgramStatusErrorException -> {
+                // If statement information are unknown, inject them here
+                if (t.statement == null) t.statement = statement
+                if (t.position == null) t.position = statement.position
+                t
+            }
+            is IllegalArgumentException ->
+                if (!t.toString().contains(statement.position.line())) {
+                    IllegalArgumentException(statement.errorDescription(t, programName), t).fireErrorEvent(statement.position)
+                } else {
+                    t
+                }
+            else -> RuntimeException(statement.errorDescription(t, programName), t).fireErrorEvent(statement.position)
+        }
+
+    /**
+     * What a procedure the native runtime runs gives its caller when [t] ends it, as when it runs on a
+     * FunctionInterpreter named [programName]: a status error no MONITOR caught becomes a RuntimeException at the end of
+     * its main body, and the failure is reported on the standard error.
+     */
+    internal fun procedureFailure(
+        t: Throwable,
+        programName: String,
+    ): Throwable {
+        val failure =
+            if (t is InterpreterProgramStatusErrorException) {
+                RuntimeException(t.statement!!.errorDescription(t, programName), t).fireErrorEvent(t.position)
+            } else {
+                t
+            }
+        if (!MainExecutionContext.getProgramStack().isEmpty()) {
+            MainExecutionContext.getProgramStack().peek().cu.source?.apply {
+                System.err.println(failure.message)
+                System.err.println(this.dumpSource())
+            }
+        }
+        return failure
+    }
+
+    /**
+     * Whether the native runtime may run statements: only when nothing has to observe each statement (logging,
+     * statement callbacks, copy blocks, profiling).
+     */
+    internal fun nativeRuntimeAllowed(): Boolean =
+        !loggingContext.logsEnabled &&
+            !configuration.options.mustInvokeOnStatementCallback() &&
+            !configuration.options.mustCreateCopyBlocks() &&
+            FeatureFlag.NativeRuntimeFlag.isOn()
 
     private fun Throwable.fireErrorEvent(position: Position?): Throwable {
         val errorEvent =
@@ -1431,9 +1567,12 @@ open class InternalInterpreter(
     /**
      * Produce the error description associated to this statement
      */
-    private fun Statement.errorDescription(throwable: Throwable): String {
+    private fun Statement.errorDescription(
+        throwable: Throwable,
+        programName: String = getInterpretationContext().currentProgramName,
+    ): String {
         val source = this.position!!.relative().second
-        return "Program ${getInterpretationContext().currentProgramName} - " +
+        return "Program $programName - " +
             "Issue executing ${this.javaClass.simpleName} at absolute line ${this.position!!.start.line} " +
             "of $source.\n${throwable.message}"
     }

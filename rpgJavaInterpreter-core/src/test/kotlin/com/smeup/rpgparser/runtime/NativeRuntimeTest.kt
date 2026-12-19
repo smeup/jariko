@@ -1,0 +1,3202 @@
+/*
+ * Copyright 2019 Sme.UP S.p.A.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.smeup.rpgparser.runtime
+
+import com.smeup.rpgparser.AbstractTest
+import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.interpreter.FeatureFlag
+import com.smeup.rpgparser.interpreter.IntValue
+import com.smeup.rpgparser.interpreter.Value
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The native runtime must give the same results as the old one. */
+open class NativeRuntimeTest : AbstractTest() {
+    private fun outputWithNativeRuntime(
+        programName: String,
+        on: Boolean,
+        initialValues: Map<String, Value> = mapOf(),
+        configure: (Configuration) -> Unit = {},
+    ): List<String> {
+        val configuration = Configuration()
+        configure(configuration)
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+        }
+        return outputOf(programName, initialValues = initialValues, configuration = configuration)
+    }
+
+    private fun assertSameOutput(
+        programName: String,
+        expected: List<String>,
+    ) {
+        assertEquals(expected, outputWithNativeRuntime(programName, on = false), "old runtime")
+        assertEquals(expected, outputWithNativeRuntime(programName, on = true), "native runtime")
+    }
+
+    /** Native and delegated statements on the same variables, LEAVESR from a delegated statement included. */
+    @Test
+    fun mixedNativeAndDelegatedStatements() = assertSameOutput("runtime/NATIVE01", listOf("25", "3", "15", "63"))
+
+    /** ADD, SUB, Z-ADD, Z-SUB, MULT (losing the high-order digits) and FOR loops on integers. */
+    @Test
+    fun fixedArithmeticAndFor() =
+        assertSameOutput(
+            "runtime/NATIVE02",
+            listOf("1", "7", "3", "6", "42", "20-", "22", "13", "24", "0", "5"),
+        )
+
+    /** CAT with and without factor 1, blanks and (P), on fixed-length strings. */
+    @Test
+    fun cat() =
+        assertSameOutput(
+            "runtime/NATIVE05",
+            listOf(
+                "[HELLO WORLD!XXXXXXXX]",
+                "[HELLO WORLD!        ]",
+                "[HELLO WORLD!        ]",
+                "[HELLOWOR]",
+                "[ABABABHE]",
+            ),
+        )
+
+    /** OCCUR and EVAL to the fields of a data structure with occurrences, out-of-range OCCUR with its indicator. */
+    @Test
+    fun dataStructureFields() =
+        assertSameOutput(
+            "runtime/NATIVE06",
+            listOf(
+                "[10 1.50   1       ]",
+                "[20 3.00   2       ]",
+                "[30 4.50   3       ]",
+                "ERROR",
+                "30",
+            ),
+        )
+
+    /** The local variables of a procedure get their initial values again at every call, after changes in place. */
+    @Test
+    fun procedureInitialValuesAtEveryCall() =
+        assertSameOutput(
+            "runtime/NATIVE07",
+            listOf("ABCDEFGHIJ|AAA|HELLO|7|0", "1", "ABCDEFGHIJ|AAA|HELLO|7|0", "2"),
+        )
+
+    /** DIV with and without (H), MVR, CLEAR, %REM and %DIV. */
+    @Test
+    fun divisionAndClear() =
+        assertSameOutput(
+            "runtime/NATIVE04",
+            listOf("3.33", ".010", "3.33-", "6", "1", "2.000", "3-", "2-", "8", ".00"),
+        )
+
+    /**
+     * String EVAL: literals, variables, %TRIM, %TRIMR, %TRIML, %SUBST and +, varying variables, a variable assigned
+     * from itself, a long variable whose blank tail must be refilled, statements of the old runtime in between.
+     */
+    @Test
+    fun stringAssignments() =
+        assertSameOutput(
+            "runtime/NATIVE08",
+            listOf(
+                "[HELLO ]",
+                "[AB C]",
+                "[  AB C]",
+                "[AB C  ]",
+                "[ELL]",
+                "[O ]",
+                "[O   ]",
+                "[ ]",
+                "[HELLO ]",
+                "[AB  ]",
+                "[ABX]",
+                "[ABCDEFGHIJ]",
+                "ABCDEFGHIJ",
+                "[CDEFGH  ]",
+                "[CDEFGH  ]",
+                "[EFGHCDEF]",
+                "[XXX]",
+                "[A]",
+                "[A" + " ".repeat(29) + "]",
+                "[ZZGHCDEF]",
+                "2",
+            ),
+        )
+
+    /** Fixed-format comparisons: IFxx with ANDxx and ORxx lines, WHENxx with an ORxx line. */
+    @Test
+    fun fixedFormatConditions() = assertSameOutput("runtime/NATIVE09", listOf("3", "4", "222"))
+
+    /**
+     * Numbers of more than 18 digits: values that fit a long and values that do not, compared, grown in a loop, as
+     * text (%CHAR, %EDITC), read and changed by statements of the old runtime.
+     */
+    @Test
+    fun numbersOfMoreThan18Digits() =
+        assertSameOutput(
+            "runtime/NATIVE10",
+            listOf(
+                "4281236.64",
+                "9999999999999000000.00",
+                "GT",
+                "9999999999999370370.55",
+                "9999999999999370370.55",
+                "7.000000",
+                // %EDITC right-aligns the number in the length of N3: the leading blanks stay
+                " ".repeat(25) + "1,234.50",
+            ),
+        )
+
+    /** Procedures, called directly or by other procedures, that change variables of the program. */
+    @Test
+    fun proceduresChangingProgramVariables() = assertSameOutput("runtime/NATIVE15", listOf("3 6 12", "20 20", "101 2 204"))
+
+    /** Procedures the native runtime runs itself: parameters, locals, recursion, nested calls, calls in an IF. */
+    @Test
+    fun nativeProcedures() =
+        assertSameOutput(
+            "runtime/NATIVE16",
+            listOf("385", "3628800 126", "13 27", "14.00 1.50", "GT", "6 3", "8", "44"),
+        )
+
+    /** Callbacks on procedure calls see the same calls, with the same values, on both runtimes. */
+    @Test
+    fun procedureCallbacks() {
+        fun calls(on: Boolean): List<String> {
+            val calls = mutableListOf<String>()
+            outputWithNativeRuntime("runtime/NATIVE16", on) { configuration ->
+                configuration.jarikoCallback.onEnterFunction = { name, params, _ -> calls += "> $name ${params.map { it.value }}" }
+                configuration.jarikoCallback.onExitFunction = { name, value -> calls += "< $name $value" }
+            }
+            return calls
+        }
+        val old = calls(on = false)
+        assertEquals(old, calls(on = true))
+        assertEquals(45, old.count { it.startsWith(">") })
+    }
+
+    /** An error in a procedure the native runtime runs itself: the same error as on the old runtime. */
+    @Test
+    fun errorInNativeProcedure() {
+        val old = assertFails { outputWithNativeRuntime("runtime/NATIVE17", on = false) }
+        val native = assertFails { outputWithNativeRuntime("runtime/NATIVE17", on = true) }
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
+
+    /** A procedure like P_RND of PERFPROC01: %SUBST, %INT of a string, %REM, a counter of the program; %ELEM. */
+    @Test
+    fun procedureLikePerfProc() = assertSameOutput("runtime/NATIVE21", listOf("ADCBADCBAD", "11", "42 -12 3 9", "7 -7"))
+
+    /** %INT of an integer: refused with the same error on both runtimes. */
+    @Test
+    fun intOfInteger() = assertSameError("runtime/NATIVE22")
+
+    /** EVAL of elements of numeric arrays: decimals cut, results of procedures, values beyond a long. */
+    @Test
+    fun numericArrayElementWrites() = assertSameOutput("runtime/NATIVE23", listOf("18.518515", "7 14 21 28 35", "123456789012345.500000"))
+
+    /** EVAL of an element of a numeric array out of range: the same error on both runtimes. */
+    @Test
+    fun numericArrayWriteOutOfRange() = assertSameError("runtime/NATIVE24")
+
+    /** Indicator variables: MOVE of *ON and *OFF, EVAL of a condition, IF and NOT, INZ(*ON) in a procedure. */
+    @Test
+    fun indicatorVariables() = assertSameOutput("runtime/NATIVE25", listOf("398", "ON OFF ON", "1"))
+
+    /** STATIC data of a native procedure: kept between calls, set to its INZ once, shared with the old runtime. */
+    @Test
+    fun staticData() = assertSameOutput("runtime/NATIVE26", listOf("33", "OLD 13", "29"))
+
+    /** %DEC of a string with no decimals, MOVE and MOVEL between integer variables. */
+    @Test
+    fun decOfStringAndNumberMoves() =
+        assertSameOutput(
+            "runtime/NATIVE27",
+            listOf("30 123456", "150124102030 102030 150124 30", "942 420987 456 123", "100987"),
+        )
+
+    /** MOVE and MOVEL of negative numbers: the sign follows the rightmost digit, zoned into characters (#880). */
+    @Test
+    fun moveOfNegativeNumber() =
+        assertSameOutput("runtime/NATIVE28", listOf("-905 -50987 -12 -4305 [ab0N]", "-910 -100987 -12 -4310 [ab1I]"))
+
+    /** RandNext, RandInt and RandDec of PERFPROC01, run whole by the native runtime. */
+    @Test
+    fun perfProcRandomProcedures() =
+        assertSameOutput(
+            "runtime/NATIVE29",
+            listOf(
+                "1136.48521",
+                "1 1.000000000 -2 49.00000",
+                "2 2.000000000 -8 94.00000",
+                "3 3.000000000 -18 135.00000",
+                "4 4.000000000 -32 172.00000",
+                "5 5.000000000 -50 205.00000",
+                "6 6.000000000 -72 234.00000",
+            ),
+        )
+
+    /** Procedures with data of the same names, of other types, and a variable of the program with that name too. */
+    @Test
+    fun sameNamesInProcedures() = assertSameOutput("runtime/NATIVE30", listOf("84.00000 7"))
+
+    /**
+     * Procedures with string parameters, fixed-length and varying, and string values, varying ones joined, a long
+     * argument cut and a procedure calling itself.
+     */
+    @Test
+    fun stringParametersAndValues() =
+        assertSameOutput(
+            "runtime/NATIVE31",
+            listOf("[AB        ]", "[ABCDEFGHIJ]", "XY|", "N1N2N3", "ababab."),
+        )
+
+    /**
+     * Conditions on strings: trailing blanks ignored by = and <>, the EBCDIC order of <, <= and > with the shorter
+     * string padded with blanks, in IF, DOW, WHEN and fixed-format IFxx.
+     */
+    @Test
+    fun stringConditions() =
+        assertSameOutput(
+            "runtime/NATIVE32",
+            listOf("YNNYYNYNYYYY", "4 XXXX", "YY", "LOWER A"),
+        )
+
+    /**
+     * A parameter not passed (run as executePgm runs it, without parameters: it has no value), then read: the same
+     * error on both runtimes.
+     */
+    @Test
+    fun parameterNotPassed() {
+        fun run(on: Boolean) =
+            assertFails {
+                val configuration = Configuration()
+                val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+                configuration.jarikoCallback.featureFlagIsOn = { flag ->
+                    if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+                }
+                executePgm("runtime/NATIVE33", configuration = configuration)
+            }
+        val old = run(on = false)
+        val native = run(on = true)
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
+
+    /**
+     * Procedure calls in the conditions of DOW, DOU, IF/ELSEIF and WHEN and in the end value of FOR: made every time
+     * the condition or the value is evaluated, and only then.
+     */
+    @Test
+    fun callsInConditions() =
+        assertSameOutput(
+            "runtime/NATIVE34",
+            listOf("5 6", "6 10", "3 13", "ELSEIF 14", "WHEN 16"),
+        )
+
+    /** COMP of numbers and strings, and a statement left to the old runtime skipped while its indicator is off. */
+    @Test
+    fun compAndConditionedDelegation() = assertSameOutput("runtime/NATIVE35", listOf("LEHELE", "ON"))
+
+    /**
+     * LOOKUP of a character in an array: from an index, the search before the start, backwards with LO, the HI, LO
+     * and EQ indicators, a longer value padded with blanks, the EBCDIC order and %FOUND.
+     */
+    @Test
+    fun lookups() =
+        assertSameOutput(
+            "runtime/NATIVE36",
+            listOf("E0", "-0", "-1", "E7", "E1", "E1", "H1", "L10", "H0", "E0", "-0", "FOUND"),
+        )
+
+    /** LOOKUP from element 0: the same error on both runtimes. */
+    @Test
+    fun lookupBeforeFirstElement() = assertSameError("runtime/NATIVE37")
+
+    /** CLEAR of fixed-length and varying strings, of an indicator variable, and of a variable it defines. */
+    @Test
+    fun clearOfStringsAndIndicators() = assertSameOutput("runtime/NATIVE38", listOf("[     ]", "[     ]", "OFF", "ABABA 3"))
+
+    /** %LOOKUP of a string: start, length, out of range, case, trailing blanks, in a loop and in a condition. */
+    @Test
+    fun lookupFunction() = assertSameOutput("runtime/NATIVE39", listOf("1 3 3 0 0 0 0 0", "4 4 5 1", "6-6-6-3"))
+
+    /** CLEAR of an array of strings: blank elements, each changed on its own afterwards. */
+    @Test
+    fun clearOfStringArray() =
+        assertSameOutput(
+            "runtime/NATIVE40",
+            listOf("[    |AB|  CD]", "[    |AB|  CD]", "[    |AB|  CD]", "1"),
+        )
+
+    /** SETON and SETOFF, the DOUxx comparisons and LEAVE, CASxx with CAS, LEAVESR in a loop of a subroutine. */
+    @Test
+    fun indicatorsAndControlFlow() = assertSameOutput("runtime/NATIVE41", listOf("10-30", "5 8 3 4 2", "ABXX", "3"))
+
+    /** SCAN with length and start, CHECK and CHECKR with start, a varying string, nothing found, %FOUND. */
+    @Test
+    fun scanAndCheck() =
+        assertSameOutput(
+            "runtime/NATIVE42",
+            listOf("2:FE", "5:FE", "2:FE", "0:--", "0:--", "7:F-", "8:F-", "0:--", "4:F-", "0:--", "6:F-", "3:F-", "1:F-"),
+        )
+
+    /** LOOKUP whose index variable is too small for the index found: the same error on both runtimes. */
+    @Test
+    fun lookupIndexTooLarge() = assertSameError("runtime/NATIVE43")
+
+    /** XLATE: chained and repeated characters, start, cut target. SUBST: length, (P), shorter and varying targets. */
+    @Test
+    fun xlateAndSubst() =
+        assertSameOutput(
+            "runtime/NATIVE44",
+            listOf(
+                "[cccccc]",
+                "[yybbcc]",
+                "[aaBBCC]",
+                "[aabbcc]",
+                "[AAB]",
+                "[AABBCC]",
+                "[bbXXXX]",
+                "[ccXXXX]",
+                "[cc    ]",
+                "[abb]",
+                "[abbc]",
+                "[abbcZZ]",
+            ),
+        )
+
+    /** SUBST of more characters than the value has: the same error on both runtimes. */
+    @Test
+    fun substBeyondValue() = assertSameError("runtime/NATIVE45")
+
+    /** EVALR shorter and longer, TESTN of numbers, blanks and letters, DIV with MVR, BITON and BITOFF. */
+    @Test
+    fun evalrTestnMvrAndBits() = assertSameOutput("runtime/NATIVE46", listOf("[    AB]", "[CDEFGH]", "NN-BL--", "3 2 ."))
+
+    /** SORTA ascending and DESCEND, XFOOT into fewer decimals, RESET of numbers, strings and a variable of Z-ADD. */
+    @Test
+    fun sortaXfootAndReset() =
+        assertSameOutput(
+            "runtime/NATIVE47",
+            listOf("10203040 40302010", "7.5", "42 INIT [VAR] 0", "10203040 40302010", "7.5", "42 INIT [VAR] 0"),
+        )
+
+    /** DSPLY of negative and decimal numbers, a 25-digit one, fixed and varying strings, with a response. */
+    @Test
+    fun display() =
+        assertSameOutput(
+            "runtime/NATIVE48",
+            List(2) { listOf("42-", "3.50", ".25-", "1234567890120000000000000", "AB", "CD", "XCD") }.flatten(),
+        )
+
+    /** SUBDUR in days, hours, months, years, seconds and microseconds, both ways; TIME into a timestamp and a number. */
+    @Test
+    fun timeAndSubdur() =
+        assertSameOutput(
+            "runtime/NATIVE49",
+            List(2) { listOf("396 9506 13 1 -396", "34223415 34223415000250", "OK OK") }.flatten(),
+        )
+
+    /** *ENTRY PLIST, *LIKE DEFINE, KLIST and DEALLOC among statements that run natively. */
+    @Test
+    fun declarationsAmongStatements() = assertSameOutput("runtime/NATIVE50", listOf("[1.50]", "[2.50]", "[3.50]", "[]"))
+
+    /** MONITOR: the ON-ERROR chosen by status code, errors in a subroutine and in a nested MONITOR, LEAVE through it. */
+    @Test
+    fun monitor() = assertSameOutput("runtime/NATIVE51", List(2) { listOf("DIV 7", "BAD", "OUTER", "OK 1") }.flatten())
+
+    /** IN and OUT of a data area through the callbacks, and IN of a variable that is no data area. */
+    @Test
+    fun dataAreas() {
+        for (on in listOf(false, true)) {
+            val written = mutableListOf<String>()
+            val output =
+                outputWithNativeRuntime("runtime/NATIVE52", on) {
+                    it.jarikoCallback.readDataArea = { name, _ -> "R:$name" }
+                    it.jarikoCallback.writeDataArea = { name, value -> written += "$name=$value" }
+                }
+            assertEquals(List(2) { listOf("R:AREA1", "1") }.flatten(), output, "native runtime $on")
+            assertEquals(List(2) { "AREA1=CHANGED   " }, written, "native runtime $on")
+        }
+    }
+
+    /** %LEN of fixed and varying strings and of numbers, %SIZE of strings, numbers, an array and a data structure. */
+    @Test
+    fun lenAndSize() = assertSameOutput("runtime/NATIVE53", List(2) { listOf("-7-0-2-5", "-7-5-7-11-4-5-12-6") }.flatten())
+
+    /** %XLATE (from a position, chained), %REPLACE (at the start, from a position, inserting, deleting), %CHECK. */
+    @Test
+    fun xlateReplaceAndCheckFunctions() =
+        assertSameOutput(
+            "runtime/NATIVE54",
+            List(2) { listOf("AABBCC-aaBBCC-ccc-[bb  ]", "XYbbcc-aaXYcc-aaXYbb-ADE", "5-0-3-3") }.flatten(),
+        )
+
+    /** Zoned, packed, integer and string fields of a data structure read in arithmetic, strings and conditions. */
+    @Test
+    fun dataStructureFieldReads() =
+        assertSameOutput(
+            "runtime/NATIVE55",
+            List(2) { listOf("98.25", "[AB    ]", "[AB-AB]", "GT", "123-124.00") }.flatten(),
+        )
+
+    /** EVAL of string expressions into fixed and varying string fields of a data structure, seen through an overlay. */
+    @Test
+    fun dataStructureStringFieldEval() =
+        assertSameOutput(
+            "runtime/NATIVE56",
+            List(2) { listOf("[ABCDExyz]", "[X    xyz]", "[xyzZ xyz]", "[Q    xyz]", "[HI]", "[HI-HO]") }.flatten(),
+        )
+
+    /** MOVE and MOVEL, with and without (P), of strings and numbers into string, zoned and packed fields. */
+    @Test
+    fun dataStructureFieldMoves() =
+        assertSameOutput(
+            "runtime/NATIVE57",
+            List(2) { listOf("abcdXY-XYcdXY-XY-    XY-    QQ", "12789-72789-100.99", "[ 72789]") }.flatten(),
+        )
+
+    /** CLEAR of a string, a zoned and a packed field, and of the whole data structure. */
+    @Test
+    fun dataStructureClear() =
+        assertSameOutput(
+            "runtime/NATIVE58",
+            listOf("[         ] .00", "[abcd12345] 77.50").flatMap { first ->
+                listOf(first, "[    12345] 77.50", "[abcd00000] 77.50", "[abcd12345] .00", "[         ] .00")
+            },
+        )
+
+    /** EVALR, XLATE and SUBST, with and without (P), into a field of a data structure. */
+    @Test
+    fun stringStatementsIntoFields() =
+        assertSameOutput(
+            "runtime/NATIVE59",
+            List(2) { listOf("[    ABzz]", "[AABBcczz]", "[abbBcczz]", "[abb   zz]") }.flatten(),
+        )
+
+    /** SUBST beyond the value into a field: handed to the old runtime, the same error on both runtimes. */
+    @Test
+    fun substBeyondValueIntoField() = assertSameError("runtime/NATIVE60")
+
+    /** Fields declared with a length and A (CharacterType): EVAL, reads, a condition, XLATE and MOVEL. */
+    @Test
+    fun characterFields() =
+        assertSameOutput(
+            "runtime/NATIVE61",
+            List(2) { listOf("[XY   ][zzz]", "[zzzq ][zzz]", "EQ", "[ZZZ  ][zzz]", "[ZZZ  ][Mzz]") }.flatten(),
+        )
+
+    /** A value longer than a field declared with a length and A is cut, a shorter one padded (#881). */
+    @Test
+    fun characterFieldTooLong() = assertSameOutput("runtime/NATIVE62", listOf("[ABCDE]", "[XY   ]"))
+
+    /** Numeric array elements, and array fields of a data structure, read and written. */
+    @Test
+    fun arrayElementsAndArrayFields() =
+        assertSameOutput(
+            "runtime/NATIVE63",
+            listOf("94.25", "GT", "41.00", "[   ][XY ]", "97.25", "GT", "42.00", "[   ][XY ]"),
+        )
+
+    /** %CHAR of elements of standalone arrays and of array fields of a data structure. */
+    @Test
+    fun charOfArrayElements() =
+        assertSameOutput(
+            "runtime/NATIVE64",
+            List(2) { k ->
+                listOf("0/-${42 * (k + 1)}/1.500/.00/.000/12345.60/-.125/.00", "9.5/0/-3.25/.0")
+            }.flatten(),
+        )
+
+    /** EVAL of string expressions into an unlimited string variable. */
+    @Test
+    fun evalIntoUnlimitedString() =
+        assertSameOutput(
+            "runtime/NATIVE65",
+            List(2) { k ->
+                listOf("first", "[ab   x${k + 1}]", "[mid]", "[ab   ab   ab   ab   ab   ab   ab   ab   z]")
+            }.flatten(),
+        )
+
+    /** EVAL of string expressions into unlimited string fields of a data structure. */
+    @Test
+    fun evalIntoUnlimitedStringFields() = assertSameOutput("runtime/NATIVE101", listOf("[first1][ab   x]", "[first2][ab   x]"))
+
+    /** %SQRT of integers and decimals, exact roots and not, in sums and comparisons. */
+    @Test
+    fun squareRoots() =
+        assertSameOutput(
+            "runtime/NATIVE102",
+            listOf("2.50 4 2.995352 15 1000000000", "exact", "5.00 5 4.236067 22 2000000000", "not exact"),
+        )
+
+    /** %SQRT of a negative value: the same error on both runtimes. */
+    @Test
+    fun squareRootOfANegativeValue() = assertSameError("runtime/NATIVE103")
+
+    /** %LOOKUPLT, LE, GE and GT in arrays in order, and %LOOKUP in other arrays, with start and count. */
+    @Test
+    fun lookupsOfAllKinds() =
+        assertSameOutput(
+            "runtime/NATIVE104",
+            listOf("1 1 2 2 / 5 5 4 4", "0 0 1 3 2 4 2", "2 2 3 3 / 4 4 3 3", "0 0 2 0 0 4 3"),
+        )
+
+    /** %LOOKUPGT of an array not in order: the same error on both runtimes. */
+    @Test
+    fun lookupGtOfAnArrayNotInOrder() = assertSameError("runtime/NATIVE105")
+
+    /** An integer compared with a decimal number: =, <> and >= by the integer part, as the old runtime does (#895). */
+    @Test
+    fun integerComparedWithADecimal() = assertSameOutput("runtime/NATIVE106", listOf("=;<;<=;>=;P>=I;IFEQ;", "<>;<;<=;P>=I;I+1=P"))
+
+    /** %DEC of a string: a number is converted, one that is not raises status 00105, caught by MONITOR (#875). */
+    @Test
+    fun decOfAStringCaughtByMonitor() = assertSameOutput("runtime/NATIVE107", listOf("43", "CAUGHT"))
+
+    /** I and U fields hold their byte range, status 00103 beyond it; integers beyond a long are decimals (#878, #913). */
+    @Test
+    fun integerByteRangesAndBigProducts() =
+        assertSameOutput(
+            "runtime/NATIVE108",
+            listOf(
+                "YYYYYYNYY",
+                "25000000000000000000 9223372036854775807 0",
+                "NNNNNNYNN",
+                "50000000000000000000 9223372036854775807 0",
+            ),
+        )
+
+    /** Indicators read in conditions and %CHAR, and assigned by EVAL, by name and by number. */
+    @Test
+    fun indicators() = assertSameOutput("runtime/NATIVE66", listOf("1 0 Y", "0 1 1", "ON", "1 0 Y", "0 1 1", "OFF"))
+
+    /** ADD, SUB, Z-ADD and Z-SUB into numeric fields of a data structure. */
+    @Test
+    fun fixedArithmeticIntoFields() =
+        assertSameOutput(
+            "runtime/NATIVE67",
+            listOf("9.50 8.25 -1 99", "19.00 -98.75 107 99", "9.50 8.25 -2 98", "19.00 -97.75 106 98"),
+        )
+
+    /** ADD, SUB, Z-ADD and Z-SUB drop the high-order digits of a result too large, but not into an I field (#883). */
+    @Test
+    fun fixedArithmeticOverflowIntoField() =
+        assertSameOutput(
+            "runtime/NATIVE68",
+            listOf(
+                ".99 .99 -.99 9991 Y 99999999999999999999999.99 -991.00",
+                "1.99 1.99 -1.99 9992 N .99 -992.00",
+            ),
+        )
+
+    /** EVAL with +=, -= and *= into numeric fields of a data structure. */
+    @Test
+    fun compoundEvalIntoFields() = assertSameOutput("runtime/NATIVE69", listOf("13.25 3.000 194", "16.50 4.500 376", "19.75 6.750 734"))
+
+    /** DSPLY of an unlimited string, a data structure, a field, an indicator and a string left to the old runtime. */
+    @Test
+    fun displayOfOldRuntimeData() =
+        assertSameOutput(
+            "runtime/NATIVE70",
+            listOf("xy1", "[xy1]", "ab  00015", "1.5", "1", "xy2", "[xy2]", "ab  00030", "3.0", "0"),
+        )
+
+    /** %ERROR after a CALL(E), %EOF and %EQUAL with no file read, and %FOUND after a SCAN, in conditions. */
+    @Test
+    fun statusConditions() = assertSameOutput("runtime/NATIVE71", listOf("-E--F", "EE---"))
+
+    /** Z-ADD, EVAL and comparisons with *ZEROS, and MOVE or MOVEL of *ON and *OFF into indicators. */
+    @Test
+    fun zerosAndMovesIntoIndicators() =
+        assertSameOutput(
+            "runtime/NATIVE72",
+            listOf("0 0 Z", "LT", "EQ", "GT", "1 0 1", "0 0 Z", "LT", "EQ", "GT", "0 1 0"),
+        )
+
+    /** EVAL of *ALL'x' into fixed-length strings, and into a varying one. */
+    @Test
+    fun evalOfAll() =
+        assertSameOutput(
+            "runtime/NATIVE73",
+            listOf("[ABABA][xyz]", "[-----][QQQQ]", "[ABABA][xyz]", "[-----][QQQQ]"),
+        )
+
+    /** Increments of a 20-digit integer, and %EDITC of it into an array element. */
+    @Test
+    fun bigIntegerIncrements() = assertSameOutput("runtime/NATIVE74", listOf("E 11,000 E 12,001", "E 13,002", "9223372036854775807"))
+
+    /** An increment of a 20-digit integer beyond a long: the same error on both runtimes. */
+    @Test
+    fun bigIntegerIncrementOverflow() = assertSameError("runtime/NATIVE75")
+
+    /** A sum with more digits than its target, in a loop: the same error on both runtimes. */
+    @Test
+    fun sumTooLongForItsTarget() = assertSameError("runtime/NATIVE76")
+
+    /** X = X + 1 with more digits than X: the same error on both runtimes. */
+    @Test
+    fun incrementTooLongForItsTarget() = assertSameError("runtime/NATIVE77")
+
+    /** A FOR index with more digits than its variable: the same error on both runtimes. */
+    @Test
+    fun forIndexTooLong() = assertSameError("runtime/NATIVE78")
+
+    /** A DO index with more digits than its variable: the same error on both runtimes. */
+    @Test
+    fun doIndexTooLong() = assertSameError("runtime/NATIVE79")
+
+    /** A variable copied into one with fewer digits: the same error on both runtimes. */
+    @Test
+    fun copyTooLongForItsTarget() = assertSameError("runtime/NATIVE80")
+
+    /** A decimal sum with more digits than its target: the same error on both runtimes. */
+    @Test
+    fun decimalSumTooLongForItsTarget() = assertSameError("runtime/NATIVE81")
+
+    /** %LEN of trimmed and joined strings, and a loop on such a length. */
+    @Test
+    fun lengthOfStringExpressions() = assertSameOutput("runtime/NATIVE82", listOf("2 8 4", "13 5 0", "4 abababab"))
+
+    /** DOW, DOU, IF and ELSEIF conditions left to the old runtime, reading variables changed natively. */
+    @Test
+    fun conditionsLeftToTheOldRuntime() =
+        keepingOnTheOldRuntime("runtime/NATIVE83", "%SQRT") {
+            assertSameOutput("runtime/NATIVE83", listOf("10", "13", "<>=><", "OK"))
+        }
+
+    /** EVALs reading and assigning long strings, which the old runtime keeps. */
+    @Test
+    fun longStringsKeptByTheOldRuntime() =
+        keepingOnTheOldRuntime("runtime/NATIVE84", "%SQRT") {
+            assertSameOutput("runtime/NATIVE84", listOf("9 6 ababab 3 xxx", "7 xababab"))
+        }
+
+    /** %INTH of fixed-length and varying strings and of a decimal number, halves included. */
+    @Test
+    fun inthOfStringsAndDecimals() = assertSameOutput("runtime/NATIVE85", listOf("12346 -2 3 -2", "12346 -2 3 -2"))
+
+    /** %INTH of a string that is not a number: the same error on both runtimes. */
+    @Test
+    fun inthOfAStringThatIsNotANumber() = assertSameError("runtime/NATIVE86")
+
+    /** %CHAR of built-in functions that give integers. */
+    @Test
+    fun charOfIntegerFunctions() = assertSameOutput("runtime/NATIVE87", listOf("3 3 2 -1 -3 3 5 3 7 8", "3 3 2 -1 -3 3 5 3 7 8"))
+
+    /** CALLP of procedures with parameters passed by reference, a STATIC counter, and a value not used. */
+    @Test
+    fun callpWithParametersByReference() = assertSameOutput("runtime/NATIVE88", listOf("5", "6 6 2.50"))
+
+    /** A division by zero in a procedure called by CALLP: the same error on both runtimes. */
+    @Test
+    fun errorInAProcedureCalledByCallp() = assertSameError("runtime/NATIVE89")
+
+    /** The programs jariko.nativeRuntime.exclude lists: named without folders, extension or case. */
+    @Test
+    fun exclusionListMatchesProgramNames() =
+        withExcluded(" PGM1 , runtime/NATIVE01.rpgle,") {
+            assertTrue(NativeRuntime.isExcluded("NATIVE01"))
+            assertTrue(NativeRuntime.isExcluded("runtime/native01"))
+            assertTrue(NativeRuntime.isExcluded("pgm1.rpgle"))
+            assertFalse(NativeRuntime.isExcluded("PGM2"))
+            assertFalse(NativeRuntime.isExcluded(null))
+        }
+
+    /** An excluded program runs on the old runtime with the flag on, with the same output; the others stay native. */
+    @Test
+    fun excludedProgramRunsOnTheOldRuntime() {
+        val expected = listOf("25", "3", "15", "63")
+        val before = NativeRuntime.nativeRuns.get()
+        withExcluded("NATIVE01") { assertEquals(expected, outputWithNativeRuntime("runtime/NATIVE01", on = true)) }
+        assertEquals(before, NativeRuntime.nativeRuns.get(), "excluded program run natively")
+        withExcluded("OTHER") { assertEquals(expected, outputWithNativeRuntime("runtime/NATIVE01", on = true)) }
+        assertTrue(NativeRuntime.nativeRuns.get() > before, "program not excluded run on the old runtime")
+    }
+
+    private fun withExcluded(
+        programs: String,
+        block: () -> Unit,
+    ) {
+        val previous = System.getProperty(NativeRuntime.EXCLUDE_PROPERTY)
+        System.setProperty(NativeRuntime.EXCLUDE_PROPERTY, programs)
+        try {
+            block()
+        } finally {
+            if (previous == null) {
+                System.clearProperty(NativeRuntime.EXCLUDE_PROPERTY)
+            } else {
+                System.setProperty(NativeRuntime.EXCLUDE_PROPERTY, previous)
+            }
+        }
+    }
+
+    /** %ABS of integers and decimals, an 18-digit one losing its last digit through a double as in the old runtime. */
+    @Test
+    fun absOfNumbers() =
+        assertSameOutput(
+            "runtime/NATIVE90",
+            listOf("7 2.50 3.50 123456789012345680 123456789012345.67 Y", "7 2.50 3.50 123456789012345680 123456789012345.67 Y"),
+        )
+
+    /** %XFOOT of decimal arrays changed between the sums, in assignments, expressions and conditions. */
+    @Test
+    fun xfootOfArrays() = assertSameOutput("runtime/NATIVE91", listOf("3.75 5.75 -4.5 Y", "7.50 9.50 6.5 Y", "11.25 13.25 28.0 Y"))
+
+    /** %CHAR of fixed, varying and literal strings, of a timestamp, and of a number only the old runtime holds. */
+    @Test
+    fun charOfStringsTimestampsAndOldNumbers() =
+        keepingOnTheOldRuntime("runtime/NATIVE92", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE92",
+                listOf(
+                    "(ab   )(cd  )(ef)",
+                    "cd  |",
+                    "(ab   )(cd  )(ef)",
+                    "cd  |",
+                    "2024-01-02-03.04.05.000000 20240102030405000000",
+                    "N=3.00",
+                    "N=4.00",
+                    "N=5.00",
+                ),
+            )
+        }
+
+    /** %EDITW of decimals and integers, positive, negative and zero, and of a number only the old runtime holds. */
+    @Test
+    fun editwOfNumbers() =
+        keepingOnTheOldRuntime("runtime/NATIVE93", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE93",
+                listOf(
+                    "[   1.234,56 ][ 1234,56][ 12:34:56][123456 ][    5,00]",
+                    "[   1.234,56-][ 1234,56][ 00:00:45][ 00045-][    5,00]",
+                    "[  98.765,43 ][98765,43][ 00:00:00][ 00000 ][    5,00]",
+                    "[    3,00]",
+                    "[    4,00]",
+                ),
+            )
+        }
+
+    /** %DIFF of timestamps and dates in each unit, and %TIMESTAMP of literals, string variables and the current time. */
+    @Test
+    fun diffAndTimestamps() =
+        assertSameOutput(
+            "runtime/NATIVE94",
+            listOf(
+                "1 25 1501 90061 90061000000",
+                "2024-03-05-10.20.30.500000 63",
+                "2024-03-06-10.20.30.500000 64",
+                "2024-03-07-10.20.30.500000 65",
+                "0",
+            ),
+        )
+
+    /** %TIMESTAMP of a string that is not a timestamp: the same error on both runtimes. */
+    @Test
+    fun timestampOfAStringThatIsNotATimestamp() = assertSameError("runtime/NATIVE95")
+
+    /** An error of a statement run through the old runtime (SUBDUR): the same error, reported once. */
+    @Test
+    fun errorOfAStatementRunThroughTheOldRuntime() = assertSameError("runtime/NATIVE96")
+
+    /** EVAL of *BLANKS into strings, numbers, an indicator variable, fields and a data structure, as CLEAR assigns it. */
+    @Test
+    fun evalOfBlanks() =
+        assertSameOutput(
+            "runtime/NATIVE97",
+            listOf(
+                "abcdxyzqrs3.5",
+                "[    ][          ]10 [   ] 3.5 [    ]",
+                "[        ]",
+                "abcdxyzqrs7.0",
+                "[    ][          ]10 [   ] 7.0 [    ]",
+                "[        ]",
+            ),
+        )
+
+    /** EVAL into numbers the old runtime holds: computed natively, coerced by the old runtime's assignment. */
+    @Test
+    fun evalIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE98", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE98",
+                listOf("2.50 3.00 1.23 3 13 123456789012345677", "2.50 3.00 2.46 6 14 123456789012345676"),
+            )
+        }
+
+    /** EVAL into a number the old runtime holds of a value too large for it: the same error on both runtimes. */
+    @Test
+    fun evalOfTooLargeAValueIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE99", "%SQRT") { assertSameError("runtime/NATIVE99") }
+
+    /** CLEAR of arrays of numbers, through the old runtime's assignment of blanks. */
+    @Test
+    fun clearOfArraysTheOldRuntimeHolds() =
+        assertSameOutput("runtime/NATIVE100", listOf("1.25 -2.50 7", ".00 .00 0", "2.50 -2.50 14", ".00 .00 0"))
+
+    /** Reading an array element out of range: the same error on both runtimes. */
+    @Test
+    fun arrayReadOutOfRange() = assertSameError("runtime/NATIVE19")
+
+    /** %SUBST from position 0: the same error on both runtimes. */
+    @Test
+    fun substOutOfRange() = assertSameError("runtime/NATIVE20")
+
+    /**
+     * Runs [check] with the statements of [programName] that start on a line containing [text] (comments excluded) kept
+     * on the old runtime (see NativeRuntime.keptOnOldRuntime).
+     */
+    private fun keepingOnTheOldRuntime(
+        programName: String,
+        text: String,
+        check: () -> Unit,
+    ) {
+        val source = javaClass.getResource("/$programName.rpgle")!!.readText().lines()
+        val lines =
+            source.indices
+                .filter { source[it].contains(text) && source[it].getOrNull(6) != '*' }
+                .map { it + 1 }
+                .toSet()
+        assertTrue(lines.isNotEmpty(), "no statement of $programName contains $text")
+        NativeRuntime.keptOnOldRuntime = { it.position?.start?.line in lines }
+        try {
+            check()
+        } finally {
+            NativeRuntime.keptOnOldRuntime = null
+        }
+    }
+
+    private fun assertSameError(programName: String) {
+        val old = assertFails { outputWithNativeRuntime(programName, on = false) }
+        val native = assertFails { outputWithNativeRuntime(programName, on = true) }
+        assertEquals(causes(old), causes(native))
+    }
+
+    /** The class and the message of an error and of each of its causes, the status code of the program included. */
+    private fun causes(error: Throwable): List<String> =
+        generateSequence(error) { it.cause.takeIf { cause -> cause !== it } }.map { "${it::class.simpleName}: ${it.message}" }.toList()
+
+    /** An argument with more digits than its parameter: the same error on both runtimes. */
+    @Test
+    fun argumentTooLong() {
+        val old = assertFails { outputWithNativeRuntime("runtime/NATIVE18", on = false) }
+        val native = assertFails { outputWithNativeRuntime("runtime/NATIVE18", on = true) }
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
+
+    /** Zoned, packed and string fields of data structures, occurrences included; %EDITC with Z of integers. */
+    @Test
+    fun dataStructureFieldWrites() =
+        assertSameOutput(
+            "runtime/NATIVE14",
+            listOf(
+                "123 -12.34",
+                "00123000123M",
+                "99999",
+                "-99999",
+                "77.00 77",
+                "|  123 |",
+                "|123456|",
+                "|      |",
+                "|   45 |",
+                "10 20 30",
+            ),
+        )
+
+    /** Elements of string arrays read and written, MOVE and MOVEL with and without (P), CLEAR of an array. */
+    @Test
+    fun arrayElementsAndMoves() =
+        assertSameOutput(
+            "runtime/NATIVE12",
+            listOf(
+                "[ABCDEHI   ]",
+                "XYZ|",
+                "XYZDEFGH|",
+                "XYZ|",
+                "ABCDEXYZ|",
+                "|     XYZ|",
+                "R-THAN-8",
+                "LONGER-T",
+                "ABCDEFX|",
+                "Q       |",
+                "ABCDEF|",
+                "Q       |",
+                "CD|",
+                "MNCDEFGH",
+                "[     ]",
+            ),
+        )
+
+    /** An array index out of range fails with the same error on both runtimes. */
+    @Test
+    fun arrayIndexOutOfRange() {
+        val old = assertFails { outputWithNativeRuntime("runtime/NATIVE13", on = false) }
+        val native = assertFails { outputWithNativeRuntime("runtime/NATIVE13", on = true) }
+        assertEquals(old.message, native.message)
+        assertEquals(old.cause?.message, native.cause?.message)
+    }
+
+    /** DIV and MVR on numbers of more than 18 digits; %SCAN with and without start, in a condition, on %SUBST. */
+    @Test
+    fun bigDivisionAndScan() =
+        assertSameOutput(
+            "runtime/NATIVE11",
+            listOf(
+                "3560.091412",
+                "3560.091412",
+                ".00",
+                "9999999999999990.00",
+                "3",
+                "6",
+                "0",
+                "5",
+                "2",
+                "0",
+                "FOUND",
+                "2",
+            ),
+        )
+
+    /** Decimal arithmetic, truncation, division with and without (H), MULT, ADD, SUB and BigDecimal fallbacks. */
+    @Test
+    fun decimals() = assertSameOutput("runtime/NATIVE03", EXPECTED_NATIVE03)
+
+    /**
+     * GOTO, TAG and CABxx: at the top level, out of nested loops, into an IF and a DO, in and out of subroutines; they
+     * run natively, with no statement of the program handed to the old runtime.
+     */
+    @Test
+    fun jumps() {
+        assertSameOutput("runtime/NATIVE109", EXPECTED_NATIVE109)
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE109"))
+    }
+
+    /** The GOTOs, then the CABxx, run by the old runtime: the native main body and subroutines resume at their TAG. */
+    @Test
+    fun jumpsThrownByTheOldRuntime() {
+        keepingOnTheOldRuntime("runtime/NATIVE109", "GOTO") { assertSameOutput("runtime/NATIVE109", EXPECTED_NATIVE109) }
+        keepingOnTheOldRuntime("runtime/NATIVE109", "CAB") { assertSameOutput("runtime/NATIVE109", EXPECTED_NATIVE109) }
+    }
+
+    /** A GOTO from a subroutine to a TAG of another subroutine: the same error. */
+    @Test
+    fun gotoToATagOfAnotherSubroutine() = assertSameError("runtime/NATIVE110")
+
+    /** A GOTO from the main body to a TAG only a subroutine has: the same error. */
+    @Test
+    fun gotoFromTheMainBodyToASubroutineTag() = assertSameError("runtime/NATIVE111")
+
+    /**
+     * MOVEA between native strings, arrays, numbers and indicators, in a loop too; no statement is delegated. Into
+     * indicators it sets one indicator per character, on both runtimes (issue #919).
+     */
+    @Test
+    fun movea() {
+        assertSameOutput("runtime/NATIVE112", listOf("VXZ", "VQXYZ!", "VQMNZ", "VQAB |", "123B |", "389", "[3133]"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE112"))
+    }
+
+    /** %PARMS with 0, 1 and 2 parameters passed, in an expression and in conditions; the program runs natively. */
+    @Test
+    fun parms() {
+        val expected = listOf("0 NONE", "10 ONE", "20 TWO")
+        for (count in 0..2) {
+            val parameters = listOf("P1", "P2").take(count).associateWith { IntValue(count.toLong()) as Value }
+            assertEquals(expected[count], outputWithNativeRuntime("runtime/NATIVE113", on = false, initialValues = parameters).single())
+            val before = NativeRuntime.nativeRuns.get()
+            assertEquals(expected[count], outputWithNativeRuntime("runtime/NATIVE113", on = true, initialValues = parameters).single())
+            assertTrue(NativeRuntime.nativeRuns.get() > before, "NATIVE113 with $count parameters not run natively")
+        }
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE113"))
+    }
+
+    /** %DEC of a date (plain, *JUL, *ISO) and of a timestamp (20 digits), in a condition too; nothing is delegated. */
+    @Test
+    fun decOfDatesAndTimestamps() {
+        assertSameOutput("runtime/NATIVE114", listOf("20241231", "24366", "20241231", "20240315102030123456", "AFTER"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE114"))
+    }
+
+    /**
+     * GOTO, TAG and CABxx in a procedure that runs in the frame of its caller, a jump from its subroutine to its body
+     * included; nothing of the program is delegated, so the procedure runs natively.
+     */
+    @Test
+    fun jumpsInProcedures() {
+        assertSameOutput("runtime/NATIVE115", listOf("-15 210"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE115"))
+    }
+
+    /** A GOTO in a procedure to a TAG it does not have: the same error. */
+    @Test
+    fun gotoToAMissingTagInAProcedure() = assertSameError("runtime/NATIVE116")
+
+    /**
+     * %SUBARR read, assigned (a slice, a figurative constant, a computed value, in a loop too) and sorted, EVAL of whole
+     * arrays, a slice of an array field of a data structure; no statement is delegated. Case 12 meets issue #896.
+     */
+    @Test
+    fun subarr() {
+        assertSameOutput(
+            "runtime/NATIVE117",
+            listOf(
+                "5,16,13,7,7,7,7,7,",
+                "5 16 13",
+                "5,16,13,3,7,7,7,7,",
+                "5,16,13,3,7,60,60,7,",
+                "5,16,13,3,7,60,0,0,",
+                "3,5,7,13,16,60,0,0,",
+                "3,5,7,13,16,",
+                "AB|  |  |AB|AB|",
+                "AB|  |  |X |X |",
+                "  |AB|QQ|X |X |",
+                "1 |2 |3 |X |X |",
+                "[  KZKZ]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE117"))
+    }
+
+    /** %PARMS in procedures that run natively: the number of their parameters, which every native call passes. */
+    @Test
+    fun parmsInProcedures() {
+        assertSameOutput("runtime/NATIVE119", listOf("207 3 X"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE119"))
+    }
+
+    /**
+     * Qualified names of data structure fields (DS.FIELD), numbers and strings, read, assigned, in conditions and in a
+     * loop, a LIKEDS copy with its own storage included; no statement is delegated.
+     */
+    @Test
+    fun qualifiedFields() {
+        assertSameOutput("runtime/NATIVE120", listOf("8", "3.25", "12.34", "[ABC|ABC]", "8 16", "23 BIG", "SAME"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE120"))
+    }
+
+    /** %SCAN with a length: literal, from variables in a loop, computed; no statement is delegated. */
+    @Test
+    fun scanWithLength() {
+        assertSameOutput("runtime/NATIVE121", listOf("6", "0", "0 3", "3", "7"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE121"))
+    }
+
+    /** %SCAN with a length past the end of the source: the same error. */
+    @Test
+    fun scanLengthOutOfRange() = assertSameError("runtime/NATIVE122")
+
+    /** %CHECK and %XLATE with a start from variables in loops, 0, negative, past the end; no statement is delegated. */
+    @Test
+    fun checkAndXlateStart() {
+        assertSameOutput(
+            "runtime/NATIVE123",
+            listOf("3-3-3-4-", "3 0", "8", "ABCABC-aBCABC-abCABC-", "ABC ABC abc abc"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE123"))
+    }
+
+    /** %CHECK with a negative start: the same error. */
+    @Test
+    fun checkNegativeStart() = assertSameError("runtime/NATIVE124")
+
+    /** SCAN, CHECK, CHECKR, XLATE and SUBST with a start or a length from variables, in loops; nothing delegated. */
+    @Test
+    fun positionsFromVariables() {
+        assertSameOutput(
+            "runtime/NATIVE125",
+            listOf("3-3-3-6-", "3 7", "3-3-3-4-", "8 3 0 0", "ABcAB-aBcAB-abcAB-ABcAB", "A-BC-CAB-", "[BCABCABC Z]"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE125"))
+    }
+
+    /** XLATE with a start that does not fit an Int: the same error. */
+    @Test
+    fun xlateStartTooBig() = assertSameError("runtime/NATIVE126")
+
+    /** SCAN with a start of 0 from a variable: the same error. */
+    @Test
+    fun scanStartZero() = assertSameError("runtime/NATIVE127")
+
+    /**
+     * LOOKUP of a number in arrays of integers, decimals and numbers beyond a long: from an index, the search before
+     * the start, backwards with LO, HI, numbers equal by value with other decimals, in a loop; nothing delegated.
+     */
+    @Test
+    fun numericLookups() {
+        assertSameOutput(
+            "runtime/NATIVE128",
+            listOf("E0", "E4", "-1", "E1", "H5", "L3", "E3", "H2", "E2", "E3", "E2", "L3", "YYYYYN"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE128"))
+    }
+
+    /**
+     * DOWxx and DOUxx comparing fixed and varying strings, literals, with every operator, LEAVE and lowercase
+     * against uppercase letters; nothing delegated.
+     */
+    @Test
+    fun stringLoops() {
+        assertSameOutput("runtime/NATIVE129", listOf("XXXXX 5", "ABD", "[ABC] 3", "1", "- Y 1 1"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE129"))
+    }
+
+    /**
+     * ITER in DOWxx, DOUxx and DOW: as in the old runtime it goes on with that loop (its condition tested again),
+     * while an ITER of a DO inside them stays in that DO; nothing delegated.
+     */
+    @Test
+    fun iterInCompareLoops() {
+        assertSameOutput("runtime/NATIVE130", listOf("A1345B1345C1345", "A1245B1245", "1313", " x2 x2 x2", "A1345B1345C1345"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE130"))
+    }
+
+    /**
+     * XFOOT into a local and into a variable of the program, %XFOOT and SORTA, of arrays of the program, in procedures
+     * that run natively, in loops; nothing delegated.
+     */
+    @Test
+    fun xfootAndSortaInProcedures() {
+        assertSameOutput("runtime/NATIVE131", listOf("200 60", "3.6", "-5,2,9,16,23,", "ANT,CAT,DOG,EMU,"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE131"))
+    }
+
+    /**
+     * %LOOKUP and %LOOKUPGE in procedures that run natively, of arrays of the program (fixed and varying strings,
+     * numbers, an ASCEND array), with a start and a count, in loops; nothing delegated, the calls of the procedures
+     * included.
+     */
+    @Test
+    fun lookupsInProcedures() {
+        assertSameOutput("runtime/NATIVE133", listOf("1234-0 213 0 3 5 1", "2 0 0 5", "1,2,3,4,0,"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE133"))
+    }
+
+    /** %LOOKUPGT in a procedure, of an array of the program without ASCEND or DESCEND: the same error. */
+    @Test
+    fun lookupGtInProcedure() = assertSameError("runtime/NATIVE134")
+
+    /** A procedure with an array of the name of one of the program: the array it declares, on both runtimes. */
+    @Test
+    fun localArrayHidesProgramArray() = assertSameOutput("runtime/NATIVE132", listOf("134 18 6"))
+
+    /** %SUBARR past the end of the array: the same error. */
+    @Test
+    fun subarrOutOfRange() = assertSameError("runtime/NATIVE118")
+
+    /** EVAL into elements of an array of varying strings and those elements read, in loops and in a procedure. */
+    @Test
+    fun varyingArrayElements() {
+        assertSameOutput("runtime/NATIVE135", listOf("A|BB|CCC|", "AB   ||XY|", "1 1", "Z|ZZ|ZZZ|"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE135"))
+    }
+
+    /** EVAL into an element of an array of varying strings past its end: the same error. */
+    @Test
+    fun varyingArrayElementOutOfRange() = assertSameError("runtime/NATIVE136")
+
+    /** The same in a procedure, which runs natively and has no old runtime to hand the statement to. */
+    @Test
+    fun varyingArrayElementOutOfRangeInProcedure() = assertSameError("runtime/NATIVE137")
+
+    /**
+     * LOOKUP of fixed and varying strings in an array of varying strings: the shorter padded with blanks, from an index,
+     * the search before the start, HI, LO backwards to an empty element, in a loop; nothing delegated.
+     */
+    @Test
+    fun varyingLookups() {
+        assertSameOutput("runtime/NATIVE138", listOf("E2", "E1", "-1", "E1", "H3", "L5", "E5", "YYYYYY"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE138"))
+    }
+
+    /**
+     * LOOKUP in array fields of a data structure: strings, zoned and packed numbers, from an index, the search before
+     * the start, HI, LO backwards, in loops; nothing delegated.
+     */
+    @Test
+    fun dataStructureLookups() {
+        assertSameOutput(
+            "runtime/NATIVE145",
+            listOf("E2", "E4", "E1", "H3", "-1", "E2", "E3", "E1", "L4", "H2", "YNYYYNY"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE145"))
+    }
+
+    /**
+     * %LEN of elements of string arrays: fixed-length, an array field of a data structure, varying in a loop and in an
+     * expression; nothing delegated.
+     */
+    @Test
+    fun elementLengths() {
+        assertSameOutput("runtime/NATIVE139", listOf("7", "4", "5-1-0-2-", "8"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE139"))
+    }
+
+    /** %LEN of an element beyond the array, in a loop: the same error on both runtimes. */
+    @Test
+    fun elementLengthOutOfRange() = assertSameError("runtime/NATIVE140")
+
+    /**
+     * RESET of the locals of a procedure (number, fixed and varying strings, a variable defined by Z-ADD) in a loop,
+     * TIME into locals of 6, 12 and 14 digits and into a variable of the program, in procedures; nothing delegated.
+     */
+    @Test
+    fun resetAndTimeInProcedures() {
+        assertSameOutput("runtime/NATIVE141", listOf("7 ABC[XY]0 /7 ABC[XY]0 /7 ABC[XY]0 / 27", "OK OK"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE141"))
+    }
+
+    /** TIME into a local of a procedure of a length TIME does not support: the same error. */
+    @Test
+    fun timeIntoWrongLocal() = assertSameError("runtime/NATIVE142")
+
+    /** SUBDUR in a procedure, in a loop: of dates of the program, into its locals and into a variable of the program. */
+    @Test
+    fun subDurInProcedures() {
+        val line = "396 9506 13 1 -396 34223415000250 1023 /"
+        assertSameOutput("runtime/NATIVE143", listOf("$line$line", "34223415000250"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE143"))
+    }
+
+    /** SUBDUR into a local of a procedure too short for the result: the same error. */
+    @Test
+    fun subDurIntoShortLocal() = assertSameError("runtime/NATIVE144")
+
+    /**
+     * %LOOKUP of array fields of a data structure: strings in a loop, with a start and a length, numbers zoned and
+     * packed; nothing delegated.
+     */
+    @Test
+    fun dataStructureLookupFunctions() {
+        assertSameOutput(
+            "runtime/NATIVE146",
+            listOf("1,2,0,3,", "4 0 2", "2 4 3 0", "1,0,3,4,0,"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE146"))
+    }
+
+    /** %LOOKUPGT of an array field of a data structure without ASCEND or DESCEND: the same error. */
+    @Test
+    fun dataStructureLookupGtWithoutAscend() = assertSameError("runtime/NATIVE147")
+
+    /** CLEAR of array fields of a data structure (strings, zoned and packed numbers) in a loop; nothing delegated. */
+    @Test
+    fun dataStructureArrayClear() {
+        assertSameOutput(
+            "runtime/NATIVE148",
+            listOf("<<|   |   |2.00|4.00|10.00|>>", "<<|AB |AB |.00|.00|20.00|>>", "<<|AB |AB |4.00|6.00|.00|>>"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE148"))
+    }
+
+    /**
+     * Array fields of a data structure of the program in a procedure, in a loop: elements assigned, %LOOKUP, LOOKUP and
+     * CLEAR; nothing delegated (a CALLP of a procedure that does not run natively would be).
+     */
+    @Test
+    fun dataStructureArraysInProcedures() {
+        val lines = listOf("4/4/1;3/3/2;2/2/3;1/1/4;C111", "<<   |.00>>")
+        assertSameOutput("runtime/NATIVE149", lines + lines)
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE149"))
+    }
+
+    /** LOOKUP in a procedure from the index 0 of an array field of a data structure: the same error. */
+    @Test
+    fun dataStructureLookupFromZeroInProcedure() = assertSameError("runtime/NATIVE150")
+
+    /** Plain fields of a data structure of the program read and written in a procedure, in a loop: natively. */
+    @Test
+    fun dataStructureFieldsInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE151",
+            listOf("3", "ZBA  |3.00|6.00|3|0", "3", "ZBAZB|6.00|12.00|3|0", "1.50", "ZBAZB|6.00>>", "   ab;   bc;   cd;"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE151"))
+    }
+
+    /** A numeric field of a data structure that overflows in a procedure: the same error. */
+    @Test
+    fun dataStructureFieldOverflowInProcedure() = assertSameError("runtime/NATIVE152")
+
+    /** Qualified fields (DS.FIELD) of the program read, assigned and compared in procedures; none delegated. */
+    @Test
+    fun qualifiedFieldsInProcedures() {
+        assertSameOutput("runtime/NATIVE153", listOf("6|1.50|3.00|CBA", "12|3.00|6.00|CBA", "12>10|CBA", "12 3.00"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE153"))
+    }
+
+    /** A numeric qualified field that overflows in a procedure: the same error. */
+    @Test
+    fun qualifiedFieldOverflowInProcedure() = assertSameError("runtime/NATIVE154")
+
+    /** A procedure's own LIKEDS structure hides the program's one of that name. */
+    @Test
+    fun qualifiedFieldHiddenInProcedure() = assertSameOutput("runtime/NATIVE155", listOf("99", "7"))
+
+    /** SUBST in procedures: locals fixed and varying, (P), a program string, a data structure field; none delegated. */
+    @Test
+    fun substInProcedures() {
+        val rot = "abXXXX:abcdef:abZZZZZZ;bcXXXX:bcdef:bcZZZZZZ;cdXXXX:cdef:cdZZZZZZ;"
+        assertSameOutput("runtime/NATIVE156", listOf(rot, rot, "cGGG|cdeT"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE156"))
+    }
+
+    /** SUBST from position 0 in a procedure: the same error. */
+    @Test
+    fun substFromZeroInProcedure() = assertSameError("runtime/NATIVE157")
+
+    /** SUBST beyond the value in a procedure: the same error. */
+    @Test
+    fun substBeyondValueInProcedure() = assertSameError("runtime/NATIVE158")
+
+    /** EVAL += of whole arrays: an array, %SUBARR, a data structure array field, strings; none delegated. */
+    @Test
+    fun arrayPlusAssign() {
+        assertSameOutput(
+            "runtime/NATIVE159",
+            listOf(
+                "31,62,93,4,5",
+                "31,62,93,14,25",
+                "51,92,93,14,25",
+                "[Ax x ][By y ][Cz z ] [ab ][cd ]",
+                "20.25,40.25,60.25",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE159"))
+    }
+
+    /** EVAL += of whole arrays of the program in a procedure; none delegated. */
+    @Test
+    fun arrayPlusAssignInProcedures() {
+        assertSameOutput("runtime/NATIVE160", listOf("GROWN:3,7,11|.75,1.50,2.25", "GROWN:6,14,22|1.50,3.00,4.50"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE160"))
+    }
+
+    /** EVAL += of a string array to a numeric array: the same error. */
+    @Test
+    fun arrayPlusAssignOfStrings() = assertSameError("runtime/NATIVE161")
+
+    /** SCAN, CHECK and CHECKR in a procedure, in a loop: EQ indicator, %FOUND, CHECKR from 0; none delegated. */
+    @Test
+    fun scanAndCheckInProcedures() {
+        val look = "3:3:2:1+:3+;3:3:2:1+:3+;3:3:5:1+:3+;6:4:5:1+:0-;6:5:5:1+:0-;6:8:8:0-:0-;"
+        assertSameOutput("runtime/NATIVE162", listOf(look, "8"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE162"))
+    }
+
+    /** SCAN from position 0 in a procedure: the same error. */
+    @Test
+    fun scanFromZeroInProcedure() = assertSameError("runtime/NATIVE163")
+
+    /** CHECK from beyond the string in a procedure: the same error. */
+    @Test
+    fun checkBeyondStringInProcedure() = assertSameError("runtime/NATIVE164")
+
+    /** CHECKR from beyond the string in a procedure: the same error. */
+    @Test
+    fun checkrBeyondStringInProcedure() = assertSameError("runtime/NATIVE165")
+
+    /**
+     * LOOKUP with HI or LO, alone or with EQ, in ASCEND and DESCEND arrays of numbers and strings, from the first
+     * element and from an index, in a loop: the search follows the sequence of the array; nothing delegated.
+     */
+    @Test
+    fun sequenceLookups() {
+        assertSameOutput(
+            "runtime/NATIVE218",
+            listOf("H2,L1,H4,L5,E1,", "H3,L2,H3,L4,E2,", "H4,L3,H2,L3,E3,", "-1,H4,H4,H3,L2,E2,"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE218"))
+    }
+
+    /**
+     * SCAN of an empty value with an error indicator, in the main program and in a procedure, in loops: the indicator
+     * on, %FOUND off, the result field and the found indicator unchanged; nothing delegated.
+     */
+    @Test
+    fun emptyScans() {
+        assertSameOutput("runtime/NATIVE219", listOf("1,1,-,9,0,1,+,2,0,1,+,2,", "1,1,-,9,0,1,+,2,0,1,+,2,1,1,-,9,"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE219"))
+    }
+
+    /** LOOKUP from an index beyond the end of the array: the same error (status 00121). */
+    @Test
+    fun lookupBeyondLastElement() = assertSameError("runtime/NATIVE220")
+
+    /** LOOKUP in a procedure from an index beyond the end of an array of the program: the same error. */
+    @Test
+    fun lookupBeyondLastElementInProcedure() = assertSameError("runtime/NATIVE221")
+
+    /**
+     * LOOKUP in the main program from starting indexes in and out of arrays of strings, of numbers with decimals and
+     * of array fields of a data structure, in a loop: MONITOR catches status 00121, raised natively before the
+     * indicators, %FOUND and the index change; nothing delegated.
+     */
+    @Test
+    fun lookupsOutOfRangeCaught() {
+        assertSameOutput(
+            "runtime/NATIVE232",
+            listOf(
+                "C OK 4 EQ F",
+                "N OK 3 EQ F",
+                "F OK 1",
+                "C ERR 0 EQ",
+                "N ERR 0 EQ",
+                "F ERR 0 EQ",
+                "C ERR -1 EQ",
+                "N ERR -1 EQ",
+                "F ERR -1 EQ",
+                "C ERR 5 EQ",
+                "N ERR 5 EQ",
+                "F ERR 5 EQ",
+                "C OK 2 EQ F",
+                "N OK 1 EQ F",
+                "F OK 1",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE232"))
+    }
+
+    /** SCAN of an empty value without an error indicator in a procedure: the same error (status 00100). */
+    @Test
+    fun emptyScanInProcedure() = assertSameError("runtime/NATIVE222")
+
+    /** %SCAN of an empty value: the same error (status 00100). */
+    @Test
+    fun emptyScanFunction() = assertSameError("runtime/NATIVE223")
+
+    /**
+     * EVAL and EVAL(H) into fields of a data structure and into numeric array elements run natively: (H) rounds any
+     * decimal result (issue #934); a procedure called natively or by the old runtime writes the
+     * field, not a same-named local of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
+     */
+    @Test
+    fun evalHalfAdjustIntoFieldsAndElements() {
+        assertSameOutput(
+            "runtime/NATIVE224",
+            listOf(
+                "-2.53 -2.52 -5.61 -3.367 -3.366 -3 -2",
+                "-2.53 -2.52 -5.61 -3 -2",
+                "9.99",
+                "-3.37",
+                "-9.99",
+                "-3.37",
+                "2.53 2.52 5.61 3.370 3.370 3 2",
+                "2.53 2.52 5.61 3 2",
+                "9.99",
+                "3.37",
+                "-9.99",
+                "3.37",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE224"))
+    }
+
+    /** EVAL(H) into a field of a data structure of a division by zero: the same error. */
+    @Test
+    fun evalHalfAdjustIntoFieldByZero() = assertSameError("runtime/NATIVE225")
+
+    /**
+     * EVAL and EVAL(H) into qualified fields of a data structure: (H) rounds any decimal result (issue #934); P2 called from P1 (native) and from P3 (old runtime) writes Q.F1, not the callers' local F1.
+     */
+    @Test
+    fun evalHalfAdjustIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE226",
+            listOf(
+                "-2.53 -2.52 -5.61 -3.367 -3.366 -3 -2 -3 -2",
+                "9.99",
+                "-3.37",
+                "-9.99",
+                "-3.37",
+                "2.53 2.52 5.61 3.370 3.370 3 2 3 2",
+                "9.99",
+                "3.37",
+                "-9.99",
+                "3.37",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 59"), delegatedStatements("runtime/NATIVE226"))
+    }
+
+    /** EVAL(H) into a qualified field of a data structure of a division by zero: the same error. */
+    @Test
+    fun evalHalfAdjustIntoQualifiedFieldByZero() = assertSameError("runtime/NATIVE227")
+
+    /**
+     * Runs [programName] on the old and on the native runtime with data area callbacks that number the reads, and
+     * checks the output and the writes; [native] runs it again to check that no statement goes to the old runtime.
+     */
+    private fun assertSameDataAreas(
+        programName: String,
+        expected: List<String>,
+        writes: List<String>,
+        native: Boolean,
+    ) {
+        val written = mutableListOf<String>()
+        var reads = 0
+        val callbacks = { configuration: Configuration ->
+            written.clear()
+            reads = 0
+            configuration.jarikoCallback.readDataArea = { name, _ -> "R${++reads}:$name" }
+            configuration.jarikoCallback.writeDataArea = { name, value -> written += "$name=${value.trim()}" }
+        }
+        for (on in listOf(false, true)) {
+            assertEquals(expected, outputWithNativeRuntime(programName, on, configure = callbacks), "native runtime $on")
+            assertEquals(writes, written, "native runtime $on")
+        }
+        if (native) assertEquals(emptyList(), delegatedStatements(programName, callbacks))
+    }
+
+    /** IN and OUT in a procedure, in a loop, an IN failing on its LO indicator included; none delegated. */
+    @Test
+    fun dataAreasInProcedures() =
+        assertSameDataAreas(
+            "runtime/NATIVE166",
+            listOf("R1:AREA1,1;R2:AREA1,1;R3:AREA1,1;", "W3"),
+            listOf("AREA1=W1", "AREA1=W2", "AREA1=W3"),
+            native = true,
+        )
+
+    /** IN and OUT in a procedure of a local named as the variable of the data area: left to the old runtime. */
+    @Test
+    fun dataAreaNameOfALocal() =
+        assertSameDataAreas(
+            "runtime/NATIVE167",
+            listOf("R1:AR,R2:AR,", "PROGRAM"),
+            listOf("AREA1=L1", "AREA1=L2"),
+            native = false,
+        )
+
+    /**
+     * EVAL into numbers the old runtime holds of an increment (`X = X + n`, `X += n`) and of a division that is the
+     * whole expression (EVAL(H) included): the same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun incrementAndDivisionIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE168", "%SQRT") {
+            assertSameOutput("runtime/NATIVE168", listOf("3.00,12,3,.925,6.67", "13.59,8,6,.925,6.67"))
+            assertEquals(listOf("EvalStmt at line 43"), delegatedStatements("runtime/NATIVE168"))
+        }
+
+    /** `P = P + 1` into a number the old runtime holds, until it has too many digits: the same error on both runtimes. */
+    @Test
+    fun incrementBeyondTheDigitsOfANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE169", "%SQRT") { assertSameError("runtime/NATIVE169") }
+
+    /** A division by zero into a number the old runtime holds: the same error on both runtimes. */
+    @Test
+    fun divisionByZeroIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE170", "%SQRT") { assertSameError("runtime/NATIVE170") }
+
+    /**
+     * %EDITW of an array element, sums, a difference, a product, a negation and a literal, edited with the decimals of
+     * the precision IBM i gives them, in the main program and in a procedure; none delegated.
+     */
+    @Test
+    fun editwOfExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE171",
+            listOf(
+                "[   1,25][   1.235,81][  11,75][ 1233,31 ][ 370368][ 123456][  0][ 42]",
+                "[   2,50][   1.232,06][   8,00][ 1237,06 ][ 370368][ 123456][  1][ 42]",
+                "[    ,00][   1.234,56][  10,50][ 1234,56 ][ 370368][ 123456][  2][ 42]",
+                "[   5,50][   8,00][  10,50]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE171"))
+    }
+
+    /**
+     * %EDITC of an array element, sums, a difference, a product, a negation and %ABS with several edit codes, and Y
+     * of a variable, edited with the precision IBM i gives them, in the main program and in a procedure; none
+     * delegated.
+     */
+    @Test
+    fun editcOfExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE172",
+            listOf(
+                "[  1.25][  1,235.81 ][   11.75][00123331][  370368][ 1,234.56][  1.25][    ]",
+                "[  2.50][  1,232.06 ][    8.00][00123706][  370368][ 1,234.56][  2.50][   1]",
+                "[   .00][  1,234.56 ][   10.50][00123456][  370368][ 1,234.56][      ][   2]",
+                "[18/12/26]",
+                "[             5.50][             8.00][            10.50]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE172"))
+    }
+
+    /**
+     * %EDITC and %EDITW with an edit code or an edit word that is not a literal (array elements, variables, a varying
+     * string, locals of a procedure), in the main program and in a procedure; none delegated.
+     */
+    @Test
+    fun editCodeAndEditWordNotLiteral() {
+        assertSameOutput(
+            "runtime/NATIVE173",
+            listOf(
+                "[ 1,234.56][ 98.70][181,226]",
+                "[ 1,234.56 ][ 98.70-][181,226 ]",
+                "[ 1234.56][ 98.70][181226]",
+                "[ 12/34/56][ 9/87/0][18/12/26]",
+                "[   1.233,56][  98,70-][ 987,0]",
+                "[  1.232,56 ][  98,70-][ 987,0]",
+                "[  2.50-][    ,50 ][  5.00-][   2,00-][  7.50-][   4,50-]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE173"))
+    }
+
+    /** %EDITC with an unknown edit code read from a variable: the same error on both runtimes. */
+    @Test
+    fun unknownEditCodeNotLiteral() = assertSameError("runtime/NATIVE174")
+
+    /**
+     * %CHAR of sums, differences, products and negations (of decimals, negative values, decimal literals, a field of a
+     * data structure, %LEN), written with the decimals of the value the old runtime computes, in the main program and
+     * in a procedure; none delegated.
+     */
+    @Test
+    fun charOfExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE175",
+            listOf(
+                "[-4.50][2.625][-17.50][-2.50][-.31250][.375][0][.00][19.5]",
+                "[-11.50][2.625][-17.50][-2.50][-.31250][.875][1][.00][18.5]",
+                "[-18.50][2.625][-17.50][-2.50][-.31250][1.375][2][.00][17.5]",
+                "[7][-10.50]",
+                "[-3.75][-7.50][-11.25]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE175"))
+    }
+
+    /** %CHAR of sums, differences, products and negations of array elements: each element with the scale of its value. */
+    @Test
+    fun charOfExpressionsWithElements() {
+        assertSameOutput(
+            "runtime/NATIVE176",
+            listOf(
+                "[4.000][-10.500][-1.500][8.500][33][-6][1][9.5]",
+                "[2.375][.000][.125][15.500][33][1][1][19.0]",
+                "[2.500][60.000][.000][22.500][33][121][1][28.5]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE176"))
+    }
+
+    /** %CHAR of a sum with an element beyond its array: the same error on both runtimes. */
+    @Test
+    fun charOfExpressionWithElementOutOfRange() = assertSameError("runtime/NATIVE177")
+
+    /**
+     * EVAL into numbers the old runtime holds with `+=`, `-=` and `*=` of anything but an integer literal, and with `=`
+     * of an expression reading such numbers, decimals and negative values included: the same output, and only the
+     * statement kept on the old runtime delegated.
+     */
+    @Test
+    fun compoundAssignmentsIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE178", "%SQRT") {
+            assertSameOutput("runtime/NATIVE178", listOf("-5.68,-11,-11.562,33", "-3.56,-29,-11.657,43"))
+            assertEquals(listOf("EvalStmt at line 40"), delegatedStatements("runtime/NATIVE178"))
+        }
+
+    /** `M *= 10` into a number the old runtime holds, until it has too many digits: the same error on both runtimes. */
+    @Test
+    fun productBeyondTheDigitsOfANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE179", "%SQRT") { assertSameError("runtime/NATIVE179") }
+
+    /**
+     * %CHAR of divisions (alone, of array elements, inside a sum, of a division), decimals and negative values
+     * included: a division alone written with at least 10 decimals, a sum with a division in it as the old runtime
+     * renders its value; the same output and nothing delegated.
+     */
+    @Test
+    fun charOfDivisions() {
+        assertSameOutput(
+            "runtime/NATIVE180",
+            listOf(
+                "[7.5000000000][-10.0000000000][.1250000000][-1.333333333333333333333333333333333][8.50][-5.0000000000]",
+                "[3.7500000000][-5.0000000000][-1.0625000000][-1.333333333333333333333333333333333][4.75][-2.5000000000]",
+                "[2.5000000000][-3.333333333333333333333333333333333][.7500000000][-1.333333333333333333333333333333333]" +
+                    "[3.50][-1.666666666666666666666666666666666]",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE180"))
+    }
+
+    /** %CHAR of a division by zero: the same error on both runtimes. */
+    @Test
+    fun charOfDivisionByZero() = assertSameError("runtime/NATIVE181")
+
+    /**
+     * IF, SELECT/WHEN, IFxx with ANDxx, COMP, CABxx, DOWxx and DOU comparing numbers the old runtime holds (decimals and
+     * negative values included, and = between a number with decimals and an integer, which the old runtime takes as
+     * true when their integer parts are equal): the same output, and only the statement kept on the old runtime
+     * delegated.
+     */
+    @Test
+    fun conditionsOnNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE182", "%SQRT") {
+            assertSameOutput("runtime/NATIVE182", listOf("1:ABDFGL,11", "2:ADFL,11", "3:BCDEGLX,11"))
+            assertEquals(listOf("EvalStmt at line 84"), delegatedStatements("runtime/NATIVE182"))
+        }
+
+    /**
+     * DO limits (with and without an index), indexes of array elements (read, assigned, in %CHAR) and values assigned
+     * to array elements reading numbers the old runtime holds, decimals and negative values included, and a DO limited by a number with decimals the
+     * native runtime holds: the old runtime reads them by their integer part. The same output, and only the statement
+     * kept on the old runtime delegated.
+     */
+    @Test
+    fun doLimitsAndIndexesOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE183", "%SQRT") {
+            assertSameOutput("runtime/NATIVE183", listOf("1:5,S1S2DD,S3 S2,2.50,5.00,6.25", "2:4,S1S2S3DD,S4 S3,3.75,10.00,8.00"))
+            assertEquals(listOf("EvalStmt at line 65"), delegatedStatements("runtime/NATIVE183"))
+        }
+
+    /** An array index reading a number the old runtime holds, out of the array: the same error. */
+    @Test
+    fun indexOfANumberTheOldRuntimeHoldsOutOfTheArray() =
+        keepingOnTheOldRuntime("runtime/NATIVE184", "%SQRT") {
+            assertSameError("runtime/NATIVE184")
+        }
+
+    /**
+     * DO loops whose index is a number the old runtime holds (an integer and one with decimals), from starts reading
+     * numbers it holds, decimals and negative values included, with ITER and LEAVE: the same output, and only the
+     * statement kept on the old runtime delegated.
+     */
+    @Test
+    fun doIndexOfANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE185", "%SQRT") {
+            assertSameOutput("runtime/NATIVE185", listOf("1:S2S4S5=6,S3,S4,4,S3,S4=5/S2/S3/S4", "2:S2S4S5=6,S4,1,S4=5/S1/S2/S3/S4"))
+            assertEquals(listOf("EvalStmt at line 76"), delegatedStatements("runtime/NATIVE185"))
+        }
+
+    /** A DO whose index is a number the old runtime holds, growing beyond its digits: the same error. */
+    @Test
+    fun doIndexOfANumberTheOldRuntimeHoldsBeyondItsDigits() =
+        keepingOnTheOldRuntime("runtime/NATIVE186", "%SQRT") {
+            assertSameError("runtime/NATIVE186")
+        }
+
+    /** A DO whose index is a number the old runtime holds, from a start it cannot hold: the same error. */
+    @Test
+    fun doIndexOfANumberTheOldRuntimeHoldsFromTooBigAStart() =
+        keepingOnTheOldRuntime("runtime/NATIVE187", "%SQRT") {
+            assertSameError("runtime/NATIVE187")
+        }
+
+    /**
+     * ADD, SUB, Z-ADD and Z-SUB into and from numbers the old runtime holds (with decimals, negative, an integer, one
+     * losing its high-order digits), and from them into a number held natively and a field of a data structure: the
+     * same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun fixedArithmeticOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE188", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE188",
+                listOf("1:2.25 -2 -23.456 999 .50 .25 -998.50", "2:1.75 -1 -23.456 3 1.50 .75 -1.50"),
+            )
+            assertEquals(listOf("EvalStmt at line 55"), delegatedStatements("runtime/NATIVE188"))
+        }
+
+    /** ADD into an integer the old runtime holds, beyond what it holds: the same error. */
+    @Test
+    fun addIntoAnIntegerTheOldRuntimeHoldsBeyondItsDigits() =
+        keepingOnTheOldRuntime("runtime/NATIVE189", "%SQRT") {
+            assertSameError("runtime/NATIVE189")
+        }
+
+    /**
+     * MULT and DIV into and from numbers the old runtime holds (with decimals, negative, an integer, one losing its
+     * high-order digits, with (H)), and from them into numbers held natively (with MVR) and a field of a data
+     * structure: the same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun multAndDivOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE190", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE190",
+                listOf("1:-5.63 7.50 985 -6.667 8.44 1.876 .00 4.50", "2:8.45 -11.26 955 2.222 -12.67 -2.816 .00 4.50"),
+            )
+            assertEquals(listOf("EvalStmt at line 61"), delegatedStatements("runtime/NATIVE190"))
+        }
+
+    /** DIV by zero into a number the old runtime holds: the same error. */
+    @Test
+    fun divByZeroIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE191", "%SQRT") {
+            assertSameError("runtime/NATIVE191")
+        }
+
+    /**
+     * MOVE and MOVEL into and from numbers and strings the old runtime holds (from a negative number with decimals, an
+     * integer, a literal, with (P)), from numbers and strings held natively and into a field of a data structure: the
+     * same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun moveOfDataTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE192", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE192",
+                listOf("1:10.17 -1234 000123MHIJ    ab 000123 -1234", "2:20.27 1017 0001017HIJ    ab 000101 1017"),
+            )
+            assertEquals(listOf("EvalStmt at line 49"), delegatedStatements("runtime/NATIVE192"))
+        }
+
+    /**
+     * MOVE and MOVEL into numbers and strings the native runtime holds, from a negative number with decimals, digits in
+     * a string, a number the old runtime holds (with (P)) and a literal into a varying string: the same output, and
+     * only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun moveIntoDataTheNativeRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE194", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE194",
+                listOf("1:-1234 000123MHIJ 345678 3.21 XYcd 12300321", "2:-11284 001128MHIJ 300321 4.21 XYcd 12300421"),
+            )
+            assertEquals(listOf("EvalStmt at line 46"), delegatedStatements("runtime/NATIVE194"))
+        }
+
+    /** MOVE of letters into a number the native runtime holds: the same error. */
+    @Test
+    fun moveOfLettersIntoANumberTheNativeRuntimeHolds() = assertSameError("runtime/NATIVE195")
+
+    /** MOVE of letters into a number the old runtime holds: the same error. */
+    @Test
+    fun moveOfLettersIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE193", "%SQRT") {
+            assertSameError("runtime/NATIVE193")
+        }
+
+    /**
+     * DIV with MVR into numbers the old runtime holds (quotient, remainder or both, with decimals, negative) and DIV
+     * into fields of a data structure (with (H), with MVR into a field): the same output, and only the statement kept
+     * on the old runtime delegated.
+     */
+    @Test
+    fun divWithMvrIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE196", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE196",
+                listOf("1:-5.8 .10 4.37 .02 .10 -5.83 .01", "-2.91", "2:7.0 -.25 -5.31 -.01 -.25 7.08 -.01", "3.54"),
+            )
+            assertEquals(listOf("EvalStmt at line 54"), delegatedStatements("runtime/NATIVE196"))
+        }
+
+    /** DIV with MVR whose quotient does not fit its target, a number the old runtime holds: the same error. */
+    @Test
+    fun divWithMvrTooLongForTheOldRuntime() =
+        keepingOnTheOldRuntime("runtime/NATIVE197", "%SQRT") {
+            assertSameError("runtime/NATIVE197")
+        }
+
+    /**
+     * MOVE and MOVEL into locals of a native procedure, in a loop: of numbers with decimals (negative too), of a number
+     * of the program, of digits in a string, of literals, with (P); into numbers, strings and a varying string.
+     */
+    @Test
+    fun moveIntoLocalsOfNativeProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE198",
+            listOf(
+                "567 -123.4 0000567HIJ .09 1234123M XYcd 5.42 1234.111 /" +
+                    "-9508 -123.4 000950QHIJ .01 1234123M XYcd 95.42 1234.111 /",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE198"))
+    }
+
+    /** MOVE of letters into a numeric local of a native procedure: the same error. */
+    @Test
+    fun moveOfLettersIntoLocalOfNativeProcedure() = assertSameError("runtime/NATIVE199")
+
+    /**
+     * MOVE and MOVEL inside a native procedure into numbers and strings of the program, of the sources [compileFieldMove]
+     * reads: the same values, and the call runs natively.
+     */
+    @Test
+    fun moveIntoProgramVariablesInNativeProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE200",
+            listOf(
+                "567 -123.4 0000567HIJ .09 1234123M 5.42 1234.111 /" +
+                    "-9508 -123.4 000950QHIJ .01 1234123M 95.42 1234.111 /",
+                "-9508 -123.4 000950QHIJ .01 1234123M -5.08 1234.111",
+            ),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE200"))
+    }
+
+    /** MOVE of letters into a number of the program inside a native procedure: the same error. */
+    @Test
+    fun moveOfLettersIntoProgramNumberInProcedure() = assertSameError("runtime/NATIVE201")
+
+    /**
+     * MOVE and MOVEL in a procedure called by a procedure with locals of the same names: into the variables of the
+     * program, as in the old runtime (the locals of the caller unchanged).
+     */
+    @Test
+    fun moveInCalledProcedureIntoProgramVariables() {
+        assertSameOutput(
+            "runtime/NATIVE202",
+            listOf(".07 000015IH | 320.07 0032198H | 5.55 LOCAL", "320.07 0032198H"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE202"))
+    }
+
+    /**
+     * EVAL into elements of string arrays (fixed-length and varying) whose index reads numbers the old runtime holds
+     * (decimals and negative values included) or has decimals, in the main program and in a procedure: the old runtime
+     * reads the integer part. The same output, and only the statement kept on the old runtime delegated.
+     */
+    @Test
+    fun stringElementEvalWithIndexOfOldNumbers() =
+        keepingOnTheOldRuntime("runtime/NATIVE203", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE203",
+                listOf(
+                    "1:DDDD/,N1  /,P1  /LONGER,    /,I1  /Q1,L7.4/,    /L7.49,    /,",
+                    "2:DDDD/,N1  /Q2,N2  /LONGER,P2  /LONGER,I1  /Q1,I2  /,L8.4/L7.49,    /L8.49,",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 53"), delegatedStatements("runtime/NATIVE203"))
+        }
+
+    /** EVAL into an element of a string array whose index reads a number the old runtime holds, out of the array. */
+    @Test
+    fun stringElementEvalWithIndexOfOldNumberOutOfTheArray() =
+        keepingOnTheOldRuntime("runtime/NATIVE204", "%SQRT") {
+            assertSameError("runtime/NATIVE204")
+        }
+
+    /**
+     * MOVE and MOVEL inside a procedure, called by one with locals of the same names, into and from numbers and strings
+     * of the program the old runtime holds (negative with decimals, literals, (P)): the same output, the locals of the
+     * caller unchanged, and only the statement kept on the old runtime delegated (the calls run natively).
+     */
+    @Test
+    fun moveInProceduresOfDataTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE205", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE205",
+                listOf(
+                    "000123M   ab 10.17 | 5.55 LOCAL",
+                    "10.17 -1234 000123MHIJ    ab",
+                    "0001017   ab 20.27 | 5.55 LOCAL",
+                    "20.27 1017 0001017HIJ    ab",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 39"), delegatedStatements("runtime/NATIVE205"))
+        }
+
+    /** MOVE inside a procedure of letters from a string into a number of the program, both held by the old runtime. */
+    @Test
+    fun moveInProcedureOfLettersIntoANumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE206", "%SQRT") {
+            assertSameError("runtime/NATIVE206")
+        }
+
+    /**
+     * EVAL, %CHAR, IF and DSPLY inside procedures reading and assigning numbers and strings of the program that the old
+     * runtime holds, a procedure with locals of the same names calling the one that names them (issue #923).
+     */
+    @Test
+    fun evalInProceduresOfDataTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE207", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE207",
+                listOf(
+                    "8.18-",
+                    "-8.18 20 NEG-8.18  |NEG-8.18-20 | 5.55 LOCAL",
+                    "-8.18 20 NEG-8.18  |NEG-8.18-20",
+                    "3.14",
+                    "3.14 23 POS23     |POS23-23 | 5.55 LOCAL",
+                    "3.14 23 POS23     |POS23-23",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 35"), delegatedStatements("runtime/NATIVE207"))
+        }
+
+    /** EVAL inside a procedure into a number of the program the old runtime holds, of a value too large for it. */
+    @Test
+    fun evalInProcedureOfATooLargeNumberTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE208", "%SQRT") {
+            assertSameError("runtime/NATIVE208")
+        }
+
+    /**
+     * DO with an index, ADD, SUB, Z-ADD, Z-SUB, MULT and DIV inside procedures into numbers of the program that the
+     * old runtime holds, a procedure with locals of the same names calling the one that names them (issue #923), in an
+     * expression (both native) and by CALLP (the caller on the old runtime, compiled alone with the procedure inside).
+     */
+    @Test
+    fun fixedArithmeticInProceduresOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE209", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE209",
+                listOf(
+                    "4 5.55 7 1.500 2.25",
+                    "2.24 4 -1.968 .32 -.976",
+                    "-6.66 -8 -2.500 -1.25 -.500",
+                    "2.24 4 -1.968 .32 -.976",
+                    "4 5.55 7 1.500 2.25",
+                    "9.24 4 -8.117 1.32 -4.025",
+                    "-6.66 -8 -2.500 -1.25 -.500",
+                    "9.24 4 -8.117 1.32 -4.025",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 45", "EvalStmt at line 48"), delegatedStatements("runtime/NATIVE209"))
+        }
+
+    /** ADD inside a procedure into an integer of the program the old runtime holds, of a result too large for it. */
+    @Test
+    fun addInProcedureTooLargeForAnIntegerTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE210", "%SQRT") {
+            assertSameError("runtime/NATIVE210")
+        }
+
+    /**
+     * DIV and MVR inside procedures, of results not known in advance to fit (a variable divisor, (H), MVR), into
+     * numbers of the program the native runtime holds, into one the old runtime holds and into locals; a procedure with
+     * locals of the same names calling the one that names them (issue #923), in an expression and by CALLP.
+     */
+    @Test
+    fun divAndMvrInProcedures() =
+        keepingOnTheOldRuntime("runtime/NATIVE211", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE211",
+                listOf(
+                    "-3 -2.34 -4 | 1.11 2.22 3.333 4.4",
+                    "-12.34 -3.08 -.02 -3.1 -.340",
+                    "-5.55 -6.66 -7.777 -8.8",
+                    "-12.34 -3.08 -.02 -3.1 -.340",
+                    "-8 .70 10 | 1.11 2.22 3.333 4.4",
+                    "25.70 -8.56 .02 -8.6 1.700",
+                    "-5.55 -6.66 -7.777 -8.8",
+                    "25.70 -8.56 .02 -8.6 1.700",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 43", "EvalStmt at line 46"), delegatedStatements("runtime/NATIVE211"))
+        }
+
+    /** DIV inside a procedure into a local integer, of a quotient that has its digits but not its byte range. */
+    @Test
+    fun divInProcedureTooLargeForAnInteger() = assertSameError("runtime/NATIVE212")
+
+    /**
+     * %CHAR of sums, differences, products, negations and divisions of numbers of the program that the old runtime
+     * holds, in the main program and inside procedures, a procedure with locals of the same names calling the one that
+     * names them (issue #923), in an expression (both native) and by CALLP (the caller on the old runtime).
+     */
+    @Test
+    fun charOfExpressionsOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE213", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE213",
+                listOf(
+                    "-29.34 -18.51000 12.34 -20 -3.0850000000 290 -12.09 .000",
+                    "-29.34 -18.51000 17 .5000000000 .00",
+                    "5.55 7 -16",
+                    "-29.34 -18.51000 17 .5000000000 .00",
+                    "-6.66 -8",
+                    "29.59 -6.29500 -12.59 14 3.1475000000 290 12.84 .000",
+                    "29.59 -6.29500 -17 -.1666666666666666666666666666666667 .00",
+                    "5.55 7 18",
+                    "29.59 -6.29500 -17 -.1666666666666666666666666666666667 .00",
+                    "-6.66 -8",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 44", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE213"))
+        }
+
+    /**
+     * EVAL into a number the native runtime holds (a variable of the main program, a local of a procedure) of sums,
+     * differences, products and negations of numbers of the program the old runtime holds runs natively, with `+=`,
+     * `-=`, `*=` and (H); a procedure reads the program's numbers, not the same-named locals of its caller, whether
+     * called natively or by the old runtime (CALLP from a procedure). The CALLP of P3 and the EVAL with %SQRT stay
+     * on the old runtime.
+     */
+    @Test
+    fun evalOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE214", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE214",
+                listOf(
+                    "-16 -1.5 12.3 -12.3 4.7 7.1",
+                    "-16 -35.5 -23.1 -11.6",
+                    "5.55 7 -16",
+                    "-16 -35.5 -23.1 -11.6",
+                    "-6.66 -8",
+                    "18 -23.3 -12.5 12.6 -4.4 2.2",
+                    "18 10.7 -1.8 2.7",
+                    "5.55 7 18",
+                    "18 10.7 -1.8 2.7",
+                    "-6.66 -8",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 51", "EvalStmt at line 56"), delegatedStatements("runtime/NATIVE214"))
+        }
+
+    /**
+     * RETURN in a procedure of numbers of the program the old runtime holds (a variable, a sum, a product, a negation)
+     * runs natively; a procedure reads the program's numbers, not the same-named locals of its caller, whether called
+     * natively or by the old runtime (from P3, which has a CALLP). The CALLP of P3 and the EVAL with %SQRT stay on the
+     * old runtime.
+     */
+    @Test
+    fun returnOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE215", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE215",
+                listOf(
+                    "-16 18.51000 -17",
+                    "5.55 7 -16 18.51000 -17",
+                    "-6.66 -8 18.51000",
+                    "18 -23.29500 17",
+                    "5.55 7 18 -23.29500 17",
+                    "-6.66 -8 -23.29500",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 48", "EvalStmt at line 53"), delegatedStatements("runtime/NATIVE215"))
+        }
+
+    /**
+     * EVAL into numeric fields of a data structure (zoned and packed, with =, +=, -= and *=) of numbers of the program
+     * the old runtime holds runs natively; a procedure reads the program's numbers, not the same-named locals of its
+     * caller, whether called natively or by the old runtime (from P3, which has a CALLP). The CALLP of P3 and the EVAL
+     * with %SQRT stay on the old runtime.
+     */
+    @Test
+    fun fieldEvalOfNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE216", "%SQRT") {
+            assertSameOutput(
+                "runtime/NATIVE216",
+                listOf(
+                    "-16 -1.51 18.510 -12 -26.19 35.510 -39.28 -53.265",
+                    "-18 -35.51 -40.925 -17.75",
+                    "5.55 7 -18",
+                    "-18 -35.51 -28.585 -17.75",
+                    "-6.66 -8",
+                    "18 -23.29 6.295 12 1.89 -10.705 -.94 -5.352",
+                    "16 10.70 -17.942 -16.05",
+                    "5.55 7 16",
+                    "16 10.70 -30.532 -16.05",
+                    "-6.66 -8",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 57", "EvalStmt at line 62"), delegatedStatements("runtime/NATIVE216"))
+        }
+
+    /**
+     * %CHAR of the value of a call of a native procedure: the value its RETURN computed, with the decimals the
+     * old runtime gives it (not those of the procedure). A procedure returning %ABS, whose decimals depend on
+     * the value, stays on the old runtime there.
+     */
+    @Test
+    fun charOfCalls() {
+        assertSameOutput(
+            "runtime/NATIVE217",
+            listOf(
+                "-24.18 -2 AB! 1.00",
+                "5.55 -24.68",
+                "5.55 -24.68",
+                "-6.66 -24.68",
+                "25.68 5 AB! 1.00",
+                "5.55 25.18",
+                "5.55 25.18",
+                "-6.66 25.18",
+                "12.3",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 42", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE217"))
+    }
+
+    /**
+     * %CHAR of a sum, difference, product, negation or division with calls of native procedures among its operands:
+     * computed on the values their RETURN computed, with the decimals the old runtime gives the result. A procedure
+     * returning %ABS, whose decimals depend on the value, stays on the old runtime there.
+     */
+    @Test
+    fun charOfExpressionsWithCalls() {
+        assertSameOutput(
+            "runtime/NATIVE228",
+            listOf(
+                "-23.18 -4 24.18 -12.090",
+                "-26.18 -6.0450000000 -297.3812",
+                "-19.13 -2.468",
+                "-19.13 -2.468",
+                "-31.34 -2.468",
+                "26.68 10 -25.68 12.840",
+                "30.68 6.4200000000 -322.3112",
+                "30.73 2.518",
+                "30.73 2.518",
+                "18.52 2.518",
+                "13.3",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 47", "EvalStmt at line 54"), delegatedStatements("runtime/NATIVE228"))
+    }
+
+    /**
+     * EVAL X += A / B, -= and *= into a number, a field of a data structure, a qualified field and an integer: the
+     * division is computed to 34 digits (issue #946), then added, subtracted or multiplied, the result rounded by (H).
+     */
+    @Test
+    fun evalOperatorOfDivision() {
+        assertSameOutput(
+            "runtime/NATIVE229",
+            listOf(
+                "-1.86 -5.23 -1.86 2.68 -3.87",
+                "-1.442 .001 -.003 4 5",
+                "-1.442 1.925 -6.480 -3 -1",
+                "9.99",
+                "-7.24",
+                "-9.99",
+                "-10.61",
+                "-7.24 -3.87 -7.24 -10.45 -15.09",
+                "1.441 -.003 -.010 8 6",
+                "-5.035 -8.405 -28.324 2 0",
+                "9.99",
+                "-11.72",
+                "-9.99",
+                "-8.35",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE229"))
+    }
+
+    /** EVAL X += A / B, -= and *= into numbers the old runtime holds: the same output, as for numbers it does not hold. */
+    @Test
+    fun evalOperatorOfDivisionIntoNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE231", "%SQRT") {
+            assertSameOutput("runtime/NATIVE231", listOf("-1.86 -5.23 -1.86 2.68 -3.87 4 5", "-.50 2.87 -.50 -.72 -1.04 8 6"))
+            assertEquals(listOf("EvalStmt at line 39"), delegatedStatements("runtime/NATIVE231"))
+        }
+
+    /** EVAL X += A / B of a division by zero: the same error. */
+    @Test
+    fun evalOperatorOfDivisionByZero() = assertSameError("runtime/NATIVE230")
+
+    /**
+     * EVAL ARR(I) += x, -= x and *= x into numeric elements (of arrays and of an array field of a data structure) run
+     * natively: the sum, difference or product truncated to the element, or rounded by (H); P2,
+     * called from P1 (native) and from P3 (old runtime), adds to the element at the I of the program, not at the local I
+     * of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
+     */
+    @Test
+    fun evalOperatorsIntoArrayElements() {
+        assertSameOutput(
+            "runtime/NATIVE233",
+            listOf(
+                "-10.15 16.89 3.38 -3.38 -10 0 11.2 0",
+                "18.89 -3.38",
+                "-10.15 87.15 -5.63 .01 -10 10 -22.4 5.6",
+                "89.15 .01",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 60"), delegatedStatements("runtime/NATIVE233"))
+    }
+
+    /** EVAL ARR(I) += x with I out of the array: the same error, raised by the read of the element. */
+    @Test
+    fun evalOperatorIntoElementOutOfRange() = assertSameError("runtime/NATIVE234")
+
+    /** EVAL ARR(I) += x into elements of string arrays, fixed and varying, natively (the CALLP of P3 runs on the old runtime). */
+    @Test
+    fun evalPlusIntoStringElements() {
+        assertSameOutput(
+            "runtime/NATIVE235",
+            listOf(
+                "[AB   ][     ][     ][ABC][XZ  ][ABC][X   ][    ]",
+                "[AB!!]",
+                "[AB   ][     ][     ][ABC][XZC][AB!!Z][X   ][    ]",
+                "[AB!!]",
+                "[ABCD ]",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 56"), delegatedStatements("runtime/NATIVE235"))
+    }
+
+    /** EVAL ARR(I) += 'x' with I out of the string array: the same error, raised by the read of the element. */
+    @Test
+    fun evalPlusIntoStringElementOutOfRange() = assertSameError("runtime/NATIVE236")
+
+    /**
+     * EVAL ARR(I) += x into string elements where x calls procedures, natively (the element read before the calls),
+     * also from a procedure whose caller has a local I; a call that changes I stays on the old runtime.
+     */
+    @Test
+    fun evalPlusWithCallsIntoStringElements() {
+        assertSameOutput(
+            "runtime/NATIVE243",
+            listOf(
+                "[     ][     ][     ][Ay2z][y4z][y6z]",
+                "6",
+                "[     ][     ][     ][Ay2z][Ay2zb][y6z]",
+                "[     ][     ][     ][Ay2z][q7q8q][y6z]",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 51", "CallPStmt at line 58"), delegatedStatements("runtime/NATIVE243"))
+    }
+
+    /** EVAL ARR(I) += x with I out of the string array and a call in x: the read fails before the call, natively too. */
+    @Test
+    fun evalPlusWithCallIntoStringElementOutOfRange() {
+        assertSameOutput("runtime/NATIVE244", listOf("x1", "1"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE244"))
+    }
+
+    /**
+     * EVAL ARR(I) += x, -= x and *= x into numeric elements where x calls procedures, natively, also from a procedure
+     * whose caller has a local of the name of the index (the CALLP of P3 runs on the old runtime); `+=` of a division
+     * with a call stays on the old runtime (issue #946).
+     */
+    @Test
+    fun evalOpAssignWithCallsIntoNumberElements() {
+        assertSameOutput(
+            "runtime/NATIVE245",
+            listOf(
+                "6.75-",
+                "16",
+                "10.75-",
+                "57",
+                "14.75-",
+                "98",
+                "12",
+                "6.75-",
+                "16",
+                "10.75-",
+                "17",
+                "14.75-",
+                "98",
+                "6.75-",
+                "16",
+                "43.50",
+                "17",
+                "14.75-",
+                "98",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 52", "CallPStmt at line 59"), delegatedStatements("runtime/NATIVE245"))
+    }
+
+    /** EVAL ARR(I) -= x with I out of the numeric array and a call in x: the read fails before the call, natively too. */
+    @Test
+    fun evalOpAssignWithCallIntoNumberElementOutOfRange() {
+        assertSameOutput("runtime/NATIVE246", listOf("2.25-", "1"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE246"))
+    }
+
+    /**
+     * EVAL X += x, -= x, *= x and /= x with a division and a procedure call in x, into variables, data structure fields
+     * and array elements, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3
+     * runs on the old runtime); a division before the call stays on the old runtime.
+     */
+    @Test
+    fun evalOpAssignDivisionsWithCalls() {
+        assertSameOutput(
+            "runtime/NATIVE247",
+            listOf(
+                "-2.05 10.458 .28 11.728 -2.85 .76 .30 4.55 10",
+                "20.394 -12.18 14",
+                "8.66 -35.486 .31 -213.727 -15.58 -21.34 -11.08 1.08 24",
+                "-195.726 -34.24 28",
+                "30.64",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 79", "EvalStmt at line 87"), delegatedStatements("runtime/NATIVE247"))
+    }
+
+    /**
+     * EVAL X op= x with a division and a procedure call in x, failing: an element out of the array before the call, a
+     * division by zero after it, and before it (on the old runtime).
+     */
+    @Test
+    fun evalOpAssignDivisionsWithCallsErrors() {
+        assertSameOutput("runtime/NATIVE248", listOf("1.87-", "1", "2", "1.50-", "2"))
+        assertEquals(listOf("EvalStmt at line 46"), delegatedStatements("runtime/NATIVE248"))
+    }
+
+    /**
+     * Values that call procedures and read an element out of the array, or divide by zero, before a call (EVAL into
+     * variables and elements, IF, DOW, RETURN): the old runtime fails before the call, so these statements stay on the
+     * old runtime; inside the arguments of the call, or after it, they run natively.
+     */
+    @Test
+    fun failuresBeforeCallsInValues() {
+        assertSameOutput("runtime/NATIVE249", listOf("0", "0", "0", "0", "0", "0", "0", "0", "1", "5.00", "2"))
+        // Line 75 calls DIVR, a procedure with MONITOR, which runs on the old runtime
+        assertEquals(
+            listOf(
+                "EvalStmt at line 35",
+                "EvalStmt at line 41",
+                "EvalStmt at line 47",
+                "EvalStmt at line 53",
+                "IfStmt at line 59",
+                "DowStmt at line 67",
+                "EvalStmt at line 75",
+            ),
+            delegatedStatements("runtime/NATIVE249"),
+        )
+    }
+
+    /**
+     * %LEN of numeric array elements and expressions: the digits of the result (issue #926), natively, after computing
+     * the value, so an index out of the array fails as in the old runtime; also in a procedure reading program data
+     * whose callers have locals of the same name (the CALLP of LENP inside RP runs on the old runtime).
+     */
+    @Test
+    fun lenOfNumericExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE250",
+            listOf("7 3 12 8 8 6 4 9", "7 3 12 8 8 6 4 10", "7 3 12 8 8 6 4 11", "ERR", "ERR", "8", "8", "8"),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE250"))
+    }
+
+    /**
+     * %LEN of %ABS of a variable, an element or an expression (the digits of its operand, issue #926), natively; an
+     * element out of the array fails as in the old runtime; from a procedure, also with callers that have a local of
+     * the same name as the program index (the CALLP inside RP runs on the old runtime).
+     */
+    @Test
+    fun lenOfAbsoluteValues() {
+        assertSameOutput(
+            "runtime/NATIVE258",
+            listOf("5 7 3 12 8 4 6", "5 7 3 12 8 4 7", "5 7 3 12 8 4 8", "ERR", "7", "7", "7"),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 72"), delegatedStatements("runtime/NATIVE258"))
+    }
+
+    /**
+     * %ABS inside larger numeric expressions (%CHAR, %LEN, EVAL with a division, EVAL(H), EVAL op= into a whole array),
+     * natively, computed through a double as the old runtime computes it (issue #956), also in a procedure reading
+     * variables of the program from callers with locals of the same names.
+     */
+    @Test
+    fun absoluteValuesInExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE259",
+            listOf(
+                "1.25 7.0 10.09 -8.750 8 1.585 -3.22",
+                "1.25 7.0 9.09 -8.750 8 1.335 -3.55",
+                "1.25 7.0 8.09 -8.750 8 1.085 -3.89",
+                "123456789012345681",
+                ".66 .66",
+                "ERR",
+                "1.33 1.335 1.335",
+            ),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 80"), delegatedStatements("runtime/NATIVE259"))
+    }
+
+    /**
+     * A variable of the program passed to a procedure that reads or changes it (EVAL Y = P(X)): native when the native
+     * runtime reads X at the same point of the calls as the old one (as an argument, or after the calls: CH(X) + X),
+     * also nested, in IF and DOW conditions, recursive, from a procedure with a local of the same name and with callbacks
+     * (calls made by the old runtime). X read
+     * before a call that changes it (X + CH(X), RD(X + CH(1))), X += of a call, by reference, CONST and string
+     * parameters stay on the old runtime.
+     */
+    @Test
+    fun callsReachingTheirArguments() {
+        assertSameOutput(
+            "runtime/NATIVE260",
+            listOf(
+                "2 2 7 4 10 16 F 12 6",
+                "4 4 10 5 13 20 T 14 7",
+                "6 6 13 6 16 24 T 16 8",
+                "6 10 17",
+                "105",
+                "15 15 15 16 8 ABAB",
+                "58",
+            ),
+        )
+        assertEquals(
+            listOf(
+                "EvalStmt at line 117",
+                "EvalStmt at line 119",
+                "EvalStmt at line 121",
+                "EvalStmt at line 123",
+                "EvalStmt at line 125",
+                "EvalStmt at line 126",
+                "CallPStmt at line 132",
+            ),
+            delegatedStatements("runtime/NATIVE260"),
+        )
+
+        // With callbacks the calls go through the old runtime (CallStep.runOnOldRuntime): same output, same calls
+        fun withCallbacks(on: Boolean): List<String> {
+            val calls = mutableListOf<String>()
+            val output =
+                outputWithNativeRuntime("runtime/NATIVE260", on) { configuration ->
+                    configuration.jarikoCallback.onEnterFunction = { name, params, _ -> calls += "> $name ${params.map { it.value }}" }
+                    configuration.jarikoCallback.onExitFunction = { name, value -> calls += "< $name $value" }
+                }
+            return output + calls
+        }
+        assertEquals(withCallbacks(on = false), withCallbacks(on = true))
+    }
+
+    /**
+     * CALLP of a procedure that reads or changes the number passed to it (by value, or by reference: the parameter
+     * comes back only when it changed, over what the procedure wrote to the variable; the same variable passed twice),
+     * natively. A string the procedure reads, a field by reference over storage the procedure writes and a CALLP from
+     * a procedure with its own X (old runtime) stay on the old runtime.
+     */
+    @Test
+    fun callPReachingItsArguments() {
+        assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB 214", "51 322"))
+        assertEquals(
+            listOf("CallPStmt at line 84", "CallPStmt at line 85", "CallPStmt at line 90"),
+            delegatedStatements("runtime/NATIVE262"),
+        )
+    }
+
+    /**
+     * EVAL of *ALL'x' into fields of data structures (`DS.FIELD` too), elements of a string array and long strings the
+     * old runtime keeps (the statement with %TRIM(L) is kept there), natively, in loops and from a procedure called
+     * by the main program and by a caller with its own variable of the same name (RP, on the old runtime).
+     */
+    @Test
+    fun evalOfAllIntoFieldsAndElements() {
+        val expected =
+            listOf(
+                "[zzzzzz][3][-.-.][    |****|xyz1]",
+                "ababa babab 3500 xyxy",
+                "yyyyyy #### ++++",
+                "loc yyyyyy #### ++++",
+            )
+        keepingOnTheOldRuntime("runtime/NATIVE263", "%TRIM(L)") {
+            assertSameOutput("runtime/NATIVE263", expected)
+            assertEquals(listOf("EvalStmt at line 64", "CallPStmt at line 81"), delegatedStatements("runtime/NATIVE263"))
+        }
+    }
+
+    /**
+     * ADD, SUB, Z-ADD, Z-SUB, MOVE, MOVEL (and their (P)) into numeric and string fields of QUALIFIED and LIKEDS data
+     * structures (`DS.FIELD`), with decimals, negative values and results cut to the integer digits of the field, in
+     * the main program and in procedures called by a native caller and by one on the old runtime, both with a local of
+     * the name of the structure: run natively as the old runtime runs them.
+     */
+    @Test
+    fun fixedOpcodesIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE264",
+            listOf(
+                "-11.09 5 -7 -18.09 23456.78",
+                "cdxxab|00035I|985|23443.21|-250",
+                "    ab|k",
+                "100 k          pa 1.25",
+                "loc 200",
+                "nc  199 199 199 pf  pa",
+            ),
+        )
+        // RP stays on the old runtime (it calls NOP by CALLP)
+        assertEquals(listOf("CallPStmt at line 94"), delegatedStatements("runtime/NATIVE264"))
+    }
+
+    /**
+     * MULT, DIV and MVR into qualified fields (DS.FIELD) of a QUALIFIED and a LIKEDS structure: truncated or rounded
+     * by (H), negative, a product losing its high-order digits, MVR into DS.FIELD after a DIV into a standalone; in the
+     * main program and in procedures called by a native caller and by one on the old runtime with a local named like
+     * the structure.
+     */
+    @Test
+    fun fixedMultDivIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE265",
+            listOf(
+                "8.12 8.13 -.998 -.999 965 18",
+                "3.33 .67 -3.333 -.667 482 -12",
+                "4 3 -3.40 1.00 1.500 -1.500 -3",
+                "12 -.85 .125",
+                "loc 12",
+                "nc  2 2 2 .125 1.70",
+            ),
+        )
+        // RP stays on the old runtime (it calls NOP by CALLP)
+        assertEquals(listOf("CallPStmt at line 113"), delegatedStatements("runtime/NATIVE265"))
+    }
+
+    /** DIV by zero into DS.FIELD, without and with MVR into DS.FIELD: the same error on both runtimes. */
+    @Test
+    fun divisionByZeroIntoQualifiedField() {
+        assertSameError("runtime/NATIVE266")
+        assertSameError("runtime/NATIVE267")
+    }
+
+    /**
+     * EVALR, XLATE (with a start) and SUBST (with a start, a length, (P)) into fixed-length string fields of QUALIFIED
+     * and LIKEDS data structures (`DS.FIELD`), in the main program and in procedures called by a native caller and by
+     * one on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs them.
+     */
+    @Test
+    fun fixedStringOpcodesIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE268",
+            listOf(
+                "|    ab|jkefgh|abz2|xyz2|1.25|",
+                "mn    |",
+                "|    pa|xyyr|zzefgh|",
+                "loc     pa",
+                "nc  7 7 pf  pa|   f",
+            ),
+        )
+        // RP stays on the old runtime (it calls NOP by CALLP)
+        assertEquals(listOf("CallPStmt at line 81"), delegatedStatements("runtime/NATIVE268"))
+    }
+
+    /** SUBST into `DS.FIELD` from position 0, in a procedure: the same error on both runtimes. */
+    @Test
+    fun substIntoQualifiedFieldFails() = assertSameError("runtime/NATIVE269")
+
+    /**
+     * EVAL of *BLANKS, *ZEROS, *HIVAL and *LOVAL into numeric, string and varying fields of QUALIFIED and LIKEDS data
+     * structures (`DS.FIELD`), in a loop, and in a procedure called by the main program, by a native caller and by
+     * one on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs
+     * them (only the CALLP of the procedure on the old runtime stays there).
+     */
+    @Test
+    fun figurativeConstantsIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE270",
+            listOf(
+                "[.00][      ][ ][999][99999.99][-999][00000000] hi",
+                "[000000][.00][      ]",
+                "999 999 000000 .00",
+                "loc 999 000000",
+                "nc  999 999 999 000000",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 90"), delegatedStatements("runtime/NATIVE270"))
+    }
+
+    /**
+     * VARYING fields of QUALIFIED and LIKEDS data structures (`DS.FIELD`) read in concatenations, %TRIM, %LEN, an
+     * assignment to a fixed string and a comparison, blank and with trailing blanks, in the main program and in a
+     * procedure called by the main program, by a native caller and by one on the old runtime, both with a local of the
+     * name of the structure: run natively as the old runtime reads them (only the CALLP of the procedure on the old
+     * runtime stays there).
+     */
+    @Test
+    fun varyingQualifiedFieldsRead() {
+        assertSameOutput(
+            "runtime/NATIVE271",
+            listOf("[ ab][ ][ab][ ab     ] 3 1 eq", "x y|abcd|abcd x y", "<x y> 3", "<x y> loc", "<x y> nc  3"),
+        )
+        assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE271"))
+    }
+
+    /**
+     * EVALR, MOVE, MOVEL, XLATE and SUBST (with and without (P)) into VARYING fields of QUALIFIED and LIKEDS data
+     * structures (`DS.FIELD`), in a loop, and in procedures called by the main program, by a native caller and by one
+     * on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs them,
+     * over the field as it reads it (trailing blanks lost) and with EVALR losing the last 2 characters (only the
+     * CALLP of the procedure on the old runtime stays there).
+     */
+    @Test
+    fun varyingQualifiedFieldsWritten() {
+        assertSameOutput(
+            "runtime/NATIVE272",
+            listOf(
+                "[abcdef]6[ ]1[abz]3[xycde]5[q   ]",
+                "[bxnxnx]6[lon]3[xb]2[pqcde]5[   k]",
+                "[mn]2[alo]3[12]2[pqCde]5[   k]",
+                "[ ]1[xqqr]4[u2]2[zzCde]5[   k]",
+                "loc u1",
+                "nc  7 7 [uf]2[ff]2",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 104"), delegatedStatements("runtime/NATIVE272"))
+    }
+
+    /**
+     * MOVE and MOVEL (with and without (P)) of *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' into string, varying and
+     * numeric variables, fields of a data structure and `DS.FIELD`, in a loop, and in procedures: into the program's
+     * data from procedures called by the main program, by a native caller and by one on the old runtime, both with
+     * locals of the same names, and into a procedure's own locals. Run natively as the old runtime assigns them (*ZEROS
+     * into a varying string keeps its current length); only the CALLP of the procedure on the old runtime stays there.
+     */
+    @Test
+    fun figurativeConstantsMoved() {
+        assertSameOutput(
+            "runtime/NATIVE273",
+            listOf(
+                "[      ][ababab][000][]99999[kkkkkk] 11111.11 .00 -99999",
+                "[0000][0][00]999.99 -999.99 [xxxx]",
+                "[0000].00[0000][ ]999.99[    ][qrqrqr]",
+                "[      ][00]99999.99[zzzz]-999.99",
+                "rp |rp|1.0/[      ][000]99999.99[zzzz]-999.99",
+                "nc |nc|2.0/7/[nnnnnn][000]-99999.99[zzzz]-999.99",
+                "[   ][0000]99.9[kkk]",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 131"), delegatedStatements("runtime/NATIVE273"))
+    }
+
+    /** MOVE *ALL'xy' into a number its repeated characters overflow: the same error on both runtimes. */
+    @Test
+    fun figurativeConstantMovedIntoShortNumber() = assertSameError("runtime/NATIVE274")
+
+    /**
+     * MOVE and MOVEL of *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' into whole arrays and array elements (string,
+     * numeric, varying, array fields of a data structure), from the main program and from procedures (one with
+     * same-named locals called by CALLP from the old runtime, one called natively in an expression).
+     */
+    @Test
+    fun figurativeConstantsMovedIntoArrays() {
+        assertSameOutput(
+            "runtime/NATIVE275",
+            listOf(
+                "[a|abc|][    |    |    ] .00 .00 .00/[a|abc|][xyxy|    |xyxy] 999.99 999.99 999.99/" +
+                    "[kkkkkk|000|][xyxy|    |xyxy] 999.99 999.99 -999.99",
+                "H -999.99 -999.99",
+                "[000|   |000] 77.7 99.9 -99.9",
+                "rp 3/[a|000|][    |    |    ] 1.00 999.99 3.00",
+                "nc 1/7/[a|000|][abcd|nnnn|ijkl] 1.00 2.00 3.00",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 106"), delegatedStatements("runtime/NATIVE275"))
+    }
+
+    /** MOVE *ZEROS into a varying element and MOVEL *BLANKS into a numeric element out of the array: the same errors. */
+    @Test
+    fun figurativeConstantMovedOutOfArray() {
+        assertSameError("runtime/NATIVE276")
+        assertSameError("runtime/NATIVE277")
+    }
+
+    /**
+     * EVAL of figurative constants into elements of arrays of the program and of array fields of a data structure
+     * (*ZEROS into a varying element coerced as any value, unlike MOVE), also from a native procedure called by a caller
+     * with locals of the same names and from a procedure called by one on the old runtime.
+     */
+    @Test
+    fun figurativeConstantsEvaluatedIntoElements() {
+        assertSameOutput(
+            "runtime/NATIVE280",
+            listOf(
+                "[kkkkkk|000000|      ]6 6 6[    |    |xyxy] .00 999.99 .00",
+                "H -999.99 555.55 6",
+                "[000|   |aba] 99.9 .0 -99.9",
+                "rp 3/[a|000000|]1 6 0[    |efgh|ijkl] 1.00 999.99 3.00",
+                "nc 1/7/[a|000000|]1 6 0[abcd|nnnn|ijkl] 1.00 2.00 3.00 -99.9",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 97"), delegatedStatements("runtime/NATIVE280"))
+    }
+
+    /** EVAL *ZEROS into a varying element and *HIVAL into a numeric element of a data structure out of the array: the same errors. */
+    @Test
+    fun figurativeConstantEvaluatedOutOfArray() {
+        assertSameError("runtime/NATIVE281")
+        assertSameError("runtime/NATIVE282")
+    }
+
+    /**
+     * MOVEA in native procedures between arrays and strings of the program (a string into an array, a literal from an
+     * element on, an array into a string, a numeric array into another, *BLANKS from an element on, which the old
+     * runtime moves into the whole array), also from a procedure called by a caller with locals of the same names, and
+     * from a procedure called by one on the old runtime.
+     */
+    @Test
+    fun moveaInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE278",
+            listOf(
+                "3/ABCxyFGHIJKL[   |   |   |   ] 1.25 2.50 3.75",
+                "nc  1/3/ABCDEFxyIJKL[   |   |   |   ] 1.25 2.50 3.75",
+                "rp  4/ABCDEFGHIJKL[a  |ABC|DEF|GHI] .00 .00 .00",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE278"))
+    }
+
+    /**
+     * MOVEA in native procedures into and from fields of a data structure of the program (a string field, array fields,
+     * an element of one, a figurative constant), from a native caller with its own data of the same names and from a
+     * caller on the old runtime with its own data of the names of the field and of the data structure.
+     */
+    @Test
+    fun moveaOfFieldsInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE279",
+            listOf(
+                "3/ABCDEF[xy|AB|CD][xyA|BCD|   |   ] 1.25 2.50",
+                "nc     1/3/      [xy|b |AB][xyb| AB|   |   ] 1.25 2.50",
+                "rpds rp1/ABCDEF[AB|CD|EF][   |   |   |   ] .00 .00",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 52"), delegatedStatements("runtime/NATIVE279"))
+    }
+
+    /**
+     * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
+     * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
+     * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays
+     * on the old runtime. Read as an argument or after the call, or with a call reaching another data structure, it is
+     * native; also a procedure with its own F1 (native) and one running on the old runtime.
+     */
+    @Test
+    fun callsReachingOverlaidFields() {
+        assertSameOutput(
+            "runtime/NATIVE261",
+            listOf("11 110", "11 110", "11 5", "11 0", "11 21 120 31 130", "41 140", "50 251", "61 252 250 99", "8 170", "81 180"),
+        )
+        assertEquals(
+            listOf(
+                "EvalStmt at line 64",
+                "EvalStmt at line 68",
+                "EvalStmt at line 72",
+                "EvalStmt at line 76",
+                "EvalStmt at line 84",
+                "EvalStmt at line 86",
+                "EvalStmt at line 88",
+                "EvalStmt at line 94",
+                "CallPStmt at line 119",
+            ),
+            delegatedStatements("runtime/NATIVE261"),
+        )
+    }
+
+    /**
+     * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
+     * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
+     * The old runtime resets a data structure only once (later RESETs keep its changed fields): the native one too.
+     */
+    @Test
+    fun resetProgramDataInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE251",
+            listOf("-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB 2.0 XX", "-1.25 -1.25 AB 3.0 XX", "5.75 -1.25", "6.00 -1.25"),
+        )
+        // RP has a CALLP, so it runs on the old runtime
+        assertEquals(listOf("CallPStmt at line 55"), delegatedStatements("runtime/NATIVE251"))
+    }
+
+    /**
+     * EVAL +=, -=, *= and /= of a number or of an array into whole numeric arrays of the program and %SUBARR of them
+     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (the CALLP of
+     * RP, which runs on the old runtime, is delegated).
+     */
+    @Test
+    fun arrayArithmeticAssign() {
+        assertSameOutput(
+            "runtime/NATIVE252",
+            listOf(
+                "7 -6 0|-5.48 -15.72 -6.00",
+                "4 -7 -2|2.56 -37.29 3.60",
+                "3 -8 -3|1.28 18.64 2.30",
+                "5",
+                "6",
+                "2 -9 -4|.64 -9.32 1.65",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE252"))
+    }
+
+    /** EVAL ND /= Z into a whole array with Z = 0: the same error, raised by the division. */
+    @Test
+    fun arrayDivideAssignByZero() = assertSameError("runtime/NATIVE253")
+
+    /**
+     * EVAL of sums, differences, products and divisions with array operands into whole numeric arrays of the program
+     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (the CALLP of
+     * RP, which runs on the old runtime, is delegated).
+     */
+    @Test
+    fun arrayExpressionAssign() {
+        assertSameOutput(
+            "runtime/NATIVE254",
+            listOf(
+                "3 -2 3|1.25 -3.75 10.00",
+                "3 -2 3|.75 -.50 .75",
+                "3 -2 3|.25 -.17 .25",
+                "3 -2 3|-2.12 -2.75 -2.12",
+                "3 -2 3|1.64 -.10 -2.12",
+                "7 12 7|8.64 11.90 4.88",
+                "7 12 7|12.90 5.88 4.88",
+                "5 -5 7|12.90 5.88 4.88",
+                "5 -5 7|1.25 -1.25 1.75",
+                "5 -5 7|.42 -.42 .58",
+                "5 -5 7|-1.87 -3.13 -1.63",
+                "5 -5 7|1.54 .05 -1.63",
+                "5 15 3|6.54 15.05 1.37",
+                "5 15 3|16.05 2.37 1.37",
+                "8 33 3|-3.20 -13.20 -1.20",
+                "5",
+                "6",
+                "14 69 3|-5.60 -27.60 -1.20",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 78"), delegatedStatements("runtime/NATIVE254"))
+    }
+
+    /** EVAL ND = NA / Z into a whole array with Z = 0: the same error, raised by the division. */
+    @Test
+    fun arrayExpressionDivideByZero() = assertSameError("runtime/NATIVE255")
+
+    /**
+     * EVAL with -=, *=, /= and += of a value with array operands into whole numeric arrays (ND -= NA * 2, ND /= NA / Z
+     * ...), natively, also from a procedure whose caller has a local of the same name (the CALLP of RP runs on the old
+     * runtime).
+     */
+    @Test
+    fun arrayExpressionOperatorAssign() {
+        assertSameOutput(
+            "runtime/NATIVE256",
+            listOf(
+                "10 -7 3|-18.75 10.25 4.00",
+                "10 -7 3|-56.25 -20.50 4.00",
+                "10 -7 3|14.06 -7.32 -3.33",
+                "10 -7 3|10.72 -4.98 -4.33",
+                "-45 -3 3|10.72 -4.98 -4.33",
+                "-45 -3 3|-79.28 -10.98 1.67",
+                "-45 -3 3|-84.28 -4.98 1.67",
+                "-45 -3 3|5.72 1.02 -4.33",
+                "-45 -3 3|22.88 -1.02 -4.33",
+                "-45 -3 3|1.27 -.85 3.60",
+                "-45 -3 3|16.27 .15 2.60",
+                "202 -1 3|16.27 .15 2.60",
+                "202 -1 3|420.27 -1.85 8.60",
+                "202 -1 3|417.27 4.15 8.60",
+                "198 5 3|2.08 .55 1.56",
+                "5",
+                "6",
+                "194 11 3|.01 .04 .28",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE256"))
+    }
+
+    /** EVAL ND /= NA - NA into a whole array: the same division by zero error. */
+    @Test
+    fun arrayExpressionDivideAssignByZero() = assertSameError("runtime/NATIVE257")
+
+    /**
+     * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
+     * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
+     * runtime).
+     */
+    @Test
+    fun evalNestedDivisions() {
+        assertSameOutput(
+            "runtime/NATIVE237",
+            listOf(
+                "-6.81 -33.833 -2.27 -14.81 -.10 -2.25 9.48",
+                "-25.165 -6.13",
+                "13.49 33.867 4.49 5.48 13.44 -13.07 2.25",
+                "42.533 14.14",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE237"))
+    }
+
+    /** EVAL X = A + B / Z with Z = 0: the same error, raised by the division. */
+    @Test
+    fun evalNestedDivisionByZero() = assertSameError("runtime/NATIVE238")
+
+    /**
+     * EVAL into numeric locals of a procedure with a division inside a larger expression, and /=: P1 runs natively
+     * when called from the main program and from a native procedure with locals of the same names, and compiled alone
+     * when called from a procedure on the old runtime.
+     */
+    @Test
+    fun evalNestedDivisionsIntoLocals() {
+        assertSameOutput(
+            "runtime/NATIVE239",
+            listOf(
+                "-2.27 -5.767 -4 / -2.27 5.000",
+                ".44 -.333 0 / 6.44 5.000",
+                "-.55 -2.333 0 / 5.45 5.000",
+                "4.49 7.773 9 / 4.49 5.000",
+                ".44 -.333 0 / 6.44 5.000",
+                "-.55 -2.333 0 / 5.45 5.000",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 54"), delegatedStatements("runtime/NATIVE239"))
+    }
+
+    /** EVAL M = B * B / C + 1 into a local too short for the result: the same error, raised by the assignment. */
+    @Test
+    fun evalNestedDivisionIntoShortLocal() = assertSameError("runtime/NATIVE240")
+
+    /**
+     * EVAL with divisions inside larger expressions and /= into numeric variables of the program the native runtime
+     * holds, from a procedure called by the main program, by a native procedure with same-named locals and by one on
+     * the old runtime.
+     */
+    @Test
+    fun evalNestedDivisionsIntoProgramFromProcedure() {
+        assertSameOutput(
+            "runtime/NATIVE241",
+            listOf(
+                "-12.42 -2.272 -1.77 -4",
+                "4.44 .444 -3.10 0",
+                ".44 -.555 -4.76 0",
+                "14.65 4.497 2.01 9",
+                "4.44 .444 .68 0",
+                ".44 -.555 -.98 0",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE241"))
+    }
+
+    /** EVAL M = B * B / C + 1 from a procedure into a program variable too short for the result: the same error. */
+    @Test
+    fun evalNestedDivisionIntoShortProgramVariableFromProcedure() = assertSameError("runtime/NATIVE242")
+
+    /**
+     * %DEC of numbers with decimals, in expressions, a loop and a procedure: the old runtime keeps the value with its
+     * own decimals, whatever the digits and decimals asked for, and the native runtime too.
+     */
+    @Test
+    fun decOfNumberWithDecimals() {
+        assertSameOutput(
+            "runtime/NATIVE283",
+            listOf("42.00-", "7.50", "3.0862", "12345.00", "83.00-", "2", "GT", "15.00", "25.00"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE283"))
+    }
+
+    /** %DEC of a number with decimals too long for the variable it is assigned to: the same error. */
+    @Test
+    fun decOfNumberTooLong() = assertSameError("runtime/NATIVE284")
+
+    /**
+     * %DEC of fixed and varying strings, with and without decimals, signs and commas, in expressions, a loop and a
+     * procedure: the old runtime keeps the value with the decimals of the string, and the native runtime too.
+     */
+    @Test
+    fun decOfStringWithDecimals() {
+        assertSameOutput(
+            "runtime/NATIVE285",
+            listOf("12.50", "7.00", "3.14", "1.50-", "2.25", "8.00", "3.1415", "40.75", "40", "82.50", "GT", "3.75", "99.90"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE285"))
+    }
+
+    /** %DEC with decimals of a string that is not a number: the same error (status 00105). */
+    @Test
+    fun decOfInvalidString() = assertSameError("runtime/NATIVE286")
+
+    /** %DEC with decimals of a blank varying string: the same error (status 00105). */
+    @Test
+    fun decOfBlankString() = assertSameError("runtime/NATIVE287")
+
+    /**
+     * %CHAR of %DEC of strings and numbers, with and without decimals, alone, in a sum and in a loop: the value the old
+     * runtime computes (the decimals of the value, not the ones asked), written as it is.
+     */
+    @Test
+    fun charOfDec() {
+        assertSameOutput(
+            "runtime/NATIVE288",
+            listOf("12.5", "7", "-3.14159", "-3", ".00", "-1.50", "-1", ".00", "42", "13.5", "-3.00", "1.25/2.50/3.75/", "-.5"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE288"))
+    }
+
+    /** %CHAR of %DEC of a string that is not a number: the same error (status 00105). */
+    @Test
+    fun charOfDecOfInvalidString() = assertSameError("runtime/NATIVE289")
+
+    /**
+     * XFOOT into numeric fields of a data structure (fewer decimals cut), into `DS.FIELD` of a qualified one, and of an
+     * array field of a data structure, in a loop; nothing delegated.
+     */
+    @Test
+    fun xfootIntoDataStructureFields() {
+        assertSameOutput("runtime/NATIVE290", listOf("7.53 7 7.5 7.53 60"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE290"))
+    }
+
+    /**
+     * %SCAN and SCAN of values that end in the blank tail of a fixed-length string, of blanks only, with leading blanks,
+     * from a start in the tail, on a concatenation and after MOVEL and a shorter assignment; nothing delegated.
+     */
+    @Test
+    fun scanNearTheBlankTail() {
+        assertSameOutput("runtime/NATIVE291", listOf("2 3 1 2 11 5 2 7 6 3 0"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE291"))
+    }
+
+    /**
+     * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
+     * NativeRuntime.compiled); null when it does not run natively.
+     */
+    private fun delegatedStatements(
+        programName: String,
+        configure: (Configuration) -> Unit = {},
+    ): List<String>? {
+        var compiled = false
+        var delegated: List<String>? = null
+        NativeRuntime.compiled = { cu, statements ->
+            if (cu.procedureName == null) {
+                compiled = true
+                delegated = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
+            }
+        }
+        try {
+            outputWithNativeRuntime(programName, on = true, configure = configure)
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        assertTrue(compiled, "$programName not compiled by the native runtime")
+        return delegated
+    }
+
+    private companion object {
+        val EXPECTED_NATIVE109 = listOf("5", "13", "BD", "YZ", "3", "PSR", "NL", "JE", "K")
+
+        val EXPECTED_NATIVE03 =
+            listOf(
+                "10.75",
+                "32.25",
+                "1.791",
+                "1.792",
+                "11",
+                "10-",
+                "13.75",
+                "4.4800",
+                "1",
+                "15.813",
+                "9400.500",
+                "9400.125",
+                "999999999912345.00",
+                "1.00",
+                "5.00",
+            )
+    }
+}
