@@ -263,7 +263,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
   there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` a
   character value sets one indicator per character (issue #919, fixed in the old runtime). In a procedure it runs the same
-  way on the program's data: into a whole array or string of the program or an element of an array of the program.
+  way on the program's data: into a whole array, string or data structure of the program, a field of a data structure
+  of the program or an element of an array of the program.
   A figurative constant moved into an element fills the whole array, as in the old runtime (IBM i fills it from
   that element on).
 - `EVAL(H)` with `=`, `+=`, `-=` or `*=` rounds any decimal result half up to the decimals of a numeric target, as
@@ -492,8 +493,9 @@ main ones:
   procedure declares or an array field of a structure with occurrences or declared as an array, into an element
   whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native), and `*ZEROS` into
   a number the native runtime holds (see above);
-- `MOVEA`: with a procedure call; in a procedure, into indicators or a field of a data structure, from indicators, or
-  naming data the procedure declares (its parameters included) or a field of a data structure;
+- `MOVEA`: with a procedure call; in a procedure, into indicators, from indicators, or naming data the procedure
+  declares (its parameters included), or a field of a data structure of the program when the procedure declares data
+  of the name of the field or of its data structure;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
   runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
   string array (the value handed to the old runtime's assignment, which repeats the characters to the target);

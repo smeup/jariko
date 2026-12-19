@@ -2146,6 +2146,17 @@ private class Compilation(
     private fun programVariable(ref: Expression): DataDefinition? =
         ((ref as? DataRefExpr)?.variable?.referred as? DataDefinition)?.let { programVariable(it) }
 
+    /**
+     * The field of a data structure of the program [ref] names, when the procedure being compiled, if any, hides neither
+     * the field nor its data structure: the old runtime reads and writes a field of the program in the data structure
+     * the symbol table of the program holds (SymbolTable.getLocal and setLocal), from a procedure too.
+     */
+    private fun programField(ref: DataRefExpr): FieldDefinition? {
+        val field = ref.variable.referred as? FieldDefinition ?: return null
+        if (scope?.canonical(field) != null) return null
+        return field.takeIf { programVariable(it.container) != null }
+    }
+
     /** [data] when it is a variable of the program that the procedure being compiled, if any, does not hide. */
     private fun programVariable(data: DataDefinition): DataDefinition? {
         if (scope?.canonical(data) != null) return null
@@ -2351,9 +2362,9 @@ private class Compilation(
 
     /**
      * MOVEA (see [NativeMoveA]); its operands must not call procedures, which could reach data it does not name. In a
-     * procedure, movea runs on the symbol table of the program: only into a whole array or string of the program or an
-     * element of an array of the program, from data of the program the procedure does not hide (not indicators),
-     * literals and figurative constants.
+     * procedure, movea runs on the symbol table of the program: only into a whole array, string or data structure of the
+     * program, a field of a data structure of the program or an element of an array of the program, from data of the
+     * program the procedure does not hide (not indicators; see [programField]), literals and figurative constants.
      */
     private fun compileMoveA(stmt: MoveAStmt): NativeStmt? {
         if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
@@ -2363,7 +2374,12 @@ private class Compilation(
         }
         val named = HashSet<AbstractDataDefinition>()
         for (ref in stmt.collectByType(DataRefExpr::class.java)) {
-            named += if (scope == null) ref.variable.referred ?: return null else programVariable(ref) ?: return null
+            named +=
+                if (scope == null) {
+                    ref.variable.referred ?: return null
+                } else {
+                    programVariable(ref) ?: programField(ref) ?: return null
+                }
         }
         val target = (stmt.target as? DataRefExpr)?.variable?.referred
         return NativeMoveA(stmt, named, target).also { delegated += it }

@@ -2817,6 +2817,24 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * MOVEA in native procedures into and from fields of a data structure of the program (a string field, array fields,
+     * an element of one, a figurative constant), from a native caller with its own data of the same names and from a
+     * caller on the old runtime with its own data of the names of the field and of the data structure.
+     */
+    @Test
+    fun moveaOfFieldsInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE279",
+            listOf(
+                "3/ABCDEF[xy|AB|CD][xyA|BCD|   |   ] 1.25 2.50",
+                "nc     1/3/      [xy|b |AB][xyb| AB|   |   ] 1.25 2.50",
+                "rpds rp1/ABCDEF[AB|CD|EF][   |   |   |   ] .00 .00",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 52"), delegatedStatements("runtime/NATIVE279"))
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays
