@@ -90,6 +90,9 @@ dependencies {
 configurations.all() {
     resolutionStrategy.force "org.antlr:antlr4-runtime:$antlrVersion"
     resolutionStrategy.force "org.antlr:antlr4-tool:$antlrVersion"
+    // reload is a develop-SNAPSHOT: check the repository for a newer build at every build
+    // (Gradle's default is 24 h, so a PR needing a just-published reload change kept compiling against the old one)
+    resolutionStrategy.cacheChangingModulesFor 0, 'seconds'
 }
 
 generateGrammarSource {
