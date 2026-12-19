@@ -2702,8 +2702,13 @@ private class Compilation(
         if (stmt.target is SubarrExpr || typeOrNull(stmt.target) is ArrayType) compileArrayEval(stmt)?.let { return it }
         // *ZEROS assigned: the old runtime stores the figurative constant itself, which the symbol table shows and which
         // reads back as 0 where a zero with decimals reads .00 (issue #884), so the assignment stays there. Compared or
-        // computed with, *ZEROS is the number 0 (see compileLong)
-        if (stmt.expression is ZeroExpr) return null
+        // computed with, *ZEROS is the number 0 (see compileLong). Into `DS.FIELD` the old runtime writes it into the data
+        // structure, coerced, as any value (see compileQualifiedEval)
+        if (stmt.expression is ZeroExpr &&
+            (stmt.target !is QualifiedAccessExpr || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT)
+        ) {
+            return null
+        }
         // *BLANKS: assigned as CLEAR assigns it, but to an array element by element (see compileBlanking)
         if (stmt.expression is BlanksRefExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
             val ref = stmt.target as? DataRefExpr
@@ -3425,6 +3430,9 @@ private class Compilation(
         if (stmt.expression is AllExpr) {
             return allValueOf(stmt)?.takeIf { field.type is StringType }?.let { QualifiedFieldAssign(ds, field, it) }
         }
+        // *BLANKS, *ZEROS, *HIVAL and *LOVAL: the old runtime evaluates them to their figurative values and assigns them
+        // as any value (coerced to the field, then written into the data structure, so that it reads back as the field)
+        figurativeOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it) }
         val expression =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
@@ -3436,8 +3444,6 @@ private class Compilation(
         val value: ValueExpr =
             when (field.type) {
                 is NumberType -> {
-                    // *ZEROS stays with the old runtime, as for a variable (see compileEval)
-                    if (expression is ZeroExpr) return null
                     val type = field.type as NumberType
                     val whole = stmt.expression
                     if (whole is DivExpr) {
@@ -4149,6 +4155,22 @@ private class Compilation(
     }
 
     /**
+     * The value of `EVAL target = *BLANKS` (or `*ZEROS`, `*HIVAL`, `*LOVAL`) as the old runtime evaluates it (BlanksValue
+     * and the others, ExpressionEvaluation), for an assignment that coerces it to the target as the old one does; null
+     * for another operator or another value.
+     */
+    private fun figurativeOf(stmt: EvalStmt): ValueExpr? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        return when (stmt.expression) {
+            is BlanksRefExpr -> ConstantValue(BlanksValue)
+            is ZeroExpr -> ConstantValue(ZeroValue)
+            is HiValExpr -> ConstantValue(HiValValue)
+            is LowValExpr -> ConstantValue(LowValValue)
+            else -> null
+        }
+    }
+
+    /**
      * A string variable of the program that the old runtime keeps (see [compileOldStringEval]): read from its
      * symbol table, as a field of a data structure is (see [StrField]).
      */
@@ -4460,9 +4482,11 @@ private class Compilation(
             is TranslateExpr -> compileTranslate(expr)
             is ReplaceExpr -> compileReplace(expr)
             is ArrayAccessExpr -> compileStringElement(expr)
+            // a varying field too: the old DataStructValue.get gives its characters up to the last one that is not a
+            // blank (at least one), in a StringValue that is not varying, which QualifiedFieldValue reads as it is
             is QualifiedAccessExpr ->
                 qualifiedOf(expr)
-                    ?.takeIf { (it.second.type as? StringType)?.varying == false }
+                    ?.takeIf { it.second.type is StringType }
                     ?.let { (ds, field) -> StrOfValue(QualifiedFieldValue(ds, field), null, bufferCount++) }
             // The value its procedure returned, as it is
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) < 0 }?.let { StrVaryingVar(it) }

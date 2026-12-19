@@ -206,8 +206,9 @@ The native runtime reproduces what the old runtime does, including behaviours th
   assignments, increments and `DO` and `FOR` indexes raise that same status, through the old runtime's `assign`.
 - `ADD`, `SUB`, `Z-ADD` and `Z-SUB` instead drop the high-order digits of a result too large for the target, which then
   holds a decimal value, except in an integer or unsigned field, which refuses it as `EVAL` does (issue #883).
-- `*ZEROS` assigned directly stays on the old runtime, which gives the zero of the target's type (issue #884);
-  compared or computed with, it is `0`.
+- `*ZEROS` assigned directly stays on the old runtime, which gives the zero of the target's type (issue #884),
+  except into `DS.FIELD`, where it is written into the data structure as any value; compared or computed with, it is
+  `0`.
 - `%LEN` of a number is its number of digits (issue #876).
 - An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
   always holds a `DecimalValue` with the scale of its type.
@@ -535,9 +536,11 @@ main ones:
   included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`, `MULT`, `DIV`, `MVR`,
   `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
-  by `EVAL` (`EVAL(H)` and divisions included, as for other fields) through the structure named, for numeric and
-  fixed-length string fields, in the main program and in
-  procedures (of a global structure the procedure does not hide); `ADD`, `SUB`, `Z-ADD` and `Z-SUB` assign them too
+  by `EVAL` (`EVAL(H)` and divisions included, as for other fields; `*BLANKS`, `*ZEROS`, `*HIVAL` and `*LOVAL` as
+  well, coerced to the field and written into the structure as the old runtime does, which fills a string with blanks
+  for `*LOVAL`) through the structure named, for numeric and string fields (a varying field is read as the old
+  runtime reads it: its characters up to the last that is not a blank, at least one, not varying), in the main
+  program and in procedures (of a global structure the procedure does not hide); `ADD`, `SUB`, `Z-ADD` and `Z-SUB` assign them too
   (numeric fields: the result cut to the integer digits of the field, then coerced and set in the structure named, as
   the old runtime assigns it), and `MOVE` and `MOVEL` (`(P)` included, from a string or number variable or literal:
   the old runtime's `moveString` over the current value of the field, then that assignment), and `MULT` and `DIV`
@@ -546,7 +549,8 @@ main ones:
   (fixed-length string fields: the string computed as for a variable, then coerced and set in the structure named);
   `CLEAR` of a qualified name in the main program is native as of any field (in fixed format its result is a
   reference to the field).
-  Still with the old runtime: other statements on qualified names, qualified varying strings and arrays,
+  Still with the old runtime: other statements on qualified names, qualified varying strings as targets of
+  statements other than `EVAL`, qualified arrays,
   structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`

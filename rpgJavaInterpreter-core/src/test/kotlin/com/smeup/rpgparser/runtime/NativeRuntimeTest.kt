@@ -2682,6 +2682,43 @@ open class NativeRuntimeTest : AbstractTest() {
     fun substIntoQualifiedFieldFails() = assertSameError("runtime/NATIVE269")
 
     /**
+     * EVAL of *BLANKS, *ZEROS, *HIVAL and *LOVAL into numeric, string and varying fields of QUALIFIED and LIKEDS data
+     * structures (`DS.FIELD`), in a loop, and in a procedure called by the main program, by a native caller and by
+     * one on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs
+     * them (only the CALLP of the procedure on the old runtime stays there).
+     */
+    @Test
+    fun figurativeConstantsIntoQualifiedFields() {
+        assertSameOutput(
+            "runtime/NATIVE270",
+            listOf(
+                "[.00][      ][ ][999][99999.99][-999][00000000] hi",
+                "[000000][.00][      ]",
+                "999 999 000000 .00",
+                "loc 999 000000",
+                "nc  999 999 999 000000",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 90"), delegatedStatements("runtime/NATIVE270"))
+    }
+
+    /**
+     * VARYING fields of QUALIFIED and LIKEDS data structures (`DS.FIELD`) read in concatenations, %TRIM, %LEN, an
+     * assignment to a fixed string and a comparison, blank and with trailing blanks, in the main program and in a
+     * procedure called by the main program, by a native caller and by one on the old runtime, both with a local of the
+     * name of the structure: run natively as the old runtime reads them (only the CALLP of the procedure on the old
+     * runtime stays there).
+     */
+    @Test
+    fun varyingQualifiedFieldsRead() {
+        assertSameOutput(
+            "runtime/NATIVE271",
+            listOf("[ ab][ ][ab][ ab     ] 3 1 eq", "x y|abcd|abcd x y", "<x y> 3", "<x y> loc", "<x y> nc  3"),
+        )
+        assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE271"))
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays
