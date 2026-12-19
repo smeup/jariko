@@ -3095,6 +3095,27 @@ open class NativeRuntimeTest : AbstractTest() {
     fun decOfNumberTooLong() = assertSameError("runtime/NATIVE284")
 
     /**
+     * %DEC of fixed and varying strings, with and without decimals, signs and commas, in expressions, a loop and a
+     * procedure: the old runtime keeps the value with the decimals of the string, and the native runtime too.
+     */
+    @Test
+    fun decOfStringWithDecimals() {
+        assertSameOutput(
+            "runtime/NATIVE285",
+            listOf("12.50", "7.00", "3.14", "1.50-", "2.25", "8.00", "3.1415", "40.75", "40", "82.50", "GT", "3.75", "99.90"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE285"))
+    }
+
+    /** %DEC with decimals of a string that is not a number: the same error (status 00105). */
+    @Test
+    fun decOfInvalidString() = assertSameError("runtime/NATIVE286")
+
+    /** %DEC with decimals of a blank varying string: the same error (status 00105). */
+    @Test
+    fun decOfBlankString() = assertSameError("runtime/NATIVE287")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

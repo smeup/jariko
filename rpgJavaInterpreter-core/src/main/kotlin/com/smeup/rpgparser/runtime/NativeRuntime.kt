@@ -1698,14 +1698,16 @@ private class Compilation(
     }
 
     /**
-     * %DEC of a fixed-length string with no decimals: the old runtime reads the string as a BigDecimal and keeps its
-     * integer part (toLong), whatever the digits asked for. With decimals its value keeps the decimals of the string.
+     * %DEC of a string, fixed or varying: the old runtime reads the string as a BigDecimal; with no decimals it keeps
+     * its integer part (toLong), whatever the digits asked for, with decimals the BigDecimal itself, with the decimals
+     * of the string (see [DecimalOfString]).
      */
     private fun compileDecOfString(expr: DecNumericExpr): LongExpr? {
-        if ((expr.decDigits as? IntLiteral)?.value != 0L) return null
-        val type = typeOrNull(expr.value) as? StringType ?: return null
-        if (type.varying) return null
-        return compileStr(expr.value)?.let { DecOfString(it, expr.position) }
+        val decimals = (expr.decDigits as? IntLiteral)?.value ?: return null
+        if (decimals < 0 || decimals > LONG_DIGITS) return null
+        if (typeOrNull(expr.value) !is StringType) return null
+        val value = compileStr(expr.value) ?: return null
+        return if (decimals == 0L) DecOfString(value, expr.position) else DecimalOfString(value, decimals.toInt(), expr.position)
     }
 
     /**
@@ -10050,27 +10052,54 @@ private class Power(
 }
 
 /**
- * %DEC of a string with no decimals (see Compilation.compileDecOfString); a string that is not a number raises status
- * 00105, as there.
+ * The number [value] reads as in the old runtime (ExpressionEvaluation.eval(DecNumericExpr)): its string as a
+ * BigDecimal; a string that is not a number raises status 00105, as there.
  */
+private fun decimalOfString(
+    value: StrExpr,
+    position: Position?,
+    f: Frame,
+): BigDecimal {
+    value.eval(f)
+    val string = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)
+    return string.asBigDecimal() ?: throw com.smeup.rpgparser.interpreter.ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
+        additionalInformation = "value: $string",
+        position = position,
+    )
+}
+
+/** %DEC of a string with no decimals (see Compilation.compileDecOfString): the integer part (toLong), as there. */
 private class DecOfString(
     val value: StrExpr,
     val position: Position?,
 ) : LongExpr(0) {
-    override fun eval(f: Frame): Long {
-        value.eval(f)
-        val string = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)
-        val number =
-            string.asBigDecimal() ?: throw com.smeup.rpgparser.interpreter.ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
-                additionalInformation = "value: $string",
-                position = position,
-            )
-        return number.toLong()
-    }
+    override fun eval(f: Frame): Long = decimalOfString(value, position, f).toLong()
 
     override fun isDecimal(f: Frame) = false
 
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/**
+ * %DEC of a string with decimals (see Compilation.compileDecOfString): the old runtime gives the DecimalValue of the
+ * BigDecimal read, with the decimals of the string, whatever the digits and decimals asked for (IBM i cuts it to them).
+ * Its [scale] is the decimals asked for: a string with other decimals (or beyond a long) takes the BigDecimal path, so
+ * a value is always shown with the decimals the old runtime gives it.
+ */
+private class DecimalOfString(
+    val value: StrExpr,
+    scale: Int,
+    val position: Position?,
+) : LongExpr(scale) {
+    override fun eval(f: Frame): Long {
+        val number = decimalOfString(value, position, f)
+        if (number.scale() != scale) throw ArithmeticException()
+        return number.unscaledValue().longValueExact()
+    }
+
+    override fun isDecimal(f: Frame) = true
+
+    override fun big(f: Frame): BigDecimal = decimalOfString(value, position, f)
 }
 
 /**

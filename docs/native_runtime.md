@@ -230,7 +230,9 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `%LEN` of a number is its number of digits (issue #876).
 - An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
   always holds a `DecimalValue` with the scale of its type.
-- `%DEC` with 0 decimals keeps the integer part of the string read as a `BigDecimal`.
+- `%DEC` of a string reads it, without leading and trailing blanks and with `,` read as `.`, as a `BigDecimal`: with
+  0 decimals it keeps the integer part, with decimals the value with the decimals of the string, whatever the digits
+  and decimals asked for (`%DEC('3.14159':9:2)` keeps 3.14159; IBM i cuts it to 3.14).
 - `%DEC` of a number with decimals gives the number itself, with its own decimals, whatever the digits and decimals
   asked for (`%DEC(X:9:2)` of 3.08625 keeps 3.08625, and of 12345 with 3 digits keeps 12345); IBM i cuts the
   decimals and fails when the integer part does not fit.
@@ -492,7 +494,7 @@ main ones:
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
   procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
   with a length that is not a literal;
-- `%DEC`: of a string with decimals or varying; with decimals that are not a literal;
+- `%DEC`: with decimals that are not a literal, or more than 18;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
