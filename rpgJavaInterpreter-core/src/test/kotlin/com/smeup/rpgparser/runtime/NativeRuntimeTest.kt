@@ -2719,6 +2719,29 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVALR, MOVE, MOVEL, XLATE and SUBST (with and without (P)) into VARYING fields of QUALIFIED and LIKEDS data
+     * structures (`DS.FIELD`), in a loop, and in procedures called by the main program, by a native caller and by one
+     * on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs them,
+     * over the field as it reads it (trailing blanks lost) and with EVALR losing the last 2 characters (only the
+     * CALLP of the procedure on the old runtime stays there).
+     */
+    @Test
+    fun varyingQualifiedFieldsWritten() {
+        assertSameOutput(
+            "runtime/NATIVE272",
+            listOf(
+                "[abcdef]6[ ]1[abz]3[xycde]5[q   ]",
+                "[bxnxnx]6[lon]3[xb]2[pqcde]5[   k]",
+                "[mn]2[alo]3[12]2[pqCde]5[   k]",
+                "[ ]1[xqqr]4[u2]2[zzCde]5[   k]",
+                "loc u1",
+                "nc  7 7 [uf]2[ff]2",
+            ),
+        )
+        assertEquals(listOf("CallPStmt at line 104"), delegatedStatements("runtime/NATIVE272"))
+    }
+
+    /**
      * A procedure writing a field of a data structure (or the data structure) while the statement reads another field
      * over the same storage before the call (Y = F1 + W2(1) with W2 writing F2 at the positions of F1, F1 += W2(1),
      * an OVERLAY, a QUALIFIED field, an array field): the old runtime reads it before the call, so the statement stays

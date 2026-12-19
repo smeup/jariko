@@ -2430,8 +2430,10 @@ private class Compilation(
     }
 
     /**
-     * EVALR of a string into a fixed-length string variable or `DS.FIELD` (see [RightAdjusted]); a varying one stays
-     * with the old runtime.
+     * EVALR of a string into a fixed-length string variable or a string `DS.FIELD` (see [RightAdjusted]); a varying
+     * variable stays with the old runtime. Into a varying `DS.FIELD` the value is right-adjusted to the size of its type,
+     * its length plus the 2 bytes of the length (StringType.size), then cut to its length by the coerce of the assign,
+     * as the old EvalRStmt does it (the last 2 characters of the value are lost).
      */
     private fun compileEvalR(stmt: EvalRStmt): NativeStmt? {
         val target = stmt.target
@@ -2441,7 +2443,7 @@ private class Compilation(
                 is QualifiedAccessExpr -> qualifiedStringOf(target)?.second?.type as? StringType
                 else -> null
             } ?: return null
-        if (type.varying || !isStringTarget(target)) return null
+        if ((type.varying && target !is QualifiedAccessExpr) || !isStringTarget(target)) return null
         val value = compileStr(stmt.expression) ?: return null
         if (value.mayFallback) return null
         return stringTarget(stmt, target, RightAdjusted(value, type.size))
@@ -2449,7 +2451,7 @@ private class Compilation(
 
     /**
      * Whether [target] is a string variable the native runtime holds, a string field of a data structure or a
-     * fixed-length string `DS.FIELD` (see [qualifiedStringOf]).
+     * string `DS.FIELD` (see [qualifiedStringOf]).
      */
     private fun isStringTarget(target: AssignableExpression) =
         when (target) {
@@ -2459,15 +2461,15 @@ private class Compilation(
         }
 
     /**
-     * The data structure and the field of a fixed-length string `DS.FIELD` (see [qualifiedOf]); a varying one stays
-     * with the old runtime, as for MOVE (see compileQualifiedMove).
+     * The data structure and the field of a string `DS.FIELD` (see [qualifiedOf]), fixed-length or varying: the value
+     * is assigned as the old runtime assigns it (see [StrToQualifiedField]), coerced to the field, which for a varying
+     * one keeps the value as it is (cut to its length), and read back through DataStructValue.get.
      */
     private fun qualifiedStringOf(target: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? =
-        qualifiedOf(target)?.takeIf { (it.second.type as? StringType)?.varying == false }
+        qualifiedOf(target)?.takeIf { it.second.type is StringType }
 
     /**
-     * The assignment of [value] to [target] (see [isStringTarget]) a statement that computes a fixed-length string
-     * makes: to the slot of a variable (see [StrAssign]), or as the old runtime assigns it to a field (see
+     * The assignment of [value] to [target] (see [isStringTarget]) a statement that computes a string makes: to the slot of a variable (see [StrAssign]), or as the old runtime assigns it to a field (see
      * [StrToField]) or to `DS.FIELD` (see [StrToQualifiedField]).
      */
     private fun stringTarget(
@@ -4287,9 +4289,9 @@ private class Compilation(
     }
 
     /**
-     * MOVE or MOVEL into a numeric or fixed-length string `DS.FIELD` (see [qualifiedOf]), of a source [moveSourceOf]
-     * reads: as the old runtime moves into a scalar (see [QualifiedFieldMove]). A varying field stays with the old
-     * runtime, as for EVAL.
+     * MOVE or MOVEL into a numeric or string `DS.FIELD` (see [qualifiedOf]), of a source [moveSourceOf] reads: as the
+     * old runtime moves into a scalar (see [QualifiedFieldMove]); into a varying field, over its current value as
+     * DataStructValue.get reads it (its characters up to the last that is not a blank).
      */
     private fun compileQualifiedMove(
         target: QualifiedAccessExpr,
@@ -4298,7 +4300,6 @@ private class Compilation(
         left: Boolean,
     ): NativeStmt? {
         val (ds, field) = qualifiedOf(target) ?: return null
-        if ((field.type as? StringType)?.varying == true) return null
         val (source, sourceType) = moveSourceOf(value) ?: return null
         return QualifiedFieldMove(ds, field, source, sourceType, left, extender != null)
     }
@@ -7750,7 +7751,7 @@ private class StrToField(
 }
 
 /**
- * A fixed-length string computed by EVALR, XLATE or SUBST into `DS.FIELD`, assigned as InternalInterpreter.assign
+ * A string computed by EVALR, XLATE or SUBST into `DS.FIELD`, assigned as InternalInterpreter.assign
  * assigns a QualifiedAccessExpr (see [QualifiedFieldAssign]): the value, then the data structure named, and the value
  * coerced to the field set in it. Errors and fallbacks as for [StrToField].
  */
