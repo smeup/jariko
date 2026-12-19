@@ -623,7 +623,9 @@ same signatures. The contract tests check them.
 ### Order of the work
 
 1. control flow, indicators, data and strings: small statements, often in loops;
-2. data structures, the largest piece;
+2. data structures, the largest piece (its starting point, per performance test: times with the native runtime on
+   and off, the statements handed to the old runtime and the items to start with, is
+   [native_runtime_perf_baseline.md](native_runtime_perf_baseline.md));
 3. dates and times, `DSPLY`, the remaining built-in functions;
 4. `CALL` and `CALLP`;
 5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed;
