@@ -5732,7 +5732,7 @@ private class NativeScan(
                             if (fallback == null) fail(f, start)
                             FALL_BACK
                         } else {
-                            indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1) + 1
+                            indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1, f.viewTrail) + 1
                         }
                     }
                 }
@@ -7747,7 +7747,7 @@ private class ScanLongExpr(
             if (end < 0 || end > size) String(f.viewArray, f.viewFrom, size).substring(0, end)
             size = end
         }
-        val found = indexOf(f.viewArray, f.viewFrom, size, needle, needleFrom, needleSize, from)
+        val found = indexOf(f.viewArray, f.viewFrom, size, needle, needleFrom, needleSize, from, f.viewTrail)
         return if (found == -1) 0 else found.toLong() + 1
     }
 }
@@ -7803,7 +7803,12 @@ private fun sameChars(
     return true
 }
 
-/** String.indexOf(needle, fromIndex) on character ranges, with its results for a start out of range or an empty needle. */
+/**
+ * String.indexOf(needle, fromIndex) on character ranges, with its results for a start out of range or an empty needle.
+ * The characters of the range from [hayTrail] (an index of [hay]) on are blanks, as the view of a string tells: a
+ * needle with a non-blank character cannot be found from there, so the search stops before (a long fixed-length
+ * variable is not read past its value).
+ */
 private fun indexOf(
     hay: CharArray,
     hayFrom: Int,
@@ -7812,12 +7817,20 @@ private fun indexOf(
     needleFrom: Int,
     needleSize: Int,
     fromIndex: Int,
+    hayTrail: Int,
 ): Int {
     val from = maxOf(fromIndex, 0)
     if (from >= haySize) return if (needleSize == 0) haySize else -1
     if (needleSize == 0) return from
     val first = needle[needleFrom]
-    val last = haySize - needleSize
+    var last = haySize - needleSize
+    val trail = hayTrail - hayFrom
+    if (trail < haySize) {
+        // A match at i puts needle[k] on hay[i + k]: a non-blank one there needs i + k before the trail
+        var k = 0
+        while (k < needleSize && needle[needleFrom + k] == ' ') k++
+        if (k < needleSize) last = minOf(last, trail - 1 - k)
+    }
     var i = from
     while (i <= last) {
         if (hay[hayFrom + i] == first) {

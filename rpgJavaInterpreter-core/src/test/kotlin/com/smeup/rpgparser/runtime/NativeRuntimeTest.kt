@@ -3143,6 +3143,16 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %SCAN and SCAN of values that end in the blank tail of a fixed-length string, of blanks only, with leading blanks,
+     * from a start in the tail, on a concatenation and after MOVEL and a shorter assignment; nothing delegated.
+     */
+    @Test
+    fun scanNearTheBlankTail() {
+        assertSameOutput("runtime/NATIVE291", listOf("2 3 1 2 11 5 2 7 6 3 0"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE291"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

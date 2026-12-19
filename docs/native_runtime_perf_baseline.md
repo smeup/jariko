@@ -80,7 +80,7 @@ The other failures are the same with both runtimes and do not run RPG through th
 | MUTE10_06, MUTE10_82 | 1.93, 1.68 | 2.46, 2.42 | `CALL` with a 5 MB array parameter |
 | MUTE10_87 | 0.73 | 3.75 | |
 | MUTE10_38, MUTE10_36 | 0.02, 0.01 | 5.92, 3.52 | |
-| **MUTE10_43** | **0.92** | **0.15** | **6 times slower with the native runtime**: its samples are all in the native `%SCAN` (`ScanLongExpr`, `indexOf`) |
+| MUTE10_43 | 0.92 | 0.15 | was 6 times slower with the native runtime, all in the native `%SCAN` (`indexOf` read the whole 30000-character variable, the old `String.indexOf` is vectorized). **Fixed**: the native search now stops at the blank tail of the string when the searched value is not all blanks; 0.02 s with the native runtime in a whole-suite run (alone: 0.76 s against 0.89 s off, parsing included) |
 | MUTE10_01 | 0.63 | 0.53 | 1000 `CALL`s to programs that run on the old runtime |
 
 ## Statements handed to the old runtime
@@ -136,5 +136,5 @@ The items, first to last:
 Larger gains on the suite are outside the data-structure phase (phase 1 items): figurative constants into numbers
 (`Z-ADD *ALL'9'`, `EVAL N = *LOVAL`, `*HIVAL`), which would make the 25 `CLEAR`s of MUTE10_07 native too (about a
 quarter of its 1489 ms, bringing it close to its 1000 ms `TIMEOUT`); the speed of native divisions (about half of
-MUTE10_07 and almost all of MUTE10_83); the native `%SCAN`, 6 times slower than the old one on MUTE10_43; and
+MUTE10_07 and almost all of MUTE10_83); the native `%SCAN`, 6 times slower than the old one on MUTE10_43 (fixed since, see the table); and
 `DO *HIVAL` (MUTE10_02, MUTE10_03, which pass).
