@@ -3116,6 +3116,23 @@ open class NativeRuntimeTest : AbstractTest() {
     fun decOfBlankString() = assertSameError("runtime/NATIVE287")
 
     /**
+     * %CHAR of %DEC of strings and numbers, with and without decimals, alone, in a sum and in a loop: the value the old
+     * runtime computes (the decimals of the value, not the ones asked), written as it is.
+     */
+    @Test
+    fun charOfDec() {
+        assertSameOutput(
+            "runtime/NATIVE288",
+            listOf("12.5", "7", "-3.14159", "-3", ".00", "-1.50", "-1", ".00", "42", "13.5", "-3.00", "1.25/2.50/3.75/", "-.5"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE288"))
+    }
+
+    /** %CHAR of %DEC of a string that is not a number: the same error (status 00105). */
+    @Test
+    fun charOfDecOfInvalidString() = assertSameError("runtime/NATIVE289")
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

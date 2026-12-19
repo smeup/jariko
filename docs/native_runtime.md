@@ -461,9 +461,10 @@ main ones:
   the element is read before them, so an index out of the array fails before any call, as in the old runtime; `-=`
   and the others fail there);
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
-  the old runtime computes as an integer, or a sum, difference, product, division or negation of numeric variables
-  (of the program the old runtime holds too, in the main program and in procedures that do not hide them),
-  literals, such built-in functions and elements of arrays the old runtime holds (its representation follows the
+  the old runtime computes as an integer, `%DEC` of a string or of such a sum, variable or literal (the value the old
+  runtime gives it: with the decimals of the value, not the ones asked), or a sum, difference, product, division or
+  negation of numeric variables (of the program the old runtime holds too, in the main program and in procedures that
+  do not hide them), literals, such built-in functions and elements of arrays the old runtime holds (its representation follows the
   scale of the value the old runtime computes: with elements or divisions, the native runtime computes it on the old
   values, a division by the function of the old runtime; a division alone is written with at least 10 decimals, by
   the function of the old runtime too), and of an expression with a procedure call other than a call of a native
@@ -494,7 +495,8 @@ main ones:
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
   procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
   with a length that is not a literal;
-- `%DEC`: with decimals that are not a literal, or more than 18;
+- `%DEC`: with decimals that are not a literal, or more than 18; inside `%CHAR`, of a number that is an array element, a
+  division or a procedure call;
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the

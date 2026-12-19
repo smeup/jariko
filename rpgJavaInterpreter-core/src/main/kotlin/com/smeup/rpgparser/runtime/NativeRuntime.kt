@@ -4674,9 +4674,15 @@ private class Compilation(
             if (field.type !is NumberType) return null
             return StrOfValue(QualifiedFieldValue(ds, field), expr.format, bufferCount++)
         }
-        // A sum, difference, product, negation or %ABS: computed with the scale the old runtime gives its value (%ABS
-        // through a double, see OldAbs)
-        if (operand is PlusExpr || operand is MinusExpr || operand is MultExpr || operand is NegationExpr || operand is AbsExpr) {
+        // A sum, difference, product, negation, %ABS or %DEC: computed with the scale the old runtime gives its value
+        // (%ABS through a double, see OldAbs; %DEC with the decimals of its value, see compileOldDec)
+        if (operand is PlusExpr ||
+            operand is MinusExpr ||
+            operand is MultExpr ||
+            operand is NegationExpr ||
+            operand is AbsExpr ||
+            operand is DecNumericExpr
+        ) {
             val value = withBig { compileOldScaled(operand)?.let { NumberValueExpr(it) } ?: compileOldValue(operand) } ?: return null
             return StrOfValue(value, expr.format, bufferCount++)
         }
@@ -4743,6 +4749,7 @@ private class Compilation(
             is DivExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldDivision(expr, l, r) } }
             // %ABS through a double, as the old runtime computes it (issue #956): its decimals depend on the value
             is AbsExpr -> compileOldValue(expr.value)?.let { OldAbs(it) }
+            is DecNumericExpr -> compileOldDec(expr)?.let { NumberValueExpr(it) }
             is ArrayAccessExpr -> {
                 val data = oldArrayOf(expr.array)
                 if (data != null && (data.type as ArrayType).element is NumberType) {
@@ -4766,6 +4773,20 @@ private class Compilation(
         val data = programVariable(ref) ?: return null
         if (data.type !is NumberType || data.const || slotIfAny(data) >= 0) return null
         return OldValue(data)
+    }
+
+    /**
+     * %DEC, with the value the old runtime gives it (ExpressionEvaluation.eval(DecNumericExpr)): of a string, see
+     * [compileDecOfString] (a value with other decimals than the ones asked takes the BigDecimal path, so it keeps its
+     * own); of a number whose old value has the scale the native one gives it (see [compileOldScaled]), its integer
+     * part with no decimals asked, else the number itself (see [DecimalOf]).
+     */
+    private fun compileOldDec(expr: DecNumericExpr): LongExpr? {
+        compileDecOfString(expr)?.let { return it }
+        val decimals = (expr.decDigits as? IntLiteral)?.value ?: return null
+        if (typeOrNull(expr.value) !is NumberType) return null
+        val value = compileOldScaled(expr.value) ?: return null
+        return if (decimals == 0L) DecOfNumber(value) else DecimalOf(value)
     }
 
     /** Whether the old runtime computes [expr], a built-in function, as an IntValue. */
