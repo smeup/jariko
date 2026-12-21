@@ -135,11 +135,15 @@ open class SymbolTableStoragingTest : AbstractTest() {
     fun initPgmByStorageAndEvaluateResult(varValue: String) {
         // I had to change Y definition to 50 chars because the second time
         // I execute program, and I restore memory from an instance of memoryStorage
-        // with storage.Y =
+        // with storage.Y = a varying value.
+        // Y is declared VARYING because the value stored for it is varying. Y used to be a fixed 50 characters field
+        // and this test passed only because of a bug (jariko issue 896): the + operator cut the trailing blanks of
+        // a left operand holding a varying value, even if the field is fixed. On IBM i a fixed Y = 'A' is 50
+        // characters long, so Y + 'A' does not fit X and gives 'A'; a VARYING Y gives 'AA' (verified on IBM i).
         val myProgram = """
      H ACTGRP('MyAct')
      D X               S             50
-     D Y               S             50
+     D Y               S             50    VARYING
      D Msg             S             12
      C     *ENTRY        PLIST
      C                   PARM                    X
