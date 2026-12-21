@@ -177,6 +177,11 @@ class ExpressionEvaluation(
 
     override fun eval(expression: DecNumericExpr): Value =
         proxyLogging(expression) {
+            val digits =
+                expression.intDigits
+                    .evalWith(this)
+                    .asInt()
+                    .value
             val decDigits =
                 expression.decDigits
                     .evalWith(this)
@@ -193,10 +198,21 @@ class ExpressionEvaluation(
                 position = expression.position,
             )
 
+            // The result has the digits and decimals asked for (verified on IBM i, jariko issue 963): the extra
+            // decimals are truncated, the missing ones are zeros, and an integer part that does not fit in
+            // digits - decimals positions is status 00103.
+            val truncated = valueAsBigDecimal.setScale(decDigits.toInt(), RoundingMode.DOWN)
+            val integerDigits = truncated.precision() - truncated.scale()
+            if (integerDigits > digits - decDigits) {
+                throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(
+                    additionalInformation = "%DEC($valueAsString:$digits:$decDigits)",
+                    position = expression.position,
+                )
+            }
             return@proxyLogging if (decDigits == 0L) {
-                IntValue(valueAsBigDecimal.toLong())
+                IntValue(truncated.toLong())
             } else {
-                DecimalValue(valueAsBigDecimal)
+                DecimalValue(truncated)
             }
         }
 
