@@ -316,6 +316,7 @@ data class DataDefinition(
 
 /** Bytes of the length that a varying field keeps before its data inside a data structure (as on IBM i). */
 internal const val VARYING_LENGTH_BYTES = 2
+private const val BLANK_HEADER = 0x2020
 
 /** True if a varying field of this type keeps its length in the two bytes before its data inside a data structure. */
 internal fun StringType.hasLengthPrefix() = varying && length <= 0xFFFF
@@ -343,7 +344,8 @@ internal fun StringType.storedLength(header: String): Int {
     val low = header[1].code
     if (high > 0xFF || low > 0xFF) return -1
     val n = (high shl 8) or low
-    return if (n <= length) n else -1
+    // two blanks are a data structure never given a value, not the length 8224
+    return if (n <= length && n != BLANK_HEADER) n else -1
 }
 
 fun Type.toDataStructureValue(value: Value): StringValue {

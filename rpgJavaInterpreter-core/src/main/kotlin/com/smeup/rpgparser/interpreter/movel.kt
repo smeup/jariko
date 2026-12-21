@@ -306,7 +306,10 @@ private fun getStringOfValueBaseOfTarget(
             )
         }
         is DataStructureType -> {
-            MoveSource(value.type().toDataStructureValue(interpreterCore.eval(value)).value)
+            val sourceType = value.type()
+            val evaluated = interpreterCore.eval(value)
+            // A varying source gives its data, not the length that a data structure keeps before it (verified on IBM i, jariko issue 971)
+            MoveSource(if (sourceType is StringType) evaluated.asString().value else sourceType.toDataStructureValue(evaluated).value)
         }
         else -> {
             val evaluated = interpreterCore.eval(value)
