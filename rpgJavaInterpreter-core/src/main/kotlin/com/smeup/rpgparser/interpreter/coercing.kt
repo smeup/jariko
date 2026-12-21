@@ -36,7 +36,10 @@ internal fun DataStructValue.clearFields(fields: List<FieldDefinition>) {
     var zeroed = false
     fields.forEach { field ->
         val type = field.type
+        val emptyVarying = type.emptyVaryingOrNull()
         when {
+            // A varying subfield is left empty: its length is stored in the structure (see toLengthPrefixed)
+            emptyVarying != null -> set(field, emptyVarying)
             type is NumberType || (type is ArrayType && type.element is NumberType) -> {
                 set(field, coerceBlanks(type))
                 zeroed = true

@@ -314,6 +314,40 @@ data class DataDefinition(
     override fun equals(other: Any?) = other?.let { this.name == (other as AbstractDataDefinition).name } ?: false
 }
 
+/** Bytes of the length that a varying field keeps before its data inside a data structure (as on IBM i). */
+internal const val VARYING_LENGTH_BYTES = 2
+private const val BLANK_HEADER = 0x2020
+
+/** True if a varying field of this type keeps its length in the two bytes before its data inside a data structure. */
+internal fun StringType.hasLengthPrefix() = varying && length <= 0xFFFF
+
+/**
+ * The content of a varying field as the data structure stores it: the length of the value in two bytes (big endian),
+ * followed by the value. Without the length an empty value could not be told from one blank, nor a value of blanks
+ * from a shorter one (verified on IBM i, jariko issue 971). The rest of the field is left to the caller.
+ */
+internal fun StringType.toLengthPrefixed(value: String): StringValue {
+    val data = if (value.length > length) value.substring(0, length) else value
+    val n = data.length
+    val sb = StringBuilder(VARYING_LENGTH_BYTES + n)
+    sb.append((n shr 8).toChar()).append((n and 0xFF).toChar()).append(data)
+    return StringValue(sb.toString())
+}
+
+/**
+ * The length that [toLengthPrefixed] stored in [header], the two bytes before the data. -1 when they are not a length
+ * this field can have: a data structure that was never given a value for this field (it holds blanks, or bytes that
+ * come from the outside), for which the caller keeps its former reading.
+ */
+internal fun StringType.storedLength(header: String): Int {
+    val high = header[0].code
+    val low = header[1].code
+    if (high > 0xFF || low > 0xFF) return -1
+    val n = (high shl 8) or low
+    // two blanks are a data structure never given a value, not the length 8224
+    return if (n <= length && n != BLANK_HEADER) n else -1
+}
+
 fun Type.toDataStructureValue(value: Value): StringValue {
     when (this) {
         // case numeric
@@ -360,6 +394,7 @@ fun Type.toDataStructureValue(value: Value): StringValue {
             TODO("Not implemented $this")
         }
         is StringType -> {
+            if (this.hasLengthPrefix()) return this.toLengthPrefixed(value.asString().value)
             return StringValue(value.asString().value)
         }
         is UnlimitedStringType -> {
@@ -370,7 +405,10 @@ fun Type.toDataStructureValue(value: Value): StringValue {
             when (value) {
                 is ArrayValue ->
                     value.elements().forEach {
-                        sb.append(this.element.toDataStructureValue(it).value)
+                        val stored = this.element.toDataStructureValue(it).value
+                        // a varying element is shorter than its slot: the next one starts after the whole slot
+                        val varyingElement = this.element is StringType && this.element.hasLengthPrefix()
+                        sb.append(if (varyingElement) stored.padEnd(this.element.size) else stored)
                     }
                 is IntValue -> sb.append(this.element.toDataStructureValue(value).value)
             }
