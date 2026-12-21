@@ -1146,7 +1146,7 @@ class ExpressionEvaluation(
             val value = evalAsDecimal(expression.value)
             val sqrt = sqrt(value.toDouble())
             if (sqrt.isNaN()) {
-                ProgramStatusCode.NEGATIVE_SQUARE_ROOT.toThrowable(
+                throw ProgramStatusCode.NEGATIVE_SQUARE_ROOT.toThrowable(
                     additionalInformation = "value: $value",
                     position = expression.position,
                 )
