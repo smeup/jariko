@@ -26,6 +26,11 @@
      D DSL             DS
      D  VP                            3    VARYING
      D  CP                            2    INZ('xy')
+     D VMV             S              5    VARYING
+     D DSM             DS
+     D  CMV                          10
+     D DSN             DS
+     D  VLG                        9000    VARYING
      D R               S             60    VARYING
      D T               S              5    VARYING
      D TL              S              2
@@ -353,5 +358,35 @@
      C                   EVAL      VP = 'abc'
      C                   EVAL      R = 'L04 [' + %SUBST(DSL:3:3) + ']'
      C                   EVAL      R = R + ' [' + CP + ']'
+     C     R             DSPLY     
+     C                   EVAL      VMV = 'abc'
+     C                   MOVEL     VMV           DSM
+     C                   EVAL      R = 'M01 [' + CMV + ']'
+     C     R             DSPLY     
+     C                   EVAL      DSM = *BLANKS
+     C                   MOVE      VMV           DSM
+     C                   EVAL      R = 'M02 [' + CMV + ']'
+     C     R             DSPLY     
+     C                   EVAL      VP = 'xy'
+     C                   MOVEL     VP            DSM
+     C                   EVAL      R = 'M03 [' + CMV + ']'
+     C     R             DSPLY     
+     C                   EVAL      DSM = *BLANKS
+     C                   MOVE      VP            DSM
+     C                   EVAL      R = 'M04 [' + CMV + ']'
+     C     R             DSPLY     
+     C                   EVAL      VMV = ''
+     C                   MOVEL     VMV           DSM
+     C                   EVAL      R = 'M05 [' + CMV + ']'
+     C     R             DSPLY     
+     C                   EVAL      VLG = 'ab'
+     C                   EVAL      R = 'N01 ' + %CHAR(%LEN(VLG))
+     C                   EVAL      R = R + '[' + VLG + ']'
+     C     R             DSPLY     
+     C                   EVAL      VLG = ' '
+     C                   EVAL      R = 'N02 ' + %CHAR(%LEN(VLG))
+     C     R             DSPLY     
+     C                   EVAL      VLG = ''
+     C                   EVAL      R = 'N03 ' + %CHAR(%LEN(VLG))
      C     R             DSPLY     
      C                   SETON                                        LR

@@ -33,7 +33,8 @@ open class Ibmi971Test : AbstractTest() {
      * %TRIM, comparison and %SUBST (I01-I06); CLEAR of the subfield, of the data structure (also a qualified one, with
      * an array subfield) and RESET (C01-C08, J05, J08, J11-J13); an array subfield, its elements, CLEAR of an element
      * (D01-D12); a multiple occurrence data structure (F01-F04); the copy of a data structure (G01, G02); the layout
-     * of the data structure, the length first and the data after it (L01-L04).
+     * of the data structure, the length first and the data after it (L01-L04); MOVE and MOVEL of a varying field into a data
+     * structure, which move the data without the length (M01-M05); a varying subfield of 9000 (N01-N03).
      */
     @Test
     fun issue971VaryingSubfieldOfADataStructureKeepsItsLength() {
@@ -104,6 +105,14 @@ open class Ibmi971Test : AbstractTest() {
                 "L02 [ab ]",
                 "L03 [xy]",
                 "L04 [abc] [xy]",
+                "M01 [abc       ]",
+                "M02 [       abc]",
+                "M03 [xy     abc]",
+                "M04 [        xy]",
+                "M05 [        xy]",
+                "N01 2[ab]",
+                "N02 1",
+                "N03 0",
             ),
             "IBMI971".outputOf(),
         )
