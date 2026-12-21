@@ -1715,7 +1715,8 @@ fun areEquals(
             value2 is IntValue ||
             value1 is IntValue &&
             value2 is DecimalValue -> {
-            value1.asInt() == value2.asInt()
+            // by value, as < and > do (compareTo): 2 is not equal to 2.50
+            value1.compareTo(value2) == 0
         }
 
         value1 is AbstractStringValue && value2 is BooleanValue -> {
