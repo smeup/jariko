@@ -579,5 +579,5 @@ private fun computeLowValue(type: StringType): Value = StringValue(lowValueStrin
 // TODO
 private fun hiValueString(size: Int) = "\uFFFF".repeat(size)
 
-// TODO
-private fun lowValueString(size: Int) = " ".repeat(size)
+// x'00' in every position (verified on IBM i, jariko issue 959): the field is equal to *LOVAL and not to *BLANKS
+private fun lowValueString(size: Int) = "\u0000".repeat(size)

@@ -17,6 +17,10 @@
 package com.smeup.rpgparser.evaluation
 
 import com.smeup.rpgparser.AbstractTest
+import com.smeup.rpgparser.interpreter.LowValValue
+import com.smeup.rpgparser.interpreter.StringType
+import com.smeup.rpgparser.interpreter.StringValue
+import com.smeup.rpgparser.interpreter.asString
 import org.junit.Test
 import kotlin.test.assertEquals
 
@@ -64,5 +68,17 @@ open class Ibmi959Test : AbstractTest() {
             ),
             "IBMI959".outputOf(),
         )
+    }
+
+    /**
+     * As a key of a database file the low value of a character field stays the blanks it has always been: the x'00'
+     * of the field would be sent to the database, which cannot store it in a text (PostgreSQL rejects it). This is
+     * the previous behaviour, kept: it is not a result of the IBM i.
+     */
+    @Test
+    fun issue959LowValueAsDatabaseKeyIsBlanks() {
+        assertEquals("   ", LowValValue.asString(StringType(3)))
+        assertEquals("   ", StringValue("\u0000\u0000\u0000").asString(StringType(3)))
+        assertEquals("ab ", StringValue("ab ").asString(StringType(3)))
     }
 }

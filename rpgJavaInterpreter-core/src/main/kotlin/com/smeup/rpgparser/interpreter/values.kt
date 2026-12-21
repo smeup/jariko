@@ -157,8 +157,12 @@ data class StringValue(
         when (other) {
             is StringValue -> this.value == other.value
             is HiValValue -> this == this.hiValue()
+            is LowValValue -> this.isLowValue()
             else -> false
         }
+
+    /** True when every position is x'00', as a character field holding *LOVAL. */
+    fun isLowValue() = value.isNotEmpty() && value.all { it == '\u0000' }
 
     fun pad(size: Int) {
         value = value.padWithBlanks(size)
@@ -269,6 +273,7 @@ data class StringValue(
         when (other) {
             is StringValue -> compare(other, DEFAULT_CHARSET)
             is HiValValue -> if (this == this.hiValue()) EQUAL else SMALLER
+            is LowValValue -> if (this.isLowValue()) EQUAL else GREATER
             is BlanksValue -> if (this.isBlank()) EQUAL else SMALLER
             is BooleanValue -> if (this.value.isInt() && this.value.toInt() == other.value.toInt()) EQUAL else GREATER
             else -> super.compareTo(other)
@@ -1003,11 +1008,20 @@ object LowValValue : Value {
         return true
     }
 
-    override operator fun compareTo(other: Value): Int = if (other is LowValValue) 0 else -1
+    override operator fun compareTo(other: Value): Int = if (other is LowValValue || (other is StringValue && other.isLowValue())) 0 else -1
 
     override fun asString(): StringValue {
         TODO("'LowValValue.asString' is not yet implemented")
     }
+
+    override fun equals(other: Any?): Boolean =
+        when (other) {
+            is StringValue -> other.isLowValue()
+            is LowValValue -> true
+            else -> false
+        }
+
+    override fun hashCode(): Int = LowValValue::class.hashCode()
 }
 
 @Serializable

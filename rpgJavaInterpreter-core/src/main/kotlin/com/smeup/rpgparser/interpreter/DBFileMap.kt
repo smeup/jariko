@@ -312,12 +312,21 @@ data class EnrichedDBFile(
 /**
  * Converts a value in string as required by reload, type currently is used in HyVal LowVal conversion
  * */
-fun Value.asString(type: Type): String =
-    if (this is HiValValue || this is LowValValue) {
-        coerce(this, type).asString().value
-    } else {
-        this.asString().value
-    }
+fun Value.asString(type: Type): String {
+    val string =
+        if (this is HiValValue || this is LowValValue) {
+            coerce(this, type).asString().value
+        } else {
+            this.asString().value
+        }
+    return string.forDatabase()
+}
+
+/**
+ * *LOVAL in a character field is x'00' (jariko issue 959), a character a database cannot store in a text (PostgreSQL
+ * rejects it): in a key or in a record it is the blank it has always been (not verified on a database).
+ */
+fun String.forDatabase(): String = if (indexOf('\u0000') >= 0) replace('\u0000', ' ') else this
 
 /**
  * Creates a keyList as required by reload
