@@ -3280,6 +3280,63 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVAL of whole data structures: into another (which then shares its storage, issue #978), whatever their lengths,
+     * from and into strings (packed bytes and the stored length of a varying subfield copied as they are).
+     */
+    @Test
+    fun wholeStructureEval() {
+        assertSameOutput(
+            "runtime/NATIVE303",
+            listOf(
+                "xyz",
+                "two two two 124",
+                "two",
+                "two 124 -1.50 7.25",
+                "two00",
+                "11 30",
+                "lit 42 0 two 0",
+                "abcd 4",
+                "abcd zz",
+                "hi|xyz|2",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE303"))
+    }
+
+    /** MOVE and MOVEL into and out of whole data structures: (P), longer and varying sources, the sharing undone. */
+    @Test
+    fun wholeStructureMove() {
+        assertSameOutput(
+            "runtime/NATIVE304",
+            listOf(
+                "K1         2026 12 -35 K1 K2",
+                "K2 ZZ",
+                "abcd|5612 xycd|5612 pq  |0     |1234",
+                "ABCD|987 ABCD|4321 qrCD|4321",
+                "qrCD4 D4321 qrCD 4321 qrCD|4321 qrCD4321",
+                "lo abchel",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE304"))
+        // The whole-structure moves of the performance program DSPERF05 run natively too
+        assertEquals(listOf(), delegatedStatements("DSPERF05"))
+    }
+
+    /** Whole data structures of the program moved by native procedures, one with a string of its own. */
+    @Test
+    fun wholeStructureInProcedures() {
+        assertSameOutput("runtime/NATIVE305", listOf("abcd 34 abcd012 zzcd 12", "zzcd012 zzcd 12 abcd"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE305"))
+    }
+
+    /** MOVEL(P) into a structure sharing a longer storage, of a string longer than the structure: the same error. */
+    @Test
+    fun wholeStructureMoveFailing() {
+        assertSameError("runtime/NATIVE306")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE306", failing = true))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

@@ -422,6 +422,21 @@ class IndexedStringBuilderTest {
         }
     }
 
+    /** getChars copies a range in bulk, across chunks too, to the offset of the destination asked for. */
+    @Test
+    fun getCharsCopiesRangesAcrossChunks() {
+        for (builder in listOf(IndexedStringBuilder("HelloWorld!", 3), StringBuilderWrapper("HelloWorld!"))) {
+            val all = CharArray(11)
+            builder.getChars(0, 11, all, 0)
+            assertEquals("HelloWorld!", String(all))
+            val part = CharArray(8) { '.' }
+            builder.getChars(2, 8, part, 1)
+            assertEquals(".lloWor.", String(part))
+            builder.getChars(4, 4, part, 0)
+            assertEquals(".lloWor.", String(part))
+        }
+    }
+
     @Test
     fun serializationWhenValueIsStringBuilderWrapper() {
         val dataStruct = DataStructValue(value = StringBuilderWrapper("HelloWorld"))

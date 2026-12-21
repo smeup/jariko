@@ -109,6 +109,17 @@ sealed interface DataStructValueBuilder {
         c: Char,
     )
 
+    /**
+     * Copies the characters from [start] to [end] (excluded) into [dst] from [dstBegin], as
+     * [StringBuilder.getChars] does: lets a reader take the whole structure in bulk, without building a string.
+     */
+    fun getChars(
+        start: Int,
+        end: Int,
+        dst: CharArray,
+        dstBegin: Int,
+    )
+
     companion object {
         /**
          * Creates an instance of DataStructValueBuilder.
@@ -191,6 +202,13 @@ class StringBuilderWrapper(
         index: Int,
         c: Char,
     ) = sb.setCharAt(index, c)
+
+    override fun getChars(
+        start: Int,
+        end: Int,
+        dst: CharArray,
+        dstBegin: Int,
+    ) = sb.getChars(start, end, dst, dstBegin)
 
     /**
      * Returns the string representation of the string builder.
@@ -363,6 +381,24 @@ class IndexedStringBuilder(
         index: Int,
         c: Char,
     ) = chunks[index / chunksSize].setCharAt(index % chunksSize, c)
+
+    override fun getChars(
+        start: Int,
+        end: Int,
+        dst: CharArray,
+        dstBegin: Int,
+    ) {
+        var from = start
+        var to = dstBegin
+        while (from < end) {
+            val chunk = chunks[from / chunksSize]
+            val offset = from % chunksSize
+            val n = minOf(chunk.length - offset, end - from)
+            chunk.getChars(offset, offset + n, dst, to)
+            from += n
+            to += n
+        }
+    }
 
     override fun toString(): String = chunks.joinToString(separator = "") { it.toString() }
 }

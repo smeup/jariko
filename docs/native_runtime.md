@@ -575,7 +575,7 @@ main ones:
   in procedures the native statements read and write there the fields of a global structure without occurrences
   (in a procedure, one it does not hide by data of its own of that name): numbers, strings (fields declared with `A`
   included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`, `MULT`, `DIV`, `MVR`,
-  `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
+  `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, a whole structure by `CLEAR` (in the main program), `EVAL`, `MOVE` and `MOVEL` (see below). Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
   by `EVAL` (`EVAL(H)` and divisions included, as for other fields; `*BLANKS`, `*ZEROS`, `*HIVAL` and `*LOVAL` as
   well, coerced to the field and written into the structure as the old runtime does, which fills a string with x'00'
@@ -610,8 +610,23 @@ main ones:
   numeric expression; an index out of the array is left to the old runtime's own error. The zoned and packed elements
   of array fields, plain (`ACOD(J)`, overlays of an array of records too) or qualified, are read and written in place
   as the fields above, at the element the index gives (NATIVE299 to NATIVE302).
+  Whole structures of the program (without occurrences, not arrays), in the main program and in procedures, are moved
+  by `EVAL` (`=`) and `MOVE`/`MOVEL` (`(P)` included) natively (NATIVE303 to NATIVE306). `EVAL DS1 = DS2` assigns as
+  the old runtime does: the target then holds the storage of the source itself, so that a later change of either is
+  seen in the other, whatever their lengths (issue #978; IBM i copies). A structure read as a string (`EVAL STRING =
+  DS`, `MOVE`/`MOVEL DS` into a string, a field, a number or another structure) gives all the characters of its
+  storage, copied in bulk: packed bytes and the length a varying subfield keeps before its data (issue #971) as they
+  are. `EVAL DS = string` goes through the old runtime's assign: new storage of the characters, completed with blanks
+  (a longer string keeps its length, as in the old runtime). `MOVE`/`MOVEL` of a string variable or literal, or of a
+  structure, into a structure writes its characters over the right or the left of the storage (with `(P)` over blanks
+  of the size of the structure; a longer source is cut; a varying string moves its data, not its length, #971) into new
+  storage, as the old runtime's `moveString` makes it, with its errors (a source longer than the structure but shorter
+  than a longer storage it shares fails with `(P)`). The checks of the order of procedure calls see each structure by
+  its declaration: two structures that share storage after `EVAL DS1 = DS2` are not seen as one.
   Still with the old runtime: other statements on qualified names,
-  structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
+  structures with occurrences or declared as arrays (the old runtime refuses `EVAL` of a structure with occurrences
+  into a string), a number moved into a whole structure, `EVAL` of a whole structure with an operator other than `=`;
+  in procedures, a whole structure of their own, and `CLEAR` of a whole structure. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`
   and `DIV` without factor 1 (which read their result as factor 1).

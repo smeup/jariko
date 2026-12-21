@@ -217,13 +217,44 @@ DSPERF06 0.19, DSPERF07 0.38. The other changes in the table are noise (DSPERF05
 DSPERF04 natively is mostly the string elements (`ADES(J) = QD.DES(J)`), still read through the old runtime's
 `ProjectedArrayValue.getElement` (a substring and `coerce` per element).
 
+### Item 3 done: whole-structure moves
+
+Commit after `2256d5b79` (2026-12-22): `EVAL DS1 = DS2`, `EVAL STRING = DS`, `EVAL DS = string` and `MOVE`/`MOVEL`
+of a string or a structure into a structure (and of a structure into a string, a field or a number) run natively,
+with the old runtime's results (see [native_runtime.md](native_runtime.md): `EVAL DS1 = DS2` shares the storage as
+the old runtime does, issue #978; the characters of a structure are copied in bulk). No statement of DSPERF05 is
+handed to the old runtime any more. `testPerformance` on `DSPerformanceTest`, native runtime on, 3 runs before and 3
+after, alternated; medians (s):
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF05 | 0.35 | 0.32 |
+| DSPERF03 | 0.30 | 0.30 |
+| DSPERF04 | 0.31 | 0.31 |
+| DSPERF06 | 0.10 | 0.10 |
+| DSPERF07 | 0.38 | 0.40 |
+| DSPERF01 | 2.62 | 2.63 |
+
+With the native runtime off, once, same machine: DSPERF05 0.51 s (native now 0.32), DSPERF03 0.54, DSPERF04 0.44,
+DSPERF06 0.19, DSPERF07 0.37. The gain on DSPERF05 is smaller than the 0.17 s the counting build gave the three
+delegated statements: that build overstated them (it counts every statement the old runtime runs). A profile (Java
+Flight Recorder, 1 ms) of DSPERF05 alone, outside parsing, has 121 samples before and 86 after; before, the delegated
+statements (`InternalInterpreter.execute`, `movel`, `assign`) were about 15% of them, after the moves do not show
+among the top frames. What is left is mostly `CLEAR REC` (two a record, 23 to 27% of the samples before and after:
+new blank storage built by `DataStructValueBuilder.create`, which counts the fields of the type each time, then each
+numeric field encoded as zero by `clearFields`), the symbol table lookups of the structure (12%), and the parsing
+(about 0.1 s of the JUnit time). DSPERF07, which runs no new code (its procedure stays on the old runtime), is 0.02
+s slower in the suite run: alone in its JVM it takes the same time before and after (1.37 s, cold, 3 runs each), and
+its profile is the same. In the suite it runs after DSPERF05, whose delegated statements used to warm up the old
+runtime's code it runs.
+
 ### Data-structure items to port, ranked
 
 | # | Item | Programs it should speed up | Expected gain |
 |---|---|---|---|
-| 1 | Numeric fields of a structure read natively from its storage: decode the zoned (and packed) digits of the field straight into a `long`, without cutting a string, `coerce` and a `BigDecimal`; `isDecimal()` from the field's type instead of a second read; writes encoding the digits in place | DSPERF03, DSPERF06, DSPERF05, and every native statement on a field (MUTE10_78, MUTE10_80, DSPERF01) | the largest and widest: about half of DSPERF03 and DSPERF06 is decoding, so an estimated 0.59 to 0.35 s and 0.23 to 0.13 s; then native beats old on structures |
+| 1 (done) | Numeric fields of a structure read natively from its storage: decode the zoned (and packed) digits of the field straight into a `long`, without cutting a string, `coerce` and a `BigDecimal`; `isDecimal()` from the field's type instead of a second read; writes encoding the digits in place | DSPERF03, DSPERF06, DSPERF05, and every native statement on a field (MUTE10_78, MUTE10_80, DSPERF01) | the largest and widest: about half of DSPERF03 and DSPERF06 is decoding, so an estimated 0.59 to 0.35 s and 0.23 to 0.13 s; then native beats old on structures |
 | 2 (done) | Array fields of a `QUALIFIED` structure (`QD.COD(J)`) read and written natively, as array fields of a plain structure already are; overlay array fields not at position 1 written natively | DSPERF04 | the delegated statements are about 0.3 s of its 0.49 s; with item 1, an estimated 0.2 s |
-| 3 | Whole structure moves natively: `EVAL DS1 = DS2`, `EVAL STRING = DS`, `MOVEL`/`MOVE STRING DS` (a copy of characters between storages, as `CLEAR DS` already is) | DSPERF05 | about 0.17 s of its 0.52 s |
+| 3 (done) | Whole structure moves natively: `EVAL DS1 = DS2`, `EVAL STRING = DS`, `MOVEL`/`MOVE STRING DS` (a copy of characters between storages, as `CLEAR DS` already is) | DSPERF05 | about 0.17 s of its 0.52 s |
 | 4 | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
 | 5 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap |
 

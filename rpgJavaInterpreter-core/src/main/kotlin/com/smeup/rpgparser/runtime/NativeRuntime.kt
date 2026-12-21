@@ -2787,6 +2787,7 @@ private class Compilation(
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
         (stmt.target as? QualifiedAccessExpr)?.let { return compileQualifiedEval(stmt, it) ?: compileDivisionEval(stmt) }
         val targetRef = stmt.target as? DataRefExpr ?: return null
+        if (targetRef.variable.referred?.type is DataStructureType) return compileStructureEval(stmt, targetRef)
         val field = targetRef.variable.referred as? FieldDefinition
         if (field !=
             null
@@ -4121,7 +4122,7 @@ private class Compilation(
                 if (type.varying || chars.isEmpty()) return null
                 StrLiteral(chars.repeatWithMaxSize(type.length).toCharArray())
             } else {
-                compileStr(expression) ?: return null
+                compileStr(expression) ?: structureStr(expression, type) ?: return null
             }
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
     }
@@ -4225,7 +4226,7 @@ private class Compilation(
         if (data.const) return null
         // *ALL'x': the old runtime's own assign, which repeats the characters to the variable (coerce), varying or not
         if (stmt.expression is AllExpr) return allValueOf(stmt)?.let { OldAssign(stmt, data, -1, it) }
-        val value = compileStr(stmt.expression) ?: return null
+        val value = compileStr(stmt.expression) ?: structureStr(stmt.expression, data.type) ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
 
@@ -4334,6 +4335,66 @@ private class Compilation(
         return StrField(data, bufferCount++)
     }
 
+    /**
+     * A whole data structure of the program (in the main program or in a procedure that does not hide it): one
+     * without occurrences that is not an array, nor a constant; null for anything else.
+     */
+    private fun structureOf(expr: Expression): DataDefinition? {
+        val data = programVariable(expr) ?: return null
+        return data.takeIf { it.type is DataStructureType && !it.isArray() && !it.const }
+    }
+
+    /**
+     * A whole data structure (see [structureOf]) read as a string, as the old runtime reads it into a string (coerce,
+     * or valueToString for MOVE and MOVEL): all the characters of its storage (see [StrStructure]).
+     */
+    private fun structureStr(
+        expr: Expression,
+        type: com.smeup.rpgparser.interpreter.Type?,
+    ): StrExpr? = structureOf(expr)?.let { StrStructure(it, bufferCount++, type) }
+
+    /**
+     * EVAL of a whole data structure of the program (see [structureOf]) with `=`. Of another one, as the old runtime
+     * assigns it: coerce gives the source structure itself, which the target then holds, so that the two share their
+     * storage (issue #978, see [StructureAlias]). Of a string expression: assigned through the old runtime's assign
+     * (see [StrToField]), which makes new storage of its characters, completed with blanks to the size of the
+     * structure, or blank storage for a blank value (coerce).
+     */
+    private fun compileStructureEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val target = structureOf(targetRef) ?: return null
+        val expression = stmt.expression
+        structureOf(expression)?.let { return StructureAlias(target, it) }
+        if (typeOrNull(expression) !is StringType) return null
+        val value = compileStr(expression) ?: return null
+        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * MOVE or MOVEL into a whole data structure of the program (see [structureOf]) of a string variable or literal,
+     * or of another data structure: as the old runtime moves into a scalar (see [StructureMove]).
+     */
+    private fun compileStructureMove(
+        stmt: Statement,
+        ds: DataDefinition,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        val source =
+            when (typeOrNull(value)) {
+                is StringType ->
+                    if (value is StringLiteral || value is DataRefExpr) compileStr(value)?.takeIf { !it.mayFallback } else null
+                is DataStructureType -> structureStr(value, null)
+                else -> null
+            } ?: return null
+        val sourceStructure = if (source is StrStructure) source.ds else null
+        return StructureMove(ds, ds.type.size, source, sourceStructure, left, extender != null, bufferCount++, bufferCount++)
+    }
+
     /** MOVE ([left] false) or MOVEL of a string variable or literal into a fixed-length string variable. */
     private fun compileMove(
         stmt: Statement,
@@ -4357,11 +4418,12 @@ private class Compilation(
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         if (target is QualifiedAccessExpr) return compileQualifiedMove(target, value, extender, left)
+        (target as? DataRefExpr)?.let { structureOf(it) }?.let { return compileStructureMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { oldScalarOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) }
         if (slot != null && (value is StringLiteral || value is DataRefExpr)) {
-            compileStr(value)?.let { return MoveString(it, slot, left, extender != null) }
+            (compileStr(value) ?: structureStr(value, null))?.let { return MoveString(it, slot, left, extender != null) }
         }
         return (target as? DataRefExpr)?.let { compileSlotMove(stmt, it, value, extender, left) }
     }
@@ -4439,6 +4501,8 @@ private class Compilation(
                 is NumberType ->
                     withBig { compileLong(value) }?.let { NumberValueExpr(it) }
                         ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
+                // A whole data structure: valueToString gives its characters, as of a string
+                is DataStructureType -> structureStr(value, null)?.let { StrValueExpr(it) }
                 else -> null
             } ?: return null
         return source to sourceType
@@ -9067,6 +9131,141 @@ private class StrField(
         val out = f.buffer(buffer, text.length, 0)
         text.toCharArray(out, 0, 0, text.length)
         f.view(out, 0, text.length, text.length, v.varying)
+    }
+}
+
+/**
+ * A whole data structure as a string: all the characters of its storage, copied in bulk into a work buffer, as the
+ * old runtime reads it into a string (coerce of a DataStructValue to a string, valueToString for MOVE and MOVEL: its
+ * asString, whatever the length of the storage, which a structure sharing another's may have, issue #978). Varying
+ * subfields give their stored length too (issue #971). A structure that holds another value (`EVAL DS = *ZEROS` leaves
+ * the figurative constant there) is read as the old runtime reads it: coerced to [type], the string an EVAL assigns
+ * it to, or else (MOVE and MOVEL) by its asString.
+ */
+private class StrStructure(
+    val ds: DataDefinition,
+    val buffer: Int,
+    val type: com.smeup.rpgparser.interpreter.Type?,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val value = f.interpreter.getGlobalSymbolTable()[ds]
+        if (value is DataStructValue) {
+            val chars = value.value
+            val n = chars.length
+            val out = f.buffer(buffer, n, 0)
+            chars.getChars(0, n, out, 0)
+            f.view(out, 0, n, n, false)
+            return
+        }
+        val text =
+            (
+                if (type != null) {
+                    com.smeup.rpgparser.interpreter
+                        .coerce(value, type)
+                } else {
+                    value
+                }
+            ).asString().value
+        val out = f.buffer(buffer, text.length, 0)
+        text.toCharArray(out, 0, 0, text.length)
+        f.view(out, 0, text.length, text.length, false)
+    }
+}
+
+/**
+ * EVAL of a whole data structure into another, as the old runtime assigns it (InternalInterpreter.assign: coerce of a
+ * DataStructValue to a data structure gives it as it is): the target holds the storage of the source itself, so that a
+ * later change of either is seen in the other (issue #978, which IBM i copies instead), whatever their lengths. A
+ * source that holds another value is assigned by the old runtime's assign.
+ */
+private class StructureAlias(
+    val target: DataDefinition,
+    val source: DataDefinition,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val table = f.interpreter.getGlobalSymbolTable()
+        val value = table[source]
+        if (value is DataStructValue) table[target] = value else f.interpreter.assign(target, oldValueOf(f, source))
+        return NORMAL
+    }
+}
+
+/**
+ * MOVE or MOVEL of a string or of a data structure ([sourceStructure]) into a whole data structure, as the old runtime
+ * does it on a scalar (movel.kt, move and movelFactorAsScalar): the characters of the source (of a varying string its
+ * data, without the length that a varying subfield stores, issue #971) written over the left (MOVEL) or the right
+ * (MOVE) of all the characters of the structure (with (P) [clear], of blanks of its [size]), or a longer source cut to
+ * the length of the structure; the result is new storage the structure holds (stringToValue makes a DataStructValue of
+ * it), no longer shared with a structure assigned to it before (issue #978). The old errors are raised as the old
+ * runtime raises them: a source longer than the blanks of (P) but not than the storage, a source structure that holds
+ * another value than a DataStructValue (toDataStructureValue).
+ */
+private class StructureMove(
+    val ds: DataDefinition,
+    val size: Int,
+    val source: StrExpr,
+    val sourceStructure: DataDefinition?,
+    val left: Boolean,
+    val clear: Boolean,
+    val buffer: Int,
+    val currentBuffer: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val table = f.interpreter.getGlobalSymbolTable()
+        if (sourceStructure != null &&
+            table[sourceStructure] !is DataStructValue
+        ) {
+            throw NotImplementedError("An operation is not implemented: Not implemented")
+        }
+        source.eval(f)
+        val array = f.viewArray
+        val from = f.viewFrom
+        val n = f.viewTo - from
+        // The current characters of the structure: its storage, or the asString of another value it holds
+        val value = table[ds]
+        val storage = (value as? DataStructValue)?.value
+        val text = if (storage == null) oldValueOf(f, ds).asString().value else null
+        val length = storage?.length ?: text!!.length
+        val out: CharArray
+        val result: Int
+        if (n > length) {
+            // The characters of the source that fit, from its left (MOVEL) or its right (MOVE)
+            out = f.buffer(buffer, length, 0)
+            System.arraycopy(array, if (left) from else from + n - length, out, 0, length)
+            result = length
+        } else {
+            // What the source is written over: the storage, or with (P) blanks of the size of the structure, which
+            // the old runtime cuts where the source ends (MOVEL) or before it (MOVE), failing when that is beyond them
+            result = if (clear) size else length
+            if (result < n) {
+                val blanks = " ".repeat(size)
+                if (left) blanks.substring(n) else blanks.substring(0, size - n)
+            }
+            out = f.buffer(buffer, result, 0)
+            val current = if (clear) null else currentChars(f, storage, text, length)
+            if (left) {
+                System.arraycopy(array, from, out, 0, n)
+                if (current == null) out.fill(' ', n, result) else System.arraycopy(current, n, out, n, result - n)
+            } else {
+                val kept = result - n
+                if (current == null) out.fill(' ', 0, kept) else System.arraycopy(current, 0, out, 0, kept)
+                System.arraycopy(array, from, out, kept, n)
+            }
+        }
+        table[ds] = DataStructValue(String(out, 0, result))
+        return NORMAL
+    }
+
+    /** The current characters of the structure, in a work buffer of their own (the source may be the structure). */
+    private fun currentChars(
+        f: Frame,
+        storage: DataStructValueBuilder?,
+        text: String?,
+        length: Int,
+    ): CharArray {
+        val chars = f.buffer(currentBuffer, length, 0)
+        if (storage != null) storage.getChars(0, length, chars, 0) else text!!.toCharArray(chars, 0, 0, length)
+        return chars
     }
 }
 
