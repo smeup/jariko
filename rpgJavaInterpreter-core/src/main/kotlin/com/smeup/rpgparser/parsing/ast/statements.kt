@@ -815,7 +815,7 @@ abstract class AbstractStoreStmt(
             interpreter
                 .dataDefinitionByName(field.name)
                 ?.let { dataDefinition ->
-                    RecordField(field.name, interpreter[dataDefinition].asString().value)
+                    RecordField(field.name, interpreter[dataDefinition].asString().value.forDatabase())
                 }?.apply {
                     record.add(this)
                 } ?: error("Not found in SymbolTable dbFieldName: ${field.name}")
