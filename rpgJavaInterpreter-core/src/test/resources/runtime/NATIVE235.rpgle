@@ -5,8 +5,8 @@
       * As in the old runtime, ARR(I) += x is the assignment of
       * ARR(I) + x: a fixed element keeps its trailing blanks, so the
       * text added is lost when the element is full (FA); a varying
-      * element (VA) loses its trailing blanks before the text is added;
-      * the result is then cut to the length of the element (5).
+      * element (VA) keeps its trailing blanks too (issue #896); the
+      * result is then cut to the length of the element (5).
       * The main program then calls P1, which declares a local I and
       * calls P2 in an expression: P2 adds '!' to VA(I) with the I of
       * the program (3), not the local of P1 (1). P3 does the same
@@ -57,9 +57,8 @@
      C                   EVAL      R = '[' + VA(3) + ']'
      C     R             DSPLY
      C                   ENDDO
-      * A varying element cut by += keeps its trailing blank: the old
-      * runtime stores it as not varying, so the next += does not drop
-      * it (and 'Y' is lost)
+      * A varying element cut by += keeps its trailing blank, and the
+      * next += does not drop it either (so 'Y' is lost)
      C                   EVAL      VA(1) = 'ABCD'
      C                   EVAL      VA(1) += '  X'
      C                   EVAL      VA(1) += 'Y'

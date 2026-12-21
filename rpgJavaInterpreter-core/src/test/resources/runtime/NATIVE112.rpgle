@@ -67,7 +67,7 @@
      C     R             DSPLY
       * 7. Indicators 31, 32 and 33 set from '101': one character per
       * indicator, so 31 and 33 on, 32 off (issue #919), on both runtimes.
-      * Expected: [3133]
+      * Expected: [31 33] (R keeps the blank after 31, issue #896)
      C                   MOVEA     '101'         *IN(31)
      C                   EVAL      R = '['
      C   31              EVAL      R = R + '31 '

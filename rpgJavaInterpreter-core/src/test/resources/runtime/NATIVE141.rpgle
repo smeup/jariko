@@ -25,8 +25,8 @@
      DpN                             10I 0 VALUE
      DTIM              PR             2
       * RST(3) changes its locals, resets them and adds them up, three
-      * times. Expected: 7 ABC[XY]0 /7 ABC[XY]0 /7 ABC[XY]0 / 27 (both
-      * runtimes drop the trailing blank of a value assigned to a VARYING)
+      * times. Expected: 7 ABC [XY] 0 /7 ABC [XY] 0 /7 ABC [XY] 0 / 27
+      * (a VARYING keeps the trailing blank of its value, issue #896)
      C                   EVAL      R = RST(3)
      C     R             DSPLY
       * TIM checks its locals of 6, 12 and 14 digits; G14 of the program

@@ -86,9 +86,9 @@
      C                   ENDDO
      C                   EXSR      SHOWSA
       * 12. An array field of a data structure: elements 2 and 3 of DSA,
-      * which lie in DS1, then its 4 elements and ]. Expected: [  KZKZ]
-      * (+ drops the trailing blanks of the VARYING R on its left, as both
-      * runtimes do today: issue #896)
+      * which lie in DS1, then its 4 elements and ]. Expected: [  KZKZ  ]
+      * (+ keeps the trailing blanks of the VARYING R on its left: issue
+      * #896)
      C                   EVAL      %SUBARR(DSA:2:2) = 'KZ'
      C                   EVAL      R = '[' + DSA(1) + DSA(2) + DSA(3) + DSA(4)
      C                   EVAL      R = R + ']'

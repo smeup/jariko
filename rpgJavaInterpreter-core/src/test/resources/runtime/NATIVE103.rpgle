@@ -1,5 +1,5 @@
       * %SQRT of a negative value, natively: the same error as the old
-      * runtime gives (today not the status 00101 of IBM i, issue #893).
+      * runtime gives, status 00101 as on IBM i (issue #893).
       * Run by NativeRuntimeTest. RPG notes: fixed format, D =
       * declarations (numbers: digits and decimals), C = code. %SQRT =
       * square root; EVAL = assignment; DO = counted loop; SETON LR = end

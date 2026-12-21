@@ -79,6 +79,7 @@ import com.smeup.rpgparser.interpreter.clearFields
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.compareCharsPadded
+import com.smeup.rpgparser.interpreter.createArrayValue
 import com.smeup.rpgparser.interpreter.divideValues
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.editedType
@@ -1698,16 +1699,24 @@ private class Compilation(
     }
 
     /**
-     * %DEC of a string, fixed or varying: the old runtime reads the string as a BigDecimal; with no decimals it keeps
-     * its integer part (toLong), whatever the digits asked for, with decimals the BigDecimal itself, with the decimals
-     * of the string (see [DecimalOfString]).
+     * The digits and decimals of %DEC(value:digits:decimals), when both are literals a long can hold the result of.
+     */
+    private fun decDigitsOf(expr: DecNumericExpr): Pair<Int, Int>? {
+        val digits = (expr.intDigits as? IntLiteral)?.value ?: return null
+        val decimals = (expr.decDigits as? IntLiteral)?.value ?: return null
+        if (digits < 1 || decimals < 0 || decimals > LONG_DIGITS || digits > Int.MAX_VALUE) return null
+        return digits.toInt() to decimals.toInt()
+    }
+
+    /**
+     * %DEC of a string, fixed or varying: the old runtime reads the string as a BigDecimal, then gives it the digits
+     * and decimals asked for (see [DecOfStringTo], issue #963).
      */
     private fun compileDecOfString(expr: DecNumericExpr): LongExpr? {
-        val decimals = (expr.decDigits as? IntLiteral)?.value ?: return null
-        if (decimals < 0 || decimals > LONG_DIGITS) return null
+        val (digits, decimals) = decDigitsOf(expr) ?: return null
         if (typeOrNull(expr.value) !is StringType) return null
         val value = compileStr(expr.value) ?: return null
-        return if (decimals == 0L) DecOfString(value, expr.position) else DecimalOfString(value, decimals.toInt(), expr.position)
+        return DecOfStringTo(value, digits, decimals, expr.position)
     }
 
     /**
@@ -1721,14 +1730,15 @@ private class Compilation(
     }
 
     /**
-     * %DEC of a number: the old runtime reads its plain string; with no decimals it keeps the integer part (toLong),
-     * with decimals the whole value, whatever the digits and decimals asked for (see [DecimalOf]).
+     * %DEC of a number: the old runtime reads its plain string, then gives it the digits and decimals asked for (see
+     * [DecOfNumberTo], issue #963). The value is computed with the scale the old runtime gives it (see
+     * [compileOldScaled]), which its error shows.
      */
     private fun compileDecOfNumber(expr: DecNumericExpr): LongExpr? {
-        val decimals = (expr.decDigits as? IntLiteral)?.value ?: return null
+        val (digits, decimals) = decDigitsOf(expr) ?: return null
         if (typeOrNull(expr.value) !is NumberType) return null
-        val value = withBig { compileLong(expr.value) } ?: return null
-        return if (decimals == 0L) DecOfNumber(value) else DecimalOf(value)
+        val value = withBig { compileOldScaled(expr.value) } ?: return null
+        return DecOfNumberTo(value, digits, decimals, expr.position)
     }
 
     /** `**` of integers that fit a long: the old runtime raises them as doubles (see [Power]). */
@@ -2440,7 +2450,8 @@ private class Compilation(
     ): NativeStmt? {
         val initial: (() -> Value)? =
             when (data) {
-                is DataDefinition -> data.defaultValue?.let { v -> { v } }
+                // a copy, as the old runtime assigns it (issue #955): a data structure must not share its storage with it
+                is DataDefinition -> data.defaultValue?.let { v -> { v.copy() } }
                 is InStatementDataDefinition -> ({ data.type.blank() })
                 else -> null
             }
@@ -3621,7 +3632,7 @@ private class Compilation(
             is IntExpr -> compileIntOf(expr)
             is InthExpr -> compileInthOf(expr)
             is AbsExpr -> compileLong(expr.value)?.let { AbsOf(it) }
-            is SqrtExpr -> compileLong(expr.value)?.let { SqrtOf(it) }
+            is SqrtExpr -> compileLong(expr.value)?.let { SqrtOf(it, expr.position) }
             is XFootExpr -> compileXFootOf(expr)
             is DiffExpr -> compileDiffOf(expr)
             is SizeExpr -> compileSize(expr)
@@ -3725,10 +3736,10 @@ private class Compilation(
     private fun compileBool(expr: Expression): BoolExpr? =
         when (expr) {
             is EqualityExpr ->
-                compare(expr.left, expr.right, byIntegerPart = true) { c -> c == 0 }
+                compare(expr.left, expr.right) { c -> c == 0 }
                     ?: compareStrings(expr.left, expr.right, STR_EQ)
             is DifferentThanExpr ->
-                compare(expr.left, expr.right, byIntegerPart = true) { c -> c != 0 }
+                compare(expr.left, expr.right) { c -> c != 0 }
                     ?: compareStrings(expr.left, expr.right, STR_NE)
             is LessThanExpr ->
                 compare(expr.left, expr.right) { c -> c < 0 } ?: compareStrings(expr.left, expr.right, STR_LT)
@@ -3737,7 +3748,7 @@ private class Compilation(
             is GreaterThanExpr ->
                 compare(expr.left, expr.right) { c -> c > 0 } ?: compareStrings(expr.left, expr.right, STR_GT)
             is GreaterEqualThanExpr ->
-                compare(expr.left, expr.right, byIntegerPart = true) { c -> c >= 0 }
+                compare(expr.left, expr.right) { c -> c >= 0 }
                     ?: compareStrings(expr.left, expr.right, STR_GE)
             is LogicalAndExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> AndExpr(l, r) } }
             is LogicalOrExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> OrExpr(l, r) } }
@@ -3770,21 +3781,18 @@ private class Compilation(
     }
 
     /**
-     * A numeric comparison (see [CompareExpr]); [byIntegerPart] for =, <> and >=, whose equality the old runtime tests
-     * with areEquals. The numbers the old runtime holds are read there (see [compileWithOldNumbers]): the integer parts
-     * are then always tested, as the value one holds may have decimals its declared type has not.
+     * A numeric comparison (see [CompareExpr]), by value as the old runtime compares numbers (areEquals included since
+     * issue #895). The numbers the old runtime holds are read there (see [compileWithOldNumbers]).
      */
     private fun compare(
         left: Expression,
         right: Expression,
-        byIntegerPart: Boolean = false,
         test: (Int) -> Boolean,
     ): BoolExpr? =
         withBig {
-            val before = oldNumbersRead
             val l = compileWithOldNumbers(left) ?: return@withBig null
             val r = compileWithOldNumbers(right) ?: return@withBig null
-            CompareExpr(l, r, test, byIntegerPart && (oldNumbersRead != before || l.scale > 0 || r.scale > 0))
+            CompareExpr(l, r, test)
         }
 
     /**
@@ -3865,7 +3873,8 @@ private class Compilation(
 
     /**
      * CLEAR of a variable: the old runtime assigns it *BLANKS, coerced to its type: zero for a number, *OFF for an
-     * indicator variable, blanks over the whole length for a string (a varying one too: see [StrClear]).
+     * indicator variable, blanks over the whole length for a fixed-length string; a varying string, or an array of
+     * them, gets length 0 (issue #892: see [emptyVaryingOf]).
      */
     private fun compileClear(stmt: ClearStmt): NativeStmt? {
         val ref = stmt.value as? DataRefExpr ?: return null
@@ -3884,11 +3893,28 @@ private class Compilation(
     ): NativeStmt? {
         slotOf(ref)?.let { return Clear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
-        if (clear) (compileArrayClear(ref) ?: compileOldArrayClear(ref, position))?.let { return it }
-        compileStructureClear(position, ref, clear)?.let { return it }
+        val empty = if (clear) emptyVaryingOf(ref.variable.referred) else null
+        if (clear) (compileArrayClear(ref) ?: compileOldArrayClear(ref, position, empty))?.let { return it }
+        compileStructureClear(position, ref, clear, empty)?.let { return it }
         val slot = anyStringSlotOf(ref) ?: return null
         val type = ref.variable.referred!!.type as StringType
-        return StrClear(slot, type.varying)
+        return StrClear(slot, type.varying, empty != null)
+    }
+
+    /**
+     * The value CLEAR gives a varying string, or an array of them, of the program or of a data structure, as the old
+     * ClearStmt gives it (emptyVaryingOf): length 0 (issue #892); null for any other variable, cleared with blanks.
+     */
+    private fun emptyVaryingOf(referred: AbstractDataDefinition?): (() -> Value)? {
+        if (referred !is DataDefinition && referred !is FieldDefinition) return null
+        val type = referred.type
+        val element = (type as? ArrayType)?.element
+        return when {
+            type is StringType && type.varying -> ({ StringValue("", varying = true) })
+            type is ArrayType && element is StringType && element.varying ->
+                ({ createArrayValue(element, type.nElements) { StringValue("", varying = true) } })
+            else -> null
+        }
     }
 
     /**
@@ -3900,8 +3926,9 @@ private class Compilation(
         position: Position?,
         ref: DataRefExpr,
         clear: Boolean,
+        empty: (() -> Value)? = null,
     ): NativeStmt? {
-        if (fieldOf(ref) != null) return StructureClear(ref, BlanksRefExpr(position))
+        if (fieldOf(ref) != null) return StructureClear(ref, BlanksRefExpr(position), empty)
         if (scope != null) return null
         val data = ref.variable.referred as? DataDefinition ?: return null
         if (data.type !is DataStructureType || data.type is OccurableDataStructureType || data.const) return null
@@ -3929,10 +3956,11 @@ private class Compilation(
     private fun compileOldArrayClear(
         ref: DataRefExpr,
         position: Position?,
+        empty: (() -> Value)?,
     ): NativeStmt? {
         val data = globalVariable(ref) ?: oldArrayOf(ref)?.takeIf { it is FieldDefinition } ?: return null
         if (data.type !is ArrayType || data.const) return null
-        return StructureClear(ref, BlanksRefExpr(position))
+        return StructureClear(ref, BlanksRefExpr(position), empty)
     }
 
     /** A comparison of two string expressions (see [StrCompareExpr]); null when one is not a string computed here. */
@@ -4453,7 +4481,7 @@ private class Compilation(
      * (see [compileIndex]): the old runtime reads its integer part.
      *
      * `ARR(I) += v` is, in the old runtime, the assignment of `ARR(I) + v` (InternalInterpreter.assign): the element
-     * is read (index first), its trailing blanks dropped when it is varying (ExpressionEvaluation PlusExpr), v added,
+     * is read (index first), v added (a varying element keeps its trailing blanks, issue #896),
      * then the element is assigned, reading the index again, as the native runtime does. When v calls procedures,
      * which the native runtime calls first (see [compileCalls]), the element is read once before them, which raises
      * the old error of an index out of the array before any call, and the statement makes the steps of the old assign
@@ -4607,8 +4635,8 @@ private class Compilation(
             is TranslateExpr -> compileTranslate(expr)
             is ReplaceExpr -> compileReplace(expr)
             is ArrayAccessExpr -> compileStringElement(expr)
-            // a varying field too: the old DataStructValue.get gives its characters up to the last one that is not a
-            // blank (at least one), in a StringValue that is not varying, which QualifiedFieldValue reads as it is
+            // a varying field too: the old DataStructValue.get gives its characters, as long as the length stored
+            // before them (issue #971), which QualifiedFieldValue reads as it is
             is QualifiedAccessExpr ->
                 qualifiedOf(expr)
                     ?.takeIf { it.second.type is StringType }
@@ -4691,7 +4719,7 @@ private class Compilation(
             return StrOfValue(QualifiedFieldValue(ds, field), expr.format, bufferCount++)
         }
         // A sum, difference, product, negation, %ABS or %DEC: computed with the scale the old runtime gives its value
-        // (%ABS through a double, see OldAbs; %DEC with the decimals of its value, see compileOldDec)
+        // (%ABS through a double, see OldAbs; %DEC with the decimals asked for, see compileOldDec)
         if (operand is PlusExpr ||
             operand is MinusExpr ||
             operand is MultExpr ||
@@ -4792,18 +4820,10 @@ private class Compilation(
     }
 
     /**
-     * %DEC, with the value the old runtime gives it (ExpressionEvaluation.eval(DecNumericExpr)): of a string, see
-     * [compileDecOfString] (a value with other decimals than the ones asked takes the BigDecimal path, so it keeps its
-     * own); of a number whose old value has the scale the native one gives it (see [compileOldScaled]), its integer
-     * part with no decimals asked, else the number itself (see [DecimalOf]).
+     * %DEC, with the value the old runtime gives it (ExpressionEvaluation.eval(DecNumericExpr)): the decimals asked
+     * for (issue #963), of a string (see [compileDecOfString]) or of a number (see [compileDecOfNumber]).
      */
-    private fun compileOldDec(expr: DecNumericExpr): LongExpr? {
-        compileDecOfString(expr)?.let { return it }
-        val decimals = (expr.decDigits as? IntLiteral)?.value ?: return null
-        if (typeOrNull(expr.value) !is NumberType) return null
-        val value = compileOldScaled(expr.value) ?: return null
-        return if (decimals == 0L) DecOfNumber(value) else DecimalOf(value)
-    }
+    private fun compileOldDec(expr: DecNumericExpr): LongExpr? = compileDecOfString(expr) ?: compileDecOfNumber(expr)
 
     /** Whether the old runtime computes [expr], a built-in function, as an IntValue. */
     private fun isIntegerFunction(expr: Expression) =
@@ -5300,15 +5320,13 @@ private class NegExpr(
 }
 
 /**
- * A numeric comparison, as the old runtime compares numbers: by value, whatever the scales. With [byIntegerPart] (=,
- * <> and >=, for which the old runtime calls areEquals), an integer and a decimal number with the same integer part
- * are equal, as areEquals makes them (issue #895): only tested when they are not equal by value.
+ * A numeric comparison, as the old runtime compares numbers: by value, whatever the scales (=, <> and >= too, for which
+ * the old runtime calls areEquals: an integer and a decimal number are compared by value since issue #895).
  */
 private class CompareExpr(
     val l: LongExpr,
     val r: LongExpr,
     val test: (Int) -> Boolean,
-    val byIntegerPart: Boolean,
 ) : BoolExpr() {
     private val scale = maxOf(l.scale, r.scale)
 
@@ -5317,11 +5335,7 @@ private class CompareExpr(
             try {
                 val lv = rescale(l.eval(f), l.scale, scale)
                 val rv = rescale(r.eval(f), r.scale, scale)
-                val c = lv.compareTo(rv)
-                if (c != 0 && byIntegerPart && lv / TEN_POWERS[scale] == rv / TEN_POWERS[scale]) {
-                    if (l.isDecimal(f) != r.isDecimal(f)) return test(0)
-                }
-                c
+                lv.compareTo(rv)
             } catch (e: ArithmeticException) {
                 null
             }
@@ -5329,7 +5343,6 @@ private class CompareExpr(
             val lb = l.big(f)
             val rb = r.big(f)
             c = lb.compareTo(rb)
-            if (c != 0 && byIntegerPart && lb.toBigInteger() == rb.toBigInteger() && l.isDecimal(f) != r.isDecimal(f)) c = 0
         }
         return test(c)
     }
@@ -7876,7 +7889,7 @@ private class NotVarying(
     }
 }
 
-/** `a + b` of strings: a varying left value loses its trailing blanks first, as in the old runtime. */
+/** `a + b` of strings: a varying left value keeps its trailing blanks, as in the old runtime (issue #896). */
 private class StrConcat(
     val left: StrExpr,
     val right: StrExpr,
@@ -7886,12 +7899,9 @@ private class StrConcat(
 
     override fun eval(f: Frame) {
         left.eval(f)
-        var leftTo = f.viewTo
+        val leftTo = f.viewTo
         val leftFrom = f.viewFrom
         val leftArray = f.viewArray
-        if (f.viewVarying) {
-            while (leftTo > leftFrom && leftArray[leftTo - 1].isWhitespace()) leftTo--
-        }
         val leftSize = leftTo - leftFrom
         // Copied before the right value is computed: it may overwrite the variable the left value is a view on
         var out = f.buffer(buffer, leftSize, 0)
@@ -8726,14 +8736,16 @@ private class QualifiedFieldMove(
 
 /**
  * CLEAR of a data structure or of one of its fields, which live in the storage of the old runtime: the assignment of
- * blanks the old runtime makes, which blanks strings and zeroes numbers in the bytes of the data structure.
+ * blanks the old runtime makes, which blanks strings and zeroes numbers in the bytes of the data structure; of a
+ * varying field or array, the assignment of its [empty] value (see Compilation.emptyVaryingOf).
  */
 private class StructureClear(
     val target: DataRefExpr,
     val blanks: BlanksRefExpr,
+    val empty: (() -> Value)? = null,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        f.interpreter.assign(target, blanks)
+        if (empty != null) f.interpreter.assign(target, empty()) else f.interpreter.assign(target, blanks)
         return NORMAL
     }
 }
@@ -8878,13 +8890,22 @@ private class StringArrayClear(
 
 /**
  * CLEAR of a string variable: blanks over its whole length, not varying, as coerce gives *BLANKS (blankString) for a
- * varying variable too. A fixed-length one only blanks what was not blank already.
+ * varying variable too (EVAL V = *BLANKS); CLEAR of a varying one ([empty]) gives it length 0, a varying value (issue
+ * #892). A fixed-length one only blanks what was not blank already.
  */
 private class StrClear(
     val slot: Int,
     val varying: Boolean,
+    val empty: Boolean,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
+        if (empty) {
+            f.lens[slot] = 0
+            f.blankFrom[slot] = 0
+            f.varyingValue[slot] = true
+            f.dirty[slot] = true
+            return NORMAL
+        }
         val chars = f.chars[slot]!!
         if (varying) {
             chars.fill(' ')
@@ -9979,13 +10000,14 @@ private class AbsOf(
 }
 
 /**
- * %SQRT, as the old runtime computes it: the square root of a double, the DecimalValue of BigDecimal.valueOf (which
- * fails on the NaN of a negative value, as the old runtime fails: issue #893). Its decimals depend on the value, as
+ * %SQRT, as the old runtime computes it: the square root of a double, the DecimalValue of BigDecimal.valueOf; a
+ * negative value is status 00101, as there (issue #893). Its decimals depend on the value, as
  * those of %ABS do (see [AbsOf]): held at the decimals of the operand when the root has no more, otherwise computed
  * on the BigDecimal path.
  */
 private class SqrtOf(
     val value: LongExpr,
+    val position: Position?,
 ) : LongExpr(value.scale) {
     override fun eval(f: Frame): Long =
         root(f)
@@ -10004,7 +10026,14 @@ private class SqrtOf(
             } catch (e: ArithmeticException) {
                 value.big(f)
             }
-        return BigDecimal.valueOf(sqrt(v.toDouble()))
+        val root = sqrt(v.toDouble())
+        if (root.isNaN()) {
+            throw com.smeup.rpgparser.interpreter.ProgramStatusCode.NEGATIVE_SQUARE_ROOT.toThrowable(
+                additionalInformation = "value: $v",
+                position = position,
+            )
+        }
+        return BigDecimal.valueOf(root)
     }
 }
 
@@ -10073,35 +10102,58 @@ private class InthOfNumber(
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
-/** %DEC of a number with no decimals: truncated toward zero, its integer part wrapping beyond a long as toLong does. */
-private class DecOfNumber(
-    val value: LongExpr,
-) : LongExpr(0) {
-    override fun eval(f: Frame): Long =
-        try {
-            rescale(value.eval(f), value.scale, 0)
-        } catch (e: ArithmeticException) {
-            value.big(f).toLong()
-        }
+/**
+ * %DEC(value:digits:decimals), as the old runtime computes it (ExpressionEvaluation.eval(DecNumericExpr), issue #963):
+ * the value truncated to the decimals asked for ([scale]), status 00103 when its integer part does not fit in digits -
+ * decimals positions; an IntValue with no decimals, else a DecimalValue.
+ */
+private abstract class DecTo(
+    val digits: Int,
+    decimals: Int,
+    val position: Position?,
+) : LongExpr(decimals) {
+    override fun isDecimal(f: Frame) = scale > 0
 
-    override fun isDecimal(f: Frame) = false
+    /** Whether [truncated], the value with [scale] decimals, has an integer part that fits. */
+    protected fun fits(truncated: BigDecimal) = truncated.precision() - truncated.scale() <= digits - scale
 
-    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+    /** [truncated] as the old runtime gives it: with no decimals an IntValue of toLong, which wraps beyond a long. */
+    protected fun result(truncated: BigDecimal): BigDecimal = if (scale == 0) BigDecimal.valueOf(truncated.toLong()) else truncated
+
+    /** Whether [unscaled], the value times 10^[scale], has an integer part that fits (a long has at most 19 digits). */
+    protected fun fits(unscaled: Long) = digits > LONG_DIGITS || (unscaled < TEN_POWERS[digits] && unscaled > -TEN_POWERS[digits])
+
+    protected fun tooSmall(text: String) =
+        com.smeup.rpgparser.interpreter.ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(
+            additionalInformation = "%DEC($text:$digits:$scale)",
+            position = position,
+        )
 }
 
-/**
- * %DEC of a number with decimals, as the old runtime computes it (ExpressionEvaluation.eval(DecNumericExpr)): the plain
- * string of the value read back as a BigDecimal, so the same value with the same decimals, a DecimalValue, whatever the
- * digits and decimals asked for (IBM i cuts it to them).
- */
-private class DecimalOf(
+/** %DEC of a number (see [DecTo]): its old value written as the old runtime writes it (asString), then read back. */
+private class DecOfNumberTo(
     val value: LongExpr,
-) : LongExpr(value.scale) {
-    override fun eval(f: Frame): Long = value.eval(f)
+    digits: Int,
+    decimals: Int,
+    position: Position?,
+) : DecTo(digits, decimals, position) {
+    override fun eval(f: Frame): Long {
+        val unscaled = rescale(value.eval(f), value.scale, scale)
+        if (!fits(unscaled)) throw tooSmall(text(f))
+        return unscaled
+    }
 
-    override fun isDecimal(f: Frame) = true
+    override fun big(f: Frame): BigDecimal {
+        val truncated = value.big(f).setScale(scale, RoundingMode.DOWN)
+        if (!fits(truncated)) throw tooSmall(text(f))
+        return result(truncated)
+    }
 
-    override fun big(f: Frame): BigDecimal = BigDecimal(value.big(f).toPlainString())
+    /** As the old runtime writes the value: an IntValue as its digits, a DecimalValue as toPlainString. */
+    private fun text(f: Frame): String {
+        val big = value.big(f)
+        return if (value.isDecimal(f)) big.toPlainString() else big.toBigInteger().toString()
+    }
 }
 
 /**
@@ -10142,38 +10194,20 @@ private fun decimalOfString(
     )
 }
 
-/** %DEC of a string with no decimals (see Compilation.compileDecOfString): the integer part (toLong), as there. */
-private class DecOfString(
+/** %DEC of a string (see [DecTo]): the string read as a BigDecimal (see [decimalOfString]). */
+private class DecOfStringTo(
     val value: StrExpr,
-    val position: Position?,
-) : LongExpr(0) {
-    override fun eval(f: Frame): Long = decimalOfString(value, position, f).toLong()
+    digits: Int,
+    decimals: Int,
+    position: Position?,
+) : DecTo(digits, decimals, position) {
+    override fun eval(f: Frame): Long = big(f).unscaledValue().longValueExact()
 
-    override fun isDecimal(f: Frame) = false
-
-    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
-}
-
-/**
- * %DEC of a string with decimals (see Compilation.compileDecOfString): the old runtime gives the DecimalValue of the
- * BigDecimal read, with the decimals of the string, whatever the digits and decimals asked for (IBM i cuts it to them).
- * Its [scale] is the decimals asked for: a string with other decimals (or beyond a long) takes the BigDecimal path, so
- * a value is always shown with the decimals the old runtime gives it.
- */
-private class DecimalOfString(
-    val value: StrExpr,
-    scale: Int,
-    val position: Position?,
-) : LongExpr(scale) {
-    override fun eval(f: Frame): Long {
-        val number = decimalOfString(value, position, f)
-        if (number.scale() != scale) throw ArithmeticException()
-        return number.unscaledValue().longValueExact()
+    override fun big(f: Frame): BigDecimal {
+        val truncated = decimalOfString(value, position, f).setScale(scale, RoundingMode.DOWN)
+        if (!fits(truncated)) throw tooSmall(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom))
+        return result(truncated)
     }
-
-    override fun isDecimal(f: Frame) = true
-
-    override fun big(f: Frame): BigDecimal = decimalOfString(value, position, f)
 }
 
 /**

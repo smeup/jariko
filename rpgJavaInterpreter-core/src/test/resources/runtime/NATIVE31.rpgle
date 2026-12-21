@@ -11,7 +11,8 @@
       * them, FOR = loop, RETURN = the value of the procedure, DSPLY =
       * displayed output (what the test checks), SETON LR = end. A
       * procedure returns its value as it is, its length included: a
-      * varying value loses its trailing blanks when joined on its right.
+      * varying value keeps its trailing blanks when joined on its right
+      * (issue #896).
      DI                S             10I 0
      DA                S             10    INZ('AB')
      DLONG             S             15    INZ('ABCDEFGHIJKLMNO')
@@ -33,7 +34,7 @@
       * 15 characters cut to the 10 of the parameter: [ABCDEFGHIJ]
      C                   EVAL      W = BRACKET(LONG)
      C     W             DSPLY
-      * ECHOV returns 'XY  ', varying: joined, it loses its blanks: XY|
+      * ECHOV returns 'XY  ', varying: joined, its blanks stay: XY  |
      C                   EVAL      W = ECHOV('XY  ') + '|'
      C     W             DSPLY
       * N1, N2 and N3 joined: N1N2N3

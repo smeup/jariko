@@ -14,8 +14,8 @@
       * 1 is higher, 51 when lower, 52 when equal; CABGT jumps to the label
       * in its result when factor 1 is higher; DOWLT loops while factor 1 is
       * lower; *INxx is indicator xx; EXSR runs a subroutine (BEGSR to
-      * ENDSR). The old runtime takes = between a number with decimals and
-      * an integer as true when their integer parts are equal (I = P below).
+      * ENDSR). = compares a number with decimals and an integer by value
+      * (issue #895), so I = P below is false: 7 is not 7.50.
      DP                S              7  2 INZ(7.50)
      DN                S             10I 0 INZ(-4)
      DQ                S              5  3 INZ(-0.375)
@@ -29,7 +29,7 @@
      C                   IF        P > I
      C                   EVAL      R = R + 'A'
      C                   ENDIF
-      * B: equal integer parts (see the RPG notes)
+      * B: equal integer parts, not equal values (see the RPG notes)
      C                   IF        I = P
      C                   EVAL      R = R + 'B'
      C                   ENDIF

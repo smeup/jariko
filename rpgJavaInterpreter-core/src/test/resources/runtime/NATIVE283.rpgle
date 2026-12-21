@@ -3,9 +3,10 @@
       * Run by NativeRuntimeTest.decOfNumberWithDecimals, which expects
       * the same output on both runtimes and no statement of the main
       * program left to the old runtime.
-      * The old runtime gives the value itself, with its own decimals,
-      * whatever the digits and decimals asked for: T4 gets 3.0862 (IBM
-      * i: 3.0800) and %DEC(BIG:3:2) gives 12345 (IBM i: an error).
+      * The value gets the digits and decimals asked for, the extra
+      * decimals truncated (issue #963, as on IBM i): T4 gets 3.0800.
+      * An integer part too long for the digits is an error (status
+      * 00103): see NATIVE292.
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 7 3 = a number of 7 digits, 3 of them decimal; INZ =
@@ -24,15 +25,15 @@
      DPCT              PR             9  2
      D  V                             7  3 VALUE
       * %DEC of an integer, of a product, with more decimals than
-      * asked and with more digits than asked: 42.00- (DSPLY puts the
-      * sign last) 7.50 3.0862 12345.00
+      * asked (truncated) and of an integer that just fits: 42.00-
+      * (DSPLY puts the sign last) 7.50 3.0800 12345.00
      C                   EVAL      TOT = %DEC(N:9:2)
      C     TOT           DSPLY
      C                   EVAL      TOT = %DEC(Q * 3:9:2)
      C     TOT           DSPLY
      C                   EVAL      T4 = %DEC(Q * 1.2345:9:2)
      C     T4            DSPLY
-     C                   EVAL      TOT = %DEC(BIG:3:2)
+     C                   EVAL      TOT = %DEC(BIG:7:2)
      C     TOT           DSPLY
       * Inside an expression (83.00-), into an integer (2) and in a
       * comparison (GT)

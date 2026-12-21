@@ -127,7 +127,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[ ]",
                 "[HELLO ]",
                 "[AB  ]",
-                "[ABX]",
+                "[AB  X]",
                 "[ABCDEFGHIJ]",
                 "ABCDEFGHIJ",
                 "[CDEFGH  ]",
@@ -267,7 +267,7 @@ open class NativeRuntimeTest : AbstractTest() {
     fun stringParametersAndValues() =
         assertSameOutput(
             "runtime/NATIVE31",
-            listOf("[AB        ]", "[ABCDEFGHIJ]", "XY|", "N1N2N3", "ababab."),
+            listOf("[AB        ]", "[ABCDEFGHIJ]", "XY  |", "N1N2N3", "ababab."),
         )
 
     /**
@@ -334,7 +334,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** CLEAR of fixed-length and varying strings, of an indicator variable, and of a variable it defines. */
     @Test
-    fun clearOfStringsAndIndicators() = assertSameOutput("runtime/NATIVE38", listOf("[     ]", "[     ]", "OFF", "ABABA 3"))
+    fun clearOfStringsAndIndicators() = assertSameOutput("runtime/NATIVE38", listOf("[     ]", "[]", "OFF", "ABABA 3"))
 
     /** %LOOKUP of a string: start, length, out of range, case, trailing blanks, in a loop and in a condition. */
     @Test
@@ -345,7 +345,7 @@ open class NativeRuntimeTest : AbstractTest() {
     fun clearOfStringArray() =
         assertSameOutput(
             "runtime/NATIVE40",
-            listOf("[    |AB|  CD]", "[    |AB|  CD]", "[    |AB|  CD]", "1"),
+            listOf("[    |AB  |  CD]", "[    |AB  |  CD]", "[    |AB  |  CD]", "1"),
         )
 
     /** SETON and SETOFF, the DOUxx comparisons and LEAVE, CASxx with CAS, LEAVESR in a loop of a subroutine. */
@@ -473,7 +473,7 @@ open class NativeRuntimeTest : AbstractTest() {
     fun dataStructureFieldMoves() =
         assertSameOutput(
             "runtime/NATIVE57",
-            List(2) { listOf("abcdXY-XYcdXY-XY-    XY-    QQ", "12789-72789-100.99", "[ 72789]") }.flatten(),
+            List(2) { listOf("abcdXY-XYcdXY-XY    -    XY-    QQ", "12789-72789-100.99", "[ 72789]") }.flatten(),
         )
 
     /** CLEAR of a string, a zoned and a packed field, and of the whole data structure. */
@@ -566,9 +566,9 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun lookupGtOfAnArrayNotInOrder() = assertSameError("runtime/NATIVE105")
 
-    /** An integer compared with a decimal number: =, <> and >= by the integer part, as the old runtime does (#895). */
+    /** An integer compared with a decimal number: by value, = <> and >= too, as the old runtime does (#895). */
     @Test
-    fun integerComparedWithADecimal() = assertSameOutput("runtime/NATIVE106", listOf("=;<;<=;>=;P>=I;IFEQ;", "<>;<;<=;P>=I;I+1=P"))
+    fun integerComparedWithADecimal() = assertSameOutput("runtime/NATIVE106", listOf("<>;<;<=;P>=I;", "<>;<;<=;P>=I;"))
 
     /** %DEC of a string: a number is converted, one that is not raises status 00105, caught by MONITOR (#875). */
     @Test
@@ -1014,7 +1014,7 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun movea() {
-        assertSameOutput("runtime/NATIVE112", listOf("VXZ", "VQXYZ!", "VQMNZ", "VQAB |", "123B |", "389", "[3133]"))
+        assertSameOutput("runtime/NATIVE112", listOf("VXZ", "VQXYZ!", "VQMNZ", "VQAB |", "123B |", "389", "[31 33]"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE112"))
     }
 
@@ -1055,7 +1055,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * %SUBARR read, assigned (a slice, a figurative constant, a computed value, in a loop too) and sorted, EVAL of whole
-     * arrays, a slice of an array field of a data structure; no statement is delegated. Case 12 meets issue #896.
+     * arrays, a slice of an array field of a data structure; no statement is delegated. Case 12 shows issue #896.
      */
     @Test
     fun subarr() {
@@ -1073,7 +1073,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "AB|  |  |X |X |",
                 "  |AB|QQ|X |X |",
                 "1 |2 |3 |X |X |",
-                "[  KZKZ]",
+                "[  KZKZ  ]",
             ),
         )
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE117"))
@@ -1208,7 +1208,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /** EVAL into elements of an array of varying strings and those elements read, in loops and in a procedure. */
     @Test
     fun varyingArrayElements() {
-        assertSameOutput("runtime/NATIVE135", listOf("A|BB|CCC|", "AB   ||XY|", "1 1", "Z|ZZ|ZZZ|"))
+        assertSameOutput("runtime/NATIVE135", listOf("A  |BB |CCC|", "AB   ||XY  |", "1 1", "Z|ZZ|ZZZ|"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE135"))
     }
 
@@ -1263,7 +1263,7 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun resetAndTimeInProcedures() {
-        assertSameOutput("runtime/NATIVE141", listOf("7 ABC[XY]0 /7 ABC[XY]0 /7 ABC[XY]0 / 27", "OK OK"))
+        assertSameOutput("runtime/NATIVE141", listOf("7 ABC [XY] 0 /7 ABC [XY] 0 /7 ABC [XY] 0 / 27", "OK OK"))
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE141"))
     }
 
@@ -1753,14 +1753,14 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * IF, SELECT/WHEN, IFxx with ANDxx, COMP, CABxx, DOWxx and DOU comparing numbers the old runtime holds (decimals and
-     * negative values included, and = between a number with decimals and an integer, which the old runtime takes as
-     * true when their integer parts are equal): the same output, and only the statement kept on the old runtime
+     * negative values included, and = between a number with decimals and an integer, compared by value since issue
+     * #895): the same output, and only the statement kept on the old runtime
      * delegated.
      */
     @Test
     fun conditionsOnNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE182", "%SQRT") {
-            assertSameOutput("runtime/NATIVE182", listOf("1:ABDFGL,11", "2:ADFL,11", "3:BCDEGLX,11"))
+            assertSameOutput("runtime/NATIVE182", listOf("1:ADFGL,11", "2:ADFL,11", "3:BCDEGLX,11"))
             assertEquals(listOf("EvalStmt at line 84"), delegatedStatements("runtime/NATIVE182"))
         }
 
@@ -1773,7 +1773,7 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun doLimitsAndIndexesOfNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE183", "%SQRT") {
-            assertSameOutput("runtime/NATIVE183", listOf("1:5,S1S2DD,S3 S2,2.50,5.00,6.25", "2:4,S1S2S3DD,S4 S3,3.75,10.00,8.00"))
+            assertSameOutput("runtime/NATIVE183", listOf("1:5,S1 S2 DD,S3 S2 ,2.50,5.00,6.25", "2:4,S1 S2 S3 DD,S4 S3 ,3.75,10.00,8.00"))
             assertEquals(listOf("EvalStmt at line 65"), delegatedStatements("runtime/NATIVE183"))
         }
 
@@ -1792,7 +1792,10 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun doIndexOfANumberTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE185", "%SQRT") {
-            assertSameOutput("runtime/NATIVE185", listOf("1:S2S4S5=6,S3,S4,4,S3,S4=5/S2/S3/S4", "2:S2S4S5=6,S4,1,S4=5/S1/S2/S3/S4"))
+            assertSameOutput(
+                "runtime/NATIVE185",
+                listOf("1:S2 S4 S5 =6,S3 ,S4 ,4,S3 ,S4 =5/S2 /S3 /S4", "2:S2 S4 S5 =6,S4 ,1,S4 =5/S1 /S2 /S3 /S4"),
+            )
             assertEquals(listOf("EvalStmt at line 76"), delegatedStatements("runtime/NATIVE185"))
         }
 
@@ -2334,10 +2337,10 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE235",
             listOf(
-                "[AB   ][     ][     ][ABC][XZ  ][ABC][X   ][    ]",
-                "[AB!!]",
-                "[AB   ][     ][     ][ABC][XZC][AB!!Z][X   ][    ]",
-                "[AB!!]",
+                "[AB   ][     ][     ][ABC][X  Z ][ABC][X   ][    ]",
+                "[AB !!]",
+                "[AB   ][     ][     ][ABC][X  Z ][AB !!][X   ][    ]",
+                "[AB !!]",
                 "[ABCD ]",
             ),
         )
@@ -2357,10 +2360,10 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE243",
             listOf(
-                "[     ][     ][     ][Ay2z][y4z][y6z]",
+                "[     ][     ][     ][A y2z][y4z][y6z]",
                 "6",
-                "[     ][     ][     ][Ay2z][Ay2zb][y6z]",
-                "[     ][     ][     ][Ay2z][q7q8q][y6z]",
+                "[     ][     ][     ][A y2z][A y2z][y6z]",
+                "[     ][     ][     ][A y2z][q7q8q][y6z]",
             ),
         )
         assertEquals(listOf("EvalStmt at line 51", "CallPStmt at line 58"), delegatedStatements("runtime/NATIVE243"))
@@ -2576,9 +2579,9 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun callPReachingItsArguments() {
-        assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB 214", "51 322"))
+        assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB         214", "51 322"))
         assertEquals(
-            listOf("CallPStmt at line 84", "CallPStmt at line 85", "CallPStmt at line 90"),
+            listOf("CallPStmt at line 85", "CallPStmt at line 86", "CallPStmt at line 91"),
             delegatedStatements("runtime/NATIVE262"),
         )
     }
@@ -2692,14 +2695,14 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE270",
             listOf(
-                "[.00][      ][ ][999][99999.99][-999][00000000] hi",
-                "[000000][.00][      ]",
+                "[.00][      ][        ][999][99999.99][-999][00000000] hi",
+                "[000000][.00][\u0000\u0000\u0000\u0000\u0000\u0000]",
                 "999 999 000000 .00",
                 "loc 999 000000",
                 "nc  999 999 999 000000",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 90"), delegatedStatements("runtime/NATIVE270"))
+        assertEquals(listOf("CallPStmt at line 89"), delegatedStatements("runtime/NATIVE270"))
     }
 
     /**
@@ -2713,7 +2716,7 @@ open class NativeRuntimeTest : AbstractTest() {
     fun varyingQualifiedFieldsRead() {
         assertSameOutput(
             "runtime/NATIVE271",
-            listOf("[ ab][ ][ab][ ab     ] 3 1 eq", "x y|abcd|abcd x y", "<x y> 3", "<x y> loc", "<x y> nc  3"),
+            listOf("[ ab  ][        ][ab][ ab     ] 5 8 eq", "x y|abcd|abcd x y", "<x y> 3", "<x y> loc", "<x y> nc  3"),
         )
         assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE271"))
     }
@@ -2722,7 +2725,7 @@ open class NativeRuntimeTest : AbstractTest() {
      * EVALR, MOVE, MOVEL, XLATE and SUBST (with and without (P)) into VARYING fields of QUALIFIED and LIKEDS data
      * structures (`DS.FIELD`), in a loop, and in procedures called by the main program, by a native caller and by one
      * on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs them,
-     * over the field as it reads it (trailing blanks lost) and with EVALR losing the last 2 characters (only the
+     * over the field with the length it keeps (#971) and with EVALR losing the last 2 characters (only the
      * CALLP of the procedure on the old runtime stays there).
      */
     @Test
@@ -2730,12 +2733,12 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE272",
             listOf(
-                "[abcdef]6[ ]1[abz]3[xycde]5[q   ]",
-                "[bxnxnx]6[lon]3[xb]2[pqcde]5[   k]",
-                "[mn]2[alo]3[12]2[pqCde]5[   k]",
-                "[ ]1[xqqr]4[u2]2[zzCde]5[   k]",
+                "[abcdef]6[      ]6[abz]3[xycde]5[q   ]",
+                "[bxnxnx]6[lon   ]6[xb  ]4[pqcde]5[   k]",
+                "[mn]2[along ]6[ng12]4[pqCde]5[   k]",
+                "[      ]6[xqqr]4[ug12]4[zzCde]5[   k]",
                 "loc u1",
-                "nc  7 7 [uf]2[ff]2",
+                "nc  7 7 [uf]2[ff    ]6",
             ),
         )
         assertEquals(listOf("CallPStmt at line 104"), delegatedStatements("runtime/NATIVE272"))
@@ -2754,15 +2757,15 @@ open class NativeRuntimeTest : AbstractTest() {
             "runtime/NATIVE273",
             listOf(
                 "[      ][ababab][000][]99999[kkkkkk] 11111.11 .00 -99999",
-                "[0000][0][00]999.99 -999.99 [xxxx]",
-                "[0000].00[0000][ ]999.99[    ][qrqrqr]",
+                "[0000][][0000]999.99 -999.99 [xxxx]",
+                "[0000].00[0000][      ]999.99[\u0000\u0000\u0000\u0000][qrqrqr]",
                 "[      ][00]99999.99[zzzz]-999.99",
                 "rp |rp|1.0/[      ][000]99999.99[zzzz]-999.99",
                 "nc |nc|2.0/7/[nnnnnn][000]-99999.99[zzzz]-999.99",
                 "[   ][0000]99.9[kkk]",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 131"), delegatedStatements("runtime/NATIVE273"))
+        assertEquals(listOf("CallPStmt at line 130"), delegatedStatements("runtime/NATIVE273"))
     }
 
     /** MOVE *ALL'xy' into a number its repeated characters overflow: the same error on both runtimes. */
@@ -2807,7 +2810,7 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE280",
             listOf(
-                "[kkkkkk|000000|      ]6 6 6[    |    |xyxy] .00 999.99 .00",
+                "[kkkkkk|000000|\u0000\u0000\u0000\u0000\u0000\u0000]6 6 6[    |\u0000\u0000\u0000\u0000|xyxy] .00 999.99 .00",
                 "H -999.99 555.55 6",
                 "[000|   |aba] 99.9 .0 -99.9",
                 "rp 3/[a|000000|]1 6 0[    |efgh|ijkl] 1.00 999.99 3.00",
@@ -2893,13 +2896,13 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
      * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
-     * The old runtime resets a data structure only once (later RESETs keep its changed fields): the native one too.
+     * A data structure is reset to its initial values every time (#955), on both runtimes.
      */
     @Test
     fun resetProgramDataInProcedures() {
         assertSameOutput(
             "runtime/NATIVE251",
-            listOf("-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB 2.0 XX", "-1.25 -1.25 AB 3.0 XX", "5.75 -1.25", "6.00 -1.25"),
+            listOf("-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB -2.5 DS", "5.75 -1.25", "6.00 -1.25"),
         )
         // RP has a CALLP, so it runs on the old runtime
         assertEquals(listOf("CallPStmt at line 55"), delegatedStatements("runtime/NATIVE251"))
@@ -3078,14 +3081,14 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalNestedDivisionIntoShortProgramVariableFromProcedure() = assertSameError("runtime/NATIVE242")
 
     /**
-     * %DEC of numbers with decimals, in expressions, a loop and a procedure: the old runtime keeps the value with its
-     * own decimals, whatever the digits and decimals asked for, and the native runtime too.
+     * %DEC of numbers with decimals, in expressions, a loop and a procedure: the value gets the digits and decimals
+     * asked for (#963), on both runtimes.
      */
     @Test
     fun decOfNumberWithDecimals() {
         assertSameOutput(
             "runtime/NATIVE283",
-            listOf("42.00-", "7.50", "3.0862", "12345.00", "83.00-", "2", "GT", "15.00", "25.00"),
+            listOf("42.00-", "7.50", "3.0800", "12345.00", "83.00-", "2", "GT", "15.00", "25.00"),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE283"))
     }
@@ -3094,15 +3097,29 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun decOfNumberTooLong() = assertSameError("runtime/NATIVE284")
 
+    /** %DEC of a number whose integer part does not fit in the digits asked for: status 00103 on both runtimes (#963). */
+    @Test
+    fun decOfNumberThatDoesNotFit() {
+        assertSameError("runtime/NATIVE292")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE292", failing = true))
+    }
+
+    /** %DEC of a string whose integer part does not fit in the digits asked for: status 00103 on both runtimes (#963). */
+    @Test
+    fun decOfStringThatDoesNotFit() {
+        assertSameError("runtime/NATIVE293")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE293", failing = true))
+    }
+
     /**
      * %DEC of fixed and varying strings, with and without decimals, signs and commas, in expressions, a loop and a
-     * procedure: the old runtime keeps the value with the decimals of the string, and the native runtime too.
+     * procedure: the value gets the digits and decimals asked for (#963), on both runtimes.
      */
     @Test
     fun decOfStringWithDecimals() {
         assertSameOutput(
             "runtime/NATIVE285",
-            listOf("12.50", "7.00", "3.14", "1.50-", "2.25", "8.00", "3.1415", "40.75", "40", "82.50", "GT", "3.75", "99.90"),
+            listOf("12.50", "7.00", "3.14", "1.50-", "2.25", "8.00", "3.1400", "40.75", "40", "82.50", "GT", "3.75", "99.90"),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE285"))
     }
@@ -3117,13 +3134,13 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * %CHAR of %DEC of strings and numbers, with and without decimals, alone, in a sum and in a loop: the value the old
-     * runtime computes (the decimals of the value, not the ones asked), written as it is.
+     * runtime computes (the decimals asked for, #963), written as it is.
      */
     @Test
     fun charOfDec() {
         assertSameOutput(
             "runtime/NATIVE288",
-            listOf("12.5", "7", "-3.14159", "-3", ".00", "-1.50", "-1", ".00", "42", "13.5", "-3.00", "1.25/2.50/3.75/", "-.5"),
+            listOf("12.50", "7.00", "-3.14", "-3", ".00", "-1.50", "-1", ".00", "42.00", "13.50", "-3.00", "1.25/2.50/3.75/", "-.50"),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE288"))
     }
@@ -3159,6 +3176,7 @@ open class NativeRuntimeTest : AbstractTest() {
     private fun delegatedStatements(
         programName: String,
         configure: (Configuration) -> Unit = {},
+        failing: Boolean = false,
     ): List<String>? {
         var compiled = false
         var delegated: List<String>? = null
@@ -3169,7 +3187,13 @@ open class NativeRuntimeTest : AbstractTest() {
             }
         }
         try {
-            outputWithNativeRuntime(programName, on = true, configure = configure)
+            if (failing) {
+                assertFails {
+                    outputWithNativeRuntime(programName, on = true, configure = configure)
+                }
+            } else {
+                outputWithNativeRuntime(programName, on = true, configure = configure)
+            }
         } finally {
             NativeRuntime.compiled = null
         }

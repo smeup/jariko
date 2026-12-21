@@ -8,11 +8,10 @@
       * MOVE and MOVEL of a figurative constant ignore their kind
       * (right or left) and (P): the target gets the constant as EVAL
       * gives it (*BLANKS: blanks or zero, *ZEROS: zeros, *HIVAL: the
-      * highest value, *LOVAL: the lowest number, blanks for a string,
-      * *ALL'x': x repeated), but *ZEROS into a VARYING string gives
-      * as many zeros as its current length (a VARYING field of a data
-      * structure reads as its characters up to the last one that is
-      * not a blank, at least one).
+      * highest value, *LOVAL: the lowest number, x'00' for a string
+      * (issue #959), *ALL'x': x repeated), but *ZEROS into a VARYING
+      * string gives as many zeros as its current length (a VARYING
+      * field of a data structure keeps its length: issue #971).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 7 2 = a number of 7
@@ -79,9 +78,9 @@
      C                   ENDDO
      C     R             DSPLY
       * Into the fields of DF: *ZEROS into F: '0000'; *ZEROS into FV
-      * '': it reads as 1 character, '0'; into FV 'ab  ': '00';
+      * '': no character; into FV 'ab  ': '0000';
       * *HIVAL into FN: 999.99; *LOVAL into FN: -999.99; *ALL'x' into
-      * F: 'xxxx'. Expected: [0000][0][00]999.99 -999.99 [xxxx]
+      * F: 'xxxx'. Expected: [0000][][0000]999.99 -999.99 [xxxx]
      C                   EVAL      FV = ''
      C                   MOVE      *ZEROS        F
      C                   MOVE      *ZEROS        FV
@@ -95,10 +94,10 @@
      C                   EVAL      R = R + ' ' + %CHAR(FN) + ' [' + F + ']'
      C     R             DSPLY
       * Into the fields of QD: *ZEROS into QD.S: '0000', into QD.N:
-      * .00, into QD.V 'abcd': '0000'; *BLANKS into QD.V: 6 blanks
-      * (reads as 1); *HIVAL into QD.N: 999.99; *LOVAL into QD.S:
-      * 4 blanks; MOVEL(P) *ALL'qr' into QD.V: 'qrqrqr'. Expected:
-      * [0000].00[0000][ ]999.99[    ][qrqrqr]
+      * .00, into QD.V 'abcd': '0000'; *BLANKS into QD.V: 6 blanks;
+      * *HIVAL into QD.N: 999.99; *LOVAL into QD.S: 4 x'00'; MOVEL(P)
+      * *ALL'qr' into QD.V: 'qrqrqr'. Expected (_ = x'00'):
+      * [0000].00[0000][      ]999.99[____][qrqrqr]
      C                   EVAL      QD.N = 7
      C                   EVAL      QD.V = 'abcd'
      C                   MOVE      *ZEROS        QD.S
@@ -151,8 +150,7 @@
      C                             + '[' + F + ']' + %CHAR(QD.N)
      C                   ENDSR
       * SH2: what the procedure left in R, a /, J and a / when J is
-      * not 0, then SH's text (a blank added at the end of R would be
-      * lost: the old runtime drops it from a VARYING, issue #896)
+      * not 0, then SH's text
      C     SH2           BEGSR
      C                   EVAL      R = R + '/'
      C                   IF        J <> 0

@@ -6,8 +6,8 @@
       * the CALLP of RP.
       * The old runtime coerces the constant to the element: unlike
       * MOVE, *ZEROS into a VARYING element does not keep the current
-      * length of the element. *LOVAL into a string gives blanks (an
-      * old runtime difference from IBM i, issue #959).
+      * length of the element. *LOVAL into a string gives x'00' in
+      * every position (issue #959, as on IBM i).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; DIM(3) = an array of 3 elements, ARR(I) its element
@@ -40,7 +40,7 @@
       * arrays get values (SET), then *BLANKS into SA(1) and NA(1),
       * *ALL'xy' into SA(3), *HIVAL into NA(2), *ZEROS into VA(I),
       * I = 2, and NA(3), *ALL'k' into VA(1), *LOVAL into SA(2) and
-      * VA(3) (blanks); VA is shown with the length of its elements.
+      * VA(3) (x'00'); VA is shown with the length of its elements.
      C                   DO        2
      C                   EVAL      R = ''
      C                   EXSR      SET

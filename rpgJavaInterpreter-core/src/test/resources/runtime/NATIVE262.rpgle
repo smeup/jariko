@@ -77,7 +77,8 @@
      C                   CALLP     FV(F1)
      C                   EVAL      R = %CHAR(F1)
      C     R             DSPLY
-      * On the old runtime: SS (S + S: ABAB), FR (F1 = 114 + 100
+      * On the old runtime: SS (S + S: ABAB and the 8 blanks of S,
+      * which the VARYING R keeps, issue #896), FR (F1 = 114 + 100
       * written by FR; its parameter, unchanged, does not come back.
       * A changed one fails on the old runtime: it cannot give a
       * value back to a field)

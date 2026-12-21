@@ -13,9 +13,9 @@
      DN                S              3  0
      DR                S             40    VARYING
       * Three times: fill ARR, clear it, then set the 2nd element and
-      * change part of the 3rd: [    |AB|  CD] each time (jariko keeps
-      * the element assigned whole as AB, without its padding), then the
-      * blank element is the 1st: 1
+      * change part of the 3rd: [    |AB  |  CD] each time (AB padded
+      * to the 4 characters of the element), then the blank element is
+      * the 1st: 1
      C                   FOR       N = 1 TO 3
      C                   EVAL      ARR(1) = 'WXYZ'
      C                   EVAL      ARR(2) = 'WXYZ'

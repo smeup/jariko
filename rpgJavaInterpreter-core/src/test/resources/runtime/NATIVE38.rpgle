@@ -1,6 +1,6 @@
       * CLEAR of string and indicator variables, natively: a fixed-length
-      * string becomes blanks, a varying one too (its blanks are kept when
-      * it is joined), an indicator variable becomes off. FLAG is defined
+      * string becomes blanks, a varying one gets length 0 (issue #892),
+      * an indicator variable becomes off. FLAG is defined
       * by its CLEAR (result field of length 1, as in MUTE10_08A), in a
       * subroutine: the IF and the SELECT that test it in the loop run
       * natively. Run by NativeRuntimeTest, with the native runtime off and
@@ -20,7 +20,7 @@
      C                   CLEAR                   S
      C                   EVAL      R = '[' + S + ']'
      C     R             DSPLY
-      * V is 5 blanks, which joining keeps: [     ]
+      * V is empty: []
      C                   CLEAR                   V
      C                   EVAL      R = '[' + V + ']'
      C     R             DSPLY

@@ -4,12 +4,9 @@
       * NativeRuntimeTest.charOfDec, which expects the same output on
       * both runtimes and no statement of the main program left to
       * the old runtime.
-      * The old runtime reads the value of %DEC, written as a string,
-      * as a Java BigDecimal: with no decimals asked it keeps its
-      * integer part, with decimals the BigDecimal itself, with the
-      * decimals of the value, whatever the digits and decimals asked
-      * for. %CHAR then writes that value as it is (no leading zeros,
-      * the sign first).
+      * %DEC gives the value with the decimals asked for, the extra
+      * ones truncated (issue #963, as on IBM i). %CHAR then writes
+      * that value as it is (no leading zeros, the sign first).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 9 2 = a number of 9 digits, 2 of them decimal; 10A =
@@ -28,8 +25,8 @@
      DR                S             20A   VARYING
      DFMT              PR            20A   VARYING
      D  X                            10A   VALUE
-      * Strings with decimals: the decimals of the string (12.5, 7,
-      * -3.14159, .00), the integer part with no decimals (-3)
+      * Strings: the decimals asked for (12.50, 7.00, -3.14, .00),
+      * the integer part with no decimals (-3)
      C                   EVAL      S = '12.5'
      C                   EVAL      R = %CHAR(%DEC(S:9:2))
      C     R             DSPLY
@@ -45,7 +42,7 @@
      C                   EVAL      R = %CHAR(%DEC(S:9:2))
      C     R             DSPLY
       * Numbers: a negative with decimals (-1.50), its integer part
-      * (-1), zero (.00), an integer with decimals asked (42)
+      * (-1), zero (.00), an integer with decimals asked (42.00)
      C                   EVAL      N = -1.5
      C                   EVAL      R = %CHAR(%DEC(N:9:2))
      C     R             DSPLY
@@ -57,7 +54,7 @@
      C                   EVAL      K = 42
      C                   EVAL      R = %CHAR(%DEC(K:9:2))
      C     R             DSPLY
-      * In a sum: 12.5 + 1 = 13.5, -1.50 * 2 = -3.00
+      * In a sum: 12.50 + 1 = 13.50, -1.50 * 2 = -3.00
      C                   EVAL      S = '12.5'
      C                   EVAL      R = %CHAR(%DEC(S:9:2) + 1)
      C     R             DSPLY
@@ -72,7 +69,7 @@
      C                   ENDFOR
      C     R             DSPLY
       * The procedure writes its parameter, which has a local S of its
-      * own: -0.5
+      * own: -.50
      C                   EVAL      R = FMT('-.5')
      C     R             DSPLY
      C                   SETON                                        LR

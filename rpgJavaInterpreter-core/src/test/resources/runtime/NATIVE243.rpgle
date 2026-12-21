@@ -7,7 +7,7 @@
       * ARR(I) + x: the element is read first, then x (its calls), then
       * the sum is assigned to the element. A fixed element (FA) keeps
       * its trailing blanks, so it never changes; a varying element (VA)
-      * loses its trailing blanks before the text is added.
+      * keeps them too (issue #896): 'A ' + 'y2z' is 'A y2z'.
       * TAG counts its calls in N. BUMP changes I: the old runtime reads
       * VA(I) before the call and assigns VA(I) after it, so the sum of
       * VA(1) goes to VA(2); that statement stays on the old runtime.
@@ -38,7 +38,7 @@
      DPADD             PR             5  0
      DP1               PR
      DP3               PR
-      * Expected: [     ][     ][     ][Ay2z][y4z][y6z] and N = 6
+      * Expected: [     ][     ][     ][A y2z][y4z][y6z] and N = 6
      C                   EVAL      VA(1) = 'A '
      C     1             DO        3             K
      C                   EVAL      FA(K) += TAG('x')
@@ -46,8 +46,8 @@
      C                   ENDDO
      C                   EXSR      SHOW
      C     N             DSPLY
-      * BUMP: on the old runtime, VA(2) = VA(1) + 'b' (not delegated
-      * would give VA(2) + 'b')
+      * BUMP: on the old runtime, VA(2) = VA(1) + 'b', cut to 5: A y2z
+      * (not delegated would give VA(2) + 'b')
      C                   EVAL      VA(I) += BUMP()
      C                   EXSR      SHOW
       * PADD from the main program, from P1 and from P3: VA(2) += 'q'

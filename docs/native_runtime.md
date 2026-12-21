@@ -213,7 +213,7 @@ The native runtime reproduces what the old runtime does, including behaviours th
   whatever the extender (`(P)` changes nothing), through the old runtime's assignment (into a local of a native
   procedure: coerced, checked and stored in its slot as that assignment does it); `*ZEROS` into a varying string
   gives as many zeros as its current length (the old runtime's `zerosOfLength`, over the value as it reads it: a
-  varying field of a data structure reads as its characters up to the last that is not a blank, at least one).
+  varying field of a data structure keeps its length there, issue #971, fixed in the old runtime).
   Native into string and numeric variables of the program, fields of data structures, `DS.FIELD` and string and
   numeric locals of a procedure, in the main program and in procedures (of data of the program they do not hide).
   Into an element of an array of the program or an array field of a data structure, the constant (for `*ZEROS` into a
@@ -223,19 +223,18 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `EVAL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into an element of an array of the program or an
   array field of a data structure is native, in the main program and in procedures: the constant is coerced to the
   element and assigned as the old runtime assigns an element; `*ZEROS` into a varying element fills its whole length
-  (`EVAL` has no `zerosOfLength`), and `*BLANKS`, `*LOVAL` (blanks, issue #959) and `*ALL'x'` too.
+  (`EVAL` has no `zerosOfLength`), and `*BLANKS`, `*LOVAL` (x'00', issue #959, fixed in the old runtime) and
+  `*ALL'x'` too.
 - `MOVE` and `MOVEL` of `*ZEROS` or `*ALL'x'` into a whole array replace the array with a value that is not one (the
   old `coerce` has no array case for `*ZEROS`, and makes a string of `*ALL'x'`), so a later element read fails; IBM i
   sets every element. They stay on the old runtime.
 - `%LEN` of a number is its number of digits (issue #876).
 - An integer variable holds an `IntValue` or a `DecimalValue` depending on what was assigned; a decimal variable
   always holds a `DecimalValue` with the scale of its type.
-- `%DEC` of a string reads it, without leading and trailing blanks and with `,` read as `.`, as a `BigDecimal`: with
-  0 decimals it keeps the integer part, with decimals the value with the decimals of the string, whatever the digits
-  and decimals asked for (`%DEC('3.14159':9:2)` keeps 3.14159; IBM i cuts it to 3.14).
-- `%DEC` of a number with decimals gives the number itself, with its own decimals, whatever the digits and decimals
-  asked for (`%DEC(X:9:2)` of 3.08625 keeps 3.08625, and of 12345 with 3 digits keeps 12345); IBM i cuts the
-  decimals and fails when the integer part does not fit.
+- `%DEC` of a string reads it, without leading and trailing blanks and with `,` read as `.`, as a `BigDecimal`; of a
+  number, its plain string. The value then gets the digits and decimals asked for: the extra decimals truncated, and
+  status 00103 when the integer part does not fit (issue #963, fixed in the old runtime: `%DEC('3.14159':9:2)` is
+  3.14, `%DEC(12345:3:2)` fails).
 - `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
 - `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
   and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
@@ -244,17 +243,17 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `%LOOKUP` (other than the string search of a fixed-length array) and `%LOOKUPxx` call the old runtime's own search
   (`lookupIndex`): on an `ASCEND` or `DESCEND` array it follows their order and gives the first equal element
   (issue #894, fixed in the old runtime), also on array fields of data structures (issue #925).
-- `=`, `<>` and `>=` (and their fixed forms) compare an integer and a decimal number by their integer part, as the
-  old runtime's `areEquals` does: `2 = 2.50` holds, where IBM i compares by value (issue #895). `<`, `<=` and `>`
-  compare by value.
-- A `VARYING` left operand of `+` loses its trailing blanks, as in the old runtime (issue #896).
-- `%SQRT` is computed through a `double`, as `BigDecimal.valueOf(sqrt(x))`; of a negative value it fails with the
-  error of `BigDecimal.valueOf(NaN)`, as the old runtime does, instead of status 00101 (issue #893).
+- All comparisons of an integer and a decimal number are by value: `2 = 2.50` is false (issue #895, fixed in the old
+  runtime's `areEquals`).
+- A `VARYING` left operand of `+` keeps its trailing blanks (issue #896, fixed in the old runtime).
+- `%SQRT` is computed through a `double`, as `BigDecimal.valueOf(sqrt(x))`; of a negative value it is status 00101
+  (issue #893, fixed in the old runtime).
 - `%XFOOT`, `%EDITW` and `%DIFF` call the old runtime's own `xfoot`, `formatAsWord` and `durationBetween`, so a fix
   there applies to both runtimes (issues #886, #887, #888 and #891).
-- `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`): a
-  varying string gets its whole length of blanks, where IBM i empties it on `CLEAR` (issue #892). `CLEAR` of a data
-  structure then zeroes its numeric subfields (`clearFields`, issue #879).
+- `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`):
+  `EVAL` gives a varying string its whole length of blanks, `CLEAR` gives it (or an array of them, a field of a data
+  structure too) length 0 (issue #892, fixed in the old runtime). `CLEAR` of a data structure then zeroes its numeric
+  subfields and empties its varying ones (`clearFields`, issues #879 and #971).
 - `EVAL` into a whole array or into `%SUBARR`, and `SORTA` of `%SUBARR`, compute the start and the number of elements
   natively, then use the old runtime's own `take`, `assign`, `assignEachElement` and `sortA` on the arrays it keeps:
   an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
@@ -305,7 +304,7 @@ The native runtime reproduces what the old runtime does, including behaviours th
   lowercase letters, then uppercase letters, then digits). So `'AB   ' = 'AB'` is true but `'AB   ' <= 'AB'` is
   false.
 - `>=` is true when the left value is greater, or equal without trailing blanks.
-- `+` removes the trailing blanks of a varying value on its left.
+- `+` keeps the trailing blanks of a varying value on its left (issue #896).
 - A string parameter passed by value is cut to the parameter, and a fixed-length one is padded with blanks.
 - A procedure returns its string value as computed, length included, without converting it to its declared type.
 
@@ -457,12 +456,12 @@ main ones:
   otherwise: the old runtime reads the element, index first, before the value, so with calls the element is read
   before them and an index out of the array fails before any call, as in the old runtime); into an element of a string
   array, `+=` of a value that calls a procedure naming the array or the data of its index (`+=` is native otherwise:
-  a varying element loses its trailing blanks, then the sum is cut to the element, as in the old runtime; with calls,
+  a varying element keeps its trailing blanks (#896), then the sum is cut to the element, as in the old runtime; with calls,
   the element is read before them, so an index out of the array fails before any call, as in the old runtime; `-=`
   and the others fail there);
 - `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
   the old runtime computes as an integer, `%DEC` of a string or of such a sum, variable or literal (the value the old
-  runtime gives it: with the decimals of the value, not the ones asked), or a sum, difference, product, division or
+  runtime gives it: with the decimals asked for, issue #963), or a sum, difference, product, division or
   negation of numeric variables (of the program the old runtime holds too, in the main program and in procedures that
   do not hide them), literals, such built-in functions and elements of arrays the old runtime holds (its representation follows the
   scale of the value the old runtime computes: with elements or divisions, the native runtime computes it on the old
@@ -497,8 +496,9 @@ main ones:
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
   procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
   with a length that is not a literal;
-- `%DEC`: with decimals that are not a literal, or more than 18; inside `%CHAR`, of a number that is an array element, a
-  division or a procedure call;
+- `%DEC`: with digits or decimals that are not literals, or more than 18 decimals; of a number that is an array
+  element, a division or a procedure call (its error when the integer part does not fit, status 00103, shows the
+  value as the old runtime computes it);
 - `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
   expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
@@ -521,9 +521,9 @@ main ones:
   digits; `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program, or
   of a name the procedure declares otherwise than as a local (a field of one of its data structures): the old runtime
   looks the name up in the procedure's data, then among the names of the program's own data (issue #923), and the
-  native runtime resets a local or a variable of the program (a data structure included) as it does; the old
-  runtime resets a data structure only once (its value then is its initial value itself, which later changes
-  modify), the native runtime too. In a procedure compiled alone (called by one on the old runtime), a variable of
+  native runtime resets a local or a variable of the program (a data structure included) as it does, to a copy of
+  its initial value every time (issue #955, fixed in the old runtime). In a procedure compiled alone (called by one
+  on the old runtime), a variable of
   the program stays with the old runtime;
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
   with profiling annotations;
@@ -536,8 +536,8 @@ main ones:
   and `EVAL` into such a number, too): numbers of the program the old
   runtime holds are read there, natively, as operands (or operands of sums, differences, products and negations) of
   the comparisons of `IF`, `DOW`, `DOU`, `WHEN` (`IFxx`, `DOWxx`... with their `ANDxx` and `ORxx`), `COMP` and
-  `CABxx` (by value: = between a value with decimals and an integer is tested by integer part, as the old runtime
-  does, also when the value held has decimals its type has not), and as operands of the limits of a `DO` (not the
+  `CABxx` (by value, = between a value with decimals and an integer too, issue #895), and as operands of the limits
+  of a `DO` (not the
   start of a `DO` with an index) and of the indexes of array elements read in expressions or assigned by an `EVAL`
   of a numeric or string element, which the old runtime reads by their integer part (a limit or an index with
   decimals the native runtime holds too), of the value of an `EVAL` into a numeric array element, and of the value
@@ -578,9 +578,9 @@ main ones:
   `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, and (in the main program) a whole structure by `CLEAR`. Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
   by `EVAL` (`EVAL(H)` and divisions included, as for other fields; `*BLANKS`, `*ZEROS`, `*HIVAL` and `*LOVAL` as
-  well, coerced to the field and written into the structure as the old runtime does, which fills a string with blanks
-  for `*LOVAL`) through the structure named, for numeric and string fields (a varying field is read as the old
-  runtime reads it: its characters up to the last that is not a blank, at least one, not varying), in the main
+  well, coerced to the field and written into the structure as the old runtime does, which fills a string with x'00'
+  for `*LOVAL`, issue #959) through the structure named, for numeric and string fields (a varying field is read as
+  the old runtime reads it: with the length the structure keeps before its characters, issue #971), in the main
   program and in procedures (of a global structure the procedure does not hide); `ADD`, `SUB`, `Z-ADD` and `Z-SUB` assign them too
   (numeric fields: the result cut to the integer digits of the field, then coerced and set in the structure named, as
   the old runtime assigns it), and `MOVE` and `MOVEL` (`(P)` included, from a string or number variable or literal:
@@ -589,7 +589,7 @@ main ones:
   (`(H)` included: the product or the quotient as the old runtime computes it into a field, then that assignment;
   the remainder of a following `MVR` goes to its own target as for any `DIV`), and `EVALR`, `XLATE` and `SUBST`
   (string fields, fixed-length or varying: the string computed as for a variable, over the current value of a varying
-  field as the old runtime reads it, so without its trailing blanks, then coerced and set in the structure named;
+  field as the old runtime reads it, trailing blanks included (#971), then coerced and set in the structure named;
   into a varying field `EVALR` right-adjusts the value to the length of the field plus 2, the size of its type, and
   the coercion cuts it to the length, so its last 2 characters are lost, as in the old runtime);
   `CLEAR` of a qualified name in the main program is native as of any field (in fixed format its result is a

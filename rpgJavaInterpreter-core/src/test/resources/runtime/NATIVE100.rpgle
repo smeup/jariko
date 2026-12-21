@@ -1,8 +1,8 @@
       * CLEAR of arrays of numbers, natively: the old runtime holds arrays, and
       * its own assignment of blanks gives each element the blank value of its
-      * type, zero. Arrays of varying strings take the same path, but are left
-      * out: the old runtime fills their elements with blanks instead of
-      * emptying them (issue #892). Run by NativeRuntimeTest, with the native
+      * type, zero. Arrays of varying strings take the same path (CLEAR
+      * gives their elements length 0, issue #892), but are left out
+      * here. Run by NativeRuntimeTest, with the native
       * runtime off and on: the output must be the same. RPG notes: fixed
       * format, D = declarations (P: array of 3 numbers with 2 decimals; I:
       * array of 2 integers; DIM = number of elements; K: number; R: varying

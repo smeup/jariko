@@ -3,12 +3,12 @@
       * NativeRuntimeTest.varyingQualifiedFieldsWritten, which expects
       * the same output on both runtimes and checks that no statement
       * of the main program runs on the old runtime.
-      * The old runtime reads such a field as its characters up to the
-      * last one that is not a blank (at least one character), so a
-      * MOVE, MOVEL or SUBST works over that text, and a value with
-      * trailing blanks loses them. EVALR right-adjusts the value to
-      * the length of the field plus 2, then cuts it to the length:
-      * its last 2 characters are lost (see NATIVE271 for the reads).
+      * Such a field keeps its length in the data structure (issue
+      * #971, as on IBM i), so a MOVE, MOVEL or SUBST works over its
+      * value, trailing blanks included. EVALR right-adjusts the value
+      * to the length of the field plus 2, then cuts it to the length:
+      * its last 2 characters are lost (issue #960; see NATIVE271 for
+      * the reads).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 5 0 = a number of 5
@@ -45,11 +45,11 @@
       * In a loop (the second pass gives the same results), each field
       * shown between [ ] with its length:
       * EVALR 'abcdefgh' into QD.V: its last 8 characters, cut to 6:
-      * 'abcdef'; EVALR 'xy' into QL.V: '      ' (reads as 1 blank);
+      * 'abcdef'; EVALR 'xy' into QL.V: '      ' (6 blanks);
       * MOVE 'z' over the right of QD.W 'abc': 'abz'; MOVEL 'xy' over
       * the left of QL.W 'abcde': 'xycde'; MOVEL(P) 'q' into QD.S of 4:
       * 'q   '. Expected:
-      * [abcdef]6[ ]1[abz]3[xycde]5[q   ]
+      * [abcdef]6[      ]6[abz]3[xycde]5[q   ]
      C                   DO        2
      C                   EVALR     QD.V = 'abcdefgh'
      C                   EVALR     QL.V = 'xy'
@@ -63,11 +63,11 @@
      C     R             DSPLY
       * XLATE 'banana' with a -> x into QD.V: 'bxnxnx'; SUBST 'pq'
       * over QL.W 'xycde': 'pqcde'; QD.W gets 'ab  ' (its trailing
-      * blanks are lost when it is read), SUBST 'x' over it: 'xb';
+      * blanks kept), SUBST 'x' over it: 'xb  ';
       * SUBST 3 characters of A from position 2 ('lon' of 'along') over
-      * QL.V, which reads as 1 blank: 'lon'; MOVE(P) of 'k' into QD.S:
+      * QL.V, 6 blanks: 'lon   '; MOVE(P) of 'k' into QD.S:
       * '   k'. Expected:
-      * [bxnxnx]6[lon]3[xb]2[pqcde]5[   k]
+      * [bxnxnx]6[lon   ]6[xb  ]4[pqcde]5[   k]
      C                   EVAL      A = 'along'
      C                   EVAL      K = 2
      C     'a':'x'       XLATE     'banana'      QD.V
@@ -78,11 +78,11 @@
      C                   MOVE(P)   'k'           QD.S
      C                   EXSR      SH
      C     R             DSPLY
-      * MOVE of a string longer than QD.W ('xb'): its last 2
-      * characters; MOVEL of A ('along     ', 10) into QL.V ('lon', 3):
-      * its first 3; SUBST(P) 'mn' into QD.V: 'mn'; XLATE of QL.W
+      * MOVE of a string longer than QD.W ('xb  '): its last 4
+      * characters; MOVEL of A ('along     ', 10) into QL.V ('lon   ',
+      * 6): its first 6; SUBST(P) 'mn' into QD.V: 'mn'; XLATE of QL.W
       * itself, c -> C from position 3: 'pqCde'. Expected:
-      * [mn]2[alo]3[12]2[pqCde]5[   k]
+      * [mn]2[along ]6[ng12]4[pqCde]5[   k]
      C                   MOVE      'long12'      QD.W
      C                   MOVEL     A             QL.V
      C                   SUBST(P)  'mn'          QD.V
@@ -91,9 +91,9 @@
      C     R             DSPLY
       * PA, called from the main program, writes the fields of the
       * program: EVALR 'pa' into QD.V ('      '), MOVEL 'u' over QD.W
-      * ('12': 'u2'), SUBST 'zz' over QL.W ('pqCde': 'zzCde'), XLATE
+      * ('ng12': 'ug12'), SUBST 'zz' over QL.W ('pqCde': 'zzCde'), XLATE
       * 'pqqr' with p -> x into QL.V ('xqqr'). Expected:
-      * [ ]1[xqqr]4[u2]2[zzCde]5[   k]
+      * [      ]6[xqqr]4[ug12]4[zzCde]5[   k]
      C                   CALLP     PA()
      C                   EXSR      SH
      C     R             DSPLY
@@ -106,8 +106,8 @@
      C     R             DSPLY
       * NC, which has its own QD too, calls PF (in an expression): PF
       * writes MOVE 'f' over QD.W ('u1': 'uf') and SUBST 'ff' over
-      * QD.V (' ': 'ff'), then returns 7; NC returns 7 (NC's QD is 'nc
-      * ', 3 characters). Expected: nc  7 7 [uf]2[ff]2
+      * QD.V ('      ': 'ff    '), then returns 7; NC returns 7 (NC's
+      * QD is 'nc ', 3 characters). Expected: nc  7 7 [uf]2[ff    ]6
      C                   EVAL      J = NC()
      C                   EVAL      R = R + ' ' + %CHAR(J) + ' [' + QD.W
      C                             + ']' + %CHAR(%LEN(QD.W)) + '[' + QD.V

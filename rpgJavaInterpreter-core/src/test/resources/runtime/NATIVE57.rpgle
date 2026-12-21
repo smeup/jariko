@@ -18,8 +18,8 @@
      DR                S             60    VARYING
      C                   FOR       K = 1 TO 2
      C                   EXSR      RESET1
-      * Strings: abcdXY XYcdXY XY (its 4 trailing blanks dropped when
-      * joined to the varying R) ____XY (_ = blank), then the varying QQ
+      * Strings: abcdXY XYcdXY XY____ (its 4 trailing blanks kept when
+      * joined to the varying R, issue #896) ____XY (_ = blank), then QQ
       * over the right: ____QQ
      C                   MOVE      'XY'          S1
      C                   EVAL      R = S1

@@ -35,11 +35,11 @@
      DNC               PR             5  0
      DNOP              PR
       * In a loop, each field changed first, then given a figurative
-      * constant: QD.N *ZEROS (.00), QD.S *BLANKS, QD.V *BLANKS (the old
-      * runtime reads a blank varying field as one blank), QD.I *HIVAL
+      * constant: QD.N *ZEROS (.00), QD.S *BLANKS, QD.V *BLANKS (all
+      * its 8 characters, its length kept: issue #971), QD.I *HIVAL
       * (999), QL.N *HIVAL (99999.99), QL.I *LOVAL (-999), QL.V *ZEROS
       * (8 zeros), QL.S *HIVAL (the highest character, compared: hi):
-      * [.00][      ][ ][999][99999.99][-999][00000000] hi
+      * [.00][      ][        ][999][99999.99][-999][00000000] hi
      C                   DO        2
      C                   EVAL      QD.N = 12.5
      C                   EVAL      QD.S = 'abc'
@@ -64,9 +64,8 @@
      C                   ENDIF
      C     R             DSPLY
       * *ZEROS into a string field, *BLANKS into a number, *LOVAL into
-      * a string, which the old runtime fills with blanks (on IBM i
-      * with x'00'; compared with *LOVAL it is not equal there):
-      * [000000][.00][      ]
+      * a string, which gets x'00' in every position (issue #959, as on
+      * IBM i): [000000][.00][ followed by 6 x'00' and ]
      C                   EVAL      QD.S = *ZEROS
      C                   EVAL      QD.N = *BLANKS
      C                   EVAL      QL.S = *LOVAL

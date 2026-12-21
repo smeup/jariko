@@ -45,7 +45,7 @@
      C                   EVAL      W = '[' + %SUBST(A:1:N) + ']'
      C     W             DSPLY
       * A varying variable keeps the blanks of its value: [AB  ]. As the
-      * left side of +, its trailing blanks are dropped: [ABX]. A value
+      * left side of +, it keeps them too (issue #896): [AB  X]. A value
       * longer than 10 is cut: [ABCDEFGHIJ]
      C                   EVAL      V = 'AB  '
      C                   EVAL      W = '[' + V + ']'

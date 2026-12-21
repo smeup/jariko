@@ -1,7 +1,6 @@
       * Comparisons of an integer with a decimal number, natively, as the
-      * old runtime makes them: =, <> and >= compare them by their integer
-      * part, so that 2 = 2.50 holds (issue #895; IBM i compares by
-      * value), while <, <= and > compare by value. Run by
+      * old runtime makes them: all of them by value, so that 2 = 2.50
+      * does not hold (issue #895, as on IBM i). Run by
       * NativeRuntimeTest, with the native runtime off and on: the output
       * must be the same. RPG notes: fixed format, D = declarations (I:
       * integer; P: number with 2 decimals; K: number; R: varying string),
@@ -14,7 +13,7 @@
      DK                S              3  0
      DR                S             50    VARYING
       * Twice: I = 2 and P = 2.50, then I = -1 and P = -0.58 (I + 1 = P
-      * holds: 0 and -0.58 have the integer part 0)
+      * does not hold: 0 is not -0.58)
      C     1             DO        2             K
      C                   EVAL      I = 7 * K - 5 - (K - 1) * 10
      C                   EVAL      P = I + 0.5 - (K - 1) * 0.08

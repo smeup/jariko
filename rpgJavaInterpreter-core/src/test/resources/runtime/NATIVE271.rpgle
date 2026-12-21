@@ -3,9 +3,9 @@
       * varyingQualifiedFieldsRead, which expects the same output on
       * both runtimes and checks that no statement of the main program
       * runs on the old runtime.
-      * The old runtime reads such a field as its characters up to the
-      * last one that is not a blank, and at least one character (a
-      * blank field reads as one blank), not as a varying string.
+      * Such a field keeps its length in the data structure (issue
+      * #971, as on IBM i): it reads as the value assigned to it,
+      * trailing blanks included.
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 8 = a string of 8 characters, 5 0 = a number of 5
@@ -31,10 +31,10 @@
      DRP               PR
      DNC               PR             5  0
      DNOP              PR
-      * In a loop: QD.V ' ab  ' reads ' ab' (length 3), QL.V blank
-      * reads ' ' (length 1); joined, trimmed, copied into the fixed A
-      * and compared (= ignores trailing blanks):
-      * [ ab][ ][ab][ ab     ] 3 1 eq
+      * In a loop: QD.V ' ab  ' reads ' ab  ' (length 5), QL.V
+      * *BLANKS reads 8 blanks (length 8); joined, trimmed, copied into
+      * the fixed A and compared (= ignores trailing blanks):
+      * [ ab  ][        ][ab][ ab     ] 5 8 eq
      C                   DO        2             I
      C                   EVAL      QD.V = ' ab  '
      C                   EVAL      QL.V = *BLANKS

@@ -5,10 +5,9 @@
       * same output on both runtimes and no statement of the main
       * program left to the old runtime.
       * The old runtime reads the string, without its leading and
-      * trailing blanks and with ',' read as '.', as a Java BigDecimal:
-      * with decimals it keeps its value with the decimals of the
-      * string, whatever the digits and decimals asked for; the EVAL
-      * then cuts it to the decimals of the target.
+      * trailing blanks and with ',' read as '.', as a Java BigDecimal,
+      * then gives it the digits and decimals asked for, the extra
+      * decimals truncated (issue #963, as on IBM i).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 9 2 = a number of 9 digits, 2 of them decimal; 10A =
@@ -28,8 +27,9 @@
      DAMT              PR             9  2
      D  X                            10A   VALUE
       * The decimals asked for (12.50), fewer (7.00), more, cut by
-      * the EVAL (3.14), a sign (1.50-), a comma (2.25), a plus sign
-      * (8.00) and more decimals kept by a target of 4 (3.1415)
+      * %DEC (3.14), a sign (1.50-), a comma (2.25), a plus sign
+      * (8.00) and a target of 4 decimals, which gets the 2 asked
+      * for (3.1400)
      C                   EVAL      S = '  12.50'
      C                   EVAL      TOT = %DEC(S:9:2)
      C     TOT           DSPLY

@@ -11,7 +11,7 @@
       * P ... B and P ... E = start and end of a procedure, whose D lines
       * are its own (local) data; PR = its prototype, PI = its interface.
       * EVAL = assignment; A + B of strings = concatenation, where a
-      * varying A loses its trailing blanks first; %SUBST(S:P:L) = L
+      * varying A keeps its trailing blanks (issue #896); %SUBST(S:P:L) = L
       * characters of S from position P; DO n I ... ENDDO = loop with I
       * from 1 to n; IF ... ENDIF = condition; CALLP = call of a
       * procedure; DSPLY = the output the test asserts on; SETON LR = end
@@ -23,7 +23,7 @@
      DFILL             PR
       * 1. In a loop, VAR(I) gets 3 characters of 'A  BB CCC': 'A  ',
       * 'BB ', 'CCC' (varying: the blanks are kept); each element + '|'
-      * loses them, as the element is varying. Expected: A|BB|CCC|
+      * keeps them. Expected: A  |BB |CCC|
      C                   DO        3             I
      C                   EVAL      VAR(I) = %SUBST('A  BB CCC':I * 3 - 2:3)
      C                   ENDDO
@@ -34,7 +34,7 @@
       * 2. A value longer than the element is cut to 5 characters, and
       * the old runtime then stores it as not varying: its blanks stay
       * ('AB   '). An empty value gives an empty element, a shorter one
-      * stays varying. Expected: AB   ||XY|
+      * keeps its blanks too. Expected: AB   ||XY  |
      C                   EVAL      VAR(1) = 'AB   XYZ'
      C                   EVAL      VAR(2) = ''
      C                   EVAL      VAR(3) = 'XY  '
