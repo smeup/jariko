@@ -228,14 +228,10 @@ class ExpressionEvaluation(
         position: Position?,
     ): Value =
         when {
+            // a varying string keeps its trailing blanks: its current length includes them (verified on IBM i, jariko issue 896)
             left is StringValue && right is AbstractStringValue -> {
-                if (left.varying) {
-                    val s = left.value.trimEnd() + right.getWrappedString()
-                    StringValue(s)
-                } else {
-                    val s = left.value + right.getWrappedString()
-                    StringValue(s)
-                }
+                val s = left.value + right.getWrappedString()
+                StringValue(s)
             }
             left is AbstractStringValue && right is AbstractStringValue -> {
                 UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
@@ -253,16 +249,11 @@ class ExpressionEvaluation(
             left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
                 elementByElement(left, right) { l, r -> plus(l, r, position) }
             left is StringValue && right is DataStructValue -> {
-                if (left.varying) {
-                    val s = left.value.trimEnd() + right.value
-                    StringValue(s)
-                } else {
-                    val s = left.value + right.value
-                    StringValue(s)
-                }
+                val s = left.value + right.value
+                StringValue(s)
             }
             left is StringValue && right is BooleanValue -> {
-                val s = left.trimEndIfVarying() + right.asString().value
+                val s = left.value + right.asString().value
                 s.asValue()
             }
             else -> {
