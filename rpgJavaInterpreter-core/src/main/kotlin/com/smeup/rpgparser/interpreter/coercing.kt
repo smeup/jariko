@@ -448,9 +448,9 @@ private fun coerceDataStruct(
     when (type) {
         is StringType -> {
             val valueAsString: StringValue = value.asString().copy()
-            if (type.varying && valueAsString.length() < type.length) {
-                valueAsString.pad(type.length)
-            } else if (valueAsString.length() > type.length) {
+            // A varying field gets the length of the data structure, it is not padded to its declared length: the
+            // padding would be in its length, and so in a following + (verified on IBM i, jariko issue 896)
+            if (valueAsString.length() > type.length) {
                 valueAsString.setSubstring(0, type.length)
             }
 
