@@ -603,7 +603,14 @@ main ones:
   Storage that is not plain digits (blanks, a sign not in the last digit, a packed half byte that is no digit or no
   sign, bytes the old runtime would read as characters), a number that does not fit and any other field type are
   read or written by the old runtime, with its result or its error (NATIVE294 to NATIVE298).
-  Still with the old runtime: other statements on qualified names, qualified arrays,
+  Elements of array fields named by a qualified name (`QD.COD(J)`, of a `QUALIFIED` or `LIKEDS` structure, with
+  `OCCURS` too: the current occurrence) are read, compared, given to `%CHAR` and `%LEN` and assigned by `EVAL`
+  (`+=`, `-=`, `*=`, divisions and figurative constants included) as elements of array fields of a plain structure
+  are: the array is the field of the structure named, as the old runtime evaluates `DS.FIELD`, and the index any
+  numeric expression; an index out of the array is left to the old runtime's own error. The zoned and packed elements
+  of array fields, plain (`ACOD(J)`, overlays of an array of records too) or qualified, are read and written in place
+  as the fields above, at the element the index gives (NATIVE299 to NATIVE302).
+  Still with the old runtime: other statements on qualified names,
   structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`

@@ -192,12 +192,37 @@ take a few tens of milliseconds, mostly JIT warm-up (MUTE10_78 run alone, first 
 `TIMEOUT` before and after). The whole `testPerformance` suite, native on, once: 83.8 s, the same 22 failures as the
 baseline (the noise band of the sum is 80 to 88 s).
 
+### Item 2 done: elements of qualified array fields
+
+Commit after `e47279649` (2026-12-22): elements of array fields named by a qualified name (`QD.COD(J)`, of
+`QUALIFIED`, `LIKEDS` and `OCCURS` structures) are read and written natively as those of a plain structure, and the
+zoned and packed elements of any array field of a structure (`QD.COD(J)`, `ACOD(J)`) are decoded from and encoded into
+the characters of the structure at the element the index gives (see [native_runtime.md](native_runtime.md)). No
+statement of DSPERF04 is handed to the old runtime any more (the overlay array writes at lines 31 and 32 were
+delegated only because the delegated `QD.COD(J)` statements of the same loop made `J` a variable the old runtime
+holds). `testPerformance` on `DSPerformanceTest`, native runtime on, 3 runs before and 3 after, alternated; medians
+(s). The machine ran slower than on 2026-12-21 (DSPERF01 2.56 s against 1.85), so compare within the table:
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF04 | 0.51 | 0.30 |
+| DSPERF03 | 0.29 | 0.30 |
+| DSPERF05 | 0.40 | 0.35 |
+| DSPERF06 | 0.10 | 0.09 |
+| DSPERF07 | 0.39 | 0.40 |
+| DSPERF01 | 2.56 | 2.54 |
+
+With the native runtime off, once, same machine: DSPERF04 0.44 s (native now 0.30), DSPERF03 0.54, DSPERF05 0.52,
+DSPERF06 0.19, DSPERF07 0.38. The other changes in the table are noise (DSPERF05 has no array). What is left in
+DSPERF04 natively is mostly the string elements (`ADES(J) = QD.DES(J)`), still read through the old runtime's
+`ProjectedArrayValue.getElement` (a substring and `coerce` per element).
+
 ### Data-structure items to port, ranked
 
 | # | Item | Programs it should speed up | Expected gain |
 |---|---|---|---|
 | 1 | Numeric fields of a structure read natively from its storage: decode the zoned (and packed) digits of the field straight into a `long`, without cutting a string, `coerce` and a `BigDecimal`; `isDecimal()` from the field's type instead of a second read; writes encoding the digits in place | DSPERF03, DSPERF06, DSPERF05, and every native statement on a field (MUTE10_78, MUTE10_80, DSPERF01) | the largest and widest: about half of DSPERF03 and DSPERF06 is decoding, so an estimated 0.59 to 0.35 s and 0.23 to 0.13 s; then native beats old on structures |
-| 2 | Array fields of a `QUALIFIED` structure (`QD.COD(J)`) read and written natively, as array fields of a plain structure already are; overlay array fields not at position 1 written natively | DSPERF04 | the delegated statements are about 0.3 s of its 0.49 s; with item 1, an estimated 0.2 s |
+| 2 (done) | Array fields of a `QUALIFIED` structure (`QD.COD(J)`) read and written natively, as array fields of a plain structure already are; overlay array fields not at position 1 written natively | DSPERF04 | the delegated statements are about 0.3 s of its 0.49 s; with item 1, an estimated 0.2 s |
 | 3 | Whole structure moves natively: `EVAL DS1 = DS2`, `EVAL STRING = DS`, `MOVEL`/`MOVE STRING DS` (a copy of characters between storages, as `CLEAR DS` already is) | DSPERF05 | about 0.17 s of its 0.52 s |
 | 4 | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
 | 5 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap |

@@ -3172,6 +3172,56 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Elements of array fields of a QUALIFIED structure (QD.COD(J): zoned, packed, strings), of a LIKEDS copy, of a
+     * QUALIFIED structure with OCCURS, and of arrays overlaying an array of records, read and written at indexes that
+     * are variables and expressions, with op=, figurative constants and %LEN; a native procedure and an old-runtime one
+     * writing them; calls writing the element the statement reads first stay on the old runtime.
+     */
+    @Test
+    fun qualifiedArrayFields() {
+        assertSameOutput(
+            "runtime/NATIVE299",
+            listOf(
+                "-189 -78 33 144 255 D3         -1.75 .75 1.25 165.00",
+                "-1.2500",
+                "288 1.50 -1.00 .75 D2         255",
+                "ZZZZZZZZZZ 0 99999.99 10",
+                "EQ -378 -189 0",
+                "7 8 0 15",
+                "00005A2  030|00015A3  045|0 1.00",
+                "-154 -77 -154 999",
+                "-565.00 -562",
+            ),
+        )
+        // OLD runs on the old runtime (it has a CALLP), so the CALLP of it does; PQ writes the QD.COD(1) read before it
+        assertEquals(
+            listOf("CallPStmt at line 141", "EvalStmt at line 150", "EvalStmt at line 151"),
+            delegatedStatements("runtime/NATIVE299"),
+        )
+    }
+
+    /** An element of a qualified array field read beyond the array: the same error on both runtimes. */
+    @Test
+    fun qualifiedArrayFieldReadOutOfRange() {
+        assertSameError("runtime/NATIVE300")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE300", failing = true))
+    }
+
+    /** An element of a packed qualified array field written at index 0: the same error on both runtimes. */
+    @Test
+    fun qualifiedArrayFieldWrittenOutOfRange() {
+        assertSameError("runtime/NATIVE301")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE301", failing = true))
+    }
+
+    /** Zoned elements of an overlay array whose records are written as strings: blanks after the digits, a sign. */
+    @Test
+    fun overlayArrayElementsWrittenAsString() {
+        assertSameOutput("runtime/NATIVE302", listOf("13", "22-"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE302"))
+    }
+
+    /**
      * %DEC of fixed and varying strings, with and without decimals, signs and commas, in expressions, a loop and a
      * procedure: the value gets the digits and decimals asked for (#963), on both runtimes.
      */

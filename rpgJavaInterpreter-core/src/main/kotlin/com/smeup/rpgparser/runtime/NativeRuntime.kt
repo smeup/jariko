@@ -3272,8 +3272,8 @@ private class Compilation(
         val value = { decimals: Int -> withBig { compileOldValue(expression) }?.let { halfAdjusted(stmt, it, decimals) } }
         return when (target) {
             is ArrayAccessExpr -> {
-                val data = oldArrayOf(target.array) ?: return null
-                val type = data.type as ArrayType
+                val data = elementArrayOf(target.array) ?: return null
+                val type = data.type
                 if (type.element !is NumberType) return null
                 val index = compileIndex(target.index) ?: return null
                 // `op=` reads the element, index first, before the value and its calls (see compileNumericElementEval)
@@ -4086,9 +4086,9 @@ private class Compilation(
         // varying
         val access = expr.value as? ArrayAccessExpr
         if (access != null) {
-            val data = oldArrayOf(access.array) ?: return null
-            val element = (data.type as ArrayType).element as? StringType ?: return null
-            if (element.varying && data is FieldDefinition) return null
+            val data = elementArrayOf(access.array) ?: return null
+            val element = data.type.element as? StringType ?: return null
+            if (element.varying && data.data is FieldDefinition) return null
             val index = compileInt(access.index) ?: return null
             return ElementLength(ArrayElementExpr(data, index, access))
         }
@@ -4297,8 +4297,8 @@ private class Compilation(
         // with a call would be computed twice by the old runtime for *ZEROS: left there
         if (target is ArrayAccessExpr) {
             if (target.index.collectByType(FunctionCall::class.java).isNotEmpty()) return null
-            val data = oldArrayOf(target.array) ?: return null
-            val type = data.type as ArrayType
+            val data = elementArrayOf(target.array) ?: return null
+            val type = data.type
             val index = compileIndex(target.index) ?: return null
             return NumberElementAssign(data, type, index, valueFor(type.element) { ArrayElementExpr(data, index, target) }, null)
         }
@@ -4506,9 +4506,9 @@ private class Compilation(
                 }
                 else -> return null
             }
-        val data = oldArrayOf(target.array) ?: return null
-        val element = (data.type as ArrayType).element as? StringType ?: return null
-        if (element.varying && data is FieldDefinition) return null
+        val data = elementArrayOf(target.array) ?: return null
+        val element = data.type.element as? StringType ?: return null
+        if (element.varying && data.data is FieldDefinition) return null
         val index = compileIndex(target.index) ?: return null
         val value =
             if (expression is AllExpr) {
@@ -4568,8 +4568,8 @@ private class Compilation(
                 return null
             }
         }
-        val data = oldArrayOf(target.array) ?: return null
-        val type = data.type as ArrayType
+        val data = elementArrayOf(target.array) ?: return null
+        val type = data.type
         val element = type.element as? NumberType ?: return null
         val index = compileIndex(target.index) ?: return null
         // The element read by `op=`, as the old runtime reads it, before the value
@@ -4593,7 +4593,12 @@ private class Compilation(
                 }?.let { halfAdjusted(stmt, it, element.decimalDigits) } ?: return null
             }
         val calls = operator != AssignmentOperator.NORMAL_ASSIGNMENT && expression.collectByType(FunctionCall::class.java).isNotEmpty()
-        return NumberElementAssign(data, type, index, NumberValueExpr(value), if (calls) ArrayElementExpr(data, index, target) else null)
+        val old = NumberElementAssign(data, type, index, NumberValueExpr(value), if (calls) ArrayElementExpr(data, index, target) else null)
+        // a zoned or packed element of an array field gets the digits of a number that fits it written in place (see
+        // StoredElementAssign)
+        val field = data.data as? FieldDefinition ?: return old
+        val stored = StoredNumber.ofElement(field)?.takeIf { value.scale == element.decimalDigits } ?: return old
+        return StoredElementAssign(data, index, stored, field.stepSize, field.declaredArrayInLine!!, element.numberOfDigits, value, old)
     }
 
     /** A string expression; null when it is not one the native runtime computes. */
@@ -4656,9 +4661,9 @@ private class Compilation(
      * the old runtime, which alone writes them: the element is read from there.
      */
     private fun compileStringElement(expr: ArrayAccessExpr): StrExpr? {
-        val data = oldArrayOf(expr.array) ?: return null
-        val element = (data.type as ArrayType).element as? StringType ?: return null
-        if (element.varying && data is FieldDefinition) return null
+        val data = elementArrayOf(expr.array) ?: return null
+        val element = data.type.element as? StringType ?: return null
+        if (element.varying && data.data is FieldDefinition) return null
         val index = compileIndex(expr.index) ?: return null
         return StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++, keepVarying = element.varying)
     }
@@ -4668,11 +4673,41 @@ private class Compilation(
      * than 18 digits only where [allowBig] is set, as for variables.
      */
     private fun compileNumberElement(expr: ArrayAccessExpr): LongExpr? {
-        val data = oldArrayOf(expr.array) ?: return null
-        val type = (data.type as ArrayType).element as? NumberType ?: return null
+        val data = elementArrayOf(expr.array) ?: return null
+        val type = data.type.element as? NumberType ?: return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
         val index = compileIndex(expr.index) ?: return null
-        return NumberElement(ArrayElementExpr(data, index, expr), type.decimalDigits)
+        val old = NumberElement(ArrayElementExpr(data, index, expr), type.decimalDigits)
+        // a zoned or packed element of an array field decoded in place (see StoredElementNumber)
+        val field = data.data as? FieldDefinition ?: return old
+        val stored = StoredNumber.ofElement(field) ?: return old
+        return StoredElementNumber(data, index, stored, field.stepSize, field.declaredArrayInLine!!, type.integer, old)
+    }
+
+    /**
+     * The array an element access [expr] reads, kept by the old runtime: one [oldArrayOf] gives, or an array field of
+     * a global data structure named by `DS.FIELD` (see [qualifiedArrayOf]).
+     */
+    private fun elementArrayOf(expr: Expression): OldArray? {
+        oldArrayOf(expr)?.let { return OldArray(it, null) }
+        val (ds, field) = (expr as? QualifiedAccessExpr)?.let { qualifiedArrayOf(it) } ?: return null
+        return OldArray(field, ds)
+    }
+
+    /**
+     * The data structure and the array field `DS.FIELD` names (`QD.COD` of `QD.COD(J)`), in the main program or in a
+     * procedure: a global data structure that is not an array (in a procedure, one it does not hide by data of its own
+     * of that name), with or without occurrences, and a field declared with DIM. The old runtime reads the array from
+     * the data structure named (ExpressionEvaluator.eval(QualifiedAccessExpr), its current occurrence), for an element
+     * read and for an element assigned alike.
+     */
+    private fun qualifiedArrayOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? {
+        val named = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val ds = programVariable(named) ?: return null
+        if ((ds.type !is DataStructureType && ds.type !is OccurableDataStructureType) || ds.isArray()) return null
+        val field = expr.field.referred ?: return null
+        if (field.declaredArrayInLine == null || field.type !is ArrayType) return null
+        return ds to field
     }
 
     /**
@@ -4752,8 +4787,8 @@ private class Compilation(
         if (operand is ArrayAccessExpr) {
             // The element as the old runtime reads it: its scale is not always the one of its type (a blank zoned
             // element gives 0), and the representation follows it
-            val data = oldArrayOf(operand.array) ?: return null
-            if ((data.type as ArrayType).element !is NumberType) return null
+            val data = elementArrayOf(operand.array) ?: return null
+            if (data.type.element !is NumberType) return null
             val index = compileIndex(operand.index) ?: return null
             return StrOfValue(ArrayElementExpr(data, index, operand), expr.format, bufferCount++)
         }
@@ -4799,8 +4834,8 @@ private class Compilation(
             is AbsExpr -> compileOldValue(expr.value)?.let { OldAbs(it) }
             is DecNumericExpr -> compileOldDec(expr)?.let { NumberValueExpr(it) }
             is ArrayAccessExpr -> {
-                val data = oldArrayOf(expr.array)
-                if (data != null && (data.type as ArrayType).element is NumberType) {
+                val data = elementArrayOf(expr.array)
+                if (data != null && data.type.element is NumberType) {
                     compileIndex(expr.index)?.let { ArrayElementExpr(data, it, expr) }
                 } else {
                     null
@@ -8032,7 +8067,7 @@ private class StrAssign(
  */
 private class StrElementAssign(
     override val stmt: EvalStmt,
-    val data: AbstractDataDefinition,
+    val array: OldArray,
     val index: LongExpr,
     val length: Int,
     val varying: Boolean,
@@ -8067,7 +8102,7 @@ private class StrElementAssign(
         if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) return false
         // As the old runtime: the value, then the array and the index
         val element = element(f)
-        val array = f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue ?: return false
+        val array = array.value(f) as? ArrayValue ?: return false
         // Its integer part, as the old runtime reads it (asInt); one beyond a long is left to the old runtime
         val i =
             try {
@@ -8083,9 +8118,9 @@ private class StrElementAssign(
     /** As InternalInterpreter.assign: the value, the array, its check, the index, then setElement, which may fail. */
     private fun storeStrict(f: Frame): Boolean {
         val element = element(f)
-        val array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue
+        val array = array.value(f) as ArrayValue
         if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
-            require(array.assignableTo(data.type)) { "The value $array is not assignable to ${data.type}" }
+            require(array.assignableTo(this.array.type)) { "The value $array is not assignable to ${this.array.type}" }
         }
         array.setElement(intOf(index, f), element)
         return true
@@ -8180,18 +8215,49 @@ private abstract class ValueExpr {
  * index converted to an Int), which raises its own errors for an index out of range.
  */
 private class ArrayElementExpr(
-    val data: AbstractDataDefinition,
+    val array: OldArray,
     val index: LongExpr,
     val access: ArrayAccessExpr,
 ) : ValueExpr() {
     override fun value(f: Frame): Value {
         val array =
-            f.interpreter.getGlobalSymbolTable()[data] as? ArrayValue
+            array.value(f) as? ArrayValue
                 ?: throw IllegalStateException(
                     "Array access to something that does not look like an array: ${access.render()} (${access.position})",
                 )
         return array.getElement(intOf(index, f))
     }
+}
+
+/**
+ * An array the old runtime keeps, as an element access reads it: [data], an array of the program or an array field of
+ * a data structure, read from the program's symbol table; or, when [qualified] is set, the array field [data] of that
+ * data structure, `DS.FIELD`, read as ExpressionEvaluator.eval(QualifiedAccessExpr) reads it: the field of the data
+ * structure named (of its current occurrence), which LIKEDS gives storage of its own.
+ */
+private class OldArray(
+    val data: AbstractDataDefinition,
+    val qualified: DataDefinition?,
+) {
+    val type: ArrayType
+        get() = data.type as ArrayType
+
+    fun value(f: Frame): Value? {
+        val ds = qualified ?: return f.interpreter.getGlobalSymbolTable()[data]
+        return when (val value = f.interpreter.getGlobalSymbolTable()[ds]) {
+            is DataStructValue -> value[data as FieldDefinition]
+            is OccurableDataStructValue -> value.value()[data as FieldDefinition]
+            else -> throw ClassCastException(value::class.java.name)
+        }
+    }
+
+    /** The storage of the data structure the array field [data] is in (of its current occurrence); null when none. */
+    fun storage(f: Frame): DataStructValue? =
+        if (qualified != null) {
+            dataStructureOf(f, qualified)
+        } else {
+            (data as? FieldDefinition)?.let { dataStructureOf(f, it.container) }
+        }
 }
 
 /**
@@ -8201,7 +8267,7 @@ private class ArrayElementExpr(
  * calls (see WithCalls).
  */
 private class NumberElementAssign(
-    val data: AbstractDataDefinition,
+    val array: OldArray,
     val type: ArrayType,
     val index: LongExpr,
     val value: ValueExpr,
@@ -8212,9 +8278,14 @@ private class NumberElementAssign(
         readFirst?.value(f)
     }
 
-    override fun exec(f: Frame): Int {
-        val v = value.value(f)
-        val array = f.interpreter.getGlobalSymbolTable()[data] as ArrayValue
+    override fun exec(f: Frame): Int = assign(f, value.value(f))
+
+    /** The steps after the value: [v] assigned to the element. */
+    fun assign(
+        f: Frame,
+        v: Value,
+    ): Int {
+        val array = array.value(f) as ArrayValue
         if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
             require(array.assignableTo(type)) { "The value $array is not assignable to $type" }
         }
@@ -8224,6 +8295,109 @@ private class NumberElementAssign(
             com.smeup.rpgparser.interpreter
                 .coerce(v, type.element),
         )
+        return NORMAL
+    }
+}
+
+/**
+ * Where the element at [index] of an array field of a data structure starts in the storage [b] of the structure: the
+ * first character of the element ([stored] gives the first element, [step] the distance between two), or -1 when the
+ * index is out of the [count] elements (or beyond a long), which the old runtime reads or writes with its own error.
+ */
+private fun elementStart(
+    f: Frame,
+    b: DataStructValueBuilder,
+    index: LongExpr,
+    stored: StoredNumber,
+    step: Int,
+    count: Int,
+): Int {
+    // Its integer part, as intOf reads it
+    val i =
+        try {
+            rescale(index.eval(f), index.scale, 0)
+        } catch (e: ArithmeticException) {
+            return -1
+        }
+    if (i < 1 || i > count) return -1
+    val at = stored.start + step * (i.toInt() - 1)
+    return if (at + stored.length > b.length) -1 else at
+}
+
+/**
+ * A zoned or packed element of an array field of a data structure (see [StoredNumber]), plain or `DS.FIELD(I)`, read
+ * from the storage of its structure as [fallback] (a [NumberElement]) reads it: the array (its structure), then the
+ * index, then the digits decoded in place; an index out of range, storage that is not a plain number, or a structure
+ * that is not there, read by [fallback] with its result or error. A plain number of an integer element is an IntValue
+ * (only blanks give a DecimalValue), of an element with decimals a DecimalValue.
+ */
+private class StoredElementNumber(
+    val array: OldArray,
+    val index: LongExpr,
+    val stored: StoredNumber,
+    val step: Int,
+    val count: Int,
+    val integer: Boolean,
+    val fallback: LongExpr,
+) : LongExpr(fallback.scale) {
+    private fun raw(f: Frame): Long {
+        val b = array.storage(f)?.value ?: return NOT_PLAIN
+        val at = elementStart(f, b, index, stored, step, count)
+        return if (at < 0) NOT_PLAIN else stored.readAt(b, at)
+    }
+
+    override fun eval(f: Frame): Long {
+        val v = raw(f)
+        return if (v != NOT_PLAIN) v else fallback.eval(f)
+    }
+
+    override fun isDecimal(f: Frame): Boolean {
+        if (!integer) return true
+        return if (raw(f) != NOT_PLAIN) false else fallback.isDecimal(f)
+    }
+
+    override fun big(f: Frame): BigDecimal {
+        val v = raw(f)
+        return if (v != NOT_PLAIN) BigDecimal.valueOf(v, scale) else fallback.big(f)
+    }
+}
+
+/**
+ * EVAL of a zoned or packed element of an array field of a data structure (see [StoredNumber]), plain or
+ * `DS.FIELD(I)`, from a number with its decimals that fits its digits: as [fallback] assigns it (the value, the array,
+ * the index, the value coerced and encoded, see ProjectedArrayValue.setElement), the digits written in place. Any other
+ * number, an index out of range, a structure that is not there, or runtime checks on assignments: assigned by
+ * [fallback], with the value already computed (its calls run once), which raises the old errors.
+ */
+private class StoredElementAssign(
+    val array: OldArray,
+    val index: LongExpr,
+    val stored: StoredNumber,
+    val step: Int,
+    val count: Int,
+    digits: Int,
+    val number: LongExpr,
+    val fallback: NumberElementAssign,
+) : NativeStmt(),
+    ReadsBeforeCalls {
+    private val limit = TEN_POWERS_LONG[digits]
+
+    override fun readBeforeCalls(f: Frame) = fallback.readBeforeCalls(f)
+
+    override fun exec(f: Frame): Int {
+        val v =
+            try {
+                number.eval(f)
+            } catch (e: ArithmeticException) {
+                return fallback.assign(f, bigNumberValueOf(f, number))
+            }
+        if (v <= -limit || v >= limit || InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
+            return fallback.assign(f, numberValueOf(f, number, v))
+        }
+        val b = array.storage(f)?.value ?: return fallback.assign(f, numberValueOf(f, number, v))
+        val at = elementStart(f, b, index, stored, step, count)
+        if (at < 0) return fallback.assign(f, numberValueOf(f, number, v))
+        stored.writeAt(b, at, v)
         return NORMAL
     }
 }
@@ -8594,7 +8768,14 @@ private class StoredNumber(
      * is neither a blank nor part of a number, so that the old runtime does decode it (decodeFromPacked) and does not
      * take it as blank (isBlank) or as a number written in characters (isNumber). [NOT_PLAIN] for anything else.
      */
-    fun read(b: DataStructValueBuilder): Long {
+    fun read(b: DataStructValueBuilder): Long = readAt(b, start)
+
+    /** As [read], for the same number stored from [from] (an element of an array field, see [StoredElementNumber]). */
+    fun readAt(
+        b: DataStructValueBuilder,
+        from: Int,
+    ): Long {
+        val start = from
         if (start + length > b.length) return NOT_PLAIN
         val last = start + length - 1
         var v = 0L
@@ -8639,7 +8820,15 @@ private class StoredNumber(
     fun write(
         b: DataStructValueBuilder,
         v: Long,
+    ) = writeAt(b, start, v)
+
+    /** As [write], for the same number stored from [from] (an element of an array field, see [StoredElementAssign]). */
+    fun writeAt(
+        b: DataStructValueBuilder,
+        from: Int,
+        v: Long,
     ) {
+        val start = from
         var rest = if (v < 0) -v else v
         val last = start + length - 1
         if (!packed) {
@@ -8661,6 +8850,24 @@ private class StoredNumber(
     }
 
     companion object {
+        /**
+         * How each element of the array field [field] is stored, from the first one ([start]), when its elements are
+         * zoned or packed numbers of a size [read] and [write] handle; else null.
+         */
+        fun ofElement(field: FieldDefinition): StoredNumber? {
+            val type = (field.type as? ArrayType)?.element as? NumberType ?: return null
+            if (field.declaredArrayInLine == null) return null
+            val start = runCatching { field.startOffset }.getOrNull() ?: return null
+            val length = runCatching { field.elementSize() }.getOrNull() ?: return null
+            return when (type.rpgType) {
+                RpgType.ZONED.rpgType ->
+                    StoredNumber(start, length, false).takeIf { length == type.numberOfDigits && length in 1..LONG_DIGITS }
+                RpgType.PACKED.rpgType ->
+                    StoredNumber(start, length, true).takeIf { length == type.size && length in 2..9 }
+                else -> null
+            }
+        }
+
         /** How [field] is stored, when it is a zoned or a packed number of a size [read] and [write] handle; else null. */
         fun of(field: FieldDefinition): StoredNumber? {
             val type = field.type as? NumberType ?: return null
