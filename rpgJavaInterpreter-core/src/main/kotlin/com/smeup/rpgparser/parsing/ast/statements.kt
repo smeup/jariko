@@ -3559,7 +3559,8 @@ data class ResetStmt(
                 require(dataDefinition.defaultValue != null) {
                     this.error("Data definition $name has no default value")
                 }
-                interpreter.assign(dataDefinition, dataDefinition.defaultValue!!)
+                // a copy of a data structure: it must not share its storage with the default it is restored from (a standalone field gets a new value on each assign)
+                interpreter.assign(dataDefinition, dataDefinition.defaultValue!!.copy())
             }
 
             is InStatementDataDefinition -> {
