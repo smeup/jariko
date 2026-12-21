@@ -81,7 +81,6 @@ class DBFileMap {
                     ?.metadataProducer
                     ?.invoke(fileDefinition.name)
             require(jarikoMetadata != null)
-            jarikoMetadata.warnNotAppliedAttributes()
             val dbFile =
                 MainExecutionContext.getDBFileFactory()?.open(
                     fileName = fileDefinition.name,
@@ -184,8 +183,14 @@ data class EnrichedDBFile(
     // All files are opened by default when defined in F specs.
     var open = true
 
-    // %FOUND(file): the outcome of the last CHAIN, SETLL or SETGT on this file (verified on IBM i, jariko issue 918)
-    var found = false
+    // %FOUND(file): the outcome of the last CHAIN, SETLL or SETGT on this file (verified on IBM i, jariko issue 918),
+    // for SETLL/SETGT computed only when it is read (jariko issue 859)
+    private val foundIndicator = FoundIndicator()
+    var found: Boolean
+        get() = foundIndicator.get()
+        set(value) = foundIndicator.set(value)
+
+    fun setFoundLazily(probe: FoundProbe) = foundIndicator.setLazily(probe)
 
     private val cacheEnabled = MainExecutionContext.getSystemInterface()?.getFeaturesFactory()?.isChainCacheEnabled() ?: false
     private val cacheKey: MutableMap<String, Result>? = if (cacheEnabled) mutableMapOf() else null
@@ -280,6 +285,10 @@ data class EnrichedDBFile(
 
     override fun setll(keys: List<String>) = checkOpened().setll(keys)
 
+    override fun setllFound(keys: List<String>) = checkOpened().setllFound(keys)
+
+    override fun setgtFound(keys: List<String>) = checkOpened().setgtFound(keys)
+
     override fun update(record: Record): Result = checkOpened().update(record).validate().apply { deleteCache() }
 
     override fun write(record: Record): Result = checkOpened().write(record).validate().apply { deleteCache() }
@@ -302,12 +311,21 @@ data class EnrichedDBFile(
 /**
  * Converts a value in string as required by reload, type currently is used in HyVal LowVal conversion
  * */
-fun Value.asString(type: Type): String =
-    if (this is HiValValue || this is LowValValue) {
-        coerce(this, type).asString().value
-    } else {
-        this.asString().value
-    }
+fun Value.asString(type: Type): String {
+    val string =
+        if (this is HiValValue || this is LowValValue) {
+            coerce(this, type).asString().value
+        } else {
+            this.asString().value
+        }
+    return string.forDatabase()
+}
+
+/**
+ * *LOVAL in a character field is x'00' (jariko issue 959), a character a database cannot store in a text (PostgreSQL
+ * rejects it): in a key or in a record it is the blank it has always been (not verified on a database).
+ */
+fun String.forDatabase(): String = if (indexOf('\u0000') >= 0) replace('\u0000', ' ') else this
 
 /**
  * Creates a keyList as required by reload

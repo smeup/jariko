@@ -177,6 +177,11 @@ class ExpressionEvaluation(
 
     override fun eval(expression: DecNumericExpr): Value =
         proxyLogging(expression) {
+            val digits =
+                expression.intDigits
+                    .evalWith(this)
+                    .asInt()
+                    .value
             val decDigits =
                 expression.decDigits
                     .evalWith(this)
@@ -193,10 +198,21 @@ class ExpressionEvaluation(
                 position = expression.position,
             )
 
+            // The result has the digits and decimals asked for (verified on IBM i, jariko issue 963): the extra
+            // decimals are truncated, the missing ones are zeros, and an integer part that does not fit in
+            // digits - decimals positions is status 00103.
+            val truncated = valueAsBigDecimal.setScale(decDigits.toInt(), RoundingMode.DOWN)
+            val integerDigits = truncated.precision() - truncated.scale()
+            if (integerDigits > digits - decDigits) {
+                throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(
+                    additionalInformation = "%DEC($valueAsString:$digits:$decDigits)",
+                    position = expression.position,
+                )
+            }
             return@proxyLogging if (decDigits == 0L) {
-                IntValue(valueAsBigDecimal.toLong())
+                IntValue(truncated.toLong())
             } else {
-                DecimalValue(valueAsBigDecimal)
+                DecimalValue(truncated)
             }
         }
 
@@ -893,7 +909,7 @@ class ExpressionEvaluation(
             val value = evalAsDecimal(expression.value)
             val sqrt = sqrt(value.toDouble())
             if (sqrt.isNaN()) {
-                ProgramStatusCode.NEGATIVE_SQUARE_ROOT.toThrowable(
+                throw ProgramStatusCode.NEGATIVE_SQUARE_ROOT.toThrowable(
                     additionalInformation = "value: $value",
                     position = expression.position,
                 )
@@ -992,14 +1008,10 @@ internal fun plusValues(
     position: Position?,
 ): Value =
     when {
+        // a varying string keeps its trailing blanks: its current length includes them (verified on IBM i, jariko issue 896)
         left is StringValue && right is AbstractStringValue -> {
-            if (left.varying) {
-                val s = left.value.trimEnd() + right.getWrappedString()
-                StringValue(s)
-            } else {
-                val s = left.value + right.getWrappedString()
-                StringValue(s)
-            }
+            val s = left.value + right.getWrappedString()
+            StringValue(s)
         }
         left is AbstractStringValue && right is AbstractStringValue -> {
             UnlimitedStringValue(left.getWrappedString() + right.getWrappedString())
@@ -1017,16 +1029,11 @@ internal fun plusValues(
         left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
             elementByElement(left, right) { l, r -> plusValues(l, r, position) }
         left is StringValue && right is DataStructValue -> {
-            if (left.varying) {
-                val s = left.value.trimEnd() + right.value
-                StringValue(s)
-            } else {
-                val s = left.value + right.value
-                StringValue(s)
-            }
+            val s = left.value + right.value
+            StringValue(s)
         }
         left is StringValue && right is BooleanValue -> {
-            val s = left.trimEndIfVarying() + right.asString().value
+            val s = left.value + right.asString().value
             s.asValue()
         }
         else -> {

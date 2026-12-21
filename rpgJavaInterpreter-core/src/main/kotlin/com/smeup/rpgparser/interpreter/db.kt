@@ -17,8 +17,6 @@
 package com.smeup.rpgparser.interpreter
 
 import com.smeup.dbnative.model.Field
-import com.smeup.rpgparser.execution.MainExecutionContext
-import com.smeup.rpgparser.logging.LogChannel
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.strumenta.kolasu.model.Position
 import kotlinx.serialization.Serializable
@@ -28,12 +26,12 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.BufferedReader
 import java.io.InputStream
-import java.util.concurrent.ConcurrentHashMap
+import com.smeup.dbnative.model.JoinMetadata as ReloadJoinMetadata
 
 private val json =
     Json {
         prettyPrint = true
-        // the metadata may carry attributes of the file jariko does not use (e.g. unique, joinFile, implicitWhere)
+        // the metadata may carry attributes of the file jariko does not use (e.g. unique)
         ignoreUnknownKeys = true
     }
 
@@ -46,6 +44,8 @@ private val json =
 data class DbField(
     val fieldName: String,
     val type: Type,
+    // in a join logical file, the file the field comes from; empty: the primary file ([FileMetadata.tableName])
+    val joinRef: String = "",
 ) {
     /**
      * Creates a data definition associated to this
@@ -63,6 +63,21 @@ data class DbField(
 }
 
 /**
+ * A join of a join logical file (a `JOIN` of the DDS with its `JFLD`s).
+ * @param from The file on the left of the join: the primary file or one already joined
+ * @param to The file joined to it
+ * @param fields The join fields, `<field of from>=<field of to>`
+ * @param dupSeq The fields of `JDUPSEQ` of the DDS: the order of the records of [to] that match the same record of [from]
+ */
+@Serializable
+data class JoinMetadata(
+    val from: String,
+    val to: String,
+    val fields: List<String>,
+    val dupSeq: List<String> = emptyList(),
+)
+
+/**
  * Contains information needed for the native access implementation.
  * @param name Logic file name - Select will be made on tableName and logical name is related to index
  * @param tableName Physical file name - The name of the table
@@ -72,7 +87,11 @@ data class DbField(
  * field name followed by `DESC` (e.g. `"F§D04C DESC"`); `ASC` may be written for an ascending key.
  * @param implicitWhere Select/omit of a logical file (the DDS `S`/`O` rules), as an SQL condition on the columns of
  * [tableName]: reload reads only the records that meet it, as on IBM i. Empty: no select/omit.
- * @param joinFile The file joined by a join logical file. NOT APPLIED yet, as [joinType] and [joinFields]
+ * @param joinType The kind of join of a join logical file: `INNER`, or `LEFT` (DDS `JDFTVAL`: the records of the primary
+ * file with no match are read, with the fields of the other files at their default value). Empty: not a join logical file.
+ * @param joins The joins of a join logical file (DDS `JOIN`/`JFLD`). [tableName] is its primary file: it gives the key, the
+ * RRN and the order of the records, and the field of [fields] with a `joinRef` come from the other files. reload builds
+ * the join when it reads; a join logical file is read-only. Empty: not a join logical file.
  * NB: In native access, name, tableName and recordFormat can be used as alias
  * */
 @Serializable
@@ -83,9 +102,8 @@ data class FileMetadata(
     val fields: List<DbField>,
     val accessFields: List<String>,
     val implicitWhere: String = "",
-    val joinFile: String = "",
     val joinType: String = "",
-    val joinFields: List<String> = emptyList(),
+    val joins: List<JoinMetadata> = emptyList(),
 ) {
     @Transient
     private val fieldsByName: Map<String, DbField> = fields.map { it.fieldName to it }.toMap()
@@ -107,38 +125,9 @@ data class FileMetadata(
             requireNotNull(fieldsByName[fieldName]) { "Key field $fieldName of file $name is not among its fields" }.type
         }
 
-    /**
-     * The attributes with a value that jariko does not apply yet: the file is read without its join, so it may return
-     * records that the join logical file does not have on IBM i.
-     */
-    @Transient
-    val notAppliedAttributes: List<String> =
-        listOfNotNull(
-            "joinFile".takeIf { joinFile.isNotBlank() },
-            "joinType".takeIf { joinType.isNotBlank() },
-            "joinFields".takeIf { joinFields.isNotEmpty() },
-        )
-
-    /**
-     * Reports [notAppliedAttributes] on the ERR channel (the one kept on in production), once per file in the JVM: a
-     * file is opened again at every program call.
-     */
-    fun warnNotAppliedAttributes() {
-        if (notAppliedAttributes.isNotEmpty() && warnedFiles.add(name)) {
-            val message =
-                "File $name: ${notAppliedAttributes.joinToString()} not applied, the file is read without its " +
-                    "join and may return records that the logical file does not have"
-            MainExecutionContext.log(
-                LazyLogEntry.produceMessage(LogEntry({ LogSourceData(name, "") }, LogChannel.ERROR.getPropertyName()), message),
-            )
-        }
-    }
-
     fun toJson(): String = json.encodeToString(this)
 
     companion object {
-        private val warnedFiles: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
         /**
          * Create FileMetadataInstance from json
          * */
@@ -204,11 +193,13 @@ fun FileMetadata.toReloadMetadata(): com.smeup.dbnative.model.FileMetadata {
             tableName = this.tableName,
             fields =
                 fields.map {
-                    Field(it.fieldName, numeric = it.type.isNumeric())
+                    Field(it.fieldName, numeric = it.type.isNumeric(), joinRef = it.joinRef)
                 },
             fileKeys = accessFieldNames,
             descendingKeys = descendingAccessFields,
             implicitWhere = implicitWhere,
+            joinType = joinType,
+            joins = joins.map { ReloadJoinMetadata(it.from, it.to, it.fields, it.dupSeq) },
         )
     return fileMetadata
 }

@@ -25,6 +25,49 @@ import java.util.HashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * A probe of `%FOUND` that SETLL/SETGT leave to be run only when `%FOUND` is read: the query on the file runs at most
+ * once, shared by the `%FOUND` of the file and the global one (jariko issue 859).
+ */
+class FoundProbe(
+    query: () -> Boolean,
+) {
+    val found: Boolean by lazy(LazyThreadSafetyMode.NONE, query)
+}
+
+/** `%FOUND`: the value set by the last operation, or the [FoundProbe] of the last SETLL/SETGT, run when it is read. */
+class FoundIndicator(
+    private var value: Boolean = false,
+) {
+    private var probe: FoundProbe? = null
+
+    fun get(): Boolean {
+        probe?.let {
+            value = it.found
+            probe = null
+        }
+        return value
+    }
+
+    fun set(found: Boolean) {
+        value = found
+        probe = null
+    }
+
+    fun setLazily(probe: FoundProbe) {
+        this.probe = probe
+    }
+
+    /** A copy of the state, the pending probe included, taken without running it. */
+    fun copy(): FoundIndicator = FoundIndicator(value).also { it.probe = probe }
+
+    /** Puts back a state taken with [copy]. */
+    fun restore(state: FoundIndicator) {
+        value = state.value
+        probe = state.probe
+    }
+}
+
 class InterpreterStatus(
     val symbolTable: ISymbolTable,
     var indicators: HashMap<IndicatorKey, BooleanValue>,
@@ -34,7 +77,7 @@ class InterpreterStatus(
     var callerParams: Int = params,
 ) {
     var inzsrExecuted: AtomicBoolean = AtomicBoolean(false)
-    var lastFound: AtomicBoolean = AtomicBoolean(false)
+    var lastFound: FoundIndicator = FoundIndicator()
 
     // Set by the operations with the (E) extender, read by %ERROR
     var lastError: AtomicBoolean = AtomicBoolean(false)

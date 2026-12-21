@@ -50,6 +50,15 @@ open class StoreTest : AbstractTest() {
         )
     }
 
+    // A character field holding *LOVAL (x'00') is written as blanks: the previous behaviour, kept (jariko issue 959)
+    @Test
+    fun testWriteLowValue() {
+        outputOfDBPgm(
+            programName = "db/WRITELOVAL",
+            metadata = listOf(createEmployeeMetadata()),
+        )
+    }
+
     @Test
     fun testWriteTableNameDifferentByName() {
         outputOfDBPgm(

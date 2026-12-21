@@ -157,8 +157,12 @@ data class StringValue(
         when (other) {
             is StringValue -> this.value == other.value
             is HiValValue -> this == this.hiValue()
+            is LowValValue -> this.isLowValue()
             else -> false
         }
+
+    /** True when every position is x'00', as a character field holding *LOVAL. */
+    fun isLowValue() = value.isNotEmpty() && value.all { it == '\u0000' }
 
     fun pad(size: Int) {
         value = value.padWithBlanks(size)
@@ -274,12 +278,11 @@ data class StringValue(
         when (other) {
             is StringValue -> compare(other, DEFAULT_CHARSET)
             is HiValValue -> if (this == this.hiValue()) EQUAL else SMALLER
+            is LowValValue -> if (this.isLowValue()) EQUAL else GREATER
             is BlanksValue -> if (this.isBlank()) EQUAL else SMALLER
             is BooleanValue -> if (this.value.isInt() && this.value.toInt() == other.value.toInt()) EQUAL else GREATER
             else -> super.compareTo(other)
         }
-
-    internal fun trimEndIfVarying() = if (varying) value.trimEnd() else value
 
     override fun getWrappedString() = value
 }
@@ -1011,11 +1014,20 @@ object LowValValue : Value {
         return true
     }
 
-    override operator fun compareTo(other: Value): Int = if (other is LowValValue) 0 else -1
+    override operator fun compareTo(other: Value): Int = if (other is LowValValue || (other is StringValue && other.isLowValue())) 0 else -1
 
     override fun asString(): StringValue {
         TODO("'LowValValue.asString' is not yet implemented")
     }
+
+    override fun equals(other: Any?): Boolean =
+        when (other) {
+            is StringValue -> other.isLowValue()
+            is LowValValue -> true
+            else -> false
+        }
+
+    override fun hashCode(): Int = LowValValue::class.hashCode()
 }
 
 @Serializable
@@ -1190,6 +1202,9 @@ class ProjectedArrayValue(
         val coercedValue: StringValue =
             coerce(value, elementType).let {
                 when {
+                    // A varying element keeps its length before its data, as a varying subfield of a data structure
+                    elementType is StringType && elementType.hasLengthPrefix() ->
+                        elementType.toLengthPrefixed(it.asString().value)
                     // A zoned or packed element must be stored encoded (zoned: leading zeros, sign in the last digit;
                     // packed: BCD, size/2+1 bytes): the plain digits would not be readable back (XFOOT, reading the whole
                     // array...) and could be longer than the element (packed 20,6 is 11 bytes, its digits 20).
@@ -1214,9 +1229,13 @@ class ProjectedArrayValue(
 
         val startIndex = (this.startOffset + this.step * (index - 1))
         val endIndex = (startIndex + this.field.elementSize())
+        val elementType = (this.field.type as ArrayType).element
+        if (elementType is StringType && elementType.hasLengthPrefix()) {
+            container.getLengthPrefixed(startIndex, elementType)?.let { return it }
+        }
         val substringValue = container.getSubstring(startIndex, endIndex)
 
-        return coerce(substringValue, (this.field.type as ArrayType).element)
+        return coerce(substringValue, elementType)
     }
 
     override fun equals(other: Any?): Boolean =
@@ -1363,9 +1382,20 @@ fun createBlankFor(dataDefinition: DataDefinition): Value {
     val ds = DataStructValue.blank(type = dataDefinition.type as DataStructureType)
     dataDefinition.fields.forEach {
         if (it.type is NumberType && (dataDefinition.inz || it.initializationValue != null)) ds.set(it, it.type.toRPGValue())
+        // A varying subfield of an INZ data structure is empty, as on IBM i: the blanks would be a length
+        if (dataDefinition.inz) it.type.emptyVaryingOrNull()?.let { empty -> ds.set(it, empty) }
     }
     return ds
 }
+
+/** An empty value for a varying field, or an array of them; null for any other type. */
+internal fun Type.emptyVaryingOrNull(): Value? =
+    when {
+        this is StringType && hasLengthPrefix() -> StringValue("", varying = true)
+        this is ArrayType && element is StringType && element.hasLengthPrefix() ->
+            createArrayValue(element, nElements) { StringValue("", varying = true) }
+        else -> null
+    }
 
 private fun NumberType.toRPGValue(): Value =
     when (rpgType) {
@@ -1524,21 +1554,9 @@ data class DataStructValue(
             data.declaredArrayInLine != null -> {
                 ProjectedArrayValue.forData(this, data)
             }
-            data.type is StringType && data.type.varying -> {
-                val rawValue = this.value.toString()
-
-                // Buffer might be greater than the actual length, find the actual last char
-                var endOffset = data.endOffset - 2
-                while (endOffset > data.startOffset) {
-                    if (rawValue[endOffset] != ' ') {
-                        break
-                    }
-                    --endOffset
-                }
-
-                // endOffset is 0-based but we want it to be 1-based
-                this.getSubstring(data.startOffset, endOffset + 1)
-            }
+            data.type is StringType && data.type.varying ->
+                (if (data.type.hasLengthPrefix()) getLengthPrefixed(data.startOffset, data.type) else null)
+                    ?: getVaryingFromLastNonBlank(data)
             else -> {
                 val substring = this.getSubstring(data.startOffset, data.endOffset)
                 if (data.type is NumberType && !checkNumberSyntax(substring.value, data.type)) {
@@ -1549,11 +1567,48 @@ data class DataStructValue(
         }
 
     /**
+     * The former reading of a varying subfield, when no length is stored (see storedLength): up to its last non blank
+     * character, so an empty value reads as one blank.
+     */
+    private fun getVaryingFromLastNonBlank(data: FieldDefinition): StringValue {
+        val rawValue = this.value.toString()
+
+        // Buffer might be greater than the actual length, find the actual last char
+        var endOffset = data.endOffset - 2
+        while (endOffset > data.startOffset) {
+            if (rawValue[endOffset] != ' ') {
+                break
+            }
+            --endOffset
+        }
+
+        // endOffset is 0-based but we want it to be 1-based
+        return this.getSubstring(data.startOffset, endOffset + 1)
+    }
+
+    /**
+     * The value of a varying field stored at [start] with its length (see [toLengthPrefixed]), null if no length is
+     * stored there.
+     */
+    internal fun getLengthPrefixed(
+        start: Int,
+        type: StringType,
+    ): StringValue? {
+        val n = type.storedLength(value.substring(start, start + VARYING_LENGTH_BYTES))
+        if (n < 0) return null
+        return StringValue(value.substring(start + VARYING_LENGTH_BYTES, start + VARYING_LENGTH_BYTES + n))
+    }
+
+    /**
      * See setSingleField
      */
     fun getSingleField(data: FieldDefinition): Value {
         require(data.type is ArrayType)
-        return coerce(this.getSubstring(data.startOffset, data.endOffset), data.type.element)
+        val element = data.type.element
+        if (element is StringType && element.hasLengthPrefix()) {
+            getLengthPrefixed(data.startOffset, element)?.let { return it }
+        }
+        return coerce(this.getSubstring(data.startOffset, data.endOffset), element)
     }
 
     fun setSubstring(
@@ -1721,7 +1776,8 @@ fun areEquals(
             value2 is IntValue ||
             value1 is IntValue &&
             value2 is DecimalValue -> {
-            value1.asInt() == value2.asInt()
+            // by value, as < and > do (compareTo): 2 is not equal to 2.50
+            value1.compareTo(value2) == 0
         }
 
         value1 is AbstractStringValue && value2 is BooleanValue -> {

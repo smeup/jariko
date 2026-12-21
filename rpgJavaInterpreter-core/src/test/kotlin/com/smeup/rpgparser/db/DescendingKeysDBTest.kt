@@ -24,6 +24,7 @@ import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.toReloadMetadata
 import org.junit.Test
 import kotlin.test.assertEquals
+import com.smeup.dbnative.model.JoinMetadata as ReloadJoinMetadata
 
 /**
  * Keys declared `DESCEND` in the DDS. In the metadata a descending key is written in `accessFields` as the field name
@@ -93,7 +94,7 @@ open class DescendingKeysDBTest : AbstractTest() {
 
     /**
      * The metadata of a logical file as generated for MUDB042L: keys `F§D04C` DESCEND and `F§D04A`, plus attributes
-     * jariko does not use (`unique`, `joinFile`, `joinType`, `joinFields`, `implicitWhere`).
+     * jariko does not use (`unique`, `joinFile`, `joinType`, `joinFields`, `implicitWhere`: old metadata, ignored).
      */
     @Test
     open fun metadataWithDescendingKeyAndExtraAttributes() {
@@ -112,37 +113,45 @@ open class DescendingKeysDBTest : AbstractTest() {
         val reload = metadata.toReloadMetadata()
         assertEquals(listOf("F§D04C", "F§D04A"), reload.fileKeys)
         assertEquals(setOf("F§D04C"), reload.descendingKeys)
-        assertEquals(emptyList(), metadata.notAppliedAttributes)
+        assertEquals(emptyList(), reload.joins)
     }
 
     /**
-     * Join attributes are not applied yet: the file is read without them, and they are reported, so that the records
-     * of a join logical file are not returned wrong unnoticed. Select/omit (`implicitWhere`) is applied (see
-     * SelectOmitDBTest) and passed to reload.
+     * The join attributes (`joinType`, `joins`, the `joinRef` of each field) are passed to reload, which builds the join
+     * (see JoinLogicalFileDBTest); select/omit (`implicitWhere`) is passed too (see SelectOmitDBTest).
      */
     @Test
-    open fun metadataWithSelectOmitAndJoinReportsOnlyTheJoinAsNotApplied() {
+    open fun metadataWithSelectOmitAndJoinIsPassedToReload() {
         val selectOmit =
             FileMetadata.createInstance(
                 """
                 {"name": "MUDB045L", "tableName": "MUDB040F", "recordFormat": "MUDB04R", "unique": false,
-                "joinFile": "", "joinType": "", "joinFields": [],
+                "joinType": "", "joins": [],
                 "fields": [{ "fieldName": "F§D04B", "type":{"type":"com.smeup.rpgparser.interpreter.StringType","length":1, "varying":false}}],
                 "accessFields": [ "F§D04B"], "implicitWhere": "\"F§D04B\" IN ('A', 'Z')"}
                 """.trimIndent(),
             )
-        assertEquals(emptyList(), selectOmit.notAppliedAttributes)
         assertEquals("\"F§D04B\" IN ('A', 'Z')", selectOmit.toReloadMetadata().implicitWhere)
+        assertEquals(emptyList(), selectOmit.toReloadMetadata().joins)
         val join =
             FileMetadata.createInstance(
                 """
-                {"name": "MUDB040J", "tableName": "MUDB040F", "recordFormat": "MUDB04J", "unique": false,
-                "joinFile": "MUDB050F", "joinType": "INNER", "joinFields": ["F§D04A=F§D05A"],
-                "fields": [{ "fieldName": "F§D04A", "type":{"type":"com.smeup.rpgparser.interpreter.NumberType","entireDigits":10, "decimalDigits":0, "rpgType":"S"}}],
+                {"name": "MUDB040J", "tableName": "MUDB040F", "recordFormat": "MUDB40J", "unique": false,
+                "joinType": "INNER", "joins": [{ "from": "MUDB040F", "to": "MUDB050F", "fields": [ "F§D04A=F§D05A"], "dupSeq": []}],
+                "fields": [
+                { "fieldName": "F§D04A", "joinRef": "MUDB040F", "type":{"type":"com.smeup.rpgparser.interpreter.NumberType","entireDigits":10, "decimalDigits":0, "rpgType":"S"}},
+                { "fieldName": "F§D05B", "joinRef": "MUDB050F", "type":{"type":"com.smeup.rpgparser.interpreter.StringType","length":1, "varying":false}}
+                ],
                 "accessFields": [ "F§D04A"], "implicitWhere": ""}
                 """.trimIndent(),
             )
-        assertEquals(listOf("joinFile", "joinType", "joinFields"), join.notAppliedAttributes)
+        val reload = join.toReloadMetadata()
+        assertEquals("INNER", reload.joinType)
+        assertEquals(
+            listOf(ReloadJoinMetadata("MUDB040F", "MUDB050F", listOf("F§D04A=F§D05A"), emptyList())),
+            reload.joins,
+        )
+        assertEquals(listOf("MUDB040F", "MUDB050F"), reload.fields.map { it.joinRef })
     }
 
     private fun createMetadata(
