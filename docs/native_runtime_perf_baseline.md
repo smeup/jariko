@@ -138,3 +138,48 @@ Larger gains on the suite are outside the data-structure phase (phase 1 items): 
 quarter of its 1489 ms, bringing it close to its 1000 ms `TIMEOUT`); the speed of native divisions (about half of
 MUTE10_07 and almost all of MUTE10_83); the native `%SCAN`, 6 times slower than the old one on MUTE10_43 (fixed since, see the table); and
 `DO *HIVAL` (MUTE10_02, MUTE10_03, which pass).
+
+## Data-structure programs
+
+Added on 2026-12-21 (item 2 above), measured at commit `9618856af` plus these programs. The suite measured data
+structures in three programs only; DSPERF03 to DSPERF07 (`rpgJavaInterpreter-core/src/test/resources`, run by
+`DSPerformanceTest`, category `PerformanceTest`) do in loops what business programs do with structures, and each
+displays a checksum that the test checks, the same on both runtimes. Times: `testPerformance` on `DSPerformanceTest`,
+3 runs with the native runtime on and 3 off, alternated; median JUnit time (parsing included, about 0.1 s). Delegation:
+the throwaway counting build described above, native runtime on. Profile: Java Flight Recorder, native runtime on, one
+test per JVM; the shares are of the samples outside parsing.
+
+| Program | What it does in its loop | On (s) | Off (s) | Statements handed to the old runtime (line: kind, executions) |
+|---|---|---|---|---|
+| DSPERF03 | `QUALIFIED` and `LIKEDS` structures: `DS.FIELD` numbers and strings written and read, sums into the fields of a second structure, strings built from fields, 300 000 times | 0.59 | 0.53 | none |
+| DSPERF04 | array fields of a `QUALIFIED` structure (`QD.COD(J)`) and arrays overlaying an array of records (`ACOD(J)`, `ADES(J)`, `AQTA(J)`), 300 000 element reads and writes | 0.49 | 0.46 | 42 `EVAL SUM = SUM + QD.COD(J) + ...` 300 000; 46 `EVAL QD.COD(J) = QD.COD(J) + 1` 300 000; 28, 29 `EVAL QD.COD(J)`, `QD.DES(J) =` 1000 each; 31, 32 `EVAL ADES(J)`, `AQTA(J) =` (overlay arrays not at position 1) 1000 each |
+| DSPERF05 | a record with fields over a date (`OVERLAY`): `CLEAR REC`, `EVAL SAV = REC` (`LIKEDS`), `EVAL BUF = REC`, `MOVEL BUF REC`, 300 000 times | 0.52 | 0.51 | 36 `EVAL SAV = REC` 300 000; 37 `EVAL BUF = REC` 300 000; 39 `MOVEL BUF REC` 300 000 (`CLEAR REC` and the overlay fields are native) |
+| DSPERF06 | a structure with `OCCURS(500)`: `OCCUR`, then fields read, compared and written, 300 000 times | 0.23 | 0.19 | none |
+| DSPERF07 | a structure passed to a procedure by reference (as a string of its length; the procedure copies it into a local structure and back), 100 000 calls | 0.39 | 0.38 | 33 `EVAL TOT = TOT + CALC(ORD)` 100 000: the whole procedure runs on the old runtime, because of `EVAL LOC = O` and `EVAL O = LOC` (whole structures in a procedure) |
+
+**The native runtime gives nothing on these programs, and is 5 to 20% slower on DSPERF03 and DSPERF06, where every
+statement is native.** In both, about half of the run is reading the fields out of the old runtime's storage:
+`DataStructValue.get` cuts the field out of the structure's string, `coerce` decodes it (`decodeFromZoned`, which builds a
+`BigDecimal`), and the native expression then turns that into a `long` (DSPERF03: 50% of the samples in
+`DataStructValue.get`, 40% in `decodeFromZoned` alone; DSPERF06: 43% and 34%). Writing is cheaper (`DataStructValue.set`
+5%). A numeric field is also decoded again by `isDecimal()` (`QualifiedFieldNumber`, `FieldNumber`), which reads the
+whole field to learn whether the value is a decimal. In DSPERF04, DSPERF05 and DSPERF07 the delegated statements take
+most of the run (counting build: 0.30 s, 0.17 s and 0.38 s of it).
+
+Parser limits found while writing them: a qualified data structure array element (`ART(I).COD`, from `QUALIFIED
+DIM(n)`) does not parse in fixed format (`mismatched input '.'`); a `LIKEDS` parameter of a prototype fails with a
+`NullPointerException` (the old `InterpreterTest.executePROCEDURE_N` is ignored for it). DSPERF04 and DSPERF07 use the
+closest forms that parse.
+
+### Data-structure items to port, ranked
+
+| # | Item | Programs it should speed up | Expected gain |
+|---|---|---|---|
+| 1 | Numeric fields of a structure read natively from its storage: decode the zoned (and packed) digits of the field straight into a `long`, without cutting a string, `coerce` and a `BigDecimal`; `isDecimal()` from the field's type instead of a second read; writes encoding the digits in place | DSPERF03, DSPERF06, DSPERF05, and every native statement on a field (MUTE10_78, MUTE10_80, DSPERF01) | the largest and widest: about half of DSPERF03 and DSPERF06 is decoding, so an estimated 0.59 to 0.35 s and 0.23 to 0.13 s; then native beats old on structures |
+| 2 | Array fields of a `QUALIFIED` structure (`QD.COD(J)`) read and written natively, as array fields of a plain structure already are; overlay array fields not at position 1 written natively | DSPERF04 | the delegated statements are about 0.3 s of its 0.49 s; with item 1, an estimated 0.2 s |
+| 3 | Whole structure moves natively: `EVAL DS1 = DS2`, `EVAL STRING = DS`, `MOVEL`/`MOVE STRING DS` (a copy of characters between storages, as `CLEAR DS` already is) | DSPERF05 | about 0.17 s of its 0.52 s |
+| 4 | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
+| 5 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap |
+
+Parser support for `ART(I).COD` and for `LIKEDS` parameters is outside the native runtime: they would have to be added
+to the parser (and the old runtime) first.
