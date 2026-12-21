@@ -3337,6 +3337,34 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * A structure that shares the storage of another one (EVAL DS1 = DS2, issue #978) read before a call that writes
+     * the other one: the statement stays on the old runtime, not one on an unrelated structure.
+     */
+    @Test
+    fun sharedStructuresAndCalls() {
+        assertSameOutput("runtime/NATIVE307", listOf("21 bbb p 0050pq", "51 31 60", "41 80", "71 90"))
+        assertEquals(
+            listOf(
+                "EvalStmt at line 62",
+                "EvalStmt at line 64",
+                "EvalStmt at line 65",
+                "EvalStmt at line 70",
+                "EvalStmt at line 81",
+                // RDA, whose statement stays on the old runtime, does not run natively
+                "EvalStmt at line 86",
+            ),
+            delegatedStatements("runtime/NATIVE307"),
+        )
+    }
+
+    /** A structure assigned what a procedure returns, another structure: the two share storage, as in NATIVE307. */
+    @Test
+    fun sharedByReturn() {
+        assertSameOutput("runtime/NATIVE308", listOf("21 50"))
+        assertEquals(listOf("EvalStmt at line 27", "EvalStmt at line 28"), delegatedStatements("runtime/NATIVE308"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

@@ -805,17 +805,18 @@ internal object NativeCompiler {
         // name, rather than excluding them in turn (which can leave nothing native).
         // `%LEN(X) = n` changes the type of X while the program runs: X stays on the old runtime
         val resized = resizedStrings(cu)
-        var compilation = Compilation(interpreter, resized, resized, zaddLegacy)
+        val groups = storageGroups(cu)
+        var compilation = Compilation(interpreter, resized, resized, zaddLegacy, groups)
         compilation.compileProgram(cu)
         val excluded = resized + compilation.namedByDelegated()
         if (excluded.size > resized.size) {
-            compilation = Compilation(interpreter, excluded, resized, zaddLegacy)
+            compilation = Compilation(interpreter, excluded, resized, zaddLegacy, groups)
             compilation.compileProgram(cu)
             // A long string still named by a delegated statement in a loop would be copied out and back at every run
             // of that statement, which costs more than leaving its native statements to the old runtime
             val costly = compilation.namedByDelegated().filter { isCostlyToSync(it) }
             if (costly.isNotEmpty()) {
-                compilation = Compilation(interpreter, excluded + costly, resized, zaddLegacy)
+                compilation = Compilation(interpreter, excluded + costly, resized, zaddLegacy, groups)
                 compilation.compileProgram(cu)
             }
         }
@@ -832,6 +833,92 @@ internal object NativeCompiler {
             .filterIsInstance<EvalStmt>()
             .mapNotNullTo(HashSet()) { ((it.target as? LenExpr)?.value as? DataRefExpr)?.variable?.referred }
 
+    /**
+     * The data structures of the program that may share their storage with another one, each mapped to one data
+     * structure of the program that stands for all the structures it may share storage with (see
+     * Compilation.storageOf): the old runtime makes the target of `EVAL DS1 = DS2` hold the storage of the source
+     * itself (issue #978), passes a structure to a parameter as the value it holds, and returns the value a structure
+     * holds. Found over the whole program, its procedures included ([cu] may be one of them), whatever the statement
+     * runs: a structure assigned to, or from, another one, given to a parameter that is a structure, or assigned the
+     * result of a procedure that returns one, is in the group of the other one, of the parameter or of what the
+     * procedure returns.
+     */
+    private fun storageGroups(cu: CompilationUnit): Map<AbstractDataDefinition, AbstractDataDefinition> {
+        val program = cu.getContainingCompilationUnit() ?: cu
+        val units = listOf(program) + program.procedures.orEmpty()
+        val parent = HashMap<AbstractDataDefinition, AbstractDataDefinition>()
+
+        fun find(data: AbstractDataDefinition): AbstractDataDefinition {
+            var root = data
+            while (true) root = parent[root]?.takeIf { it != root } ?: break
+            return root
+        }
+
+        fun union(
+            a: AbstractDataDefinition,
+            b: AbstractDataDefinition,
+        ) {
+            parent.putIfAbsent(a, a)
+            parent.putIfAbsent(b, b)
+            val ra = find(a)
+            val rb = find(b)
+            if (ra != rb) parent[ra] = rb
+        }
+
+        // A procedure is resolved when the old runtime first calls it: until then a name means one of its own data,
+        // or else data of the program. Its declared data only: allDataDefinitions, read before the resolution, would
+        // keep the data its statements declare out of it
+        val ofProgram = program.dataDefinitions.associateBy { it.name.uppercase() }
+        val own =
+            units.drop(1).associateWith { unit ->
+                (unit.dataDefinitions + unit.proceduresParamsDataDefinitions.orEmpty()).associateBy { it.name.uppercase() }
+            }
+
+        fun structure(
+            expr: Expression?,
+            unit: CompilationUnit,
+        ): AbstractDataDefinition? {
+            val ref = expr as? DataRefExpr ?: return null
+            val name = ref.variable.name.uppercase()
+            val data = ref.variable.referred ?: own[unit]?.get(name) ?: ofProgram[name]
+            return (data as? DataDefinition)?.takeIf { it.type is DataStructureType }
+        }
+
+        val procedures = units.drop(1).associateBy { it.procedureName?.uppercase() }
+
+        fun returned(name: String): List<AbstractDataDefinition> =
+            procedures[name.uppercase()]
+                ?.let { statementsOf(it) }
+                ?.filterIsInstance<ReturnStmt>()
+                ?.mapNotNull { r -> structure(r.expression, procedures.getValue(name.uppercase())) }
+                .orEmpty()
+        for (unit in units) {
+            for (stmt in statementsOf(unit)) {
+                if (stmt is EvalStmt) {
+                    structure(stmt.target, unit)?.let { target ->
+                        structure(stmt.expression, unit)?.let { union(target, it) }
+                        (stmt.expression as? FunctionCall)?.let { call -> for (r in returned(call.function.name)) union(target, r) }
+                    }
+                }
+                for (call in stmt.collectByType(FunctionCall::class.java)) {
+                    val parameters = procedures[call.function.name.uppercase()]?.proceduresParamsDataDefinitions ?: continue
+                    for (k in call.args.indices) {
+                        val parameter = parameters.getOrNull(k)?.takeIf { it.type is DataStructureType } ?: continue
+                        structure(call.args[k], unit)?.let { union(it, parameter) }
+                    }
+                }
+            }
+        }
+        if (parent.isEmpty()) return emptyMap()
+        // Each group stands as one of its structures of the program: the checks see only the data of the program
+        val structures = program.dataDefinitions.filter { it.type is DataStructureType && it in parent }
+        val standing = HashMap<AbstractDataDefinition, AbstractDataDefinition>()
+        for (data in structures) standing.putIfAbsent(find(data), data)
+        val groups = HashMap<AbstractDataDefinition, AbstractDataDefinition>()
+        for (data in structures) groups[data] = standing.getValue(find(data))
+        return groups
+    }
+
     /** What a compilation unit keeps: the native program, null when it cannot run natively. */
     private class CompiledProgram(
         val zaddLegacy: Boolean,
@@ -846,6 +933,8 @@ private class Compilation(
     private val resized: Set<AbstractDataDefinition>,
     /** Z-ADD truncates to the target digits (ZAddLegacyFlag): it stays on the old runtime. */
     private val zaddLegacy: Boolean,
+    /** The data structures that may share their storage, each with the one that stands for its group (see [storageOf]). */
+    private val storageGroups: Map<AbstractDataDefinition, AbstractDataDefinition>,
 ) {
     var program: NativeProgram? = null
         private set
@@ -1337,10 +1426,15 @@ private class Compilation(
 
     /**
      * The data whose storage [data] is: the data structure of a field (its fields overlay each other and the data
-     * structure itself: a call writing one may change another), [data] itself otherwise.
+     * structure itself: a call writing one may change another), [data] itself otherwise; for a data structure that may
+     * share its storage with others (`EVAL DS1 = DS2`, issue #978), the one that stands for all of them (see
+     * NativeCompiler.storageGroups): a call writing one of them may change the others.
      */
-    private fun storageOf(data: AbstractDataDefinition): AbstractDataDefinition =
-        (data as? FieldDefinition)?.let { it.overriddenContainer ?: it.parent as? DataDefinition } ?: data
+    private fun storageOf(data: AbstractDataDefinition): AbstractDataDefinition {
+        val storage = (data as? FieldDefinition)?.let { it.overriddenContainer ?: it.parent as? DataDefinition } ?: data
+        if (storageGroups.isEmpty()) return storage
+        return storageGroups[storage] ?: storage
+    }
 
     /**
      * Whether the native runtime reads [ref], data that a call of the statement reaches, at the same point of the calls
