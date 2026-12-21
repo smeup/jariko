@@ -81,7 +81,6 @@ class DBFileMap {
                     ?.metadataProducer
                     ?.invoke(fileDefinition.name)
             require(jarikoMetadata != null)
-            jarikoMetadata.warnNotAppliedAttributes()
             val dbFile =
                 MainExecutionContext.getDBFileFactory()?.open(
                     fileName = fileDefinition.name,
