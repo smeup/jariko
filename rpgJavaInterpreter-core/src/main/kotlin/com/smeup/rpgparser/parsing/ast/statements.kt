@@ -1893,9 +1893,14 @@ data class ClearStmt(
                     current.setSubstring(0, current.len, StringValue(" ".repeat(current.len)))
                     current.clearFields((this.value.variable.referred as? DataDefinition)?.fields.orEmpty())
                 } else {
-                    val assigned = interpreter.assign(value, BlanksRefExpr(this.position))
-                    if (assigned is DataStructValue) {
-                        assigned.clearFields((this.value.variable.referred as? DataDefinition)?.fields.orEmpty())
+                    val emptyVarying = emptyVaryingOf(this.value.variable.referred)
+                    if (emptyVarying != null) {
+                        interpreter.assign(value, emptyVarying)
+                    } else {
+                        val assigned = interpreter.assign(value, BlanksRefExpr(this.position))
+                        if (assigned is DataStructValue) {
+                            assigned.clearFields((this.value.variable.referred as? DataDefinition)?.fields.orEmpty())
+                        }
                     }
                 }
             }
@@ -1905,10 +1910,33 @@ data class ClearStmt(
             }
 
             is ArrayAccessExpr -> {
-                interpreter.assign(value, BlanksRefExpr(this.position))
+                val array = (value.array as? DataRefExpr)?.variable?.referred
+                if (array is DataDefinition && (array.type as? ArrayType)?.element.isVarying()) {
+                    interpreter.assign(value, StringValue("", varying = true))
+                } else {
+                    interpreter.assign(value, BlanksRefExpr(this.position))
+                }
             }
 
             else -> throw UnsupportedOperationException("I do not know how to clear ${this.value}")
+        }
+    }
+
+    private fun Type?.isVarying() = this is StringType && this.varying
+
+    /**
+     * CLEAR gives a varying string length 0, not its maximum length of blanks (EVAL V = *BLANKS does give blanks), for
+     * a field or an array of them (verified on IBM i, jariko issue 892). A varying field inside a data structure is
+     * not handled: its length is not stored in the data structure.
+     */
+    private fun emptyVaryingOf(referred: AbstractDataDefinition?): Value? {
+        if (referred !is DataDefinition) return null
+        val type = referred.type
+        return when {
+            type.isVarying() -> StringValue("", varying = true)
+            type is ArrayType && type.element.isVarying() ->
+                createArrayValue(type.element, type.nElements) { StringValue("", varying = true) }
+            else -> null
         }
     }
 
