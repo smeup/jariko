@@ -100,6 +100,15 @@ sealed interface DataStructValueBuilder {
      */
     fun replaceAll(value: String): DataStructValueBuilder
 
+    /** The character at [index]: lets a reader decode a field in place, without cutting a substring. */
+    fun charAt(index: Int): Char
+
+    /** Sets the character at [index]: lets a writer encode a field in place, without building a string. */
+    fun setCharAt(
+        index: Int,
+        c: Char,
+    )
+
     companion object {
         /**
          * Creates an instance of DataStructValueBuilder.
@@ -175,6 +184,13 @@ class StringBuilderWrapper(
         sb.clear().append(value)
         return this
     }
+
+    override fun charAt(index: Int): Char = sb[index]
+
+    override fun setCharAt(
+        index: Int,
+        c: Char,
+    ) = sb.setCharAt(index, c)
 
     /**
      * Returns the string representation of the string builder.
@@ -340,6 +356,13 @@ class IndexedStringBuilder(
         }
         return this
     }
+
+    override fun charAt(index: Int): Char = chunks[index / chunksSize][index % chunksSize]
+
+    override fun setCharAt(
+        index: Int,
+        c: Char,
+    ) = chunks[index / chunksSize].setCharAt(index % chunksSize, c)
 
     override fun toString(): String = chunks.joinToString(separator = "") { it.toString() }
 }

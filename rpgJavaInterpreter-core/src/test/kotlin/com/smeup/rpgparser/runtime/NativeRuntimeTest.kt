@@ -3112,6 +3112,66 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Zoned and packed fields of data structures, read and written in place by the native runtime: decimals, negatives,
+     * zero, the largest fields, storage written as a string (blanks, signs, not plain digits), overlays, OCCUR,
+     * QUALIFIED and LIKEDS structures; the same output on both runtimes.
+     */
+    @Test
+    fun numericFieldsInStorage() {
+        assertSameOutput(
+            "runtime/NATIVE294",
+            listOf(
+                "12345.67 -42 -.01 123456 0",
+                "12303.66 -5184.91 999999",
+                "0 .00 999999999999999999 -9999999999999.9999",
+                "999999999999999999.91 -99999.99 -999999",
+                "123 0 -129 133 123 0",
+                "-1134 41424 .12",
+                "2026 12 21 20271221 20270131",
+                "1.5 -1.5 2.5 -5.0 3.5 -10.5 | 2.5 -5.0 7.5",
+                "10.25 -3.500 7 .00 -.125 -3 6.75 3.375",
+                "1000 5000.00 -1001",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE294"))
+    }
+
+    /**
+     * Numeric fields of the program written by a procedure called from the main program, from a native procedure and
+     * from one the old runtime runs (CALLP), both with their own variables named as the fields.
+     */
+    @Test
+    fun numericFieldsWrittenByProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE295",
+            listOf("1.25 -1 2.50 -1", "3.75 -2 7.50 5 100.00", ".25 -3 .50 50.00 .50"),
+        )
+        // OLD runs on the old runtime (it has a CALLP), so the CALLP of it does
+        assertEquals(listOf("CallPStmt at line 46"), delegatedStatements("runtime/NATIVE295"))
+    }
+
+    /** A zoned field whose characters are not digits: the same error on both runtimes. */
+    @Test
+    fun zonedFieldWithInvalidDigits() {
+        assertSameError("runtime/NATIVE296")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE296", failing = true))
+    }
+
+    /** A zoned `DS.FIELD` whose characters end with blanks: the same error on both runtimes. */
+    @Test
+    fun qualifiedZonedFieldEndingWithBlanks() {
+        assertSameError("runtime/NATIVE297")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE297", failing = true))
+    }
+
+    /** A packed field whose bytes are not packed digits: the same error on both runtimes. */
+    @Test
+    fun packedFieldWithInvalidDigits() {
+        assertSameError("runtime/NATIVE298")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE298", failing = true))
+    }
+
+    /**
      * %DEC of fixed and varying strings, with and without decimals, signs and commas, in expressions, a loop and a
      * procedure: the value gets the digits and decimals asked for (#963), on both runtimes.
      */

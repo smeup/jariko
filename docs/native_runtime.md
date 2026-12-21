@@ -594,6 +594,15 @@ main ones:
   the coercion cuts it to the length, so its last 2 characters are lost, as in the old runtime);
   `CLEAR` of a qualified name in the main program is native as of any field (in fixed format its result is a
   reference to the field).
+  A zoned field of up to 18 digits or a packed field of 2 to 9 bytes (17 digits), plain or `DS.FIELD`, is read and
+  written in place, in the characters of the structure (of its current occurrence, after `OCCUR`): its digits are
+  decoded straight into a number, without the old runtime's substring, `coerce` and `BigDecimal`, and a number that
+  fits the field is encoded there as the old runtime encodes it (a negative zoned number has its last digit written
+  `I` to `R` for 0 to 9; a packed number ends with the sign half byte F, or D when negative). Whether the value is a decimal comes from the
+  field's type, as the old runtime decides it (a zoned integer field reads as a decimal zero only when it is blank).
+  Storage that is not plain digits (blanks, a sign not in the last digit, a packed half byte that is no digit or no
+  sign, bytes the old runtime would read as characters), a number that does not fit and any other field type are
+  read or written by the old runtime, with its result or its error (NATIVE294 to NATIVE298).
   Still with the old runtime: other statements on qualified names, qualified arrays,
   structures with occurrences or declared as arrays; in procedures, a whole structure. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the

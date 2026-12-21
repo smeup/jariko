@@ -30,6 +30,7 @@ import com.smeup.rpgparser.interpreter.ConcreteArrayValue
 import com.smeup.rpgparser.interpreter.ControlFlowException
 import com.smeup.rpgparser.interpreter.DataDefinition
 import com.smeup.rpgparser.interpreter.DataStructValue
+import com.smeup.rpgparser.interpreter.DataStructValueBuilder
 import com.smeup.rpgparser.interpreter.DataStructureType
 import com.smeup.rpgparser.interpreter.DateType
 import com.smeup.rpgparser.interpreter.DateValue
@@ -3360,13 +3361,9 @@ private class Compilation(
                     val v = withBig { compileLong(expression) ?: compileReadingOldNumbers(expression) } ?: return null
                     halfAdjusted(stmt, v, type.decimalDigits)
                 }
-            val generic = FieldAssign(field, NumberValueExpr(number))
-            val zoned =
-                type.rpgType == RpgType.ZONED.rpgType &&
-                    type.numberOfDigits <= LONG_DIGITS &&
-                    field.size == type.numberOfDigits &&
-                    number.scale == type.decimalDigits
-            return if (zoned) ZonedFieldAssign(ds, field.startOffset, type.numberOfDigits, number, generic) else generic
+            val stored =
+                StoredNumber.of(field)?.takeIf { number.scale == type.decimalDigits } ?: return FieldAssign(field, NumberValueExpr(number))
+            return StoredFieldAssign(ds, field, stored, type.numberOfDigits, number, qualified = false)
         }
         val value =
             (expression as? EditcExpr)?.let { withBig { compileEditc(it) } }
@@ -3477,7 +3474,10 @@ private class Compilation(
         val (ds, field) = qualifiedOf(expr) ?: return null
         val type = field.type as? NumberType ?: return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
-        return QualifiedFieldNumber(ds, field, type.decimalDigits)
+        val old = QualifiedFieldNumber(ds, field, type.decimalDigits)
+        // a zoned or packed field decoded in place (see StoredFieldNumber)
+        val stored = StoredNumber.of(field) ?: return old
+        return StoredFieldNumber(ds, stored, type.integer, old, qualified = true)
     }
 
     /**
@@ -3507,26 +3507,27 @@ private class Compilation(
                 AssignmentOperator.MULT_ASSIGNMENT -> MultExpr(target, stmt.expression, target.position)
                 else -> return null
             }
-        val value: ValueExpr =
-            when (field.type) {
-                is NumberType -> {
-                    val type = field.type as NumberType
-                    val whole = stmt.expression
-                    if (whole is DivExpr) {
-                        // after `+=`, `-=` and `*=` the old runtime divides with 34 digits: see compileDivisionEval
-                        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-                        val l = withBig { compileLong(whole.left) } ?: return null
-                        val r = withBig { compileLong(whole.right) } ?: return null
-                        NumberValueExpr(EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position))
-                    } else {
-                        withBig { compileLong(expression) }?.let { NumberValueExpr(halfAdjusted(stmt, it, type.decimalDigits)) }
-                    }
-                }
-                else -> {
+        val type = field.type
+        if (type is NumberType) {
+            val whole = stmt.expression
+            val number =
+                if (whole is DivExpr) {
+                    // after `+=`, `-=` and `*=` the old runtime divides with 34 digits: see compileDivisionEval
                     if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-                    compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                    val l = withBig { compileLong(whole.left) } ?: return null
+                    val r = withBig { compileLong(whole.right) } ?: return null
+                    EvalDivExpr(l, r, type.decimalDigits, stmt.flags.halfAdjust, whole.position)
+                } else {
+                    withBig { compileLong(expression) }?.let { halfAdjusted(stmt, it, type.decimalDigits) } ?: return null
                 }
-            } ?: return null
+            // a zoned or packed field gets the digits of a number that fits it written in place (see StoredFieldAssign)
+            val stored =
+                StoredNumber.of(field)?.takeIf { number.scale == type.decimalDigits }
+                    ?: return QualifiedFieldAssign(ds, field, NumberValueExpr(number))
+            return StoredFieldAssign(ds, field, stored, type.numberOfDigits, number, qualified = true)
+        }
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val value = compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) } ?: return null
         return QualifiedFieldAssign(ds, field, value)
     }
 
@@ -3538,7 +3539,10 @@ private class Compilation(
         val field = fieldOf(ref) ?: return null
         val type = field.type as? NumberType ?: return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
-        return FieldNumber(field, type.decimalDigits)
+        val old = FieldNumber(field, type.decimalDigits)
+        // a zoned or packed field decoded in place from the storage of its structure (see StoredFieldNumber)
+        val stored = StoredNumber.of(field) ?: return old
+        return StoredFieldNumber(field.container, stored, type.integer, old, qualified = false)
     }
 
     /**
@@ -8353,13 +8357,27 @@ private class NumberValueExpr(
 ) : ValueExpr() {
     override fun value(f: Frame): Value =
         try {
-            val v = e.eval(f)
-            if (e.isDecimal(f)) DecimalValue(BigDecimal.valueOf(v, e.scale)) else IntValue(rescale(v, e.scale, 0))
+            numberValueOf(f, e, e.eval(f))
         } catch (x: ArithmeticException) {
-            val big = e.big(f)
-            // An integer beyond a long is a DecimalValue, as IntValue computes it
-            if (e.isDecimal(f) || big.unscaledValue().bitLength() >= 64) DecimalValue(big) else IntValue(big.longValueExact())
+            bigNumberValueOf(f, e)
         }
+}
+
+/** The value of [e], whose eval has just given [v], as the old runtime holds it. */
+private fun numberValueOf(
+    f: Frame,
+    e: LongExpr,
+    v: Long,
+): Value = if (e.isDecimal(f)) DecimalValue(BigDecimal.valueOf(v, e.scale)) else IntValue(rescale(v, e.scale, 0))
+
+/** The value of [e], whose eval has just overflowed a long, as the old runtime holds it. */
+private fun bigNumberValueOf(
+    f: Frame,
+    e: LongExpr,
+): Value {
+    val big = e.big(f)
+    // An integer beyond a long is a DecimalValue, as IntValue computes it
+    return if (e.isDecimal(f) || big.unscaledValue().bitLength() >= 64) DecimalValue(big) else IntValue(big.longValueExact())
 }
 
 /**
@@ -8555,37 +8573,205 @@ private fun dataStructureOf(
         else -> null
     }
 
+/** What [StoredNumber.read] gives when the bytes of a field are not a plain number: the old runtime reads it instead. */
+private const val NOT_PLAIN = Long.MIN_VALUE
+
 /**
- * EVAL of a zoned field from a number with its decimals that fits its digits: coercion keeps such a number as it is,
- * so the field gets the encoding the old runtime gives it (the digits, with the sign of a negative number in the
- * last one), written in the storage of the data structure. Any other number goes through [generic].
+ * A zoned or packed numeric field of a data structure, read and written as its digits in the characters of the
+ * structure, without the substring, coerce and BigDecimal of the old runtime. Only what the old runtime decodes the
+ * same way is read here (see [read]); anything else is [NOT_PLAIN], read by the old runtime with its own result or
+ * error. Only zoned fields of 1 to 18 digits and packed fields of 2 to 9 bytes (at most 17 digits) are taken (see [of]).
  */
-private class ZonedFieldAssign(
-    val ds: DataDefinition,
+private class StoredNumber(
     val start: Int,
-    val digits: Int,
+    val length: Int,
+    val packed: Boolean,
+) {
+    /**
+     * The value of the field times 10^decimals, as the old runtime decodes it (DataStructValue.get, coerce): for a
+     * zoned field, digits with the last one possibly negative ('I' to 'R' for -0 to -9, as encodeToZoned writes it);
+     * for a packed field, digit nibbles with a sign nibble A to F (B and D negative), with at least one character that
+     * is neither a blank nor part of a number, so that the old runtime does decode it (decodeFromPacked) and does not
+     * take it as blank (isBlank) or as a number written in characters (isNumber). [NOT_PLAIN] for anything else.
+     */
+    fun read(b: DataStructValueBuilder): Long {
+        if (start + length > b.length) return NOT_PLAIN
+        val last = start + length - 1
+        var v = 0L
+        if (!packed) {
+            for (i in start until last) {
+                val c = b.charAt(i)
+                if (c < '0' || c > '9') return NOT_PLAIN
+                v = v * 10 + (c - '0')
+            }
+            val c = b.charAt(last)
+            return when (c) {
+                in '0'..'9' -> v * 10 + (c - '0')
+                in 'I'..'R' -> -(v * 10 + (c - 'I'))
+                else -> NOT_PLAIN
+            }
+        }
+        var decoded = false
+        for (i in start until last) {
+            val c = b.charAt(i)
+            val code = c.code
+            if (code > 0xFF || code ushr 4 > 9 || code and 0x0F > 9) return NOT_PLAIN
+            v = v * 100 + (code ushr 4) * 10 + (code and 0x0F)
+            if (!decoded) decoded = !isNumberOrBlank(c)
+        }
+        val c = b.charAt(last)
+        val code = c.code
+        val sign = code and 0x0F
+        if (code > 0xFF || code ushr 4 > 9 || sign < 0x0A) return NOT_PLAIN
+        if (!decoded && isNumberOrBlank(c)) return NOT_PLAIN
+        v = v * 10 + (code ushr 4)
+        return if (sign == 0x0B || sign == 0x0D) -v else v
+    }
+
+    /** Whether the old runtime may take [c] as part of a number written in characters, or as a blank. */
+    private fun isNumberOrBlank(c: Char) = c in '0'..'9' || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E' || c.isWhitespace()
+
+    /**
+     * Writes [v] (times 10^decimals, less than 10^digits in absolute value) into the field, as the old runtime
+     * encodes it (encodeToZoned, encodeToPacked): zoned, the digits with the sign of a negative in the last one;
+     * packed, two digit nibbles a byte (a leading zero nibble when the digits are even) and the sign nibble F or D.
+     */
+    fun write(
+        b: DataStructValueBuilder,
+        v: Long,
+    ) {
+        var rest = if (v < 0) -v else v
+        val last = start + length - 1
+        if (!packed) {
+            for (i in last downTo start) {
+                b.setCharAt(i, '0' + (rest % 10).toInt())
+                rest /= 10
+            }
+            if (v < 0) b.setCharAt(last, b.charAt(last) + (0x0049 - 0x030))
+            return
+        }
+        b.setCharAt(last, (((rest % 10).toInt() shl 4) or (if (v < 0) 0x0D else 0x0F)).toChar())
+        rest /= 10
+        for (i in last - 1 downTo start) {
+            val low = (rest % 10).toInt()
+            rest /= 10
+            b.setCharAt(i, (((rest % 10).toInt() shl 4) or low).toChar())
+            rest /= 10
+        }
+    }
+
+    companion object {
+        /** How [field] is stored, when it is a zoned or a packed number of a size [read] and [write] handle; else null. */
+        fun of(field: FieldDefinition): StoredNumber? {
+            val type = field.type as? NumberType ?: return null
+            if (field.declaredArrayInLine != null) return null
+            val start = runCatching { field.startOffset }.getOrNull() ?: return null
+            val length = (runCatching { field.endOffset }.getOrNull() ?: return null) - start
+            return when (type.rpgType) {
+                RpgType.ZONED.rpgType ->
+                    StoredNumber(start, length, false).takeIf { length == type.numberOfDigits && length in 1..LONG_DIGITS }
+                RpgType.PACKED.rpgType ->
+                    StoredNumber(start, length, true).takeIf { length == type.size && length in 2..9 }
+                else -> null
+            }
+        }
+    }
+}
+
+/**
+ * A numeric field of a data structure (see [StoredNumber]) read from the storage of its structure (its current
+ * occurrence), as [fallback] reads it: the digits decoded in place; storage that is not a plain number, or a structure
+ * that is not there, read by [fallback]. Whether it is a decimal comes from its type, as the old runtime decides it:
+ * a field with decimals always gives a DecimalValue, a packed integer always an IntValue; a zoned integer gives a
+ * DecimalValue (zero) only when blank, so only one that does not start with a digit is asked to [fallback].
+ */
+private class StoredFieldNumber(
+    val container: DataDefinition,
+    val stored: StoredNumber,
+    val integer: Boolean,
+    val fallback: LongExpr,
+    /** Whether the structure is that of a `DS.FIELD`, which the old runtime takes only as it is (no occurrence). */
+    val qualified: Boolean,
+) : LongExpr(fallback.scale) {
+    private fun storage(f: Frame): DataStructValueBuilder? =
+        if (qualified) {
+            (f.interpreter.getGlobalSymbolTable()[container] as? DataStructValue)?.value
+        } else {
+            dataStructureOf(f, container)?.value
+        }
+
+    private fun raw(f: Frame): Long = storage(f)?.let { stored.read(it) } ?: NOT_PLAIN
+
+    override fun eval(f: Frame): Long {
+        val v = raw(f)
+        return if (v != NOT_PLAIN) v else fallback.eval(f)
+    }
+
+    override fun isDecimal(f: Frame): Boolean {
+        if (!integer) return true
+        if (stored.packed) return false
+        val b = storage(f) ?: return fallback.isDecimal(f)
+        if (stored.start < b.length && b.charAt(stored.start) in '0'..'9') return false
+        return fallback.isDecimal(f)
+    }
+
+    override fun big(f: Frame): BigDecimal {
+        val v = raw(f)
+        return if (v != NOT_PLAIN) BigDecimal.valueOf(v, scale) else fallback.big(f)
+    }
+}
+
+/**
+ * EVAL of a zoned or packed field (see [StoredNumber]) from a number with its decimals that fits its digits: coercion
+ * keeps such a number as it is, so the field gets the encoding the old runtime gives it, written in place in the
+ * storage of the data structure. Any other number, or a structure that is not there, is assigned as [FieldAssign]
+ * (or, for `DS.FIELD`, [QualifiedFieldAssign]) assigns it, with the value already computed (its calls run once).
+ */
+private class StoredFieldAssign(
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+    val stored: StoredNumber,
+    digits: Int,
     val number: LongExpr,
-    val generic: FieldAssign,
+    /** Whether the target is a `DS.FIELD`, whose structure the old runtime takes only as it is (no occurrence). */
+    val qualified: Boolean,
 ) : NativeStmt() {
     private val limit = TEN_POWERS_LONG[digits]
-    private val chars = CharArray(digits)
 
     override fun exec(f: Frame): Int {
         val v =
             try {
                 number.eval(f)
             } catch (e: ArithmeticException) {
-                return generic.exec(f)
+                return assignOld(f, bigNumberValueOf(f, number))
             }
-        if (v <= -limit || v >= limit) return generic.exec(f)
-        val storage = dataStructureOf(f, ds) ?: return generic.exec(f)
-        var rest = if (v < 0) -v else v
-        for (i in digits - 1 downTo 0) {
-            chars[i] = '0' + (rest % 10).toInt()
-            rest /= 10
+        if (v <= -limit || v >= limit) return assignOld(f, numberValueOf(f, number, v))
+        val storage =
+            if (qualified) {
+                f.interpreter.getGlobalSymbolTable()[ds] as? DataStructValue
+            } else {
+                dataStructureOf(f, ds)
+            }
+        if (storage == null || stored.start + stored.length > storage.value.length) {
+            return assignOld(f, numberValueOf(f, number, v))
         }
-        if (v < 0) chars[digits - 1] = chars[digits - 1] + (0x0049 - 0x030)
-        storage.value.replace(start, start + digits, String(chars))
+        stored.write(storage.value, v)
+        return NORMAL
+    }
+
+    private fun assignOld(
+        f: Frame,
+        value: Value,
+    ): Int {
+        if (qualified) {
+            qualifiedContainer(f, ds).set(
+                field,
+                com.smeup.rpgparser.interpreter
+                    .coerce(value, field.type),
+            )
+        } else {
+            f.interpreter.assign(field, value)
+        }
         return NORMAL
     }
 }

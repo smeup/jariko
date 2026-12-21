@@ -171,6 +171,27 @@ DIM(n)`) does not parse in fixed format (`mismatched input '.'`); a `LIKEDS` par
 `NullPointerException` (the old `InterpreterTest.executePROCEDURE_N` is ignored for it). DSPERF04 and DSPERF07 use the
 closest forms that parse.
 
+### Item 1 done: numeric fields read and written in place
+
+Commit after `2a9c84d9d` (2026-12-21): zoned and packed fields (plain and `DS.FIELD`) are decoded from and encoded
+into the characters of their structure (see [native_runtime.md](native_runtime.md), "Data the native runtime does not
+hold"). `testPerformance` on `DSPerformanceTest` and MUTE10_78/80, native runtime on, 3 runs before and 3 after,
+alternated; medians (s):
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF03 | 0.53 | 0.25 |
+| DSPERF06 | 0.22 | 0.08 |
+| DSPERF05 | 0.51 | 0.42 |
+| DSPERF01 | 1.85 | 1.85 |
+| MUTE10_80 | 0.04 | 0.05 |
+
+DSPERF03 and DSPERF06 now run faster with the native runtime than with the old one (0.53 and 0.19 s off). DSPERF01
+does not change: its time is in whole-structure and long string fields, not numeric fields. MUTE10_78 and MUTE10_80
+take a few tens of milliseconds, mostly JIT warm-up (MUTE10_78 run alone, first in its JVM, exceeds its 10 ms
+`TIMEOUT` before and after). The whole `testPerformance` suite, native on, once: 83.8 s, the same 22 failures as the
+baseline (the noise band of the sum is 80 to 88 s).
+
 ### Data-structure items to port, ranked
 
 | # | Item | Programs it should speed up | Expected gain |
