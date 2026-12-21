@@ -1911,7 +1911,7 @@ data class ClearStmt(
 
             is ArrayAccessExpr -> {
                 val array = (value.array as? DataRefExpr)?.variable?.referred
-                if (array is DataDefinition && (array.type as? ArrayType)?.element.isVarying()) {
+                if ((array is DataDefinition || array is FieldDefinition) && (array.type as? ArrayType)?.element.isVarying()) {
                     interpreter.assign(value, StringValue("", varying = true))
                 } else {
                     interpreter.assign(value, BlanksRefExpr(this.position))
@@ -1926,11 +1926,10 @@ data class ClearStmt(
 
     /**
      * CLEAR gives a varying string length 0, not its maximum length of blanks (EVAL V = *BLANKS does give blanks), for
-     * a field or an array of them (verified on IBM i, jariko issue 892). A varying field inside a data structure is
-     * not handled: its length is not stored in the data structure.
+     * a field or an array of them, also a subfield of a data structure (verified on IBM i, jariko issues 892 and 971).
      */
     private fun emptyVaryingOf(referred: AbstractDataDefinition?): Value? {
-        if (referred !is DataDefinition) return null
+        if (referred !is DataDefinition && referred !is FieldDefinition) return null
         val type = referred.type
         return when {
             type.isVarying() -> StringValue("", varying = true)
