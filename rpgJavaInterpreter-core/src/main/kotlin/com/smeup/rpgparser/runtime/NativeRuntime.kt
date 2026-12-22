@@ -2733,7 +2733,9 @@ private class Compilation(
             is ExecuteSubroutine -> compileExsr(stmt)
             is CallPStmt -> compileCallP(stmt)
             is ForStmt -> compileFor(stmt)
-            is AddStmt -> compileFixed(stmt, stmt.result, stmt.addend1, stmt.right) { l, r -> WrapAddExpr(l, r!!) }
+            is AddStmt ->
+                compileFixed(stmt, stmt.result, stmt.addend1, stmt.right) { l, r -> WrapAddExpr(l, r!!) }
+                    ?: compileWholeArrayAdd(stmt)
             is SubStmt -> compileFixed(stmt, stmt.result, stmt.minuend, stmt.right) { l, r -> WrapSubExpr(l, r!!) }
             is ZSubStmt -> compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> WrapNegExpr(v) }
             is ZAddStmt ->
@@ -3410,8 +3412,53 @@ private class Compilation(
     private fun compileReset(stmt: ResetStmt): NativeStmt? {
         scope?.let { return compileLocalReset(stmt, it) }
         val data = interpreter.dataDefinitionByName(stmt.name) ?: return null
+        if (data is FieldDefinition) return compileFieldReset(data)
         return programReset(stmt, data)
     }
+
+    /**
+     * RESET of a field of a data structure of the main program (an array field too), as the old ResetStmt does it:
+     * the field gets its INZ value (initialFieldValue of the value the old eval gives it, coerced to its type) or else
+     * the blank value of its type, then each field of its structure overlaying it with an INZ value gets its own, in
+     * the order of the structure, all through the old assign. Only INZ values that are literals or figurative
+     * constants (see [initialOf]).
+     */
+    private fun compileFieldReset(field: FieldDefinition): NativeStmt? {
+        if (rootProcedure != null || !isProgramField(field)) return null
+        val type = field.type
+        val first =
+            field.initializationValue?.let { inz ->
+                val initial = initialOf(inz) ?: return null
+                FreshValue { initialFieldValue(initial(), type) }
+            } ?: FreshValue { type.blank() }
+        val assigns = mutableListOf(field to first)
+        for (other in field.container.fields) {
+            val inz = other.initializationValue ?: continue
+            if (!other.isOverlayingOn(field)) continue
+            val initial = initialOf(inz) ?: return null
+            val otherType = other.type
+            assigns += other to FreshValue { initialFieldValue(initial(), otherType) }
+        }
+        return FieldsAssign(assigns.map { it.first }.toTypedArray(), assigns.map { it.second }.toTypedArray())
+    }
+
+    /** The value the old eval gives a literal or a figurative constant, made anew at each call; null for anything else. */
+    private fun initialOf(expr: Expression): (() -> Value)? =
+        when (expr) {
+            is StringLiteral -> {
+                val text = expr.value
+                { StringValue(text) }
+            }
+            is IntLiteral -> IntValue(expr.value).let { v -> { v } }
+            is RealLiteral -> DecimalValue(expr.value).let { v -> { v } }
+            is HiValExpr -> ({ HiValValue })
+            is LowValExpr -> ({ LowValValue })
+            is BlanksRefExpr -> ({ BlanksValue })
+            is ZeroExpr -> ({ ZeroValue })
+            is OnRefExpr -> ({ BooleanValue.TRUE })
+            is OffRefExpr -> ({ BooleanValue.FALSE })
+            else -> null
+        }
 
     /** RESET of [data], a variable of the program, as the old runtime runs it (see [NativeReset]). */
     private fun programReset(
@@ -4058,6 +4105,37 @@ private class Compilation(
             val r = right?.let { withBig { compileWithOldNumbers(it) } ?: return null }
             OldAssign(stmt, data, -1, TruncatedValueExpr(NumberValueExpr(build(l, r)), data.type))
         }
+    }
+
+    /**
+     * ADD into a whole numeric array of the main program (see [oldArrayOf]), of another numeric array or of a number,
+     * as the old add does it: the values as its eval gives them (the arrays as the symbol table holds them, a number
+     * as [compileOldValue] gives it), summed by addValues, the old runtime's own function (a copy of the array of the
+     * second addend, its elements up to the shorter array summed, or the number added to each element), then the old
+     * assign. truncatedToIntegerDigitsOf leaves an array as it is. A number with an array as the second addend makes
+     * the old runtime fail: left there.
+     */
+    private fun compileWholeArrayAdd(stmt: AddStmt): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        val target = stmt.result as? DataRefExpr ?: return null
+        val type = target.variable.referred?.type as? ArrayType ?: return null
+        if (type.element !is NumberType) return null
+        val data = oldArrayOf(target) ?: return null
+        val one = oldAddendOf(stmt.addend1) ?: return null
+        val two = oldAddendOf(stmt.right) ?: return null
+        if (typeOrNull(stmt.addend1) !is ArrayType && typeOrNull(stmt.right) is ArrayType) return null
+        return WholeArrayAssign(target, data, OldAddValue(one, two, type, stmt.position), false)
+    }
+
+    /** An addend of [compileWholeArrayAdd] as the old eval gives it: a numeric array the old runtime holds, or a number. */
+    private fun oldAddendOf(expr: Expression): ValueExpr? {
+        val type = typeOrNull(expr)
+        if (type is ArrayType) {
+            if (type.element !is NumberType) return null
+            return oldArrayOf(expr)?.let { OldValue(it) }
+        }
+        if (type !is NumberType) return null
+        return compileOldValue(expr)
     }
 
     /** Whether [data] is a number only the old runtime holds (no slot), whose value fits the native forms. */
@@ -5063,7 +5141,8 @@ private class Compilation(
 
     /**
      * The factors of DOWxx and DOUxx compared as ComparisonOperator.verify compares them (compareExpressions): two
-     * numbers by value, two strings (not unlimited ones) as COMP compares them; [test] on the sign of the comparison.
+     * numbers by value, two strings as COMP compares them, and the other factors of [compileOtherComparison]; [test]
+     * on the sign of the comparison.
      */
     private fun compareFactors(
         left: Expression,
@@ -5073,10 +5152,54 @@ private class Compilation(
         val lt = typeOrNull(left)
         val rt = typeOrNull(right)
         if (lt is NumberType && rt is NumberType) return compare(left, right, test = test)
-        if (lt !is StringType || rt !is StringType) return null
+        if (lt !is StringType || rt !is StringType) return compileOtherComparison(left, right)?.let { ComparisonTest(it, test) }
         val comparison = compileComparison(left, right) as? StringComparison ?: return null
         return ComparisonTest(comparison, test)
     }
+
+    /**
+     * Factors that are neither two numbers nor two strings, compared as compareExpressions compares their values (the
+     * old compare): two indicators (`*INxx`, `*ON`, `*OFF`, an indicator variable) as BooleanValue.compareTo, *OFF
+     * before *ON (see [BooleanComparison]); a string and an indicator on its right as StringValue.compareTo, equal
+     * when the string is the digits of the 1 or 0 of the indicator and else greater (see [StringBooleanComparison]);
+     * a string and `*BLANKS` on its right as StringValue.compareTo, equal when
+     * the string is blank and else smaller, even for a string greater than blanks (see [BlankComparison]); two
+     * unlimited strings of the main program as the old compare compares them, on the values the old runtime holds
+     * (see [OldValueComparison]): by their toString, `UnlimitedStringValue(value=abc)`, so trailing blanks count. Null for anything else: `*BLANKS` on the left, or an unlimited
+     * string compared with something else, make the old runtime fail.
+     */
+    private fun compileOtherComparison(
+        left: Expression,
+        right: Expression,
+    ): Comparison? {
+        if (isIndicatorFactor(left) && isIndicatorFactor(right)) {
+            val l = compileBool(left) ?: return null
+            val r = compileBool(right) ?: return null
+            return BooleanComparison(l, r)
+        }
+        if (isIndicatorFactor(right) && typeOrNull(left) is StringType) {
+            val l = compileStr(left)?.takeIf { !it.mayFallback } ?: return null
+            val r = compileBool(right) ?: return null
+            return StringBooleanComparison(l, r)
+        }
+        if (right is BlanksRefExpr && typeOrNull(left) is StringType) {
+            val l = compileStr(left)?.takeIf { !it.mayFallback } ?: return null
+            return BlankComparison(l)
+        }
+        if (typeOrNull(left) is UnlimitedStringType && typeOrNull(right) is UnlimitedStringType) {
+            val l = heldValueOf(left) ?: return null
+            val r = heldValueOf(right) ?: return null
+            return OldValueComparison(l, r, interpreter.getLocalizationContext().charset)
+        }
+        return null
+    }
+
+    /** Whether the old eval gives [expr] as a BooleanValue: `*INxx`, `*ON`, `*OFF` or an indicator variable. */
+    private fun isIndicatorFactor(expr: Expression): Boolean =
+        expr is IndicatorExpr ||
+            expr is OnRefExpr ||
+            expr is OffRefExpr ||
+            (expr is DataRefExpr && expr.variable.referred?.type is BooleanType)
 
     /**
      * COMP: the factors compared as the old runtime compares them (numbers by value, strings as they are, see
@@ -5095,8 +5218,8 @@ private class Compilation(
             val r = compileWithOldNumbers(right)
             if (l != null && r != null) return NumberComparison(l, r)
         }
-        val l = compileStr(left) ?: return null
-        val r = compileStr(right) ?: return null
+        val l = compileStr(left) ?: return compileOtherComparison(left, right)
+        val r = compileStr(right) ?: return compileOtherComparison(left, right)
         if (l.mayFallback || r.mayFallback) return null
         val buffer = if (l.stable) -1 else bufferCount++
         return StringComparison(l, r, interpreter.getLocalizationContext().charset, buffer)
@@ -8234,6 +8357,19 @@ private class ConstantValue(
     override fun value(f: Frame): Value = constant
 }
 
+/** The sum of an ADD into a whole array, as the old add gives it (see Compilation.compileWholeArrayAdd). */
+private class OldAddValue(
+    val one: ValueExpr,
+    val two: ValueExpr,
+    val type: com.smeup.rpgparser.interpreter.Type,
+    val position: Position?,
+) : ValueExpr() {
+    override fun value(f: Frame): Value =
+        com.smeup.rpgparser.interpreter
+            .addValues(one.value(f), two.value(f), position)
+            .truncatedToIntegerDigitsOf(type)
+}
+
 /** A value made anew at every evaluation by [make] (the empty varying strings CLEAR gives, see emptyVaryingOf). */
 private class FreshValue(
     val make: () -> Value,
@@ -8951,6 +9087,55 @@ private class StringComparison(
         right.eval(f)
         return orderedChars(a, aFrom, aTo, f.viewArray, f.viewFrom, f.viewTo, charset)
     }
+}
+
+/** Two indicators compared as BooleanValue.compareTo compares them: *OFF before *ON. */
+private class BooleanComparison(
+    val l: BoolExpr,
+    val r: BoolExpr,
+) : Comparison() {
+    override fun compare(f: Frame): Int = l.eval(f).compareTo(r.eval(f))
+}
+
+/**
+ * A string compared with an indicator as StringValue.compareTo compares them: 0 when the string is an integer (isInt:
+ * digits, a leading minus allowed) whose toInt is the 1 or 0 of the indicator ("1" and "01" equal *ON), else 1
+ * (greater); toInt of more digits than an Int holds fails, as there.
+ */
+private class StringBooleanComparison(
+    val l: StrExpr,
+    val r: BoolExpr,
+) : Comparison() {
+    override fun compare(f: Frame): Int {
+        l.eval(f)
+        val text = String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)
+        val b = if (r.eval(f)) 1 else 0
+        return if (text.isInt() && text.toInt() == b) 0 else 1
+    }
+}
+
+/**
+ * A string compared with `*BLANKS` as StringValue.compareTo compares them: 0 when the string is blank (isBlank: every
+ * character a white space, or none), else -1 (smaller), whatever its characters.
+ */
+private class BlankComparison(
+    val l: StrExpr,
+) : Comparison() {
+    override fun compare(f: Frame): Int {
+        l.eval(f)
+        val a = f.viewArray
+        for (i in f.viewFrom until f.viewTo) if (!a[i].isWhitespace()) return -1
+        return 0
+    }
+}
+
+/** Two values the old runtime holds compared by the old compare (compareExpressions), its own function. */
+private class OldValueComparison(
+    val l: ValueExpr,
+    val r: ValueExpr,
+    val charset: java.nio.charset.Charset,
+) : Comparison() {
+    override fun compare(f: Frame): Int = compare(l.value(f), r.value(f), charset)
 }
 
 /** [test] on the sign of [comparison]: the condition of a DOWxx or DOUxx of strings. */
@@ -12213,6 +12398,17 @@ private fun setStructureField(
     }
     if (!field.type.canBeAssigned(coerced)) throw notAssignable(field.name, field.type, coerced)
     container.set(field, coerced.forType(field.type))
+}
+
+/** Assignments to fields of data structures, in order, each through the interpreter as the old runtime does it. */
+private class FieldsAssign(
+    val fields: Array<FieldDefinition>,
+    val values: Array<ValueExpr>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        for (i in fields.indices) f.interpreter.assign(fields[i], values[i].value(f))
+        return NORMAL
+    }
 }
 
 /** An assignment to a data structure field, through the interpreter as the old runtime does it. */

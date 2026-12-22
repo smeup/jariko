@@ -5010,7 +5010,7 @@ open class NativeRuntimeTest : AbstractTest() {
      * The programs develop checks against the IBM i output for issues #980 and #988 (Ibmi980Test, Ibmi988Test) give
      * the same output on both runtimes. What stays on the old runtime: reads of array fields of a structure with
      * occurrences (IBMI980; elements of varying array fields are native since NATIVE388, %LEN of varying fields since
-     * NATIVE399), RESET of a field (IBMI980B), %CHAR of %XFOOT (IBMI988B).
+     * NATIVE399), %CHAR of %XFOOT (IBMI988B); RESET of a field (IBMI980B) is native since NATIVE426.
      */
     @Test
     fun ibmi980And988Programs() {
@@ -5020,8 +5020,9 @@ open class NativeRuntimeTest : AbstractTest() {
         val delegated980 = delegatedStatements("IBMI980")!!
         assertEquals(20, delegated980.size)
         assertTrue(delegated980.all { it.startsWith("EvalStmt") })
+        // RESET of a field is native since NATIVE426
         assertEquals(
-            listOf("ResetStmt at line 20", "ResetStmt at line 21"),
+            listOf(),
             delegatedStatements("IBMI980B")!!.filter {
                 !it.startsWith("EvalStmt")
             },
@@ -5768,6 +5769,37 @@ open class NativeRuntimeTest : AbstractTest() {
             assertSameOutput("runtime/NATIVE423", listOf("45 15 0 30 8.50 2.25"))
             assertEquals(mapOf("PL" to listOf()), delegatedInProcedures("runtime/NATIVE423"))
         }
+
+    /**
+     * DOWxx, DOUxx and COMP of two indicators, of a string and an indicator ('1' equals *ON), of a string and *BLANKS
+     * (smaller when not blank, as the old runtime compares them) and of two unlimited strings (by their toString, 'abc' differs from 'abc  ', as the old runtime
+     * compares them): natively, compared as compareExpressions compares their values.
+     */
+    @Test
+    fun dowxxOfIndicatorsBlanksAndUnlimitedStrings() {
+        assertSameOutput("runtime/NATIVE424", listOf("14", "17 001", "19", "001 100 20"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE424"))
+    }
+
+    /**
+     * ADD into whole arrays of an array (element by element, up to the shorter) or of a number (to each element), with
+     * and without factor 1: natively, the sum the old add gives, assigned as it assigns it.
+     */
+    @Test
+    fun addIntoWholeArrays() {
+        assertSameOutput("runtime/NATIVE425", listOf("11.00 11.00 4.00", "8.00 8.00 1.50 9.00 9.00"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE425"))
+    }
+
+    /**
+     * RESET of fields of a data structure (numbers, strings, an array field, without INZ, and an array field the INZ
+     * of an overlaying field fills): natively, as the old ResetStmt assigns them.
+     */
+    @Test
+    fun resetOfFields() {
+        assertSameOutput("runtime/NATIVE426", listOf("7 abc 0[   ] xy xy", "XXX   XXX"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE426"))
+    }
 
     /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
