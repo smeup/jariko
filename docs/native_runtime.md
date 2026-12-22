@@ -232,7 +232,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `EVAL`, `Z-ADD`, `MOVE` and `MOVEL` of `*ZEROS`, `*BLANKS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into a number assign
   the constant as `EVAL` does (`InternalInterpreter.assign`: `coerce` to the type, `canBeAssigned`, `coerceForStore`;
   `Z-ADD` first cuts it to the integer digits of the target, which leaves a figurative constant as it is). Into a
-  number the native runtime holds (of the program or of a procedure, more than 18 digits too) the value is computed
+  number the native runtime holds (of the program or of a procedure, more than 18 digits too, one that a statement of
+  the main program defines, `Z-ADD *ZEROS C 2 0`, as well: NATIVE396) the value is computed
   once when compiling, by those same functions of the old runtime, and the statement only stores it in the slot:
   `*HIVAL` and `*LOVAL` the largest and smallest value of the declared digits (of the size of an integer or unsigned
   field; 0 for `*LOVAL` of an unsigned one), `*ZEROS` and `*BLANKS` the zero of the type (issue #884, fixed in the old
@@ -576,13 +577,13 @@ procedures of 32 programs do not run natively, by what holds them:
 | 1 | data structures (listed below: an overlay field of the program written on purpose) | 2 (10 before NATIVE380, 9 before NATIVE383-387, 5 before NATIVE388-392) | NATIVE261 (2) |
 | 2 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
 | 3 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
-| 4 | a call of a procedure that does not run natively (held by another reason of this table) | 3 | NATIVE371 PUSE, NATIVE372 PCALLS, MUTE15_09 P_RxATV (unlimited string) |
+| 4 | a call of a procedure that does not run natively (held by another reason of this table) | 2 (3 before NATIVE393) | NATIVE371 PUSE, NATIVE372 PCALLS |
 | 5 | a subfield of a data structure of the program passed by reference (issue #957, on purpose) | 2 | IBMI957 PL, NATIVE376 PIN |
 | 6 | PA names data its caller RP hides (compiled alone), and RP in the test leg that keeps it on the old runtime | 2 + 2 | NATIVE275, NATIVE280 |
-| 7 | an `EVAL` of P_RxSOC (£JAX_PC1, not investigated) | 2 | MUTE15_07, MUTE15_09 |
+| 7 | an `EVAL` of P_RxSOC (£JAX_PC1): a named constant of the procedure (`EVAL AAA010 = C_CR`) | 0 (2 before NATIVE393) | |
 | 8 | a value procedure that can end without `RETURN` (on purpose) | 2 | NATIVE362, NATIVE363 |
 | 9 | a `STATIC` array, a varying array with an `INZ` value (on purpose) | 2 | NATIVE377 PST, NATIVE379 |
-| - | one each: `CLEAR` of an array, `%XFOOT`, `TIME`, a division `RETURN` scale, `DSPLY` kept by a test, PROCEDURE_D CALL1 (not found) | 6 | MUTE15_01, NATIVE132, NATIVE142, NATIVE371, NATIVE372, PROCEDURE_D |
+| - | one each: a division `RETURN` scale, `DSPLY` kept by a test, `RETURN` statements of different decimals (on purpose), PROCEDURE_D CALL1 (not found); `CLEAR` of an array, `%XFOOT` and `TIME` native since NATIVE394-395 and NATIVE142 | 4 (6 before) | NATIVE371 PDIV, NATIVE372 PSAY, NATIVE392 MIX, PROCEDURE_D |
 
 Reason 1 is several statements of its own. Listed with the counting build (2026-12-22, at d8a787255), the first
 statement each of the 10 procedures stops at, and what else holds it: NATIVE311 UNQ, a field of a local structure
@@ -617,6 +618,39 @@ read F1 before calling W2 on the old runtime (RP, which reads F1 before W2, with
 statement calls it, on the old runtime when RP does). By number of procedures the rest is: reasons 2 and 3 (5 each,
 on purpose in tests or failing on the old runtime), reason 6 (4), reason 4 (3), then reasons 5, 7, 8 and 9 (2 each)
 and the singles.
+Named constants a procedure declares (NATIVE393), `CLEAR` of arrays of a procedure (NATIVE394), `XFOOT`, `%XFOOT`
+and `SORTA` of them and `%CHAR(%XFOOT(...))` (NATIVE395), `TIME` into a numeric local of any length (NATIVE142, the
+old error natively) and `Z-ADD` of figurative constants into numbers a `Z-ADD` of the main program defines
+(NATIVE396) are native since then: P_RxSOC of MUTE15_07 and MUTE15_09 (`EVAL AAA010 = C_CR`, C_CR a `C` line of
+the procedure with `CONST(X'0D')`), p_£G43E of MUTE15_01 (`CLEAR SCH` of its array), LOC of NATIVE132 and TIM of
+NATIVE142 now run natively, and so does P_RxATV of MUTE15_09, which called P_RxSOC. Re-counted at 2594d572e plus
+these changes on the whole unit-test suite (3678 tests, the tests that keep `CALLP` inside procedures on the old
+runtime run without that hook): 28 procedures do not run natively, by reason: 2 and 3 (5 each, on purpose or failing
+on the old runtime), 6 (4), then 1, 4, 5, 8 and 9 (2 each) and 4 singles. The places left to the old runtime, all
+reasons, went from 3073 (at d8a787255) to 2973: 1820 have no native form, 969 carry MUTE annotations, 116 are mock
+statements, 68 are kept there by tests. `Z-ADD` went from 24 programs (40 places) to 13 (28: array fields of data
+structures, whole arrays and elements, `UDATE`/`UYEAR`/`UMONTH`/`UDAY`, values the target refuses, `*ZERO` into a
+variable that is not a number in JCODFISD), `CLEAR` from 14 programs to 13.
+
+The statement kinds left to the old runtime without a native form, by programs (static places in the unit tests;
+runs counted at each execution, the procedure calls and `RETURN` statements of procedures that do not run natively
+included):
+
+| # | Statement | Programs | Places | Runs | Main cases |
+|---|---|---|---|---|---|
+| 1 | `EVAL` | 174 | 761 | 2131 | calls of procedures that do not run natively, whole data structures and `DS.FIELD`, `%CHAR`/`%LEN` of structure fields, indicators, unlimited strings, `%EOF`/`%FOUND` in strings |
+| 2 | `CALL` | 138 | 247 | 380 | all (a later phase) |
+| 3 | `RETURN` | 68 | 101 | 75 | in procedures that do not run natively |
+| 4 | `MOVEL` | 31 | 58 | 147 | arrays (11 programs), whole structures, indicators |
+| 5 | `CALLP` | 28 | 68 | 200 248 | procedures that do not run natively (PERF_PROC_2: 200 000 runs), data structure fields passed |
+| 6 | `CHAIN` | 25 | 40 | 77 | files |
+| 7 | `READ` | 24 | 79 | 155 | files |
+| 8 | `DSPLY` | 20 | 34 | 70 | in procedures |
+| 9 | `SETLL` | 19 | 78 | 100 | files |
+| 10 | `MOVE` | 15 | 44 | 80 | arrays (5 programs), indicators, dates (`*ISO`) |
+
+Then `SETGT` (13 programs), `CLEAR` (13), `Z-ADD` (13), `ADD` (10, arrays), `READP` (9), `DOWxx` (9, unlimited
+strings), `OPEN` (9).
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -646,7 +680,8 @@ main ones:
 - `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of array fields of data structures
   with occurrences or declared as arrays; of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences in procedures, data structures declared as arrays, array fields of
-  structures with occurrences or declared as arrays;
+  structures with occurrences or declared as arrays (an array a procedure declares, or an array parameter, is native
+  since NATIVE394: *BLANKS, or empty varying strings, coerced to a new array, as `ClearStmt` assigns it);
 - `EVAL %SUBST(S:start:length) = value` (NATIVE383-385): native into a string variable of the program or of a
   procedure (fixed or varying), a string field of a structure (of the program, `DS.FIELD`, a field of a local
   structure named alone) and an element of an array of strings, with a string value and start and length computed
@@ -682,7 +717,10 @@ main ones:
   coerces a string (decoded as a zoned or packed number, with its errors: NATIVE377, NATIVE378). A named constant of
   the program (a `C` line) is read natively as the old runtime holds it (in the main program and in a procedure that
   does not hide it with data of its own): a number as its value, as a variable the old runtime holds is read, a
-  string as before.
+  string as before. A named constant a procedure declares (a `C` line among its own data) is read natively as its
+  literal (NATIVE393): the old runtime gives it at every call its literal coerced to the type of the literal and
+  refuses assignments to it; a hexadecimal one (`CONST(X'0D')`) holds the text between the quotes (`'0D'`) on both
+  runtimes (see old-runtime differences).
   Into a number the old runtime
   holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,
   difference, product, division or negation (inside a built-in function, for example); into an element of a numeric
@@ -716,8 +754,9 @@ main ones:
   but a variable or an integer literal;
 - `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
-- `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for
-  arrays: the procedure then runs on the old runtime); `XFOOT` into anything but a numeric variable, or, in the main
+- `%XFOOT`, `XFOOT`, `SORTA`: (of an array a procedure declares or of an array parameter they are native since
+  NATIVE395: the old runtime's `xfoot` and `sortA` on the array the procedure holds; `%CHAR(%XFOOT(A))` gives the
+  value `xfoot` gives) `XFOOT` into anything but a numeric variable, or, in the main
   program, a numeric field of a data structure or `DS.FIELD` (assigned as the old runtime assigns them); `XFOOT`,
   `%XFOOT` and `SORTA` in a procedure of an array field of a data structure (in the main program they are native: the
   old runtime's `xfoot` and `sortA` on the array field, which `sortA` sorts in the structure, binary elements by value,
@@ -777,8 +816,8 @@ main ones:
   string array (the value handed to the old runtime's assignment, which repeats the characters to the target);
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
-  of the program or one of its locals; `TIME` in a procedure into a local other than a number of 6, 12 or 14
-  digits; `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program, or
+  of the program or one of its locals; `TIME` in a procedure into a local other than a number (into a number of a
+  length other than 6, 12 or 14 digits it is native, with the error of `timeValue`: NATIVE142); `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program, or
   of a name the procedure declares otherwise than as a local (a field of one of its data structures): the old runtime
   looks the name up in the procedure's data, then among the names of the program's own data (issue #923), and the
   native runtime resets a local or a variable of the program (a data structure included) as it does, to a copy of

@@ -2780,15 +2780,14 @@ private class Compilation(
 
     /**
      * TIME into a variable of the program (see [NativeTime]), in the main program or in a procedure, or into a numeric
-     * local of 6, 12 or 14 digits of a procedure (see [TimeIntoLocal]); any other local stays with the old runtime,
-     * which raises its error.
+     * local of a procedure (see [TimeIntoLocal]): of 6, 12 or 14 digits the time, of any other length the error of
+     * timeValue, as in the old runtime; any other local stays with the old runtime.
      */
     private fun compileTime(stmt: TimeStmt): NativeStmt? {
         val ref = stmt.value as? DataRefExpr ?: return null
         val target = ref.variable.referred ?: return null
         if (scope?.canonical(target) != null) {
             val type = target.type as? NumberType ?: return null
-            if (type.elementSize() != 6 && type.elementSize() != 12 && type.elementSize() != 14) return null
             return withBig { slotOf(ref) }?.let { TimeIntoLocal(type, it) }
         }
         val data = programVariable(ref) ?: return null
@@ -2962,9 +2961,10 @@ private class Compilation(
      * array field of a data structure (see [oldArrayOf]), as XFOOT (see [XFootOf]).
      */
     private fun compileXFootOf(expr: XFootExpr): LongExpr? {
-        val array = programVariable(expr.value) ?: (if (scope == null) oldArrayOf(expr.value) else null) ?: return null
+        val local = arrayParameterOf(expr.value)
+        val array = local?.data ?: programVariable(expr.value) ?: (if (scope == null) oldArrayOf(expr.value) else null) ?: return null
         val element = (array.type as? ArrayType)?.element as? NumberType ?: return null
-        return XFootOf(array, element.decimalDigits)
+        return XFootOf(array, element.decimalDigits, local?.slot ?: -1)
     }
 
     /**
@@ -3161,16 +3161,18 @@ private class Compilation(
     /**
      * SORTA of an array of the program (see [NativeSortA]), or of %SUBARR of one (see [SubarrSortA]), in the main
      * program or in a procedure; in the main program also of an array field of a data structure (see [oldArrayOf]),
-     * which the old runtime's sortA sorts in the structure (by value for binary elements, issue #988).
+     * which the old runtime's sortA sorts in the structure (by value for binary elements, issue #988); in a procedure
+     * also of an array it declares or of an array parameter (see [arrayParameterOf]), sorted in its slot.
      */
     private fun compileSortA(stmt: SortAStmt): NativeStmt? {
         if (stmt.target is SubarrExpr) {
             val type = typeOrNull(stmt.target) as? ArrayType ?: return null
             return compileSubarr(stmt.target)?.let { SubarrSortA(it, type) }
         }
-        val data = programVariable(stmt.target) ?: (if (scope == null) oldArrayOf(stmt.target) else null) ?: return null
+        val local = arrayParameterOf(stmt.target)
+        val data = local?.data ?: programVariable(stmt.target) ?: (if (scope == null) oldArrayOf(stmt.target) else null) ?: return null
         val type = data.type as? ArrayType ?: return null
-        return NativeSortA(stmt, data, type)
+        return NativeSortA(stmt, data, type, local?.slot ?: -1)
     }
 
     /**
@@ -3248,15 +3250,18 @@ private class Compilation(
      * structure (see [oldArrayOf]) and into a numeric field of a data structure or `DS.FIELD` (see [XFootIntoField]).
      */
     private fun compileXFoot(stmt: XFootStmt): NativeStmt? {
-        val array = programVariable(stmt.left) ?: (if (scope == null) oldArrayOf(stmt.left) else null) ?: return null
+        // An array of the procedure (one it declares or an array parameter), which only its slot holds
+        val local = arrayParameterOf(stmt.left)
+        val arraySlot = local?.slot ?: -1
+        val array = local?.data ?: programVariable(stmt.left) ?: (if (scope == null) oldArrayOf(stmt.left) else null) ?: return null
         if ((array.type as? ArrayType)?.element !is NumberType) return null
         if (scope == null) compileXFootIntoField(stmt, array)?.let { return it }
         val ref = stmt.result as? DataRefExpr ?: return null
         val target = ref.variable.referred ?: return null
         val type = target.type as? NumberType ?: return null
-        if (scope?.canonical(target) != null) return withBig { slotOf(ref) }?.let { XFootIntoLocal(array, type, it) }
+        if (scope?.canonical(target) != null) return withBig { slotOf(ref) }?.let { XFootIntoLocal(array, type, it, arraySlot) }
         val result = programVariable(ref) ?: return null
-        return NativeXFoot(stmt, array, result, slotIfAny(result))
+        return NativeXFoot(stmt, array, result, slotIfAny(result), arraySlot)
     }
 
     /**
@@ -4574,6 +4579,22 @@ private class Compilation(
     }
 
     /**
+     * The literal of a named constant the procedure being compiled declares (a `C` line among its own data), read as
+     * the literal itself: FunctionInterpreter gives the constant at every call the value of its literal coerced to its
+     * type, which is the type of the literal (Dcl_cContext.toAst: a varying string of its length, a number of its
+     * digits), and refuses any assignment to it, so it always holds the value of the literal. A hexadecimal constant
+     * (`CONST(X'0D')`) holds the text between its quotes ('0D', LiteralContext.toAst), on both runtimes. Null for any
+     * other data, and for a constant whose value is not a string or number literal.
+     */
+    private fun localConstantOf(ref: DataRefExpr): Expression? {
+        val data = ref.variable.referred ?: return null
+        if (!data.const || isConstParameter(data)) return null
+        val local = scope?.canonical(data) as? DataDefinition ?: return null
+        val initialization = local.initializationValue
+        return initialization.takeIf { it is StringLiteral || it is IntLiteral || it is RealLiteral }
+    }
+
+    /**
      * A numeric field, read from the data structure as the old runtime reads it (see [FieldNumber]); one of more than
      * 18 digits only where [allowBig] is set, as for variables.
      */
@@ -4653,6 +4674,7 @@ private class Compilation(
                     ?: compileFieldNumber(expr)
                     ?: compileLocalFieldNumber(expr)
                     ?: programConstantNumber(expr)
+                    ?: localConstantOf(expr)?.let { compileLong(it) }
             is PlusExpr -> binary(expr.left, expr.right) { l, r -> AddExpr(l, r) }
             is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
             is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr.of(l, r) }
@@ -4946,7 +4968,10 @@ private class Compilation(
         withBig { slotOf(ref) }?.let { return BigClear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
         val empty = if (clear) emptyVaryingOf(ref.variable.referred) else null
-        if (clear) (compileArrayClear(ref) ?: compileOldArrayClear(ref, position, empty))?.let { return it }
+        if (clear) {
+            (compileArrayClear(ref) ?: compileOldArrayClear(ref, position, empty) ?: compileLocalArrayClear(ref, empty))
+                ?.let { return it }
+        }
         compileStructureClear(position, ref, clear, empty)?.let { return it }
         val slot = anyStringSlotOf(ref) ?: return null
         val type = ref.variable.referred!!.type as StringType
@@ -5044,6 +5069,20 @@ private class Compilation(
         val element = type.element as? StringType ?: return null
         if (element.varying || data.const || data !in interpreter.getGlobalSymbolTable()) return null
         return StringArrayClear(data, element, type.numberOfElements(), " ".repeat(element.length))
+    }
+
+    /**
+     * CLEAR of an array of the procedure being compiled, one it declares or an array parameter (see
+     * [arrayParameterOf]): as ClearStmt assigns it, *BLANKS (an empty varying string for an array of varying strings,
+     * see [emptyVaryingOf]) coerced to the array, a new array of blank (zero for numbers) elements, which replaces the
+     * array in its slot (see [LocalArrayAssign]).
+     */
+    private fun compileLocalArrayClear(
+        ref: DataRefExpr,
+        empty: (() -> Value)?,
+    ): NativeStmt? {
+        val array = arrayParameterOf(ref) ?: return null
+        return LocalArrayAssign(array, if (empty == null) ConstantValue(BlanksValue) else FreshValue(empty))
     }
 
     /**
@@ -5541,7 +5580,9 @@ private class Compilation(
         }
         val referred = ref.variable.referred
         val local = referred != null && scope?.canonical(referred) != null
-        val data = (if (local) referred else programVariable(ref)) ?: return null
+        // A variable a statement of the main program defines (Z-ADD *ZEROS C 2 0), in its symbol table as the others
+        val defined = (referred as? InStatementDataDefinition)?.takeIf { scope == null && it in interpreter.getGlobalSymbolTable() }
+        val data = (if (local) referred else programVariable(ref) ?: defined) ?: return null
         if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
         val slot = slotIfAny(data).takeIf { it >= 0 } ?: return null
         (figurative as? ConstantValue)?.let { figurativeNumber(data, slot, it.constant) }?.let { return it }
@@ -5937,6 +5978,7 @@ private class Compilation(
                         storedField(ds, field, qualified = true, structureSlot(ds), unqualified = true)
                     }
                     ?: oldStringOf(expr)
+                    ?: localConstantOf(expr)?.let { compileStr(it) }
             is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
                 if (expr.charactersToTrim !=
@@ -6117,6 +6159,14 @@ private class Compilation(
         if (operand is IndicatorExpr) return compileIndicator(operand)?.let { StrOfValue(BooleanValueOf(it), expr.format, bufferCount++) }
         // A call of a native procedure: the value its RETURN gave, which the old runtime represents as it is
         if (operand is FunctionCall) return callResultValue(operand)?.let { StrOfValue(it, expr.format, bufferCount++) }
+        // %XFOOT: the DecimalValue xfoot gives, represented as the old runtime represents it
+        if (operand is XFootExpr) {
+            return (
+                compileXFootOf(
+                    operand,
+                ) as? XFootOf
+            )?.let { StrOfValue(XFootValue(it), expr.format, bufferCount++) }
+        }
         // A built-in function the old runtime computes as an IntValue: its digits
         if (isIntegerFunction(operand)) {
             val value = compileLong(operand)?.takeIf { it.scale == 0 } ?: return null
@@ -6174,8 +6224,10 @@ private class Compilation(
      * A numeric expression whose value the old runtime computes with the scale the native one gives it, as %CHAR
      * represents it: sums, differences, products (BigDecimal keeps the larger scale of the operands, or adds them) and
      * negations of numeric variables (data structure fields included), literals that are not written with an exponent
-     * and built-in functions the old runtime computes as an IntValue. Not an array element, whose old value may have
-     * another scale (a blank zoned element gives 0: see [compileOldValue]), a division (%CHAR writes it with 10 decimals) nor a procedure call.
+     * and built-in functions the old runtime computes as an IntValue; %XFOOT (xfoot gives the decimals of the elements)
+     * and elements without decimals of an array the procedure declares (IntValue, coerced at every store into the
+     * array the call made). Not another array element, whose old value may have another scale (a blank zoned element
+     * gives 0: see [compileOldValue]), a division (%CHAR writes it with 10 decimals) nor a procedure call.
      * With [calls] (for the RETURN of a procedure, see [compileReturn]), a call of a native procedure too, whose RETURN
      * statements give the scale the old runtime gives them (see [oldScaledCall]).
      */
@@ -6195,8 +6247,20 @@ private class Compilation(
             is QualifiedAccessExpr -> compileQualifiedNumber(expr)
             is RealLiteral -> if (expr.value.scale() >= 0) compileLong(expr) else null
             is FunctionCall -> if (calls && oldScaledCall(expr)) compileLong(expr) else null
+            is XFootExpr -> compileXFootOf(expr)
+            is ArrayAccessExpr -> if (isOwnIntegerArray(expr.array)) compileLong(expr) else null
             else -> if (isIntegerFunction(expr)) compileLong(expr)?.takeIf { it.scale == 0 } else null
         }
+
+    /**
+     * Whether [expr] names an array of numbers without decimals the procedure being compiled declares (see
+     * [isLocalArray]), not a parameter: its elements are IntValue in the old runtime.
+     */
+    private fun isOwnIntegerArray(expr: Expression): Boolean {
+        val array = arrayParameterOf(expr) ?: return false
+        if (scope!!.procedure.parameters.any { it === array.data || it.name == array.data.name }) return false
+        return (array.type.element as? NumberType)?.decimalDigits == 0
+    }
 
     /**
      * Whether [call], whose steps run before the statement (see [compileCall]), gives a number of the scale the old
@@ -7479,6 +7543,16 @@ private class SubstValue(
     }
 }
 
+/**
+ * An array as the old runtime would read it: the one a native procedure holds in [slot] (one it declares or an array
+ * parameter, see Frame.structures), else the one the old runtime keeps (see [oldValueOf]).
+ */
+private fun arrayValueOf(
+    f: Frame,
+    data: AbstractDataDefinition,
+    slot: Int,
+): Value = if (slot >= 0) f.structures[slot]!! else oldValueOf(f, data)
+
 /** The value of [data] in the old runtime, as getVar reads it: a parameter never passed fails. */
 private fun oldValueOf(
     f: Frame,
@@ -7503,14 +7577,15 @@ private fun assignThroughOld(
     if (slot >= 0) f.sync.loadValue(f, slot, f.interpreter.getGlobalSymbolTable()[data])
 }
 
-/** SORTA: sortA on the array, in place, as the old runtime runs it. */
+/** SORTA: sortA on the array, in place, as the old runtime runs it (an array of a native procedure in [arraySlot]). */
 private class NativeSortA(
     val stmt: SortAStmt,
     val data: AbstractDataDefinition,
     val type: ArrayType,
+    val arraySlot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        sortA(oldValueOf(f, data), type)
+        sortA(arrayValueOf(f, data, arraySlot), type)
         return NORMAL
     }
 }
@@ -7596,6 +7671,13 @@ private class ConstantValue(
     val constant: Value,
 ) : ValueExpr() {
     override fun value(f: Frame): Value = constant
+}
+
+/** A value made anew at every evaluation by [make] (the empty varying strings CLEAR gives, see emptyVaryingOf). */
+private class FreshValue(
+    val make: () -> Value,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = make()
 }
 
 /**
@@ -7755,9 +7837,10 @@ private class XFootIntoLocal(
     val array: AbstractDataDefinition,
     val type: NumberType,
     val slot: Int,
+    val arraySlot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val sum = xfoot(oldValueOf(f, array).asArray())
+        val sum = xfoot(arrayValueOf(f, array, arraySlot).asArray())
         f.sync.loadValue(
             f,
             slot,
@@ -7798,9 +7881,10 @@ private class NativeXFoot(
     val array: AbstractDataDefinition,
     val result: AbstractDataDefinition,
     val slot: Int,
+    val arraySlot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        assignThroughOld(f, result, slot, xfoot(oldValueOf(f, array).asArray()))
+        assignThroughOld(f, result, slot, xfoot(arrayValueOf(f, array, arraySlot).asArray()))
         return NORMAL
     }
 }
@@ -7957,8 +8041,9 @@ private class NativeTime(
 }
 
 /**
- * TIME into a numeric local of a native procedure, which only its slot holds: timeValue at this moment, coerced to
- * the type of the local as the old runtime's assign coerces it, then stored.
+ * TIME into a numeric local of a native procedure, which only its slot holds: timeValue at this moment (the clock read
+ * once), coerced to the type of the local as the old runtime's assign coerces it, then stored. For a local of a length
+ * other than 6, 12 and 14 digits, timeValue raises the old error.
  */
 private class TimeIntoLocal(
     val type: NumberType,
@@ -13152,12 +13237,21 @@ private class SqrtOf(
 private class XFootOf(
     val array: AbstractDataDefinition,
     decimals: Int,
+    /** The slot holding [array] when it is an array of a native procedure (see Frame.structures); -1 for the others. */
+    val arraySlot: Int,
 ) : LongExpr(decimals) {
     override fun eval(f: Frame): Long = big(f).unscaledValue().longValueExact()
 
     override fun isDecimal(f: Frame) = true
 
-    override fun big(f: Frame): BigDecimal = xfoot(oldValueOf(f, array).asArray()).value
+    override fun big(f: Frame): BigDecimal = xfoot(arrayValueOf(f, array, arraySlot).asArray()).value
+}
+
+/** The value of [sum], %XFOOT, as the old runtime gives it: the DecimalValue of xfoot, of the decimals of the elements. */
+private class XFootValue(
+    val sum: XFootOf,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = xfoot(arrayValueOf(f, sum.array, sum.arraySlot).asArray())
 }
 
 /**

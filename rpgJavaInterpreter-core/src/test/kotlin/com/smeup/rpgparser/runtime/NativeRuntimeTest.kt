@@ -1232,7 +1232,11 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** A procedure with an array of the name of one of the program: the array it declares, on both runtimes. */
     @Test
-    fun localArrayHidesProgramArray() = assertSameOutput("runtime/NATIVE132", listOf("134 18 6"))
+    fun localArrayHidesProgramArray() {
+        assertSameOutput("runtime/NATIVE132", listOf("134 18 6"))
+        // LOC, with XFOOT and %XFOOT of its own array, runs natively since NATIVE395
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE132"))
+    }
 
     /** %SUBARR past the end of the array: the same error. */
     @Test
@@ -1300,9 +1304,12 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE141"))
     }
 
-    /** TIME into a local of a procedure of a length TIME does not support: the same error. */
+    /** TIME into a local of a procedure of a length TIME does not support: the same error, natively. */
     @Test
-    fun timeIntoWrongLocal() = assertSameError("runtime/NATIVE142")
+    fun timeIntoWrongLocal() {
+        assertSameError("runtime/NATIVE142")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE142", failing = true))
+    }
 
     /** SUBDUR in a procedure, in a loop: of dates of the program, into its locals and into a variable of the program. */
     @Test
@@ -5015,8 +5022,9 @@ open class NativeRuntimeTest : AbstractTest() {
             },
         )
         assertEquals(emptyList(), delegatedStatements("IBMI988"))
-        // SORTA of array fields of a data structure is native (by value for binary elements)
-        assertEquals(listOf("EvalStmt at line 72", "EvalStmt at line 74"), delegatedStatements("IBMI988B"))
+        // SORTA of array fields of a data structure is native (by value for binary elements), and %CHAR of their
+        // %XFOOT since NATIVE395
+        assertEquals(emptyList(), delegatedStatements("IBMI988B"))
     }
 
     /**
@@ -5391,6 +5399,37 @@ open class NativeRuntimeTest : AbstractTest() {
     fun recursionBeforeReturn() {
         assertSameOutput("runtime/NATIVE392", listOf("36.00 1.50", "7.50"))
         assertEquals(listOf("EvalStmt at line 29"), delegatedStatements("runtime/NATIVE392"))
+    }
+
+    /**
+     * Named constants a procedure declares (a string, a hexadecimal one, numbers, one hiding a constant of the program)
+     * read in its statements: natively, the values of their literals.
+     */
+    @Test
+    fun procedureConstants() {
+        assertSameOutput("runtime/NATIVE393", listOf("ab 0D|0|9.75 found 2 eq 9.75", "ab 0D|0|9.75 found 2 eq 9.75", "100"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE393"))
+    }
+
+    /** CLEAR of arrays a procedure declares (numbers, fixed and varying strings) and of an array parameter, natively. */
+    @Test
+    fun localArrayClear() {
+        assertSameOutput("runtime/NATIVE394", listOf("6.0 7.0|xy|ab 3 .0|.0 [  ] 0 [   ]", "[   |   ]"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE394"))
+    }
+
+    /** XFOOT, %XFOOT and SORTA of arrays a procedure declares and of an array parameter, natively. */
+    @Test
+    fun localArrayXFoot() {
+        assertSameOutput("runtime/NATIVE395", listOf("6 4.50 60 6 4.50 70 2 9 | 10.50 | 20 30 99"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE395"))
+    }
+
+    /** Z-ADD of *ZEROS, *HIVAL and *LOVAL into numbers a Z-ADD of the main program defines, natively. */
+    @Test
+    fun figurativeZAddIntoDefined() {
+        assertSameOutput("runtime/NATIVE396", listOf("0 .00", "99 -999.99 1"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE396"))
     }
 
     /**
