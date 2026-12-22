@@ -463,6 +463,27 @@ The old runtime can go when nothing is left in this list. `scripts/native-covera
 statements and built-in functions compiled natively and those handed to the old runtime; the groups below are its
 output of December 2026, sorted for the work, updated as the batches land.
 
+### Beyond the test suite
+
+The coverage gap above is measured on the programs the tests run, not on the programs in production. While the old
+runtime is there, a statement native does not support costs nothing: it is handed to the old runtime and the result
+is the same. Once the old runtime is deleted there is nothing to hand it to, and a program using a form no test
+exercises fails, or behaves differently if the fallback was hiding a difference. So an empty gap on the test suite is
+not enough to delete the old runtime. Before the deletion:
+
+1. **Static scan of real sources.** Most refusals happen when native compiles a program, before anything runs. Parse
+   and natively compile a corpus of real programs (Sme.UP and client sources) without executing them, and list each
+   statement native refuses, with its reason and how many programs and places have it. This reaches code paths no
+   test runs, and it should set the order of the work in place of the test-suite ranking.
+2. **Production telemetry.** Some delegations are decided only at run time (a value of an unexpected type, a call
+   whose order cannot be kept). A log channel records each one (program, statement, reason) while the old runtime is
+   still the safety net. Run with the native runtime on, collect for a period, port what shows up.
+3. **Differential runs on real workloads**, in test environments: the same calls with and without the native runtime,
+   outputs and errors compared. This catches native being wrong, not only native missing.
+4. **Delete on evidence:** no compile-time refusal on the real corpus and no run-time delegation in the telemetry over
+   an agreed period. Until then the old runtime stays as the fallback (see
+   [Switch-over and rollback](#switch-over-and-rollback)).
+
 ### Coverage gap
 
 Measured on 2026-12-22 at 219eb1567, with a counting build (not committed): every RPG program the tests run
