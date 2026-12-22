@@ -12480,24 +12480,11 @@ private class CallStep(
 
     /**
      * What InternalInterpreter.doSomethingAfterExecution does at the end of a call that did not fail, to what
-     * FunctionInterpreter shares with its caller: *INZSR counts as not run unless the procedure exits in RT mode (RT on
-     * and LR not, or as the configuration says), and the indicators above 99 (LR, RT, OF, KA...) are removed.
+     * FunctionInterpreter shares with its caller: the indicators above 99 (LR, RT, OF, KA...) are removed. *INZSR is
+     * not counted as not run (jariko issue 1009): the procedure has its own status.
      */
     private fun afterCall(f: Frame) {
-        val interpreter = f.interpreter
-        val indicators = interpreter.getIndicators()
-        val lr = indicators[LR_INDICATOR]?.value
-        val rt = indicators[RT_INDICATOR]?.value ?: false
-        val exitRT = rt && (lr == null || !lr)
-        if (!(
-                interpreter
-                    .getConfiguration()
-                    .jarikoCallback.exitInRT
-                    .invoke(procedure.programName) ?: exitRT
-            )
-        ) {
-            interpreter.getStatus().inzsrExecuted.set(false)
-        }
+        val indicators = f.interpreter.getIndicators()
         indicators.clearStatelessIndicators()
     }
 

@@ -798,8 +798,10 @@ main ones:
   indicator conditions, or an `IF` with an `ELSE` or a `SELECT` with an `OTHER` whose blocks all end so (only the
   first with `GOTO`, `TAG` or `CABxx`). A procedure with a value that reaches its end without a `RETURN` stays on the
   old runtime, which gives the call no value (`VoidValue`: an `EVAL` of it fails). At the end of a native call, as at the end of an old one, the indicators above 99 (`LR`,
-  `RT`, `OF`, `KA`...) are turned off and `*INZSR` counts as not run unless the procedure exits in `RT` mode (a
-  program exiting in `RT` that calls a procedure runs its `*INZSR` again at its next call). A `CONST` parameter is native, passed
+  `RT`, `OF`, `KA`...) are turned off, while `*INZSR` stays counted as run (jariko issue 1009: a program exiting in
+  `RT` that calls a procedure does not run its `*INZSR` again at its next call). A program called by `CALL` stays on
+  the old runtime's activation: ended with `RT` it keeps its variables, indicators and KLISTs and does not run
+  `*INZSR` again; ended with `LR` it starts again from scratch (NATIVE381/382). A `CONST` parameter is native, passed
   as a `VALUE` one (the old runtime passes both the same way: a copy converted to the type of the parameter, never
   given back), when the procedure only reads it in the expressions of `EVAL`, `RETURN`, `IF`, `WHEN`, `DOW`, `DOU`,
   the limits of `DO`, and the factors of `COMP`, `Z-ADD`, `ADD`, `SUB`, `MOVE` and `MOVEL`: the old runtime refuses

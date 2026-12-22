@@ -22,11 +22,13 @@ import com.smeup.rpgparser.execute
 import com.smeup.rpgparser.execution.Configuration
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.execution.Options
+import com.smeup.rpgparser.execution.getProgram
 import com.smeup.rpgparser.interpreter.DataStructValue
 import com.smeup.rpgparser.interpreter.FeatureFlag
 import com.smeup.rpgparser.interpreter.IndexedStringBuilder
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
+import com.smeup.rpgparser.interpreter.MemoryStorage
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
 import com.smeup.rpgparser.jvminterop.JvmMockProgram
@@ -4722,11 +4724,50 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * A program exiting in RT mode that calls a procedure runs its *INZSR at every call: the old runtime counts it as
-     * not run at the end of the procedure, natively too.
+     * A program exiting in RT mode that calls a procedure runs its *INZSR at the first call only: the end of the
+     * procedure does not count it as not run (jariko issue 1009), natively too.
      */
     @Test
-    fun procedureCallInRtProgram() = assertSameOutput("runtime/NATIVE353", listOf("INZ", "INZ"))
+    fun procedureCallInRtProgram() = assertSameOutput("runtime/NATIVE353", listOf("INZ"))
+
+    private val expectedProgramActivation =
+        listOf(
+            "01 RT INZ=1 RUN=1 IN50=1 IN60=0",
+            "02 RT INZ=1 RUN=2 IN50=0 IN60=1",
+            "03 LR INZ=1 RUN=3 IN50=0 IN60=1",
+            "04 RT INZ=1 RUN=1 IN50=1 IN60=0",
+            "05 RT INZ=1 RUN=2 IN50=0 IN60=1",
+        )
+
+    /**
+     * A program called by a program (jariko issue 1009): ended with RT it stays active, so at the next call its
+     * *INZSR does not run again and its variables and indicators are as it left them; ended with LR it starts again
+     * from scratch. The called program runs natively, its procedure and indicators included.
+     */
+    @Test
+    fun programActivationFromAProgram() {
+        assertSameOutput("runtime/NATIVE381", expectedProgramActivation)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE382"))
+    }
+
+    /** The same calls made from Java, each one a request of its own: the state of the program goes through the storage. */
+    @Test
+    fun programActivationFromJava() {
+        for (on in listOf(false, true)) {
+            val configuration = Configuration(memorySliceStorage = MemoryStorage())
+            val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+            configuration.jarikoCallback.featureFlagIsOn = { flag ->
+                if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+            }
+            val actual =
+                expectedProgramActivation.map { line ->
+                    val mode = line.substring(3, 5)
+                    val result = getProgram(nameOrSource = "runtime/NATIVE382").singleCall(listOf(mode, ""), configuration)!!
+                    "${line.substring(0, 6)}${result.parmsList[1].trimEnd()}"
+                }
+            assertEquals(expectedProgramActivation, actual, if (on) "native runtime" else "old runtime")
+        }
+    }
 
     /**
      * Indicators and varying strings passed to procedures: by reference a copy of the argument, given back at the end
