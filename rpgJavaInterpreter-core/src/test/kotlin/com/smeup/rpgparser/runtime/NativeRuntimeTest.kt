@@ -31,6 +31,9 @@ import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
 import com.smeup.rpgparser.jvminterop.JvmMockProgram
 import com.smeup.rpgparser.mute.executeMuteAnnotations
+import com.smeup.rpgparser.parsing.ast.CallPStmt
+import com.smeup.rpgparser.parsing.ast.CompilationUnit
+import com.strumenta.kolasu.model.ancestor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -889,11 +892,29 @@ open class NativeRuntimeTest : AbstractTest() {
                 .map { it + 1 }
                 .toSet()
         assertTrue(lines.isNotEmpty(), "no statement of $programName contains $text")
-        NativeRuntime.keptOnOldRuntime = { it.position?.start?.line in lines }
+        val outer = NativeRuntime.keptOnOldRuntime
+        NativeRuntime.keptOnOldRuntime = { it.position?.start?.line in lines || outer?.invoke(it) == true }
         try {
             check()
         } finally {
-            NativeRuntime.keptOnOldRuntime = null
+            NativeRuntime.keptOnOldRuntime = outer
+        }
+    }
+
+    /**
+     * Runs [check] with every CALLP inside a procedure kept on the old runtime (see NativeRuntime.keptOnOldRuntime), as
+     * the native runtime ran them before a CALLP inside a procedure was native: a procedure with a CALLP then runs on
+     * the old runtime, which tests use as an old-runtime caller of native procedures and statements.
+     */
+    private fun keepingCallPInProceduresOnTheOldRuntime(check: () -> Unit) {
+        val outer = NativeRuntime.keptOnOldRuntime
+        NativeRuntime.keptOnOldRuntime = {
+            (it is CallPStmt && it.ancestor(CompilationUnit::class.java)?.procedureName != null) || outer?.invoke(it) == true
+        }
+        try {
+            check()
+        } finally {
+            NativeRuntime.keptOnOldRuntime = outer
         }
     }
 
@@ -1503,6 +1524,28 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalHalfAdjustIntoFieldsAndElements() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE224",
+                listOf(
+                    "-2.53 -2.52 -5.61 -3.367 -3.366 -3 -2",
+                    "-2.53 -2.52 -5.61 -3 -2",
+                    "9.99",
+                    "-3.37",
+                    "-9.99",
+                    "-3.37",
+                    "2.53 2.52 5.61 3.370 3.370 3 2",
+                    "2.53 2.52 5.61 3 2",
+                    "9.99",
+                    "3.37",
+                    "-9.99",
+                    "3.37",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE224"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE224",
             listOf(
@@ -1520,7 +1563,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "3.37",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE224"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE224"))
     }
 
     /** EVAL(H) into a field of a data structure of a division by zero: the same error. */
@@ -1532,6 +1575,26 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalHalfAdjustIntoQualifiedFields() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE226",
+                listOf(
+                    "-2.53 -2.52 -5.61 -3.367 -3.366 -3 -2 -3 -2",
+                    "9.99",
+                    "-3.37",
+                    "-9.99",
+                    "-3.37",
+                    "2.53 2.52 5.61 3.370 3.370 3 2 3 2",
+                    "9.99",
+                    "3.37",
+                    "-9.99",
+                    "3.37",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 59"), delegatedStatements("runtime/NATIVE226"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE226",
             listOf(
@@ -1547,7 +1610,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "3.37",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 59"), delegatedStatements("runtime/NATIVE226"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE226"))
     }
 
     /** EVAL(H) into a qualified field of a data structure of a division by zero: the same error. */
@@ -2072,6 +2135,24 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun fixedArithmeticInProceduresOfNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE209", "%SQRT") {
+            // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+            keepingCallPInProceduresOnTheOldRuntime {
+                assertSameOutput(
+                    "runtime/NATIVE209",
+                    listOf(
+                        "4 5.55 7 1.500 2.25",
+                        "2.24 4 -1.968 .32 -.976",
+                        "-6.66 -8 -2.500 -1.25 -.500",
+                        "2.24 4 -1.968 .32 -.976",
+                        "4 5.55 7 1.500 2.25",
+                        "9.24 4 -8.117 1.32 -4.025",
+                        "-6.66 -8 -2.500 -1.25 -.500",
+                        "9.24 4 -8.117 1.32 -4.025",
+                    ),
+                )
+                assertEquals(listOf("CallPStmt at line 45", "EvalStmt at line 48"), delegatedStatements("runtime/NATIVE209"))
+            }
+            // Natively since a CALLP inside a procedure is native
             assertSameOutput(
                 "runtime/NATIVE209",
                 listOf(
@@ -2085,7 +2166,7 @@ open class NativeRuntimeTest : AbstractTest() {
                     "9.24 4 -8.117 1.32 -4.025",
                 ),
             )
-            assertEquals(listOf("CallPStmt at line 45", "EvalStmt at line 48"), delegatedStatements("runtime/NATIVE209"))
+            assertEquals(listOf("EvalStmt at line 48"), delegatedStatements("runtime/NATIVE209"))
         }
 
     /** ADD inside a procedure into an integer of the program the old runtime holds, of a result too large for it. */
@@ -2103,6 +2184,24 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun divAndMvrInProcedures() =
         keepingOnTheOldRuntime("runtime/NATIVE211", "%SQRT") {
+            // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+            keepingCallPInProceduresOnTheOldRuntime {
+                assertSameOutput(
+                    "runtime/NATIVE211",
+                    listOf(
+                        "-3 -2.34 -4 | 1.11 2.22 3.333 4.4",
+                        "-12.34 -3.08 -.02 -3.1 -.340",
+                        "-5.55 -6.66 -7.777 -8.8",
+                        "-12.34 -3.08 -.02 -3.1 -.340",
+                        "-8 .70 10 | 1.11 2.22 3.333 4.4",
+                        "25.70 -8.56 .02 -8.6 1.700",
+                        "-5.55 -6.66 -7.777 -8.8",
+                        "25.70 -8.56 .02 -8.6 1.700",
+                    ),
+                )
+                assertEquals(listOf("CallPStmt at line 43", "EvalStmt at line 46"), delegatedStatements("runtime/NATIVE211"))
+            }
+            // Natively since a CALLP inside a procedure is native
             assertSameOutput(
                 "runtime/NATIVE211",
                 listOf(
@@ -2116,7 +2215,7 @@ open class NativeRuntimeTest : AbstractTest() {
                     "25.70 -8.56 .02 -8.6 1.700",
                 ),
             )
-            assertEquals(listOf("CallPStmt at line 43", "EvalStmt at line 46"), delegatedStatements("runtime/NATIVE211"))
+            assertEquals(listOf("EvalStmt at line 46"), delegatedStatements("runtime/NATIVE211"))
         }
 
     /** DIV inside a procedure into a local integer, of a quotient that has its digits but not its byte range. */
@@ -2131,6 +2230,26 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun charOfExpressionsOfNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE213", "%SQRT") {
+            // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+            keepingCallPInProceduresOnTheOldRuntime {
+                assertSameOutput(
+                    "runtime/NATIVE213",
+                    listOf(
+                        "-29.34 -18.51000 12.34 -20 -3.0850000000 290 -12.09 .000",
+                        "-29.34 -18.51000 17 .5000000000 .00",
+                        "5.55 7 -16",
+                        "-29.34 -18.51000 17 .5000000000 .00",
+                        "-6.66 -8",
+                        "29.59 -6.29500 -12.59 14 3.1475000000 290 12.84 .000",
+                        "29.59 -6.29500 -17 -.1666666666666666666666666666666667 .00",
+                        "5.55 7 18",
+                        "29.59 -6.29500 -17 -.1666666666666666666666666666666667 .00",
+                        "-6.66 -8",
+                    ),
+                )
+                assertEquals(listOf("CallPStmt at line 44", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE213"))
+            }
+            // Natively since a CALLP inside a procedure is native
             assertSameOutput(
                 "runtime/NATIVE213",
                 listOf(
@@ -2146,7 +2265,7 @@ open class NativeRuntimeTest : AbstractTest() {
                     "-6.66 -8",
                 ),
             )
-            assertEquals(listOf("CallPStmt at line 44", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE213"))
+            assertEquals(listOf("EvalStmt at line 49"), delegatedStatements("runtime/NATIVE213"))
         }
 
     /**
@@ -2159,6 +2278,26 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun evalOfNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE214", "%SQRT") {
+            // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+            keepingCallPInProceduresOnTheOldRuntime {
+                assertSameOutput(
+                    "runtime/NATIVE214",
+                    listOf(
+                        "-16 -1.5 12.3 -12.3 4.7 7.1",
+                        "-16 -35.5 -23.1 -11.6",
+                        "5.55 7 -16",
+                        "-16 -35.5 -23.1 -11.6",
+                        "-6.66 -8",
+                        "18 -23.3 -12.5 12.6 -4.4 2.2",
+                        "18 10.7 -1.8 2.7",
+                        "5.55 7 18",
+                        "18 10.7 -1.8 2.7",
+                        "-6.66 -8",
+                    ),
+                )
+                assertEquals(listOf("CallPStmt at line 51", "EvalStmt at line 56"), delegatedStatements("runtime/NATIVE214"))
+            }
+            // Natively since a CALLP inside a procedure is native
             assertSameOutput(
                 "runtime/NATIVE214",
                 listOf(
@@ -2174,7 +2313,7 @@ open class NativeRuntimeTest : AbstractTest() {
                     "-6.66 -8",
                 ),
             )
-            assertEquals(listOf("CallPStmt at line 51", "EvalStmt at line 56"), delegatedStatements("runtime/NATIVE214"))
+            assertEquals(listOf("EvalStmt at line 56"), delegatedStatements("runtime/NATIVE214"))
         }
 
     /**
@@ -2186,6 +2325,22 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun returnOfNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE215", "%SQRT") {
+            // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+            keepingCallPInProceduresOnTheOldRuntime {
+                assertSameOutput(
+                    "runtime/NATIVE215",
+                    listOf(
+                        "-16 18.51000 -17",
+                        "5.55 7 -16 18.51000 -17",
+                        "-6.66 -8 18.51000",
+                        "18 -23.29500 17",
+                        "5.55 7 18 -23.29500 17",
+                        "-6.66 -8 -23.29500",
+                    ),
+                )
+                assertEquals(listOf("CallPStmt at line 48", "EvalStmt at line 53"), delegatedStatements("runtime/NATIVE215"))
+            }
+            // Natively since a CALLP inside a procedure is native
             assertSameOutput(
                 "runtime/NATIVE215",
                 listOf(
@@ -2197,7 +2352,7 @@ open class NativeRuntimeTest : AbstractTest() {
                     "-6.66 -8 -23.29500",
                 ),
             )
-            assertEquals(listOf("CallPStmt at line 48", "EvalStmt at line 53"), delegatedStatements("runtime/NATIVE215"))
+            assertEquals(listOf("EvalStmt at line 53"), delegatedStatements("runtime/NATIVE215"))
         }
 
     /**
@@ -2209,6 +2364,26 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun fieldEvalOfNumbersTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE216", "%SQRT") {
+            // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+            keepingCallPInProceduresOnTheOldRuntime {
+                assertSameOutput(
+                    "runtime/NATIVE216",
+                    listOf(
+                        "-16 -1.51 18.510 -12 -26.19 35.510 -39.28 -53.265",
+                        "-18 -35.51 -40.925 -17.75",
+                        "5.55 7 -18",
+                        "-18 -35.51 -28.585 -17.75",
+                        "-6.66 -8",
+                        "18 -23.29 6.295 12 1.89 -10.705 -.94 -5.352",
+                        "16 10.70 -17.942 -16.05",
+                        "5.55 7 16",
+                        "16 10.70 -30.532 -16.05",
+                        "-6.66 -8",
+                    ),
+                )
+                assertEquals(listOf("CallPStmt at line 57", "EvalStmt at line 62"), delegatedStatements("runtime/NATIVE216"))
+            }
+            // Natively since a CALLP inside a procedure is native
             assertSameOutput(
                 "runtime/NATIVE216",
                 listOf(
@@ -2224,7 +2399,7 @@ open class NativeRuntimeTest : AbstractTest() {
                     "-6.66 -8",
                 ),
             )
-            assertEquals(listOf("CallPStmt at line 57", "EvalStmt at line 62"), delegatedStatements("runtime/NATIVE216"))
+            assertEquals(listOf("EvalStmt at line 62"), delegatedStatements("runtime/NATIVE216"))
         }
 
     /**
@@ -2234,6 +2409,25 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun charOfCalls() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE217",
+                listOf(
+                    "-24.18 -2 AB! 1.00",
+                    "5.55 -24.68",
+                    "5.55 -24.68",
+                    "-6.66 -24.68",
+                    "25.68 5 AB! 1.00",
+                    "5.55 25.18",
+                    "5.55 25.18",
+                    "-6.66 25.18",
+                    "12.30",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 42", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE217"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE217",
             listOf(
@@ -2248,7 +2442,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "12.30",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 42", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE217"))
+        assertEquals(listOf("EvalStmt at line 49"), delegatedStatements("runtime/NATIVE217"))
     }
 
     /**
@@ -2258,6 +2452,27 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun charOfExpressionsWithCalls() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE228",
+                listOf(
+                    "-23.18 -4 24.18 -12.090",
+                    "-26.18 -6.0450000000 -297.3812",
+                    "-19.13 -2.468",
+                    "-19.13 -2.468",
+                    "-31.34 -2.468",
+                    "26.68 10 -25.68 12.840",
+                    "30.68 6.4200000000 -322.3112",
+                    "30.73 2.518",
+                    "30.73 2.518",
+                    "18.52 2.518",
+                    "13.30",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 47", "EvalStmt at line 54"), delegatedStatements("runtime/NATIVE228"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE228",
             listOf(
@@ -2274,7 +2489,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "13.30",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 47", "EvalStmt at line 54"), delegatedStatements("runtime/NATIVE228"))
+        assertEquals(listOf("EvalStmt at line 54"), delegatedStatements("runtime/NATIVE228"))
     }
 
     /**
@@ -2283,6 +2498,30 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalOperatorOfDivision() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE229",
+                listOf(
+                    "-1.86 -5.23 -1.86 2.68 -3.87",
+                    "-1.442 .001 -.003 4 5",
+                    "-1.442 1.925 -6.480 -3 -1",
+                    "9.99",
+                    "-7.24",
+                    "-9.99",
+                    "-10.61",
+                    "-7.24 -3.87 -7.24 -10.45 -15.09",
+                    "1.441 -.003 -.010 8 6",
+                    "-5.035 -8.405 -28.324 2 0",
+                    "9.99",
+                    "-11.72",
+                    "-9.99",
+                    "-8.35",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE229"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE229",
             listOf(
@@ -2302,7 +2541,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "-8.35",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE229"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE229"))
     }
 
     /** EVAL X += A / B, -= and *= into numbers the old runtime holds: the same output, as for numbers it does not hold. */
@@ -2325,6 +2564,20 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalOperatorsIntoArrayElements() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE233",
+                listOf(
+                    "-10.15 16.89 3.38 -3.38 -10 0 11.2 0",
+                    "18.89 -3.38",
+                    "-10.15 87.15 -5.63 .01 -10 10 -22.4 5.6",
+                    "89.15 .01",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 60"), delegatedStatements("runtime/NATIVE233"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE233",
             listOf(
@@ -2334,7 +2587,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "89.15 .01",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 60"), delegatedStatements("runtime/NATIVE233"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE233"))
     }
 
     /** EVAL ARR(I) += x with I out of the array: the same error, raised by the read of the element. */
@@ -2344,6 +2597,21 @@ open class NativeRuntimeTest : AbstractTest() {
     /** EVAL ARR(I) += x into elements of string arrays, fixed and varying, natively (the CALLP of P3 runs on the old runtime). */
     @Test
     fun evalPlusIntoStringElements() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE235",
+                listOf(
+                    "[AB   ][     ][     ][ABC][X  Z ][ABC][X   ][    ]",
+                    "[AB !!]",
+                    "[AB   ][     ][     ][ABC][X  Z ][AB !!][X   ][    ]",
+                    "[AB !!]",
+                    "[ABCD ]",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 56"), delegatedStatements("runtime/NATIVE235"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE235",
             listOf(
@@ -2354,7 +2622,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[ABCD ]",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 56"), delegatedStatements("runtime/NATIVE235"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE235"))
     }
 
     /** EVAL ARR(I) += 'x' with I out of the string array: the same error, raised by the read of the element. */
@@ -2367,6 +2635,20 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalPlusWithCallsIntoStringElements() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE243",
+                listOf(
+                    "[     ][     ][     ][A y2z][y4z][y6z]",
+                    "6",
+                    "[     ][     ][     ][A y2z][A y2z][y6z]",
+                    "[     ][     ][     ][A y2z][q7q8q][y6z]",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 51", "CallPStmt at line 58"), delegatedStatements("runtime/NATIVE243"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE243",
             listOf(
@@ -2376,7 +2658,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[     ][     ][     ][A y2z][q7q8q][y6z]",
             ),
         )
-        assertEquals(listOf("EvalStmt at line 51", "CallPStmt at line 58"), delegatedStatements("runtime/NATIVE243"))
+        assertEquals(listOf("EvalStmt at line 51"), delegatedStatements("runtime/NATIVE243"))
     }
 
     /** EVAL ARR(I) += x with I out of the string array and a call in x: the read fails before the call, natively too. */
@@ -2393,6 +2675,35 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalOpAssignWithCallsIntoNumberElements() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE245",
+                listOf(
+                    "6.75-",
+                    "16",
+                    "10.75-",
+                    "57",
+                    "14.75-",
+                    "98",
+                    "12",
+                    "6.75-",
+                    "16",
+                    "10.75-",
+                    "17",
+                    "14.75-",
+                    "98",
+                    "6.75-",
+                    "16",
+                    "43.50",
+                    "17",
+                    "14.75-",
+                    "98",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 52", "CallPStmt at line 59"), delegatedStatements("runtime/NATIVE245"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE245",
             listOf(
@@ -2417,7 +2728,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "98",
             ),
         )
-        assertEquals(listOf("EvalStmt at line 52", "CallPStmt at line 59"), delegatedStatements("runtime/NATIVE245"))
+        assertEquals(listOf("EvalStmt at line 52"), delegatedStatements("runtime/NATIVE245"))
     }
 
     /** EVAL ARR(I) -= x with I out of the numeric array and a call in x: the read fails before the call, natively too. */
@@ -2434,6 +2745,21 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalOpAssignDivisionsWithCalls() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE247",
+                listOf(
+                    "-2.05 10.458 .28 11.728 -2.85 .76 .30 4.55 10",
+                    "20.394 -12.18 14",
+                    "8.66 -35.486 .31 -213.727 -15.58 -21.34 -11.08 1.08 24",
+                    "-195.726 -34.24 28",
+                    "30.64",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 79", "EvalStmt at line 87"), delegatedStatements("runtime/NATIVE247"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE247",
             listOf(
@@ -2444,7 +2770,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "30.64",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 79", "EvalStmt at line 87"), delegatedStatements("runtime/NATIVE247"))
+        assertEquals(listOf("EvalStmt at line 87"), delegatedStatements("runtime/NATIVE247"))
     }
 
     /**
@@ -2487,12 +2813,21 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun lenOfNumericExpressions() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE250",
+                listOf("7 3 12 8 8 6 4 9", "7 3 12 8 8 6 4 10", "7 3 12 8 8 6 4 11", "ERR", "ERR", "8", "8", "8"),
+            )
+            // RP has a CALLP, so it runs on the old runtime
+            assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE250"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE250",
             listOf("7 3 12 8 8 6 4 9", "7 3 12 8 8 6 4 10", "7 3 12 8 8 6 4 11", "ERR", "ERR", "8", "8", "8"),
         )
-        // RP has a CALLP, so it runs on the old runtime
-        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE250"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE250"))
     }
 
     /**
@@ -2502,12 +2837,21 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun lenOfAbsoluteValues() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE258",
+                listOf("5 7 3 12 8 4 6", "5 7 3 12 8 4 7", "5 7 3 12 8 4 8", "ERR", "7", "7", "7"),
+            )
+            // RP has a CALLP, so it runs on the old runtime
+            assertEquals(listOf("CallPStmt at line 72"), delegatedStatements("runtime/NATIVE258"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE258",
             listOf("5 7 3 12 8 4 6", "5 7 3 12 8 4 7", "5 7 3 12 8 4 8", "ERR", "7", "7", "7"),
         )
-        // RP has a CALLP, so it runs on the old runtime
-        assertEquals(listOf("CallPStmt at line 72"), delegatedStatements("runtime/NATIVE258"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE258"))
     }
 
     /**
@@ -2517,6 +2861,24 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun absoluteValuesInExpressions() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE259",
+                listOf(
+                    "1.25 7 10.09 -8.75 8 1.585 -3.22",
+                    "1.25 7 9.09 -8.75 8 1.335 -3.55",
+                    "1.25 7 8.09 -8.75 8 1.085 -3.89",
+                    "123456789012345679",
+                    ".66 .66",
+                    "ERR",
+                    "1.33 1.335 1.335",
+                ),
+            )
+            // RP has a CALLP, so it runs on the old runtime
+            assertEquals(listOf("CallPStmt at line 80"), delegatedStatements("runtime/NATIVE259"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE259",
             listOf(
@@ -2529,8 +2891,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "1.33 1.335 1.335",
             ),
         )
-        // RP has a CALLP, so it runs on the old runtime
-        assertEquals(listOf("CallPStmt at line 80"), delegatedStatements("runtime/NATIVE259"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE259"))
     }
 
     /**
@@ -2543,6 +2904,44 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun callsReachingTheirArguments() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE260",
+                listOf(
+                    "2 2 7 4 10 16 F 12 6",
+                    "4 4 10 5 13 20 T 14 7",
+                    "6 6 13 6 16 24 T 16 8",
+                    "6 10 17",
+                    "105",
+                    "15 15 15 16 8 ABAB",
+                    "58",
+                ),
+            )
+            assertEquals(
+                listOf(
+                    "EvalStmt at line 118",
+                    "EvalStmt at line 120",
+                    "EvalStmt at line 126",
+                    "EvalStmt at line 127",
+                    "CallPStmt at line 133",
+                ),
+                delegatedStatements("runtime/NATIVE260"),
+            )
+
+            // With callbacks the calls go through the old runtime (CallStep.runOnOldRuntime): same output, same calls
+            fun withCallbacks(on: Boolean): List<String> {
+                val calls = mutableListOf<String>()
+                val output =
+                    outputWithNativeRuntime("runtime/NATIVE260", on) { configuration ->
+                        configuration.jarikoCallback.onEnterFunction = { name, params, _ -> calls += "> $name ${params.map { it.value }}" }
+                        configuration.jarikoCallback.onExitFunction = { name, value -> calls += "< $name $value" }
+                    }
+                return output + calls
+            }
+            assertEquals(withCallbacks(on = false), withCallbacks(on = true))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE260",
             listOf(
@@ -2556,27 +2955,9 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
         assertEquals(
-            listOf(
-                "EvalStmt at line 118",
-                "EvalStmt at line 120",
-                "EvalStmt at line 126",
-                "EvalStmt at line 127",
-                "CallPStmt at line 133",
-            ),
+            listOf("EvalStmt at line 118", "EvalStmt at line 120", "EvalStmt at line 126", "EvalStmt at line 127"),
             delegatedStatements("runtime/NATIVE260"),
         )
-
-        // With callbacks the calls go through the old runtime (CallStep.runOnOldRuntime): same output, same calls
-        fun withCallbacks(on: Boolean): List<String> {
-            val calls = mutableListOf<String>()
-            val output =
-                outputWithNativeRuntime("runtime/NATIVE260", on) { configuration ->
-                    configuration.jarikoCallback.onEnterFunction = { name, params, _ -> calls += "> $name ${params.map { it.value }}" }
-                    configuration.jarikoCallback.onExitFunction = { name, value -> calls += "< $name $value" }
-                }
-            return output + calls
-        }
-        assertEquals(withCallbacks(on = false), withCallbacks(on = true))
     }
 
     /**
@@ -2587,11 +2968,17 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun callPReachingItsArguments() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB         214", "51 322"))
+            assertEquals(
+                listOf("CallPStmt at line 85", "CallPStmt at line 86", "CallPStmt at line 91"),
+                delegatedStatements("runtime/NATIVE262"),
+            )
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB         214", "51 322"))
-        assertEquals(
-            listOf("CallPStmt at line 85", "CallPStmt at line 86", "CallPStmt at line 91"),
-            delegatedStatements("runtime/NATIVE262"),
-        )
+        assertEquals(listOf("CallPStmt at line 85", "CallPStmt at line 86"), delegatedStatements("runtime/NATIVE262"))
     }
 
     /**
@@ -2609,8 +2996,14 @@ open class NativeRuntimeTest : AbstractTest() {
                 "loc yyyyyy #### ++++",
             )
         keepingOnTheOldRuntime("runtime/NATIVE263", "%TRIM(L)") {
+            // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+            keepingCallPInProceduresOnTheOldRuntime {
+                assertSameOutput("runtime/NATIVE263", expected)
+                assertEquals(listOf("EvalStmt at line 64", "CallPStmt at line 81"), delegatedStatements("runtime/NATIVE263"))
+            }
+            // Natively since a CALLP inside a procedure is native
             assertSameOutput("runtime/NATIVE263", expected)
-            assertEquals(listOf("EvalStmt at line 64", "CallPStmt at line 81"), delegatedStatements("runtime/NATIVE263"))
+            assertEquals(listOf("EvalStmt at line 64"), delegatedStatements("runtime/NATIVE263"))
         }
     }
 
@@ -2622,6 +3015,23 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun fixedOpcodesIntoQualifiedFields() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE264",
+                listOf(
+                    "-11.09 5 -7 -18.09 23456.78",
+                    "cdxxab|00035I|985|23443.21|-250",
+                    "    ab|k",
+                    "100 k          pa 1.25",
+                    "loc 200",
+                    "nc  199 199 199 pf  pa",
+                ),
+            )
+            // RP stays on the old runtime (it calls NOP by CALLP)
+            assertEquals(listOf("CallPStmt at line 94"), delegatedStatements("runtime/NATIVE264"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE264",
             listOf(
@@ -2633,8 +3043,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "nc  199 199 199 pf  pa",
             ),
         )
-        // RP stays on the old runtime (it calls NOP by CALLP)
-        assertEquals(listOf("CallPStmt at line 94"), delegatedStatements("runtime/NATIVE264"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE264"))
     }
 
     /**
@@ -2645,6 +3054,23 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun fixedMultDivIntoQualifiedFields() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE265",
+                listOf(
+                    "8.12 8.13 -.998 -.999 965 18",
+                    "3.33 .67 -3.333 -.667 482 -12",
+                    "4 3 -3.40 1.00 1.500 -1.500 -3",
+                    "12 -.85 .125",
+                    "loc 12",
+                    "nc  2 2 2 .125 1.70",
+                ),
+            )
+            // RP stays on the old runtime (it calls NOP by CALLP)
+            assertEquals(listOf("CallPStmt at line 113"), delegatedStatements("runtime/NATIVE265"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE265",
             listOf(
@@ -2656,8 +3082,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "nc  2 2 2 .125 1.70",
             ),
         )
-        // RP stays on the old runtime (it calls NOP by CALLP)
-        assertEquals(listOf("CallPStmt at line 113"), delegatedStatements("runtime/NATIVE265"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE265"))
     }
 
     /** DIV by zero into DS.FIELD, without and with MVR into DS.FIELD: the same error on both runtimes. */
@@ -2674,6 +3099,22 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun fixedStringOpcodesIntoQualifiedFields() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE268",
+                listOf(
+                    "|    ab|jkefgh|abz2|xyz2|1.25|",
+                    "mn    |",
+                    "|    pa|xyyr|zzefgh|",
+                    "loc     pa",
+                    "nc  7 7 pf  pa|   f",
+                ),
+            )
+            // RP stays on the old runtime (it calls NOP by CALLP)
+            assertEquals(listOf("CallPStmt at line 81"), delegatedStatements("runtime/NATIVE268"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE268",
             listOf(
@@ -2684,8 +3125,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "nc  7 7 pf  pa|   f",
             ),
         )
-        // RP stays on the old runtime (it calls NOP by CALLP)
-        assertEquals(listOf("CallPStmt at line 81"), delegatedStatements("runtime/NATIVE268"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE268"))
     }
 
     /** SUBST into `DS.FIELD` from position 0, in a procedure: the same error on both runtimes. */
@@ -2700,6 +3140,21 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun figurativeConstantsIntoQualifiedFields() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE270",
+                listOf(
+                    "[.00][      ][        ][999][99999.99][-999][00000000] hi",
+                    "[000000][.00][\u0000\u0000\u0000\u0000\u0000\u0000]",
+                    "999 999 000000 .00",
+                    "loc 999 000000",
+                    "nc  999 999 999 000000",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 89"), delegatedStatements("runtime/NATIVE270"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE270",
             listOf(
@@ -2710,7 +3165,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "nc  999 999 999 000000",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 89"), delegatedStatements("runtime/NATIVE270"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE270"))
     }
 
     /**
@@ -2722,11 +3177,20 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun varyingQualifiedFieldsRead() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE271",
+                listOf("[ ab  ][        ][ab][ ab     ] 5 8 eq", "x y|abcd|abcd x y", "<x y> 3", "<x y> loc", "<x y> nc  3"),
+            )
+            assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE271"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE271",
             listOf("[ ab  ][        ][ab][ ab     ] 5 8 eq", "x y|abcd|abcd x y", "<x y> 3", "<x y> loc", "<x y> nc  3"),
         )
-        assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE271"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE271"))
     }
 
     /**
@@ -2738,6 +3202,22 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun varyingQualifiedFieldsWritten() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE272",
+                listOf(
+                    "[abcdef]6[      ]6[abz]3[xycde]5[q   ]",
+                    "[bxnxnx]6[lon   ]6[xb  ]4[pqcde]5[   k]",
+                    "[mn]2[along ]6[ng12]4[pqCde]5[   k]",
+                    "[      ]6[xqqr]4[ug12]4[zzCde]5[   k]",
+                    "loc u1",
+                    "nc  7 7 [uf]2[ff    ]6",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 104"), delegatedStatements("runtime/NATIVE272"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE272",
             listOf(
@@ -2749,7 +3229,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "nc  7 7 [uf]2[ff    ]6",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 104"), delegatedStatements("runtime/NATIVE272"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE272"))
     }
 
     /**
@@ -2761,6 +3241,23 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun figurativeConstantsMoved() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE273",
+                listOf(
+                    "[      ][ababab][000][]99999[kkkkkk] 11111.11 .00 -99999",
+                    "[0000][][0000]999.99 -999.99 [xxxx]",
+                    "[0000].00[0000][      ]999.99[\u0000\u0000\u0000\u0000][qrqrqr]",
+                    "[      ][00]99999.99[zzzz]-999.99",
+                    "rp |rp|1.0/[      ][000]99999.99[zzzz]-999.99",
+                    "nc |nc|2.0/7/[nnnnnn][000]-99999.99[zzzz]-999.99",
+                    "[   ][0000]99.9[kkk]",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 130"), delegatedStatements("runtime/NATIVE273"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE273",
             listOf(
@@ -2773,7 +3270,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[   ][0000]99.9[kkk]",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 130"), delegatedStatements("runtime/NATIVE273"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE273"))
     }
 
     /** MOVE *ALL'xy' into a number its repeated characters overflow: the same error on both runtimes. */
@@ -2843,6 +3340,19 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun moveaInProcedures() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE278",
+                listOf(
+                    "3/ABCxyFGHIJKL[ABC|   |   |   ] 1.25 2.50 3.75",
+                    "nc  1/3/ABCDEFxyIJKL[ABC|DEF|   |   ] 1.25 2.50 3.75",
+                    "rp  4/ABCDEFGHIJKL[a  |ABC|DEF|GHI] .00 .00 .00",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE278"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE278",
             listOf(
@@ -2851,7 +3361,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "rp  4/ABCDEFGHIJKL[a  |ABC|DEF|GHI] .00 .00 .00",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE278"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE278"))
     }
 
     /**
@@ -2861,6 +3371,19 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun moveaOfFieldsInProcedures() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE279",
+                listOf(
+                    "3/ABCDEF[xy|AB|CD][xyA|BCD|   |   ] 1.25 2.50",
+                    "nc     1/3/      [xy|b |AB][xyb| AB|   |   ] 1.25 2.50",
+                    "rpds rp1/ABCDEF[AB|CD|EF][   |   |   |   ] .00 .00",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 52"), delegatedStatements("runtime/NATIVE279"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE279",
             listOf(
@@ -2869,7 +3392,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "rpds rp1/ABCDEF[AB|CD|EF][   |   |   |   ] .00 .00",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 52"), delegatedStatements("runtime/NATIVE279"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE279"))
     }
 
     /**
@@ -2908,12 +3431,21 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun resetProgramDataInProcedures() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE251",
+                listOf("-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB -2.5 DS", "5.75 -1.25", "6.00 -1.25"),
+            )
+            // RP has a CALLP, so it runs on the old runtime
+            assertEquals(listOf("CallPStmt at line 55"), delegatedStatements("runtime/NATIVE251"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE251",
             listOf("-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB -2.5 DS", "-1.25 -1.25 AB -2.5 DS", "5.75 -1.25", "6.00 -1.25"),
         )
-        // RP has a CALLP, so it runs on the old runtime
-        assertEquals(listOf("CallPStmt at line 55"), delegatedStatements("runtime/NATIVE251"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE251"))
     }
 
     /**
@@ -2923,6 +3455,22 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun arrayArithmeticAssign() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE252",
+                listOf(
+                    "7 -6 0|-5.48 -15.72 -6.00",
+                    "4 -7 -2|2.56 -37.29 3.60",
+                    "3 -8 -3|1.28 18.64 2.30",
+                    "5",
+                    "6",
+                    "2 -9 -4|.64 -9.32 1.65",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE252"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE252",
             listOf(
@@ -2934,7 +3482,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "2 -9 -4|.64 -9.32 1.65",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 68"), delegatedStatements("runtime/NATIVE252"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE252"))
     }
 
     /** EVAL ND /= Z into a whole array with Z = 0: the same error, raised by the division. */
@@ -2948,6 +3496,34 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun arrayExpressionAssign() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE254",
+                listOf(
+                    "3 -2 3|1.25 -3.75 10.00",
+                    "3 -2 3|.75 -.50 .75",
+                    "3 -2 3|.25 -.17 .25",
+                    "3 -2 3|-2.12 -2.75 -2.12",
+                    "3 -2 3|1.64 -.10 -2.12",
+                    "7 12 7|8.64 11.90 4.88",
+                    "7 12 7|12.90 5.88 4.88",
+                    "5 -5 7|12.90 5.88 4.88",
+                    "5 -5 7|1.25 -1.25 1.75",
+                    "5 -5 7|.42 -.42 .58",
+                    "5 -5 7|-1.87 -3.13 -1.63",
+                    "5 -5 7|1.54 .05 -1.63",
+                    "5 15 3|6.54 15.05 1.37",
+                    "5 15 3|16.05 2.37 1.37",
+                    "8 33 3|-3.20 -13.20 -1.20",
+                    "5",
+                    "6",
+                    "14 69 3|-5.60 -27.60 -1.20",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 78"), delegatedStatements("runtime/NATIVE254"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE254",
             listOf(
@@ -2971,7 +3547,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "14 69 3|-5.60 -27.60 -1.20",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 78"), delegatedStatements("runtime/NATIVE254"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE254"))
     }
 
     /** EVAL ND = NA / Z into a whole array with Z = 0: the same error, raised by the division. */
@@ -2985,6 +3561,34 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun arrayExpressionOperatorAssign() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE256",
+                listOf(
+                    "10 -7 3|-18.75 10.25 4.00",
+                    "10 -7 3|-56.25 -20.50 4.00",
+                    "10 -7 3|14.06 -7.32 -3.33",
+                    "10 -7 3|10.72 -4.98 -4.33",
+                    "-45 -3 3|10.72 -4.98 -4.33",
+                    "-45 -3 3|-79.28 -10.98 1.67",
+                    "-45 -3 3|-84.28 -4.98 1.67",
+                    "-45 -3 3|5.72 1.02 -4.33",
+                    "-45 -3 3|22.88 -1.02 -4.33",
+                    "-45 -3 3|1.27 -.85 3.60",
+                    "-45 -3 3|16.27 .15 2.60",
+                    "202 -1 3|16.27 .15 2.60",
+                    "202 -1 3|420.27 -1.85 8.60",
+                    "202 -1 3|417.27 4.15 8.60",
+                    "198 5 3|2.08 .55 1.56",
+                    "5",
+                    "6",
+                    "194 11 3|.01 .04 .28",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE256"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE256",
             listOf(
@@ -3008,7 +3612,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "194 11 3|.01 .04 .28",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 79"), delegatedStatements("runtime/NATIVE256"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE256"))
     }
 
     /** EVAL ND /= NA - NA into a whole array: the same division by zero error. */
@@ -3022,6 +3626,20 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalNestedDivisions() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE237",
+                listOf(
+                    "-6.81 -33.833 -2.27 -14.81 -.10 -2.25 9.48",
+                    "-25.165 -6.13",
+                    "13.49 33.867 4.49 5.48 13.44 -13.07 2.25",
+                    "42.533 14.14",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE237"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE237",
             listOf(
@@ -3031,7 +3649,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "42.533 14.14",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 66"), delegatedStatements("runtime/NATIVE237"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE237"))
     }
 
     /** EVAL X = A + B / Z with Z = 0: the same error, raised by the division. */
@@ -3045,6 +3663,22 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalNestedDivisionsIntoLocals() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE239",
+                listOf(
+                    "-2.27 -5.767 -4 / -2.27 5.000",
+                    ".44 -.333 0 / 6.44 5.000",
+                    "-.55 -2.333 0 / 5.45 5.000",
+                    "4.49 7.773 9 / 4.49 5.000",
+                    ".44 -.333 0 / 6.44 5.000",
+                    "-.55 -2.333 0 / 5.45 5.000",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 54"), delegatedStatements("runtime/NATIVE239"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE239",
             listOf(
@@ -3056,7 +3690,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "-.55 -2.333 0 / 5.45 5.000",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 54"), delegatedStatements("runtime/NATIVE239"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE239"))
     }
 
     /** EVAL M = B * B / C + 1 into a local too short for the result: the same error, raised by the assignment. */
@@ -3070,6 +3704,22 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun evalNestedDivisionsIntoProgramFromProcedure() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE241",
+                listOf(
+                    "-12.42 -2.272 -1.77 -4",
+                    "4.44 .444 -3.10 0",
+                    ".44 -.555 -4.76 0",
+                    "14.65 4.497 2.01 9",
+                    "4.44 .444 .68 0",
+                    ".44 -.555 -.98 0",
+                ),
+            )
+            assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE241"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE241",
             listOf(
@@ -3081,7 +3731,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 ".44 -.555 -.98 0",
             ),
         )
-        assertEquals(listOf("CallPStmt at line 57"), delegatedStatements("runtime/NATIVE241"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE241"))
     }
 
     /** EVAL M = B * B / C + 1 from a procedure into a program variable too short for the result: the same error. */
@@ -3150,12 +3800,21 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun numericFieldsWrittenByProcedures() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE295",
+                listOf("1.25 -1 2.50 -1", "3.75 -2 7.50 5 100.00", ".25 -3 .50 50.00 .50"),
+            )
+            // OLD runs on the old runtime (it has a CALLP), so the CALLP of it does
+            assertEquals(listOf("CallPStmt at line 46"), delegatedStatements("runtime/NATIVE295"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE295",
             listOf("1.25 -1 2.50 -1", "3.75 -2 7.50 5 100.00", ".25 -3 .50 50.00 .50"),
         )
-        // OLD runs on the old runtime (it has a CALLP), so the CALLP of it does
-        assertEquals(listOf("CallPStmt at line 46"), delegatedStatements("runtime/NATIVE295"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE295"))
     }
 
     /** A zoned field whose characters are not digits: the same error on both runtimes. */
@@ -3187,6 +3846,29 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun qualifiedArrayFields() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE299",
+                listOf(
+                    "-189 -78 33 144 255 D3         -1.75 .75 1.25 165.00",
+                    "-1.2500",
+                    "288 1.50 -1.00 .75 D2         255",
+                    "ZZZZZZZZZZ 0 99999.99 10",
+                    "EQ -378 -189 0",
+                    "7 8 0 15",
+                    "00005A2  030|00015A3  045|0 1.00",
+                    "-154 -77 -154 999",
+                    "-565.00 -562",
+                ),
+            )
+            // OLD runs on the old runtime (it has a CALLP), so the CALLP of it does; PQ writes the QD.COD(1) read before it
+            assertEquals(
+                listOf("CallPStmt at line 141", "EvalStmt at line 150", "EvalStmt at line 151"),
+                delegatedStatements("runtime/NATIVE299"),
+            )
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE299",
             listOf(
@@ -3201,11 +3883,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "-565.00 -562",
             ),
         )
-        // OLD runs on the old runtime (it has a CALLP), so the CALLP of it does; PQ writes the QD.COD(1) read before it
-        assertEquals(
-            listOf("CallPStmt at line 141", "EvalStmt at line 150", "EvalStmt at line 151"),
-            delegatedStatements("runtime/NATIVE299"),
-        )
+        assertEquals(listOf("EvalStmt at line 150", "EvalStmt at line 151"), delegatedStatements("runtime/NATIVE299"))
     }
 
     /** An element of a qualified array field read beyond the array: the same error on both runtimes. */
@@ -3801,6 +4479,22 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun constParameters() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE344",
+                listOf(
+                    "246.00 24.68 -84.00 14.00 2.46 10.00 154.00 162.00 12.00",
+                    "3 -4 124",
+                    "|HELLO||ABCDE||AB   ||XYZ  ||AB   ||HELLO|",
+                    "|AB|2|HELLO     |10|AB|2|ABCDEFGHIJ|10",
+                    "10 126QW  369 123",
+                    "|HELLOX||Q    |",
+                ),
+            )
+            assertEquals(listOf("EvalStmt at line 112", "EvalStmt at line 113"), delegatedStatements("runtime/NATIVE344"))
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE344",
             listOf(
@@ -3812,7 +4506,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "|HELLOX||Q    |",
             ),
         )
-        assertEquals(listOf("EvalStmt at line 112", "EvalStmt at line 113"), delegatedStatements("runtime/NATIVE344"))
+        assertEquals(listOf("EvalStmt at line 112"), delegatedStatements("runtime/NATIVE344"))
     }
 
     /** A procedure assigning its CONST parameter: the error of the old runtime, which runs it. */
@@ -3837,6 +4531,24 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun arrayParameters() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE347",
+                listOf(
+                    "6.75 3.00 4.50 6.00",
+                    "|XY  ||XYZ |",
+                    "2.200 2.300 3.400 .000",
+                    "1.00 3.00",
+                    "12.00 132.00",
+                ),
+            )
+            assertEquals(
+                listOf("CallPStmt at line 83", "CallPStmt at line 90", "CallPStmt at line 91", "EvalStmt at line 92"),
+                delegatedStatements("runtime/NATIVE347"),
+            )
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE347",
             listOf(
@@ -3847,10 +4559,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "12.00 132.00",
             ),
         )
-        assertEquals(
-            listOf("CallPStmt at line 83", "CallPStmt at line 90", "CallPStmt at line 91", "EvalStmt at line 92"),
-            delegatedStatements("runtime/NATIVE347"),
-        )
+        assertEquals(listOf("CallPStmt at line 83", "EvalStmt at line 92"), delegatedStatements("runtime/NATIVE347"))
     }
 
     /** An error in a procedure after it wrote its array parameter: the same error on both runtimes, natively. */
@@ -3905,14 +4614,23 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun indicatorParameters() {
+        // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
+        keepingCallPInProceduresOnTheOldRuntime {
+            assertSameOutput(
+                "runtime/NATIVE355",
+                listOf("|010", "|10", "3 11", "|00", "AB 0CD 1EF 1", "GH 11", "|abc||abcdefghij|abx", "21 10", "|0"),
+            )
+            assertEquals(
+                listOf("CallPStmt at line 107"),
+                delegatedStatements("runtime/NATIVE355"),
+            )
+        }
+        // Natively since a CALLP inside a procedure is native
         assertSameOutput(
             "runtime/NATIVE355",
             listOf("|010", "|10", "3 11", "|00", "AB 0CD 1EF 1", "GH 11", "|abc||abcdefghij|abx", "21 10", "|0"),
         )
-        assertEquals(
-            listOf("CallPStmt at line 107"),
-            delegatedStatements("runtime/NATIVE355"),
-        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE355"))
     }
 
     /** An error in a procedure after it wrote its indicator parameter: the same error on both runtimes, natively. */
@@ -4282,6 +5000,54 @@ open class NativeRuntimeTest : AbstractTest() {
     fun charOfCallsInReturns() {
         assertSameOutput("runtime/NATIVE371", listOf("7.50 3.75 2", "2.50", "1.3333333333333333333333333333333333", ".00"))
         assertEquals(listOf("EvalStmt at line 43", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE371"))
+    }
+
+    /**
+     * CALLP inside procedures: parameters passed by reference given back to locals, parameters and variables of the
+     * program (numbers, strings, indicators, arrays), *NOPASS left out and %PARMS, recursion (before any RETURN of the
+     * procedure too), calls in the arguments of a CALLP; a local read before a call in the arguments that gives it a
+     * value back, and a CALLP of a procedure that does not run natively, keep the procedure on the old runtime.
+     */
+    @Test
+    fun callPInProcedures() {
+        val expected = listOf("7 abx|ok!       |0", "50", "8 8 mx", "2 4 6|20 40 60", "10 20 5", "3 24", "6 4", "13", "hi", "1")
+        assertSameOutput("runtime/NATIVE372", expected)
+        assertEquals(listOf("EvalStmt at line 102"), delegatedStatements("runtime/NATIVE372"))
+        // PSAY kept on the old runtime: so is PCALLS, which calls it
+        keepingOnTheOldRuntime("runtime/NATIVE372", "T             DSPLY") {
+            assertSameOutput("runtime/NATIVE372", expected)
+            assertEquals(listOf("EvalStmt at line 102", "EvalStmt at line 106"), delegatedStatements("runtime/NATIVE372"))
+        }
+    }
+
+    /** An error in a procedure called by CALLP from a procedure, after it wrote its parameters: the same error, natively. */
+    @Test
+    fun callPErrorInProcedure() {
+        assertSameError("runtime/NATIVE373")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE373", failing = true))
+    }
+
+    /**
+     * An argument of a CALLP inside a procedure with more digits than its parameter: the old runtime makes the call and
+     * reports the error, from a procedure that runs natively.
+     */
+    @Test
+    fun callPArgumentTooLongInProcedure() {
+        assertSameError("runtime/NATIVE374")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE374", failing = true))
+    }
+
+    /**
+     * EVAL ARR += P() into arrays of procedures (locals, a parameter given back), P returning an array longer or shorter
+     * than the array; an array passed to the call added to it stays on the old runtime.
+     */
+    @Test
+    fun plusArrayCallInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE375",
+            listOf("6.00 8.00 10.00|2.00 4.00|3.00 5.00 7.00 9.00", "11.00 13.00 15.00", "3.00 6.00 9.00"),
+        )
+        assertEquals(listOf("EvalStmt at line 36"), delegatedStatements("runtime/NATIVE375"))
     }
 
     /**

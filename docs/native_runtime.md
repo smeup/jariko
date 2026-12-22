@@ -552,12 +552,20 @@ and none came; the procedures that do not run natively went from 88 to 85 (PR2 o
 NATIVE357, PWRAP of NATIVE366), and MUDRNRAPU001129, which ran all on the old runtime, now runs natively. Natively, a
 data structure of the program passed from a procedure to a string parameter by reference got nothing back (a latent
 bug since e57372b9e, fixed: it gets the value back as in the old runtime).
+`CALLP` inside procedures is native, and `EVAL ARR += P()` into an array of a procedure (NATIVE372-375): re-counted
+on the whole unit-test suite against the previous commit (new tests left out), 266 places in 45 programs left the old
+runtime (97 `EVAL`, 84 `CALLP`, 41 `RETURN` and 44 others, all in the procedures that now run natively) and none
+came; the procedures that do not run natively went from 82 to 41, and 28 programs (IBMI923, PROCEDURE_S and 26 NATIVE
+tests) now run with nothing on the old runtime. The tests that used a procedure with a `CALLP` as a caller on the old
+runtime keep its `CALLP` statements there (NativeRuntimeTest.keepingCallPInProceduresOnTheOldRuntime) and check the
+native run too. P_RxATV of UNLIMIT_DS stays on the old runtime because its argument passed by reference is a field
+with an unlimited string type (`EVAL` of unlimited strings, see the table above).
 
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
 |---|---|
-| Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures of the main program (see below) |
+| Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
 | Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` (those on database files synchronize only the data they reach, see [Synchronization](#synchronization-with-the-symbol-table)) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
@@ -643,7 +651,7 @@ main ones:
   `%XFOOT` and `SORTA` in a procedure of an array field of a data structure (in the main program they are native: the
   old runtime's `xfoot` and `sortA` on the array field, which `sortA` sorts in the structure, binary elements by value,
   issue #988);
-- `CALLP`: with an error indicator, in procedures, of a procedure that reaches a string passed or a data structure
+- `CALLP`: with an error indicator, of a procedure that reaches a string passed or a data structure
   field passed by reference (a number or an indicator it reaches is native: both runtimes read the arguments before
   the call, and a parameter passed by reference comes back only when it changed, over what the procedure wrote to the
   variable), with a numeric parameter passed by reference of a type other than the variable's or to a variable that
@@ -658,7 +666,13 @@ main ones:
   in the old runtime, so `X = P(X) + X` reads the X that P gave back; a variable read before a call that gives it a value back (`X + P(X)`) keeps the
   statement on the old runtime, as for the data the procedure reaches (see Fallback); so does a local of the
   procedure read before such a call. A structure of the program passed by reference to a fixed-length string
-  parameter, from the main program or from a procedure, gets its value back too (see Data structures below);
+  parameter, from the main program or from a procedure, gets its value back too (see Data structures below).
+  Inside a procedure `CALLP` is native as such a call in an expression is (the old `CALLP` evaluates its call): the
+  same values given back to locals, parameters and variables of the program, arrays, indicators, `*NOPASS` left out,
+  recursion (a `CALLP` of the procedure itself before any of its `RETURN` statements too: its value is not used),
+  calls in its arguments made first in the old order; a local read before a call in the arguments that gives it a
+  value back (`CALLP P(L: Q(L))`) keeps the procedure on the old runtime, and so does a `CALLP` of a procedure that
+  does not run natively;
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
@@ -721,11 +735,12 @@ main ones:
   `STATIC`) is native: a new array at every call (its blank value coerced to its type, as `FunctionInterpreter`
   gives it), whose elements it reads and writes. A procedure returning an array (`RETURN L` of such a local array or
   of an array parameter) is native: the old `RETURN` gives the array itself, which `EVAL ARR = P(...)` and
-  `EVAL ARR += P(...)` of an array of the main program, and `EVAL ARR = P(...)` of an array parameter or a declared
-  array of a procedure, assign as the old assignment does (each element converted to
+  `EVAL ARR += P(...)` of an array of the main program, of an array parameter or of a declared array of a
+  procedure (the sum as long as `ARR`: its elements past the end of the result stay as they are), assign as the old
+  assignment does (each element converted to
   `ARR`, the elements of `ARR` past the end of a shorter result kept, the ones past its end dropped, an element too
-  long an error); any other use of the result (`%XFOOT`, `%ELEM`, an element of it, `+=` in a procedure) stays on
-  the old runtime. A `RETURN` without a value ends a procedure without a value natively. A `RETURN` with a value may be
+  long an error); any other use of the result (`%XFOOT`, `%ELEM`, an element of it) stays on the old runtime;
+  so does `L += P(L)`, which reads `L` before the call gives it back. A `RETURN` without a value ends a procedure without a value natively. A `RETURN` with a value may be
   anywhere (in an `IF`, a `SELECT`, loops, a subroutine): it ends the procedure there, the loops and subroutines it
   is in included; the procedure is native when it cannot end without one: its last statement is a `RETURN` that no
   indicator conditions, or an `IF` with an `ELSE` or a `SELECT` with an `OTHER` whose blocks all end so (only the

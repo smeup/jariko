@@ -1435,7 +1435,16 @@ private class Compilation(
                 // IN and OUT name their variable by name too: one of the program, when no procedure declares that name
                 is InStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
                 is OutStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
-                is Statement -> if (!isTransparent(node) && node !is ReturnStmt && node !is ExecuteSubroutine) return null
+                // CALLP is the evaluation of its call, whose data is found as for a call in an EVAL (not with an error
+                // indicator, which it sets)
+                is Statement ->
+                    if (!isTransparent(node) &&
+                        node !is ReturnStmt &&
+                        node !is ExecuteSubroutine &&
+                        (node !is CallPStmt || node.errorIndicator != null)
+                    ) {
+                        return null
+                    }
                 is DataRefExpr -> {
                     val data = node.variable.referred ?: return null
                     if (data.name !in locals) named += data
@@ -1527,6 +1536,7 @@ private class Compilation(
     private fun callSteps(
         expressions: List<Expression>,
         readFirst: Expression? = null,
+        callP: Boolean = false,
     ): Array<CallStep>? {
         val calls = expressions.flatMap { callsIn(it) ?: return null }
         if (calls.isEmpty()) return NO_CALL_STEPS
@@ -1556,7 +1566,11 @@ private class Compilation(
             }
         val named = reachedBy.flatMapTo(HashSet()) { it }
         val given = givenBy.flatMapTo(HashSet()) { it }
-        if (named.isEmpty() && given.isEmpty()) return ordered.map { compileCall(it) ?: return null }.toTypedArray()
+        if (named.isEmpty() &&
+            given.isEmpty()
+        ) {
+            return ordered.map { compileCall(it, callP = callP && it === ordered.last()) ?: return null }.toTypedArray()
+        }
         // An array passed to an array parameter is read by the call itself, when it runs (see CallStep.arrayCopies)
         val passedArrays = Collections.newSetFromMap(IdentityHashMap<Expression, Boolean>())
         for (call in ordered) passedArrays += arraysPassed(call)
@@ -1587,7 +1601,7 @@ private class Compilation(
         ) {
             return null
         }
-        return ordered.map { compileCall(it) ?: return null }.toTypedArray()
+        return ordered.map { compileCall(it, callP = callP && it === ordered.last()) ?: return null }.toTypedArray()
     }
 
     /**
@@ -1716,6 +1730,7 @@ private class Compilation(
     private fun compileCall(
         call: FunctionCall,
         callPCopyOut: IntArray = NO_COPY_OUT,
+        callP: Boolean = false,
     ): CallStep? {
         val procedure = procedureFor(call.function.name) ?: return null
         if (!procedure.accepts(call.args.size)) return null
@@ -1723,8 +1738,10 @@ private class Compilation(
         // compileCallP). The parameters passed by reference give their values back as by CALLP (see copyOutOf), right
         // after the call, before the rest of the expression, as FunctionWrapper does; the data structures of the
         // program passed to fixed-length strings get theirs back as new storage (see structuresGivenBack)
+        // [callP]: the call of a CALLP inside a procedure, made as a call in an expression (see compileCallP), whose
+        // value, if any, is not used
         val inExpression = callPCopyOut === NO_COPY_OUT
-        if (inExpression && procedure.void) return null
+        if (inExpression && procedure.void && !callP) return null
         var copyOut = callPCopyOut
         val structuresOut =
             if (inExpression && procedure.byReference) {
@@ -1735,7 +1752,8 @@ private class Compilation(
                 null
             }
         // A call of a procedure being compiled, before any of its RETURN statements: the kind of its value is unknown
-        if (!procedure.void &&
+        if (!callP &&
+            !procedure.void &&
             procedure.returnScale < 0 &&
             !procedure.returnsString &&
             !procedure.returnsBoolean &&
@@ -1781,7 +1799,7 @@ private class Compilation(
             }
         val result =
             when {
-                procedure.void -> -1
+                procedure.void || callP -> -1
                 procedure.returnsString -> frameSlot("*RESULT${slots.size}", RAW_STRING)
                 procedure.returnsBoolean -> frameSlot("*RESULT${slots.size}", BooleanType)
                 procedure.returnsArray != null -> frameSlot("*RESULT${slots.size}", procedure.returnsArray!!)
@@ -2017,8 +2035,15 @@ private class Compilation(
      * a field passed by reference that the procedure reaches (by storage, see [storageOf]).
      */
     private fun compileCallP(stmt: CallPStmt): NativeStmt? {
-        if (stmt.errorIndicator != null || scope != null) return null
+        if (stmt.errorIndicator != null) return null
         val call = stmt.functionCall
+        // Inside a procedure, as a call in an expression: the old CALLP is the evaluation of its call (the calls in its
+        // arguments first, see callSteps), which gives the parameters passed by reference back to the locals, the
+        // parameters or the variables of the program the procedure finds by name (see copyOutOf)
+        if (scope != null) {
+            val steps = callSteps(listOf(call), callP = true) ?: return null
+            return if (steps.size == 1) CallPNative(steps[0]) else CallsNative(steps)
+        }
         if (call.args.any { it.collectByType(FunctionCall::class.java).isNotEmpty() }) return null
         val globals = interpreter.getGlobalSymbolTable()
         val named =
@@ -2917,9 +2942,16 @@ private class Compilation(
         val operand = compileArrayOperand(stmt.expression) ?: return null
         return when (target) {
             is DataRefExpr -> {
-                // An array of the procedure (a parameter or a local) with `=` of the array a call returned
-                if (operand is StructureSlotValue && !plus && !eachElement) {
-                    arrayParameterOf(target)?.let { return LocalArrayAssign(it, operand) }
+                // An array of the procedure (a parameter or a local) with `=` of the array a call returned, or `+=` of it:
+                // the sum of the array and the value (read after the call, which cannot change it: callSteps keeps the
+                // statement on the old runtime when the call gets it by reference), assigned the same way
+                if (operand is StructureSlotValue && !eachElement) {
+                    arrayParameterOf(target)?.let { local ->
+                        return LocalArrayAssign(
+                            local,
+                            if (plus) ArraySum(StructureSlotValue(local.slot), operand, target.position) else operand,
+                        )
+                    }
                 }
                 val data = oldArrayOf(target) ?: return null
                 val value = if (plus) ArraySum(OldArrayValue(data), operand, target.position) else operand
@@ -8279,6 +8311,16 @@ private class CallPNative(
     }
 }
 
+/** CALLP inside a procedure whose arguments make calls: those calls first, in the old order, then its own (last). */
+private class CallsNative(
+    val steps: Array<CallStep>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        for (step in steps) step.run(f)
+        return NORMAL
+    }
+}
+
 /** What runs on the old runtime: it names [named] (null for any data), synchronized around it. */
 private interface Delegation {
     val named: Set<AbstractDataDefinition>?
@@ -12101,7 +12143,7 @@ private class CallStep(
         if (copyOut.isNotEmpty()) copyOut(f, procedure.parameterSlots, takenOut)
         if (givenBack != null) giveBack(f, givenBack)
         if (copies != null) giveArraysBack(f, passed!!, copies)
-        if (procedure.void) return
+        if (result < 0) return
         if (array != null) {
             f.structures[result] = array
             return
@@ -12435,7 +12477,7 @@ private class CallStep(
             }
         f.sync.load(f)
         if (passed != null) giveBackFromOldRuntime(f, values, passed)
-        if (procedure.void) return
+        if (result < 0) return
         if (procedure.returnsString) {
             val string = value as? StringValue ?: value.asString()
             val text = string.value
