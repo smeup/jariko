@@ -451,11 +451,47 @@ a data-structure cost.
 
 | # | Item | Tests | Expected gain |
 |---|---|---|---|
-| 1 | Figurative constants into numbers natively (`Z-ADD *ALL'9'`, `EVAL N = *LOVAL`, `*HIVAL`), so that the numbers they name are no longer held by the old runtime and the 25 `CLEAR`s of MUTE10_07 become native | MUTE10_07 | about a quarter of its 1.37 s (the delegated statements' share of the profile): to about 1.0 s, its `TIMEOUT` |
+| 1 (done) | Figurative constants into numbers natively (`Z-ADD *ALL'9'`, `EVAL N = *LOVAL`, `*HIVAL`), so that the numbers they name are no longer held by the old runtime and the 25 `CLEAR`s of MUTE10_07 become native | MUTE10_07 | about a quarter of its 1.37 s (the delegated statements' share of the profile): to about 1.0 s, its `TIMEOUT` |
 | 2 | Faster native divisions (`NativeDiv`, `DIV` through the old `OldDivValue`) | MUTE10_07, MUTE10_83 | about half of MUTE10_07 and most of MUTE10_83 is division: up to 1.5 to 2 times on the division share |
 | 3 | The start of a native procedure or program call (frame, slots, initial values, `CALL` of a program) made cheaper, and less code to warm up on the first call | PERFPROC01, MUTE10_05 | uncertain: both are dominated by the first, cold run; a profile of the call path first |
 | 4 | The statement loop itself (dispatch per statement, about 3 ns) | MUTE10_57 | small per statement; only a different execution model (fused statements, generated code) would halve it |
 | 5 | Remaining structure costs: compile-time index per structure instead of the identity map | DSPERF03, DSPERF05 | about 9% of DSPERF03 warm (about 10 ms) |
+
+### Perf-suite item 1 done: figurative constants into numbers
+
+Commit after `ffcbfc519` (2026-12-22). Handed to the old runtime by MUTE10_07 before (the counting build, native
+runtime on, per execution of the test): the 6 `EVAL S5/S6/S8 = *LOVAL`/`*HIVAL` (600 000), `Z-ADD *ALL'9' S2`
+(100 000), and 25 `CLEAR`s (2 500 001): 24 of S2, S5, S6 and S8, which those statements named, so that the numbers
+stayed with the old runtime, and `CLEAR S9`, a number of 21 digits, which `CLEAR` did not handle natively; plus
+`SETON LR`. After: `SETON LR` only.
+
+`EVAL`, `Z-ADD`, `MOVE` and `MOVEL` of `*ZEROS`, `*BLANKS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into a number the native
+runtime holds now store a value computed once when compiling, by the old runtime's own `coerce`, `canBeAssigned`
+and `coerceForStore` (its bugs included: `*ALL'9'` into a packed 5 0 is 999); into fields, `DS.FIELD` and elements
+the constant goes to the old assignment, as `MOVE` already did. `CLEAR` of a number of more than 18 digits is native.
+See [native_runtime.md](native_runtime.md).
+
+Native on, 4 runs before and 4 after, alternated (2 before-first, 2 after-first). Warm: the program run 12 times in
+one JVM, the time of its loop as it displays it, median of the last 8. Test: the JUnit time of
+`MUTEExamplesTest.executeMUTE10_07` run alone (parsing included), and the time of the loop the interpreter compares
+with `TIMEOUT(1000)`.
+
+| | Before | After |
+|---|---|---|
+| Warm (ms) | 1156.5, 1195.5, 1220, 1213 | 662, 670.5, 658.5, 670.5 |
+| Test (s) | 2.19, 2.22, 2.24, 2.25 | 1.69, 1.71, 1.69, 1.74 |
+| Loop against `TIMEOUT(1000)` (ms) | timeout (1352 to 1388 at item 9) | 744 to 756 |
+
+MUTE10_07 now meets its `TIMEOUT`, warm 1.8 times faster: more than the quarter of the profile the delegated
+statements took, since each of them also synchronized the slots of the numbers it named before and after running.
+Once under the `TIMEOUT` the test reached its output check, which expected no output while the program displays the
+time of its loop: it now matches that line, as for MUTE10_05A and MUTE10_08A.
+
+Whole `testPerformance`, native on, once after: 221 tests, 201 passed, 20 failed (199 and 22 at the last checkpoint:
+MUTE10_07 and its `*Compiled` twin pass now), sum of the test times 79.9 s. MUTE10_50 (`TIMEOUT(150)`, a loop of `CAT`, no number)
+timed out in that run; run alone it passes before and after (before 0.89 and 0.90 s, after 0.89 and 0.92 s): the order of the
+tests in the JVM. What is left in MUTE10_07 is mostly division (`NativeDiv`, `DIV` through the old `OldDivValue`):
+the next item.
 
 ### After item 5: where the structures stand
 

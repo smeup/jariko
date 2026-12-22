@@ -3536,6 +3536,114 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * EVAL of *HIVAL, *LOVAL, *ZEROS, *BLANKS and *ALL'x' into numbers of every type (zoned, packed, binary, integer,
+     * unsigned, with decimals, one of 21 digits): the value the old runtime coerces the constant to, computed once by
+     * its own functions, bugs included (*ALL'x' repeated to the size in bytes, then decoded: 999 in a packed 5 0).
+     */
+    @Test
+    fun figurativeConstantsEvalIntoNumbers() {
+        assertSameOutput(
+            "runtime/NATIVE318",
+            listOf(
+                "99999 99999.99 99999 999999.999 9999 999999999 99999999999999.9999999",
+                "127 32767 2147483647 9223372036854775807 255 65535 4294967295 7",
+                "-99999 -99999.99 -99999 -999999.999 -9999 -999999999 -99999999999999.9999999",
+                "-128 -32768 -2147483648 -9223372036854775808 0 0 0 0",
+                "0 .00 0 .000 0 0 .0000000",
+                "0 0 0 0 0 0 0 0",
+                "0 .00 0 .000 0 0 .0000000",
+                "0 0 0 0 0 0 0 0",
+                "99999 99999.99 999 99.999 7 960051513 99999999999999.9999999",
+                "57 14649 960051513 4123389851770370361 57 14649 960051513 960051513",
+                "12121 12121.21 121 12.121 7 842084913 12121212121212.1212121",
+                "49 12849 842084913 3616727162632090161 49 12849 842084913 842084913",
+                "7 7.00 58585 585858.585 7 7 7.0000000",
+                "88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792",
+            ),
+        )
+        assertEquals(listOf("ReturnStmt at line 189"), delegatedStatements("runtime/NATIVE318"))
+        // What the numbers hold at the end, written back to the symbol table: the kind of value (an IntValue or a
+        // DecimalValue) and the value, as the old runtime stores them
+        val names = listOf("Z5", "Z7", "P5", "P9", "B4", "B9", "Z21", "I3", "I5", "I10", "I20", "U3", "U5", "U10", "U20")
+        val stored =
+            listOf(false, true).map { on ->
+                val configuration = Configuration()
+                val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+                configuration.jarikoCallback.featureFlagIsOn = { flag ->
+                    if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+                }
+                val symbolTable =
+                    execute(
+                        "runtime/NATIVE318",
+                        mapOf(),
+                        si = ExtendedCollectorSystemInterface(),
+                        compiledProgramsDir = getTestCompileDir(),
+                        configuration = configuration,
+                    ).getGlobalSymbolTable()
+                names.map { name -> symbolTable[name].let { "$name ${it::class.simpleName} ${it.render()}" } }
+            }
+        assertEquals(stored[0], stored[1])
+    }
+
+    /** Z-ADD, MOVE and MOVEL of the figurative constants into numbers of every type: assigned as EVAL assigns them. */
+    @Test
+    fun figurativeConstantsZAddMoveIntoNumbers() {
+        val eval = outputWithNativeRuntime("runtime/NATIVE318", on = false)
+        assertSameOutput("runtime/NATIVE319", eval + eval + eval)
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE319"))
+    }
+
+    /**
+     * Figurative constants into numeric fields of data structures, `DS.FIELD`, elements of numeric arrays, numbers of a
+     * procedure and numbers of the program cleared and assigned in a loop, as MUTE10_07 does (a big one too).
+     */
+    @Test
+    fun figurativeConstantsIntoFieldsAndElements() {
+        val expected =
+            listOf(
+                "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
+                "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
+                "0 .00 0 0 .000 0 .00 0",
+                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
+                "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
+                "0 .00 0 0 .000 0 .00 0",
+                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
+                "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
+                "0 .00 0 0 .000 0 .00 0",
+                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
+                "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
+                "0 .00 0 0 .000 0 .00 0",
+                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 -9999999998.99999 99999999999999.9999999",
+                ".0000000",
+                "7.00000 7.0000000 7",
+                "9999999999.99999 12121212121212.1212121 -99999",
+                "99999.99 -2147483648 0 12121212121212.1212121",
+                "-99999",
+            )
+        assertSameOutput("runtime/NATIVE320", expected)
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE320"))
+        // S2, S5 and S9 displayed by the old runtime, which reads them from its symbol table: what the constants give
+        // them must be written back there
+        keepingOnTheOldRuntime("runtime/NATIVE320", "%CHAR(S") { assertSameOutput("runtime/NATIVE320", expected) }
+    }
+
+    /**
+     * A figurative constant the old runtime refuses for the type of the number: the same error, raised by the old
+     * runtime's assignment, to which the native runtime hands the constant at every execution.
+     */
+    @Test
+    fun figurativeConstantRefused() {
+        for (program in listOf("NATIVE321", "NATIVE322", "NATIVE323")) {
+            assertSameError("runtime/$program")
+            assertEquals(emptyList(), delegatedStatements("runtime/$program", failing = true), program)
+        }
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

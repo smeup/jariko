@@ -208,16 +208,27 @@ The native runtime reproduces what the old runtime does, including behaviours th
   assignments, increments and `DO` and `FOR` indexes raise that same status, through the old runtime's `assign`.
 - `ADD`, `SUB`, `Z-ADD` and `Z-SUB` instead drop the high-order digits of a result too large for the target, which then
   holds a decimal value, except in an integer or unsigned field, which refuses it as `EVAL` does (issue #883).
-- `*ZEROS` assigned directly stays on the old runtime, which gives the zero of the target's type (issue #884),
-  except into `DS.FIELD`, where it is written into the data structure as any value; compared or computed with, it is
-  `0`. `MOVE` and `MOVEL` of `*ZEROS` into a number the native runtime holds stay there too.
+- `EVAL`, `Z-ADD`, `MOVE` and `MOVEL` of `*ZEROS`, `*BLANKS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into a number assign
+  the constant as `EVAL` does (`InternalInterpreter.assign`: `coerce` to the type, `canBeAssigned`, `coerceForStore`;
+  `Z-ADD` first cuts it to the integer digits of the target, which leaves a figurative constant as it is). Into a
+  number the native runtime holds (of the program or of a procedure, more than 18 digits too) the value is computed
+  once when compiling, by those same functions of the old runtime, and the statement only stores it in the slot:
+  `*HIVAL` and `*LOVAL` the largest and smallest value of the declared digits (of the size of an integer or unsigned
+  field; 0 for `*LOVAL` of an unsigned one), `*ZEROS` and `*BLANKS` the zero of the type (issue #884, fixed in the old
+  runtime), `*ALL'x'` the characters repeated to the size of the type in bytes, then decoded as the bytes of the type
+  (packed 5 0: 999; integer 3: 57, the code of `'9'`; see old-runtime differences). When the old code fails or
+  refuses the value (`*ALL'X'` into a zoned number, `*HIVAL` of a 20-digit unsigned one, `*ALL'x'` into a 4-digit
+  binary one), the constant goes to the old assignment at every execution, which raises its error. Into a field of a
+  data structure, `DS.FIELD` or an element of an array, through the old runtime's assignment; compared or computed
+  with, `*ZEROS` is `0`.
 - `MOVE` and `MOVEL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` assign the constant as `EVAL` does,
   whatever the extender (`(P)` changes nothing), through the old runtime's assignment (into a local of a native
   procedure: coerced, checked and stored in its slot as that assignment does it); `*ZEROS` into a varying string
   gives as many zeros as its current length (the old runtime's `zerosOfLength`, over the value as it reads it: a
   varying field of a data structure keeps its length there, issue #971, fixed in the old runtime).
   Native into string and numeric variables of the program, fields of data structures, `DS.FIELD` and string and
-  numeric locals of a procedure, in the main program and in procedures (of data of the program they do not hide).
+  numeric locals of a procedure, in the main program and in procedures (of data of the program they do not hide);
+  into a number the native runtime holds, the value computed once (see above).
   Into an element of an array of the program or an array field of a data structure, the constant (for `*ZEROS` into a
   varying element, `zerosOfLength` of the element, read with its index first) is assigned as the old runtime assigns
   an element; into a whole array, `*BLANKS`, `*HIVAL` and `*LOVAL` are given to every element by the old assignment of
@@ -264,6 +275,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
   the current occurrence of a structure with occurrences. A structure with an unlimited string field (held outside the
   storage) is cleared as the old runtime clears it. An indicator subfield (`N`) is left blank, as in the old runtime
   (on IBM i `CLEAR` sets it to `'0'`).
+- `CLEAR` and `EVAL` of `*BLANKS` give a number the zero of its type, a `DecimalValue` (`coerceBlanks`): natively in
+  its slot, for a number of more than 18 digits too (its `BigDecimal` dropped).
 - `EVAL` into a whole array or into `%SUBARR`, and `SORTA` of `%SUBARR`, compute the start and the number of elements
   natively, then use the old runtime's own `take`, `assign`, `assignEachElement` and `sortA` on the arrays it keeps:
   an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
@@ -516,8 +529,7 @@ main ones:
   digits of its result, issue #926): not with a division or a call;
 - `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, into an array a
   procedure declares or an array field of a structure with occurrences or declared as an array, into an element
-  whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native), and `*ZEROS` into
-  a number the native runtime holds (see above);
+  whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native);
 - `EVAL` of a figurative constant into an element: of an array a procedure declares or an array field of a structure
   with occurrences or declared as an array, or whose index calls a procedure;
 - `MOVEA`: with a procedure call; in a procedure, into indicators, from indicators, or naming data the procedure

@@ -93,7 +93,7 @@ open class MUTEExamplesTest : AbstractTest() {
     @Test
     @Category(PerformanceTest::class)
     fun executeMUTE10_07() {
-        assertMuteOK("MUTE10_07", withOutput = emptyList())
+        assertMuteOK("MUTE10_07", withOutputMatching = CALLED_PROGRAM_TIME_SPENT)
     }
 
     @Test
@@ -547,8 +547,9 @@ open class MUTEExamplesTest : AbstractTest() {
 
     private companion object {
         /**
-         * MUTE10_05A and MUTE10_08A, the programs called by these tests, display the time spent by their loop: the
-         * value changes at every run, the line is always there. The check is reached only when the TIMEOUT is met.
+         * MUTE10_05A and MUTE10_08A, the programs called by these tests, and MUTE10_07 display the time spent by their
+         * loop: the value changes at every run, the line is always there. The check is reached only when the TIMEOUT is
+         * met.
          */
         val CALLED_PROGRAM_TIME_SPENT = Regex("Time spent \\d+ms")
     }

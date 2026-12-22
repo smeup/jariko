@@ -2148,7 +2148,13 @@ private class Compilation(
             is AddStmt -> compileFixed(stmt, stmt.result, stmt.addend1, stmt.right) { l, r -> WrapAddExpr(l, r!!) }
             is SubStmt -> compileFixed(stmt, stmt.result, stmt.minuend, stmt.right) { l, r -> WrapSubExpr(l, r!!) }
             is ZSubStmt -> compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> WrapNegExpr(v) }
-            is ZAddStmt -> if (zaddLegacy) null else compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> v }
+            is ZAddStmt ->
+                if (zaddLegacy) {
+                    null
+                } else {
+                    compileFigurativeZAdd(stmt)
+                        ?: compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> v }
+                }
             is DOWxxStmt -> compileDowxx(stmt)
             is MultStmt -> compileMult(stmt)
             is DivStmt -> compileDiv(stmt)
@@ -3036,10 +3042,21 @@ private class Compilation(
         if (element is ArrayAccessExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
             figurativeValueOf(stmt.expression)?.let { compileFigurativeMove(stmt, element, false, it)?.let { s -> return s } }
         }
-        // *ZEROS assigned: the old runtime stores the figurative constant itself, which the symbol table shows and which
-        // reads back as 0 where a zero with decimals reads .00 (issue #884), so the assignment stays there. Compared or
-        // computed with, *ZEROS is the number 0 (see compileLong). Into `DS.FIELD` the old runtime writes it into the data
-        // structure, coerced, as any value (see compileQualifiedEval)
+        // *ZEROS, *HIVAL, *LOVAL and *ALL'x' into a number, a numeric field or `DS.FIELD`: InternalInterpreter.assign
+        // coerces the constant to the target as for MOVE (see compileFigurativeMove), a number held in a slot gets the
+        // value computed once (see figurativeNumber). *BLANKS is assigned as CLEAR assigns it (below)
+        val expression = stmt.expression
+        if (expression is FigurativeConstantRef &&
+            expression !is BlanksRefExpr &&
+            stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT &&
+            (stmt.target is DataRefExpr || stmt.target is QualifiedAccessExpr) &&
+            typeOrNull(stmt.target) is NumberType
+        ) {
+            figurativeValueOf(expression)?.let { compileFigurativeMove(stmt, stmt.target, false, it)?.let { s -> return s } }
+        }
+        // *ZEROS anywhere else (a string, a structure, a local structure's DS.FIELD) stays with the old runtime. Compared
+        // or computed with, *ZEROS is the number 0 (see compileLong). Into `DS.FIELD` the old runtime writes it into the
+        // data structure, coerced, as any value (see compileQualifiedEval)
         if (stmt.expression is ZeroExpr &&
             (stmt.target !is QualifiedAccessExpr || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT)
         ) {
@@ -4224,6 +4241,8 @@ private class Compilation(
         clear: Boolean,
     ): NativeStmt? {
         slotOf(ref)?.let { return Clear(it) }
+        // A big number (more than 18 digits, see BigVarExpr): the zero of the type, in its long
+        withBig { slotOf(ref) }?.let { return BigClear(it) }
         booleanSlotOf(ref)?.let { return BooleanAssign(it, BooleanConst(false)) }
         val empty = if (clear) emptyVaryingOf(ref.variable.referred) else null
         if (clear) (compileArrayClear(ref) ?: compileOldArrayClear(ref, position, empty))?.let { return it }
@@ -4644,14 +4663,75 @@ private class Compilation(
         }
 
     /**
+     * Z-ADD of a figurative constant (*ZEROS, *BLANKS, *HIVAL, *LOVAL, *ALL'x') into a number, a numeric field, an
+     * element of a numeric array or `DS.FIELD`: the old zadd evaluates the constant, cuts it to the integer digits of
+     * the target (truncatedToIntegerDigitsOf, which gives back anything but a number as it is) and assigns it, as EVAL
+     * and MOVE assign it (see [compileFigurativeMove]). Null for anything else, compiled as any Z-ADD (see
+     * [compileFixed]).
+     */
+    private fun compileFigurativeZAdd(stmt: ZAddStmt): NativeStmt? {
+        val expression = stmt.expression as? FigurativeConstantRef ?: return null
+        if (typeOrNull(stmt.target) !is NumberType) return null
+        val figurative = figurativeValueOf(expression) ?: return null
+        return compileFigurativeMove(stmt, stmt.target, false, figurative)
+    }
+
+    /**
+     * A figurative [constant], as the old runtime evaluates it (see [figurativeValueOf]), assigned by EVAL, MOVE, MOVEL
+     * or Z-ADD to [data], a number held in [slot]: InternalInterpreter.assign coerces it to the type (coerce: *HIVAL and
+     * *LOVAL the largest and smallest value of the declared digits, or of the size of an integer; *ALL'x' the characters
+     * repeated to the size of the type in bytes, then decoded; *ZEROS and *BLANKS the zero of the type), checks it
+     * (canBeAssigned) and stores it coerced again (coerceForStore). The type is fixed, so the value is computed once
+     * here, by the old runtime's own functions, and the statement only stores it in the slot as the slot would load it
+     * (see [StoreConstant], Sync.loadValue). Null when the old code fails or refuses the value (the old runtime raises
+     * its error at every execution) or when the value does not fit a long and the variable is not a big one.
+     */
+    private fun figurativeNumber(
+        data: AbstractDataDefinition,
+        slot: Int,
+        constant: Value,
+    ): NativeStmt? {
+        val type = data.type as? NumberType ?: return null
+        val stored =
+            try {
+                val coerced =
+                    com.smeup.rpgparser.interpreter
+                        .coerce(constant, type)
+                if (!data.canBeAssigned(coerced)) return null
+                if (coerced is IntValue && type.decimalDigits == 0) {
+                    coerced
+                } else {
+                    com.smeup.rpgparser.interpreter
+                        .coerce(coerced, type)
+                }
+            } catch (e: Exception) {
+                return null
+            } catch (e: NotImplementedError) {
+                return null
+            }
+        val decimal = stored is DecimalValue
+        val number =
+            when (stored) {
+                is IntValue -> BigDecimal.valueOf(stored.value)
+                is DecimalValue -> stored.value
+                else -> return null
+            }.setScale(slotScale(slot), RoundingMode.DOWN)
+        val unscaled = number.unscaledValue()
+        val fits = unscaled.bitLength() < 64
+        if (!isBigSlot(slot)) return if (fits) StoreConstant(slot, unscaled.toLong(), decimal, null, big = false) else null
+        return StoreConstant(slot, if (fits) unscaled.toLong() else 0, decimal, if (fits) null else number, big = true)
+    }
+
+    /**
      * MOVE or MOVEL of a figurative constant, [figurative] as [figurativeValueOf] gives it: the old runtime assigns it
      * to the target as EVAL does, whatever the extender, but *ZEROS ([zeros]) into a varying string gives as many zeros
      * as its current length (movel.kt, figurativeConstantFor and zerosOfLength). Into `DS.FIELD` (see [qualifiedOf]), a
      * field of a data structure or a number or string only the old runtime holds: through the old assignment. Into a
      * number or string of the program the native runtime holds (in a procedure, one it does not hide): assigned by the
      * old runtime, then its slot read again. In a procedure, into a number or string of its locals, which only its slot
-     * holds: coerced, checked and stored as the old assign does. *ZEROS into a number held in a slot stays with the old
-     * runtime, which stores the figurative constant itself there (issue #884, as for EVAL, see [compileEval]).
+     * holds: coerced, checked and stored as the old assign does. Into a number held in a slot (of the program or of a
+     * procedure), the value the old assign stores, computed once (see [figurativeNumber]); when it cannot be computed
+     * there, *ZEROS stays with the old runtime and the other constants go to its assign at every execution.
      */
     private fun compileFigurativeMove(
         stmt: Statement,
@@ -4693,8 +4773,9 @@ private class Compilation(
         val local = referred != null && scope?.canonical(referred) != null
         val data = (if (local) referred else programVariable(ref)) ?: return null
         if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
-        if (zeros && data.type is NumberType) return null
         val slot = slotIfAny(data).takeIf { it >= 0 } ?: return null
+        (figurative as? ConstantValue)?.let { figurativeNumber(data, slot, it.constant) }?.let { return it }
+        if (zeros && data.type is NumberType) return null
         val value = valueFor(data.type) { SlotValueOf(slot) }
         return if (local) LocalAssign(data, slot, value) else OldAssign(stmt, data, slot, value)
     }
@@ -10205,6 +10286,40 @@ private class Clear(
     override fun exec(f: Frame): Int {
         f.longs[slot] = 0
         f.decimal[slot] = true
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/** CLEAR of a big number (see [Clear]): the zero of its type, a DecimalValue, held in its long (see Sync.loadValue). */
+private class BigClear(
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.longs[slot] = 0
+        f.bigs[slot] = null
+        f.decimal[slot] = true
+        f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/**
+ * A number held in [slot] given a value computed once (see Compilation.figurativeNumber): its unscaled long [v] and
+ * whether the old runtime holds it as a DecimalValue ([decimal]); a big variable ([big] set) gets [bigValue] when the
+ * value does not fit a long, else null there, as Sync.loadValue loads it.
+ */
+private class StoreConstant(
+    val slot: Int,
+    val v: Long,
+    val decimal: Boolean,
+    val bigValue: BigDecimal?,
+    val big: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.longs[slot] = v
+        if (big) f.bigs[slot] = bigValue
+        f.decimal[slot] = decimal
         f.dirty[slot] = true
         return NORMAL
     }
