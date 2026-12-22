@@ -106,7 +106,7 @@ In this document, we are going to list which **Operation Codes** are so far impl
 | SQL | Partial | Executed through Reload connections (flag `EmbeddedSqlFlag`, otherwise mocked); `WHENEVER`, `DESCRIBE`, multi-row `FETCH` and others are unsupported | `C/EXEC SQL`<br>`C+ FETCH C1 FOR 10 ROWS INTO :arr`<br>`C/END-EXEC` — returns SQLCODE -84 |
 | SQRT | Full | No `SqrtStmt` class found; likely converted to EVAL with `%SQRT` during parse; `%SQRT` BIF is fully implemented | - |
 | SUB | Full | Delegates to `sub()`; Factor 1 optional; an overflowing result is truncated | - |
-| SUBDUR | Partial | Difference between dates and timestamps works, but subtracting a duration from a date is not supported | `C                   SUBDUR    5:*DAYS       dateFld` — computed as a difference, not a subtraction |
+| SUBDUR | Partial | Difference between dates and timestamps works, but subtracting a duration from a date is rejected at parse time | `C                   SUBDUR    5:*DAYS       dateFld` — parse error on `*DAYS` |
 | SUBST | Full | Handles optional length and start; `(P)` extender replaces entire target string | - |
 | TAG | Full | Execute is a no-op; serves as jump target resolved at execution time by GOTO/CAB | - |
 | TESTN | Full | Distinguishes numeric, all-blank, leading-blank, and other-non-numeric string values via HI/LO/EQ | - |
