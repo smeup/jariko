@@ -478,7 +478,7 @@ The kinds without a native form, by number of programs (static):
 | 7 | `DSPLY` | 26 | 41 | 66 | in procedures (12) |
 | 8 | `READ` | 24 | 79 | 155 | files |
 | 9 | `CHAIN` | 24 | 38 | 59 | files |
-| 10 | `DO` | 23 | 39 | 55 | a `*HIVAL` limit (20) |
+| 10 | `DO` | 23 | 39 | 55 | a `*HIVAL` limit (20; native since NATIVE340), an index declared in the `DO` that the old runtime holds (2: JCODFISD, MUDRNRAPU00172) |
 | 11 | `SETLL` | 19 | 78 | 100 | files |
 | 12 | `MOVE` | 17 | 53 | 90 | arrays (8), indicators |
 | 13 | `CLEAR` | 14 | 48 | 52 | elements, arrays |
@@ -486,6 +486,10 @@ The kinds without a native form, by number of programs (static):
 | 15 | `ADD` | 13 | 18 | 16 | arrays (8) |
 
 Since then: indicators as the right operand of a string concatenation are native (NATIVE338).
+`DO *HIVAL` is native (NATIVE340-343): re-counted on the programs that had it (MUTE10_02/03, MUTE10_58, MUTE15_xx,
+JAJAX0-2, JD_001-003, SQLEMB10, MUDRNRAPU00104), no `DO` is left with a `*HIVAL` limit; 3 places of `DO` remain
+(an index declared in the `DO` that the old runtime holds, in JCODFISD and MUDRNRAPU00172, and one NATIVE209 keeps
+there). MUTE10_02 and MUTE10_03 now run their 5.1 million loop statements natively (1 statement left there).
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -615,7 +619,9 @@ main ones:
   on the old runtime), a variable of
   the program stays with the old runtime;
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
-  with profiling annotations; `DO` with a `*HIVAL` limit;
+  with profiling annotations; `DO` with a `*LOVAL` limit (the old runtime fails) or whose index, declared in
+  the `DO`, the old runtime holds; a `DO` with a `*HIVAL` limit is native: the old runtime reads it as the largest
+  long whatever the index type, so only LEAVE, GOTO, RETURN or the index too long for its type ends it;
 - procedures with a `CONST` parameter, an array, an indicator or a varying string passed by reference, or a `RETURN`
   without a value: they run on the old runtime, and so do their calls (`CALLP`, `EVAL X = P(...)`);
 - `EVAL` of a date into a date, of a number into a string, of an indicator into a string;

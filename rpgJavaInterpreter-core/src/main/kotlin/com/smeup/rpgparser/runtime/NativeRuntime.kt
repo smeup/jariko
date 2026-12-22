@@ -3252,7 +3252,11 @@ private class Compilation(
      * index, which the old runtime assigns to the index as it is.
      */
     private fun compileDo(stmt: DoStmt): NativeStmt? {
-        val end = compileIntPart(stmt.endLimit) ?: return null
+        // *HIVAL as the limit: the old runtime reads it once as Long.MAX_VALUE (HiValValue.asInt), whatever the type of
+        // the index, so the loop ends by LEAVE, GOTO, RETURN or an error (the index too long for its type)
+        val end =
+            (if (stmt.endLimit is HiValExpr) ConstExpr(Long.MAX_VALUE, 0, decimal = false) else compileIntPart(stmt.endLimit))
+                ?: return null
         (stmt.index as? DataRefExpr)?.let { ref -> oldNumberOf(ref)?.let { return compileOldIndexDo(stmt, ref, it, end) } }
         val start = (if (stmt.index == null) compileIntPart(stmt.startLimit) else compileInt(stmt.startLimit)) ?: return null
         val body = repeated { compileBlock(stmt.body) }

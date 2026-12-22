@@ -3765,6 +3765,41 @@ open class NativeRuntimeTest : AbstractTest() {
     fun indicatorOnTheLeftOfAString() = assertSameError("runtime/NATIVE339")
 
     /**
+     * DO *HIVAL: no limit, ended by LEAVE, GOTO or RETURN; without an index, with a zoned, packed, integer index and
+     * one declared in the DO, ITER, nested, the index read after the loop, in a subroutine and in a procedure.
+     */
+    @Test
+    fun doHival() {
+        assertSameOutput(
+            "runtime/NATIVE340",
+            listOf("N=5", "I=7", "K: 3 5 7 9", "L1J2 L2J2 L3J2", "L=3 J=2", "M=4", "P=6"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE340"))
+    }
+
+    /** DO *HIVAL whose 1-digit index cannot hold 10: the same error on both runtimes, natively. */
+    @Test
+    fun doHivalIndexOverflow() {
+        assertSameError("runtime/NATIVE341")
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE341", failing = true))
+    }
+
+    /** DO *HIVAL whose 3I 0 index cannot hold the next value: the same error on both runtimes, natively. */
+    @Test
+    fun doHivalIntegerIndexOverflow() {
+        assertSameError("runtime/NATIVE342")
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE342", failing = true))
+    }
+
+    /** DO *HIVAL whose index has decimals: the same output on both runtimes. */
+    @Test
+    fun doHivalDecimalIndex() =
+        assertSameOutput(
+            "runtime/NATIVE343",
+            listOf("D: 1.50 2.50 3.50 4.50", "D=4.50"),
+        )
+
+    /**
      * A Java program called from a subroutine, NATSPY, which records what it sees of the execution context: the
      * subroutines running and the runs of each subroutine the analytics context counts (subroutine|microseconds|runs,
      * without the time).
