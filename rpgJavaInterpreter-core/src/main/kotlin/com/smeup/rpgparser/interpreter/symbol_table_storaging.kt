@@ -2,6 +2,7 @@ package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.logging.ProgramUsageType
+import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import kotlin.system.measureNanoTime
 import kotlin.time.Duration.Companion.nanoseconds
 
@@ -98,7 +99,46 @@ data class MemorySlice(
      * that something has been wrong, and it needs insights.
      * */
     var persist: Boolean? = null
+
+    /**
+     * Whether `*INZSR` of the program has already been executed: it is part of the state, so a program restored from
+     * this slice does not run it again.
+     */
+    var inzsrExecuted: Boolean = false
+
+    /** The numbered indicators which are on. */
+    var indicators: List<IndicatorKey> = emptyList()
+
+    /** Key fields of the KLISTs, by name: the statement which declares one in `*INZSR` does not run again. */
+    var klists: Map<String, List<String>> = emptyMap()
+
+    /** The entries of the stored state which are not variables: '*' cannot start a variable name. */
+    fun programStateEntries(): Map<String, Value> {
+        val entries = mutableMapOf<String, Value>()
+        if (inzsrExecuted) entries[INZSR_EXECUTED_ENTRY] = BooleanValue.TRUE
+        if (indicators.isNotEmpty()) entries[INDICATORS_ENTRY] = StringValue(indicators.joinToString(","))
+        klists.forEach { (name, fields) -> entries[KLIST_ENTRY_PREFIX + name] = StringValue(fields.joinToString(",")) }
+        return entries
+    }
+
+    fun restoreProgramState(entries: Map<String, Value>) {
+        inzsrExecuted = INZSR_EXECUTED_ENTRY in entries
+        indicators = entries[INDICATORS_ENTRY]
+            ?.asString()
+            ?.value
+            ?.split(",")
+            ?.map { it.toInt() } ?: emptyList()
+        klists =
+            entries
+                .filterKeys { it.startsWith(KLIST_ENTRY_PREFIX) }
+                .map { (key, value) -> key.removePrefix(KLIST_ENTRY_PREFIX) to value.asString().value.split(",") }
+                .toMap()
+    }
 }
+
+private const val INZSR_EXECUTED_ENTRY = "*INZSR"
+private const val INDICATORS_ENTRY = "*IN"
+private const val KLIST_ENTRY_PREFIX = "*KLIST "
 
 /**
  * Create a memory slice manager
@@ -114,6 +154,9 @@ class MemorySliceMgr(
     // storage each time.
     private val loadedValues = mutableMapOf<MemorySliceId, Map<String, Value>>()
 
+    // Slices whose program ended without keeping its state: what the storage holds for them must be dropped
+    private val discardedStates = mutableSetOf<MemorySliceId>()
+
     init {
         storage.open()
     }
@@ -121,6 +164,18 @@ class MemorySliceMgr(
     fun getSize() = memorySlices.size
 
     fun remove(memorySliceId: MemorySliceId) = memorySlices.remove(memorySliceId)
+
+    /**
+     * To be called when the program ends without keeping its state (LR): a later call in this request starts from
+     * scratch and, at the end of the request, a state saved by an earlier one is dropped from the storage.
+     */
+    fun discardState(memorySliceId: MemorySliceId) {
+        // Nothing to drop if the storage is known to hold nothing: do not write it for every program ending with LR
+        if (loadedValues[memorySliceId]?.isEmpty() != true) {
+            discardedStates.add(memorySliceId)
+        }
+        loadedValues[memorySliceId] = emptyMap()
+    }
 
     private fun getDataDefinition(
         name: String,
@@ -163,7 +218,9 @@ class MemorySliceMgr(
         memorySlices[memorySliceId] = memorySlice
         if (load) {
             val values = loadedValues.getOrPut(memorySliceId) { storage.load(memorySliceId) }
+            memorySlice.restoreProgramState(values)
             values.forEach { nameToValue ->
+                if (nameToValue.key.startsWith('*')) return@forEach
                 getDataDefinition(nameToValue.key, symbolTable).let { dataDef ->
                     initSymbolTableEntry.invoke(dataDef!!, nameToValue.value)
                 }
@@ -196,7 +253,7 @@ class MemorySliceMgr(
                                 .getValues()
                                 .map {
                                     encodeDataDefinition(it.key) to it.value
-                                }.toMap()
+                                }.toMap() + slice.programStateEntries()
                         val elapsed =
                             measureNanoTime {
                                 storage.store(memorySliceId = slice.memorySliceId, values = values)
@@ -217,6 +274,16 @@ class MemorySliceMgr(
                 throw RuntimeException(result.exceptionOrNull())
             }
         }
+        // Also the slices removed because a later call failed
+        discardedStates
+            .filter { memorySlices[it]?.persist != true }
+            .forEach {
+                val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
+                if (result.isFailure) {
+                    storage.rollbackTrans()
+                    throw RuntimeException(result.exceptionOrNull())
+                }
+            }
         storage.commitTrans()
     }
 }

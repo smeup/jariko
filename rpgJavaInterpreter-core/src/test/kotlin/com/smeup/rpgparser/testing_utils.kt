@@ -83,7 +83,9 @@ private val whiteListRegexp =
             "JFTCPR.*|JRANDOMA.*|LOSER_PR.*|LOSER_PR.*|PROCEDURE_N.*|PROCEDURE_O.*|PROOF.*|TSTCPY05.*|TSTCPY07.*" +
             "£�MU1API.*|MUTE03_09.*|MUTE12_01.*|MUTE13_26.*|MUTE15_02.*|MUTE_ERROR.*|" +
             // fully free-format sources are rejected (jariko issue 828)
-            "FULLFREE.*",
+            "FULLFREE.*|" +
+            // its file is described by the test which runs it (jariko issue 1009)
+            "IBMI1009K.*",
     )
 
 // All api declared not valid (compilation unit will not be validated before the inclusion)
