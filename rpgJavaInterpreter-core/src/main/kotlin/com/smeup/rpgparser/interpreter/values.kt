@@ -1394,7 +1394,8 @@ internal fun Type.emptyVaryingOrNull(): Value? =
 private fun NumberType.toRPGValue(): Value =
     when (rpgType) {
         RpgType.ZONED.rpgType, RpgType.PACKED.rpgType -> DecimalValue.ZERO
-        RpgType.BINARY.rpgType, RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType -> IntValue.ZERO
+        RpgType.BINARY.rpgType -> if (integer) IntValue.ZERO else DecimalValue.ZERO
+        RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType -> IntValue.ZERO
         else -> TODO("Please handle RpgType $rpgType")
     }
 

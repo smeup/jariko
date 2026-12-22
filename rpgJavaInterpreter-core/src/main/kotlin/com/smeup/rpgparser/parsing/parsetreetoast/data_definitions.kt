@@ -290,8 +290,8 @@ internal fun RpgParser.Parm_fixedContext.toAst(
                 NumberType(elementSize!! - decimalPositions, decimalPositions, RpgType.PACKED.rpgType)
             }
             RpgType.BINARY.rpgType -> {
-                // Binary
-                NumberType(elementSize!!, 0, RpgType.BINARY.rpgType)
+                // Binary: the length is the number of digits, decimals included
+                NumberType(elementSize!! - decimalPositions, decimalPositions, RpgType.BINARY.rpgType)
             }
             RpgType.INTEGER.rpgType -> {
                 // Integer Type
@@ -554,8 +554,8 @@ internal fun RpgParser.DspecContext.toAst(
                 NumberType(elementSize!! - decimalPositions, decimalPositions, RpgType.PACKED.rpgType)
             }
             RpgType.BINARY.rpgType -> {
-                // Binary
-                NumberType(elementSize!!, 0, RpgType.BINARY.rpgType)
+                // Binary: the length is the number of digits, decimals included
+                NumberType(elementSize!! - decimalPositions, decimalPositions, RpgType.BINARY.rpgType)
             }
             RpgType.INTEGER.rpgType -> {
                 // Integer Type
@@ -973,7 +973,8 @@ internal fun RpgParser.Parm_fixedContext.calculateExplicitElementType(
             }
         }
         RpgType.BINARY.rpgType -> {
-            val elementSize = explicitElementSize ?: (precision!! + decimalPositions!!)
+            val elementSize = explicitElementSize ?: precision!!
+            val decimals = decimalPositions ?: 0
             val numberOfDigits =
                 if (explicitElementSize != null) {
                     // Explicit FROM/TO position within a DS: elementSize here is the field's
@@ -991,7 +992,8 @@ internal fun RpgParser.Parm_fixedContext.calculateExplicitElementType(
                     // has its own truncation bug) - fail fast on a >4-byte span rather than
                     // silently mis-encode it.
                     when {
-                        elementSize <= 2 -> elementSize
+                        // with decimals the digits are the ones of the whole 2 or 4 byte binary
+                        elementSize <= 2 -> if (decimals > 0) 4 else elementSize
                         elementSize <= 4 -> 9
                         else ->
                             todo(
@@ -1001,12 +1003,11 @@ internal fun RpgParser.Parm_fixedContext.calculateExplicitElementType(
                             )
                     }
                 } else {
-                    // Standalone size-only declaration (e.g. "D field 4B 0", no FROM/TO): here
-                    // elementSize is already a digit count, same convention as ZONED/PACKED just
-                    // above - not a byte span, no correction needed.
+                    // Size-only declaration (e.g. "D field 4B 1", no FROM/TO): here elementSize is
+                    // already the number of digits, decimals included.
                     elementSize
                 }
-            NumberType(numberOfDigits, 0, rpgCodeType)
+            NumberType(numberOfDigits - decimals, decimals, rpgCodeType)
         }
         RpgType.CHARACTER.rpgType -> {
             CharacterType(precision!!)
