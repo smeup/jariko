@@ -46,6 +46,10 @@ data class FunctionValue(
     val variableName: String? = null,
     var value: Value,
     override val position: Position? = null,
+    /** The subfield passed, when it is one of a data structure: the name is not enough to find an OCCURS one */
+    val definition: AbstractDataDefinition? = null,
+    /** The data structure of a subfield passed as DS.SUBFIELD: with LIKEDS the subfield alone is the one of the model */
+    val dataStructure: AbstractDataDefinition? = null,
 ) : Node(position = position)
 
 interface Function {
@@ -202,12 +206,22 @@ class FunctionWrapper(
                 functionValue.variableName?.apply {
                     val functionParam = expectedParams[index]
                     if (functionParam.paramPassedBy == ParamPassedBy.Reference && functionValue.value != previousValues[index]) {
-                        val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
-                        // The caller variable and the prototype parameter may have different types
-                        // (e.g. an unlimited string passed where the parameter is declared as a fixed
-                        // VARYING string). Coerce the value back to the caller variable type so that
-                        // writing it into the symbol table does not fail.
-                        interpreterStatus.symbolTable[callerDefinition] = coerce(functionValue.value, callerDefinition.type)
+                        val dataStructure = functionValue.dataStructure
+                        if (dataStructure != null) {
+                            // written into the data structure, as EVAL DS.SUBFIELD does
+                            val field = functionValue.definition as FieldDefinition
+                            val container = interpreterStatus.symbolTable[dataStructure]
+                            val occurrence = if (container is OccurableDataStructValue) container.value() else container as DataStructValue
+                            occurrence.set(field, coerce(functionValue.value, field.type))
+                        } else {
+                            val callerDefinition =
+                                functionValue.definition ?: interpreterStatus.symbolTable.dataDefinitionByName(this)!!
+                            // The caller variable and the prototype parameter may have different types
+                            // (e.g. an unlimited string passed where the parameter is declared as a fixed
+                            // VARYING string). Coerce the value back to the caller variable type so that
+                            // writing it into the symbol table does not fail.
+                            interpreterStatus.symbolTable[callerDefinition] = coerce(functionValue.value, callerDefinition.type)
+                        }
                     }
                 }
             }
