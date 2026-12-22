@@ -4989,15 +4989,15 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * Programs of the test suite with RETURN not last or arrays passed in expressions: £MUGTP of T02_A70_P01 (its last
-     * statement an IF whose blocks all return) and CALL1 of PROCEDURE_G run natively.
+     * statement an IF whose blocks all return) and CALL1 of PROCEDURE_G run natively. Compiled (serialized AST) too:
+     * there £MUGTP declares its CONST parameter XCA with another instance among its data, found by name (EVAL OSZ =
+     * XCA, OSZ a STATIC string).
      */
     @Test
     fun returnNotLastInSuitePrograms() {
         assertEquals(listOf(), delegatedStatements("PROCEDURE_G"))
-        // Compiled (serialized AST), EVAL OSZ = XCA of £MUGTP (OSZ a STATIC LIKE string) has no native form (not
-        // investigated): £MUGTP and its calls stay on the old runtime
-        val expected = if (useCompiledVersion()) listOf("EvalStmt at line 9", "EvalStmt at line 13") else listOf()
-        assertEquals(expected, delegatedStatements("smeup/T02_A70_P01"))
+        assertEquals(listOf(), delegatedStatements("smeup/T02_A70_P01"))
+        assertSameOutput("smeup/T02_A70_P01", listOf("1", "3"))
     }
 
     /**

@@ -2250,11 +2250,12 @@ private class Compilation(
 
     /**
      * Whether [data] is a CONST parameter of the procedure being compiled, which it only reads (see
-     * [constParametersOnlyRead]): it has a slot as a VALUE one.
+     * [constParametersOnlyRead]): it has a slot as a VALUE one. Found by name too: a program compiled to its serialized
+     * AST may declare it with another instance among its data (see [arrayParameterOf]).
      */
     private fun isConstParameter(data: AbstractDataDefinition): Boolean {
         val local = scope?.canonical(data) as? DataDefinition ?: return false
-        return local.paramPassedBy == ParamPassedBy.Const && scope!!.procedure.parameters.any { it === local }
+        return local.paramPassedBy == ParamPassedBy.Const && scope!!.procedure.parameters.any { it === local || it.name == local.name }
     }
 
     /**

@@ -150,8 +150,8 @@
      C                   EVAL      VA(I) = *ZEROS
      C                   EVAL      NA(I) = *HIVAL
      PPA               E
-      * RP: its own SA and I, then PA; R gets RP's SA(1) and I. NOP,
-      * called by CALLP, only makes RP run on the old runtime
+      * RP: its own SA and I, then PA; R gets RP's SA(1) and I. RP runs on the
+      * old runtime: its array SA has an INZ
      PRP               B
      DRP               PI
      DSA               S              2    DIM(3) INZ('rp')

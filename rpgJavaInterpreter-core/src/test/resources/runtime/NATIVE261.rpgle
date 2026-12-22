@@ -13,8 +13,8 @@
       * OVERLAY of F3), WQ adds 100 to Q.B (same positions as Q.A),
       * WD writes the whole DS1, CD clears it, WG writes G1 of DS2;
       * all return their parameter. PQ has its own F1 and reads it
-      * around W2 (native); RP reads the F1 of the program around W2
-      * and runs on the old runtime (it has a CALLP).
+      * around W2 (native); RP reads the F1 of the program around W2 and runs on
+      * the old runtime (W2, which it calls, does).
       *
       * RPG notes: fixed format, D = declarations (DS = data
       * structure: its fields below it, by from-to positions, 5 0 =
@@ -176,8 +176,8 @@
      DF1               S              7  0 INZ(7)
      C                   RETURN    F1 + W2(1)
      PPQ               E
-      * RP: the F1 of the program read before W2; R gets the value.
-      * NOP, called by CALLP, only makes RP run on the old runtime
+      * RP: the F1 of the program read before W2; R gets the value. NOP, called
+      * by CALLP, does nothing
      PRP               B
      DRP               PI
      DJ                S              7  0

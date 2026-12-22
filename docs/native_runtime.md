@@ -560,6 +560,26 @@ tests) now run with nothing on the old runtime. The tests that used a procedure 
 runtime keep its `CALLP` statements there (NativeRuntimeTest.keepingCallPInProceduresOnTheOldRuntime) and check the
 native run too. P_RxATV of UNLIMIT_DS stays on the old runtime because its argument passed by reference is a field
 with an unlimited string type (`EVAL` of unlimited strings, see the table above).
+A `CONST` parameter a program compiled to its serialized AST declares with another instance among its data is found
+by name too: £MUGTP of T02_A70_P01 (`EVAL OSZ = XCA`, XCA a `CONST` parameter, OSZ a `STATIC` string) runs natively
+in that form as well. Re-ranked on the whole unit-test suite (tests that keep `CALLP` inside procedures on the old
+runtime run without that hook), 45 procedures of 31 programs do not run natively, by what holds them:
+
+| # | Reason | Procedures | Where |
+|---|---|---|---|
+| 1 | data structures of the procedure (fields in `EVAL`, the whole structure in `RETURN`, `MOVEL`, `MOVEA`) | 10 | MU108006, DTAREAPROC, NATIVE07, NATIVE261 (2), NATIVE308, NATIVE311 (2), NATIVE314, NATIVE361 |
+| 2 | a call of a procedure that does not run natively (held by another reason of this table) | 7 | MUDRNRAPU001130/1131 (2 each, the named constant), NATIVE371 PUSE, NATIVE372 PCALLS, MUTE15_09 P_RxATV (unlimited string) |
+| 3 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
+| 4 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
+| 5 | a named constant of the program (`C` line) in an expression | 2 (+4 callers) | MUDRNRAPU001130, MUDRNRAPU001131 |
+| 6 | an array of the procedure with `INZ` | 2 (+2 called) | NATIVE275, NATIVE280 (their PA names the caller's data, compiled alone) |
+| 7 | `%CHAR` into a number, `%CHAR` of an indicator | 2 | PROCEDURE_B, MUDRNRAPU001137 |
+| 8 | an `EVAL` of P_RxSOC (£JAX_PC1, not investigated) | 2 | MUTE15_07, MUTE15_09 |
+| 9 | a value procedure that can end without `RETURN` (on purpose) | 2 | NATIVE362, NATIVE363 |
+| - | one each: `CLEAR` of an array, `%XFOOT`, `TIME`, a division `RETURN` scale, `DSPLY` kept by a test, PROCEDURE_D CALL1 (not found) | 6 | MUTE15_01, NATIVE132, NATIVE142, NATIVE371, NATIVE372, PROCEDURE_D |
+
+The previous count (41) left out the tests of that iteration (NATIVE372-375: 4 procedures here); reason 1 is several statements of its own (local
+data structures in procedures) and was not ported in this iteration.
 
 ### Statements still handed to the old runtime (21 of 79)
 
