@@ -7110,7 +7110,19 @@ private class OldDivValue(
     val type: NumberType,
     val halfUp: Boolean,
 ) : ValueExpr() {
+    /** The quotient on longs when operands and result fit one (see [LongQuotient]). */
+    private val longQuotient = LongQuotient.of(dividend.scale, divisor.scale, type.decimalDigits, null)
+
     override fun value(f: Frame): Value {
+        if (longQuotient != null) {
+            try {
+                return DecimalValue(
+                    BigDecimal.valueOf(longQuotient.quotient(dividend.eval(f), divisor.eval(f), halfUp), type.decimalDigits),
+                )
+            } catch (e: RuntimeException) {
+                // A big operand, an overflow, a division by zero: the BigDecimal path, which raises the old error
+            }
+        }
         val quotient = dividend.big(f).divide(divisor.big(f), MathContext.DECIMAL128)
         return DecimalValue(quotient.setScale(type.decimalDigits, if (halfUp) RoundingMode.HALF_UP else RoundingMode.DOWN))
     }
@@ -7877,6 +7889,18 @@ private fun storeDecimal(
     } else {
         f.bigs[slot] = value
     }
+    f.decimal[slot] = true
+    f.dirty[slot] = true
+}
+
+/** A decimal value, [unscaled] by the decimals of [slot], into its long (see the other [storeDecimal]). */
+private fun storeDecimal(
+    f: Frame,
+    slot: Int,
+    unscaled: Long,
+) {
+    f.longs[slot] = unscaled
+    if (f.bigs.isNotEmpty()) f.bigs[slot] = null
     f.decimal[slot] = true
     f.dirty[slot] = true
 }
@@ -10378,6 +10402,111 @@ private class StrClear(
 }
 
 /**
+ * A division on longs that gives what the old runtime gives on BigDecimal: the dividend (scaled by [dividendScale])
+ * divided by the divisor (scaled by [divisorScale]) with DECIMAL128, then set to [scale] decimals, truncated or rounded
+ * half up; and the remainder of DIV's MVR, the dividend minus that quotient truncated times the divisor, truncated to
+ * [restScale] decimals. Exact, not only close: with N = the dividend times 10^(divisorScale + scale - dividendScale)
+ * and D = the divisor (times 10^-that when negative), the quotient times 10^scale is N / D. Rounding it to 34 digits
+ * changes its truncation, or its rounding at a half, only if it is not exact and closer to an integer or a half than
+ * half a unit of its 34th digit: the distance is at least 1 / (2D), the half unit 10^(e - 33) / 2 with
+ * 10^e <= |N| / D, so that needs |N| >= D * 10^e > 10^33, which a long never is. Operands,
+ * products and results that do not fit a long raise ArithmeticException, which sends the caller to the BigDecimal path,
+ * as does a division by zero (the old error is raised there).
+ */
+private class LongQuotient private constructor(
+    /** The power of ten that brings dividend and divisor to the quotient's scale: on the dividend when positive. */
+    private val shift: Int,
+    private val dividendScale: Int,
+    private val divisorScale: Int,
+    private val scale: Int,
+    private val restScale: Int,
+) {
+    /** The common scale of the dividend and the truncated quotient times the divisor, for the remainder. */
+    private val commonScale = maxOf(dividendScale, scale + divisorScale)
+
+    /** The quotient, scaled by [scale]: truncated, or rounded half up (away from zero at a half) with [halfUp]. */
+    fun quotient(
+        a: Long,
+        b: Long,
+        halfUp: Boolean,
+    ): Long {
+        if (b == 0L) throw ArithmeticException()
+        val n = if (shift >= 0) Math.multiplyExact(a, TEN_POWERS[shift]) else a
+        val d = if (shift >= 0) b else Math.multiplyExact(b, TEN_POWERS[-shift])
+        // Long.MIN_VALUE has no absolute value (and MIN_VALUE / -1 overflows)
+        if (n == Long.MIN_VALUE || d == Long.MIN_VALUE) throw ArithmeticException()
+        val q = n / d
+        if (!halfUp) return q
+        val r = Math.abs(n % d)
+        return if (r != 0L && r >= Math.abs(d) - r) (if ((n < 0) == (d < 0)) q + 1 else q - 1) else q
+    }
+
+    /** The remainder of MVR, scaled by [restScale]: dividend minus the truncated quotient times the divisor. */
+    fun remainder(
+        a: Long,
+        b: Long,
+    ): Long {
+        val t = quotient(a, b, false)
+        val dividend = Math.multiplyExact(a, TEN_POWERS[commonScale - dividendScale])
+        val product = Math.multiplyExact(Math.multiplyExact(t, b), TEN_POWERS[commonScale - scale - divisorScale])
+        return rescale(Math.subtractExact(dividend, product), commonScale, restScale)
+    }
+
+    companion object {
+        /** Null when a power of ten the division needs is beyond a long (more than 18 digits apart). */
+        fun of(
+            dividendScale: Int,
+            divisorScale: Int,
+            scale: Int,
+            restScale: Int?,
+        ): LongQuotient? {
+            val shift = divisorScale + scale - dividendScale
+            if (Math.abs(shift) > LONG_DIGITS) return null
+            if (restScale != null) {
+                val common = maxOf(dividendScale, scale + divisorScale)
+                if (common - dividendScale > LONG_DIGITS || common - scale - divisorScale > LONG_DIGITS) return null
+                if (Math.abs(common - restScale) > LONG_DIGITS) return null
+            }
+            return LongQuotient(shift, dividendScale, divisorScale, scale, restScale ?: 0)
+        }
+    }
+}
+
+/**
+ * Whether the old assign accepts a value scaled by the decimals of [type], on its long (see [fitsOld]): its digits
+ * and, for an integer or unsigned type, its byte range; an integer or unsigned type with decimals goes through [fitsOld].
+ */
+private class LongBounds private constructor(
+    private val type: NumberType,
+    private val low: Long,
+    private val high: Long,
+    private val exact: Boolean,
+) {
+    fun fits(v: Long) = if (exact) v in low..high else fitsOld(type, BigDecimal.valueOf(v, type.decimalDigits))
+
+    companion object {
+        fun of(type: NumberType): LongBounds {
+            val digits = type.numberOfDigits
+            var high = if (digits <= LONG_DIGITS) TEN_POWERS[digits] - 1 else Long.MAX_VALUE
+            var low = if (digits <= LONG_DIGITS) -high else Long.MIN_VALUE
+            val integer = type.rpgType == RpgType.INTEGER.rpgType
+            val unsigned = type.rpgType == RpgType.UNSIGNED.rpgType
+            if (!integer && !unsigned) return LongBounds(type, low, high, true)
+            if (type.decimalDigits != 0) return LongBounds(type, low, high, false)
+            val bits = type.size * 8
+            if (unsigned) {
+                low = 0
+                if (bits < 64) high = minOf(high, (1L shl bits) - 1)
+            } else if (bits < 64) {
+                high = minOf(high, (1L shl (bits - 1)) - 1)
+                low = maxOf(low, -(1L shl (bits - 1)))
+            }
+            return LongBounds(type, low, high, true)
+        }
+    }
+}
+
+/**
  * DIV and its MVR, as `div` in the old runtime computes them: the quotient to 34 digits, then truncated (or rounded
  * half up with DIV(H)) to the decimals of the target; the remainder, dividend minus the truncated quotient times the
  * divisor, is assigned first, truncated to the decimals of its own target. Both are DecimalValues.
@@ -10416,7 +10545,46 @@ private class NativeDiv(
 
     override fun canFallBack() = slotChecked && !strict
 
+    /** The quotient and the remainder on longs (see [LongQuotient]); null when their scales are too far apart. */
+    private val longQuotient = LongQuotient.of(dividend.scale, divisor.scale, type.decimalDigits, restType?.decimalDigits)
+
+    /** Only slots, checked here: the long path stores into them without making BigDecimals. */
+    private val slotsOnly = !strict && slot >= 0 && (restType == null || restSlot >= 0)
+
+    private val resultBounds = LongBounds.of(type)
+    private val restBounds = restType?.let { LongBounds.of(it) }
+
     override fun exec(f: Frame): Int {
+        val quotient = longQuotient
+        if (quotient != null) {
+            // The common case: operands, quotient and remainder that fit a long, computed exactly as the old runtime
+            // computes them; anything else (a big operand, an overflow, a division by zero) takes the BigDecimal path
+            val a: Long
+            val b: Long
+            val result: Long
+            val rest: Long
+            try {
+                a = dividend.eval(f)
+                b = divisor.eval(f)
+                result = quotient.quotient(a, b, halfUp)
+                rest = if (restType == null) 0 else quotient.remainder(a, b)
+            } catch (e: RuntimeException) {
+                return execBig(f)
+            }
+            if (slotsOnly) {
+                if (!resultBounds.fits(result) || (restBounds != null && !restBounds.fits(rest))) return fallback.exec(f)
+                // As the old div: the remainder first, then the quotient
+                if (restType != null) storeDecimal(f, restSlot, rest)
+                storeDecimal(f, slot, result)
+                return NORMAL
+            }
+            return store(f, BigDecimal.valueOf(result, type.decimalDigits), restType?.let { BigDecimal.valueOf(rest, it.decimalDigits) })
+        }
+        return execBig(f)
+    }
+
+    /** As the old div computes them: on BigDecimal, the quotient with DECIMAL128. */
+    private fun execBig(f: Frame): Int {
         val rest: BigDecimal?
         val result: BigDecimal
         try {
@@ -10432,6 +10600,14 @@ private class NativeDiv(
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
         }
+        return store(f, result, rest)
+    }
+
+    private fun store(
+        f: Frame,
+        result: BigDecimal,
+        rest: BigDecimal?,
+    ): Int {
         if (strict) return storeStrict(f, result, rest)
         if ((slot >= 0 && !fitsOld(type, result)) || (restSlot >= 0 && !fitsOld(restType!!, rest!!))) {
             return fallback.exec(f)

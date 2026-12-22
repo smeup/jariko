@@ -249,6 +249,10 @@ The native runtime reproduces what the old runtime does, including behaviours th
   status 00103 when the integer part does not fit (issue #963, fixed in the old runtime: `%DEC('3.14159':9:2)` is
   3.14, `%DEC(12345:3:2)` fails).
 - `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
+  The native `DIV` (and its `MVR`, and the quotient of a `DIV` into a field) gives the same quotient and remainder on
+  Java longs when the operands, the scaled dividend and divisor and the results fit one: a quotient rounded to 34
+  digits is truncated (or rounded by `(H)`) as the exact one, since a long has fewer than 34 digits; otherwise it
+  divides on `BigDecimal` as the old runtime does (NATIVE324 compares a grid of operands and targets).
 - `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
   and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
   Inside an expression computed on the old values (`%CHAR(%ABS(X))`, `%CHAR(%ABS(A(K)) + X)`, `%LEN(%ABS(A) + B)`,

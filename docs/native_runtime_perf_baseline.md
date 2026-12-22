@@ -452,7 +452,7 @@ a data-structure cost.
 | # | Item | Tests | Expected gain |
 |---|---|---|---|
 | 1 (done) | Figurative constants into numbers natively (`Z-ADD *ALL'9'`, `EVAL N = *LOVAL`, `*HIVAL`), so that the numbers they name are no longer held by the old runtime and the 25 `CLEAR`s of MUTE10_07 become native | MUTE10_07 | about a quarter of its 1.37 s (the delegated statements' share of the profile): to about 1.0 s, its `TIMEOUT` |
-| 2 | Faster native divisions (`NativeDiv`, `DIV` through the old `OldDivValue`) | MUTE10_07, MUTE10_83 | about half of MUTE10_07 and most of MUTE10_83 is division: up to 1.5 to 2 times on the division share |
+| 2 (done) | Faster native divisions (`NativeDiv`, `DIV` through the old `OldDivValue`) | MUTE10_07, MUTE10_83 | done: warm MUTE10_07 from about 700 to 143 ms, MUTE10_83 from about 700 to 126 ms |
 | 3 | The start of a native procedure or program call (frame, slots, initial values, `CALL` of a program) made cheaper, and less code to warm up on the first call | PERFPROC01, MUTE10_05 | uncertain: both are dominated by the first, cold run; a profile of the call path first |
 | 4 | The statement loop itself (dispatch per statement, about 3 ns) | MUTE10_57 | small per statement; only a different execution model (fused statements, generated code) would halve it |
 | 5 | Remaining structure costs: compile-time index per structure instead of the identity map | DSPERF03, DSPERF05 | about 9% of DSPERF03 warm (about 10 ms) |
@@ -492,6 +492,42 @@ MUTE10_07 and its `*Compiled` twin pass now), sum of the test times 79.9 s. MUTE
 timed out in that run; run alone it passes before and after (before 0.89 and 0.90 s, after 0.89 and 0.92 s): the order of the
 tests in the JVM. What is left in MUTE10_07 is mostly division (`NativeDiv`, `DIV` through the old `OldDivValue`):
 the next item.
+
+### Perf-suite item 2 done: faster native division
+
+Profile before (Java Flight Recorder, 1 ms, native runtime on, MUTE10_07 then MUTE10_83 run 12 times each in one
+JVM): 91% of the samples (7690 of 8433) were in `NativeDiv.exec`, the `DIV` statement and its `MVR`: almost all in
+`BigDecimal.divide` with `MathContext.DECIMAL128` (Knuth division of `BigInteger`s, then the stripping of the zeros
+of an exact quotient), the rest in `setScale`. `EVAL` of a division was already computed on longs (`EvalDivExpr`).
+
+`DIV`, its `MVR` and the quotient of a `DIV` into a field (`OldDivValue`) are now computed on Java longs when the
+operands, the dividend and divisor brought to the scale of the quotient, and the remainder fit one; the powers of ten
+they need are fixed when compiling. The result is the old one exactly, not only close: the old runtime rounds the
+quotient to 34 digits before truncating (or rounding by `(H)`) it to the target, and that rounding can change the
+truncation, or a rounding at a half, only for a dividend of more than 33 digits, which a long never is. Anything else
+(a big operand that does not fit a long, an overflow, a division by zero) divides on `BigDecimal` as before; the
+result is checked against the target on its long (digits, and the byte range of an integer or unsigned target).
+See [native_runtime.md](native_runtime.md).
+
+Native on, 4 runs before and 4 after, alternated (2 before-first, 2 after-first). Warm: the program run 12 times in
+one JVM, wall time of a run, median of the last 8. Test: the JUnit time of the test run alone, parsing included.
+
+| | Before | After |
+|---|---|---|
+| MUTE10_07 warm (ms) | 659, 720.5, 719.5, 724 | 143, 145, 142.5, 141 |
+| MUTE10_83 warm (ms) | 644.5, 701.5, 701, 703 | 126, 127.5, 126, 125 |
+| MUTE10_07 test (s) | 1.95, 1.89, 1.80, 1.69 | 1.26, 1.26, 1.22, 1.21 |
+| MUTE10_83 test (s) | 1.81, 1.91, 1.83, 1.64 | 1.27, 1.28, 1.05, 1.20 |
+
+Warm, both programs run about 5 times faster; the test times, which include parsing and the JIT warm-up of the
+first run, drop by about a third. In the profile after, the division is 10% of the samples (74 of 708, now
+`LongQuotient.quotient`); the rest is the native statements themselves (`Assign`, `FixedAssign`, `CLEAR`) and `EXSR`,
+which looks the subroutine up in a `LinkedHashMap` and records it in a `HashMap` at every call (11% of the samples).
+
+Whole `testPerformance`, native on, once after: 221 tests, 201 passed, 20 failed (as after item 1: MUTE10_50 passed
+this time, MUTE10_05 failed once of its two runs, both bound by the order of the tests and JIT warm-up), sum of the
+test times 74.3 s (79.9 s after item 1). MUTE10_07 and MUTE10_83 were already under their `TIMEOUT`; none of the
+remaining failures is a division.
 
 ### After item 5: where the structures stand
 

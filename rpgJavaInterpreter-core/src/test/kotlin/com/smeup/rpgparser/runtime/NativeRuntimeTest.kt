@@ -3644,6 +3644,47 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * DIV, DIV(H) and MVR on a grid of operands (signs, zero dividend, divisor 1 and -1, repeating decimals, halves, values
+     * near the limit of a long and beyond it) and of targets (0 to 9 decimals, packed, zoned, integer, fields of data
+     * structures, numbers of a procedure): the native runtime computes the common cases on longs, the others on
+     * BigDecimal, and must give what the old runtime gives, which is the reference.
+     */
+    @Test
+    fun divisionGrid() {
+        val old = outputWithNativeRuntime("runtime/NATIVE324", on = false)
+        assertTrue(old.size > 600, "${old.size} lines")
+        assertEquals(old, outputWithNativeRuntime("runtime/NATIVE324", on = true))
+        // Only the EVALs of literals beyond a long into the operands are left to the old runtime
+        val delegated = delegatedStatements("runtime/NATIVE324")!!
+        assertTrue(delegated.all { it.startsWith("EvalStmt") }, delegated.toString())
+    }
+
+    /**
+     * DIV, DIV(H) and MVR into numbers of up to 18 digits, computed on longs: DIV without factor 1, a literal divisor,
+     * halves rounded away from zero, divisor 1 and -1, the limits of integer and unsigned targets.
+     */
+    @Test
+    fun divisionOnLongs() {
+        assertSameOutput(
+            "runtime/NATIVE325",
+            listOf("5 2 6 3", "-5.50 -.13 -.12 .13", "-3.33 -.010 -3.33 .010", "127 -128 255 0", "999 -999"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE325"))
+    }
+
+    /**
+     * DIV by zero, a quotient or a remainder that does not fit its target (digits, the byte range of an integer, a
+     * negative into an unsigned), in the main program and in a procedure: the error of the old runtime.
+     */
+    @Test
+    fun divisionErrors() {
+        for (program in listOf("NATIVE326", "NATIVE327", "NATIVE328", "NATIVE329", "NATIVE330", "NATIVE331", "NATIVE332")) {
+            assertSameError("runtime/$program")
+            assertEquals(emptyList(), delegatedStatements("runtime/$program", failing = true), program)
+        }
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
