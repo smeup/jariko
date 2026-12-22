@@ -31,6 +31,8 @@ open class Ibmi957Test : AbstractTest() {
                 "C07 99",
                 "C03 5",
                 "C04 0",
+                "C08 11",
+                "C09 13",
                 "D01 6",
                 "D02 13.00",
             )

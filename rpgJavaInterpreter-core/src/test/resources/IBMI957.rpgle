@@ -19,6 +19,7 @@
      DDSQ              DS                  QUALIFIED INZ
      D N                              5P 0 INZ(7)
      D C                              3    INZ('q')
+     D AQ                             3P 0 DIM(3)
       * DSL has the layout of DSQ; N is a variable with the name of one of its subfields
      DDSL              DS                  LIKEDS(DSQ) INZ
      DN                S              5P 0 INZ(99)
@@ -115,6 +116,11 @@
      C     R             DSPLY
      C     1             OCCUR     DSO
      C                   EVAL      R = 'C04 ' + %CHAR(OC)
+     C     R             DSPLY
+     C                   CALLP     PA(DSQ.AQ)
+     C                   EVAL      R = 'C08 ' + %CHAR(DSQ.AQ(1))
+     C     R             DSPLY
+     C                   EVAL      R = 'C09 ' + %CHAR(DSQ.AQ(3))
      C     R             DSPLY
       * D: a subfield of a data structure local to a procedure; a second call on A01
      C                   CALLP     PL()
