@@ -93,4 +93,21 @@ open class Ibmi980Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI980".outputOf())
     }
+
+    @Test
+    fun executeIBMI980B() {
+        val expected =
+            listOf(
+                "A01 0[]",
+                "A02 0[]",
+                "A03 2[ab]",
+                "A04 2[ab]",
+                "B01 0[]",
+                "B02 2[ab]",
+                "C01 OK",
+                "D03 0",
+                "E03 1",
+            )
+        assertEquals(expected, "IBMI980B".outputOf())
+    }
 }

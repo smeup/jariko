@@ -52,7 +52,8 @@
      DDSL              DS                  LIKEDS(DSI) INZ
      DR                S             60    VARYING
      DI                S              3U 0
-      * A: array subfields with INZ, structure without INZ
+      * A: array subfields with INZ, structure without INZ;
+      * expected 0[] for VY and 2[ab] for VZ
      C                   MONITOR
      C                   EVAL      R = 'A01 ' + %CHAR(%LEN(VY(1)))
      C                   EVAL      R = R + '[' + VY(1) + ']'
@@ -81,7 +82,8 @@
      C                   EVAL      R = 'A04 ERR'
      C                   ENDMON
      C     R             DSPLY
-      * B, C: first and second occurrence of the INZ OCCURS structure
+      * B, C: first and second occurrence of the INZ OCCURS structure; expected:
+      * 0[] for V, A; 2[ab] for W; blanks for C, CA; -12.5 for N; 0 for numbers
      C     1             OCCUR     DSO
      C                   MONITOR
      C                   EVAL      R = 'B01 ' + %CHAR(%LEN(OV))
@@ -296,7 +298,8 @@
      C                   EVAL      R = 'C17 ERR'
      C                   ENDMON
      C     R             DSPLY
-      * D, E: the two occurrences of the structure without INZ
+      * D, E: the two occurrences of the structure without INZ; expected:
+      * 0[], 2[ab], 7.00 and [x  ]
      C     1             OCCUR     DSN
      C                   MONITOR
      C                   EVAL      R = 'D01 ' + %CHAR(%LEN(NV))
@@ -351,7 +354,8 @@
      C                   EVAL      R = 'E04 ERR'
      C                   ENDMON
      C     R             DSPLY
-      * F: the LIKEDS(DSI) INZ structure, fields named DSL.xx
+      * F: the LIKEDS(DSI) INZ structure, fields named DSL.xx; expected: 0[] for
+      * all varying ones, blanks for text, 0 (with the field decimals) for numbers
      C                   MONITOR
      C                   EVAL      R = 'F01 ' + %CHAR(%LEN(DSL.IV))
      C                   EVAL      R = R + '[' + DSL.IV + ']'
@@ -458,7 +462,8 @@
      C                   EVAL      R = 'F17 ERR'
      C                   ENDMON
      C     R             DSPLY
-      * G: the model itself, a plain INZ structure
+      * G: the model itself, a plain INZ structure; expected: 0[] for V, A,
+      * 2[ab] for W, blanks for C, CA, -12.5 for N, 0 for numbers
      C                   MONITOR
      C                   EVAL      R = 'G01 ' + %CHAR(%LEN(IV))
      C                   EVAL      R = R + '[' + IV + ']'
