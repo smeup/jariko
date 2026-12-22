@@ -16,12 +16,21 @@
 
 package com.smeup.rpgparser.evaluation
 
+import com.smeup.dbnative.ConnectionConfig
+import com.smeup.dbnative.DBNativeAccessConfig
 import com.smeup.rpgparser.AbstractTest
+import com.smeup.rpgparser.db.utilities.TEST_DB_URL
+import com.smeup.rpgparser.db.utilities.execute
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.execution.ReloadConfig
 import com.smeup.rpgparser.execution.getProgram
+import com.smeup.rpgparser.interpreter.DbField
+import com.smeup.rpgparser.interpreter.FileMetadata
 import com.smeup.rpgparser.interpreter.MemoryStorage
-import org.junit.Test
+import com.smeup.rpgparser.interpreter.StringType
+import com.smeup.rpgparser.jvminterop.JavaSystemInterface
 import kotlin.test.assertEquals
+import org.junit.Test
 
 /**
  * Each test runs a program whose output was verified on a real IBM i (jariko issue 1009).
@@ -75,6 +84,64 @@ open class Ibmi1009Test : AbstractTest() {
         val requests = listOf(1..2, 3..4, 5..8, 9..10, 11..13, 14..14)
         val actual = requests.flatMap { caller(it).outputOf(configuration = configuration) }
         assertEquals(expected, actual)
+    }
+
+    private val expectedOfInzsrSetup =
+        listOf(
+            "01 RT IN50=1 IN60=0 VV=BBB",
+            "02 S6 IN50=1 IN60=1 VV=BBB",
+            "03 RT IN50=1 IN60=1 VV=BBB",
+            "04 OF IN50=0 IN60=1 VV=BBB",
+            "05 RT IN50=0 IN60=1 VV=BBB",
+            "06 LR IN50=0 IN60=1 VV=BBB",
+            "07 RT IN50=1 IN60=0 VV=BBB",
+            "08 RT IN50=1 IN60=0 VV=BBB",
+        )
+
+    /**
+     * What *INZSR set up is still there when it does not run again: indicators, also as changed later, and a KLIST.
+     * IBM i run of IBMI1009N, which calls IBMI1009K; here IBMI1009K displays the line itself.
+     */
+    @Test
+    fun issue1009IndicatorsAndKListAcrossRequests() {
+        val configuration = fileConfiguration()
+        val actual =
+            expectedOfInzsrSetup.mapIndexed { index, line ->
+                val mode = line.substring(3, 5)
+                val messages = mutableListOf<String>()
+                val systemInterface = JavaSystemInterface().apply { onDisplay = { message, _ -> messages.add(message.trimEnd()) } }
+                getProgram(nameOrSource = "IBMI1009K", systemInterface = systemInterface).singleCall(listOf(mode, ""), configuration)
+                "%02d %s %s".format(index + 1, mode, messages.single())
+            }
+        assertEquals(expectedOfInzsrSetup, actual)
+    }
+
+    /** The same calls in one request, without the lines IBMI1009K displays. */
+    @Test
+    fun issue1009IndicatorsAndKListWithinOneRequest() {
+        val actual = "IBMI1009N".outputOf(configuration = fileConfiguration())
+        assertEquals(expectedOfInzsrSetup, actual.filter { it.first().isDigit() })
+    }
+
+    private fun fileConfiguration(): Configuration {
+        execute(
+            listOf(
+                "DROP TABLE P5FILE IF EXISTS",
+                "CREATE TABLE P5FILE (KK CHAR(3) NOT NULL, VV CHAR(3) NOT NULL)",
+            ),
+        )
+        val fields = listOf(DbField("KK", StringType(3)), DbField("VV", StringType(3)))
+        val metadata = FileMetadata("P5FILE", "P5FILE", "P5REC", fields, listOf("KK"))
+        return Configuration(memorySliceStorage = MemoryStorage()).apply {
+            reloadConfig =
+                ReloadConfig(
+                    nativeAccessConfig =
+                        DBNativeAccessConfig(
+                            listOf(ConnectionConfig("*", TEST_DB_URL, "SA", "", "org.hsqldb.jdbc.JDBCDriver")),
+                        ),
+                    metadataProducer = { metadata },
+                )
+        }
     }
 
     /** A program which makes the given calls of [expected], displaying the same lines. */
