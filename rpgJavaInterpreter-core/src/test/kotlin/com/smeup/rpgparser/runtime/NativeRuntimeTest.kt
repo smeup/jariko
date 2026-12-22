@@ -3836,6 +3836,75 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Arrays passed by reference: the procedure gets a copy converted to its parameter (fewer elements, fewer decimals),
+     * given back at the end of the call when it differs from the array passed; numbers and strings, a procedure that
+     * never names its array. A procedure that also names the array passed, a recursive one, one called by a procedure
+     * the old runtime runs, and an array passed in an expression stay on the old runtime.
+     */
+    @Test
+    fun arrayParameters() {
+        assertSameOutput(
+            "runtime/NATIVE347",
+            listOf(
+                "6.75 3.00 4.50 6.00",
+                "|XY  ||XYZ |",
+                "2.200 2.300 3.400 .000",
+                "1.00 3.00",
+                "12.00 132.00",
+            ),
+        )
+        assertEquals(
+            listOf("CallPStmt at line 83", "CallPStmt at line 90", "CallPStmt at line 91", "EvalStmt at line 92"),
+            delegatedStatements("runtime/NATIVE347"),
+        )
+    }
+
+    /** An error in a procedure after it wrote its array parameter: the same error on both runtimes, natively. */
+    @Test
+    fun arrayParameterError() {
+        assertSameError("runtime/NATIVE348")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE348", failing = true))
+    }
+
+    /** An array whose element does not fit its parameter: the same error on both runtimes. */
+    @Test
+    fun arrayArgumentTooLong() {
+        assertSameError("runtime/NATIVE349")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE349", failing = true))
+    }
+
+    /** An array field of a data structure passed by reference: the old runtime fails giving it back, natively too. */
+    @Test
+    fun arrayFieldParameter() {
+        assertSameError("runtime/NATIVE350")
+        assertEquals(listOf("EvalStmt at line 22"), delegatedStatements("runtime/NATIVE350", failing = true))
+    }
+
+    /** An array given back that does not fit the array passed: the same error on both runtimes, natively. */
+    @Test
+    fun arrayGivenBackTooLong() {
+        assertSameError("runtime/NATIVE351")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE351", failing = true))
+    }
+
+    /**
+     * RETURN without a value ends a procedure without a value: in a SELECT, in subroutines, in a loop, with parameters
+     * given back after it; at the end of a call RT and LR are off, as the old runtime leaves them.
+     */
+    @Test
+    fun returnWithoutValue() {
+        assertSameOutput("runtime/NATIVE352", listOf("1 1004 9 14", "1 2 0 2 0 0"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE352"))
+    }
+
+    /**
+     * A program exiting in RT mode that calls a procedure runs its *INZSR at every call: the old runtime counts it as
+     * not run at the end of the procedure, natively too.
+     */
+    @Test
+    fun procedureCallInRtProgram() = assertSameOutput("runtime/NATIVE353", listOf("INZ", "INZ"))
+
+    /**
      * A Java program called from a subroutine, NATSPY, which records what it sees of the execution context: the
      * subroutines running and the runs of each subroutine the analytics context counts (subroutine|microseconds|runs,
      * without the time).

@@ -495,6 +495,12 @@ there). MUTE10_02 and MUTE10_03 now run their 5.1 million loop statements native
 `CONST` parameter and fail on the old runtime (PROCEDURE_Q, PROCEDURE4); APIPGM5 shows it with `DSPLY`; the other 6
 are held by something else (an indicator passed by reference in MUDRNRAPU00268/269, `CLEAR` of an array in MUTE15_01,
 an `EVAL` in MUTE15_07/09, a `RETURN` not last in T02_A70_P01).
+Arrays passed by reference and `RETURN` without a value are native (NATIVE347-354): re-counted on the programs with
+the 13 procedures that had an array parameter, 10 now run natively (SHOW_RES, SHOW_RES2 and SHOW_RES3 of
+MUDRNRAPU001140-1145, CALL1 of PROCEDURE_F, TOTAL_CALLP of PROCEDURE_K; MUDRNRAPU001143-1145 were all on the old
+runtime, with nothing held natively); the other 3 return an array (PROCEDURE_H, TOTAL_EVAL of PROCEDURE_K) or have a
+`RETURN` with a value that is not last (PROCEDURE_G). The 3 procedures with a `RETURN` without a value run natively
+(PROCEDURE_I, PROCEDURE_J), and so do the whole of PROCEDURE_F, PROCEDURE_I and PROCEDURE_J.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -627,8 +633,20 @@ main ones:
   with profiling annotations; `DO` with a `*LOVAL` limit (the old runtime fails) or whose index, declared in
   the `DO`, the old runtime holds; a `DO` with a `*HIVAL` limit is native: the old runtime reads it as the largest
   long whatever the index type, so only LEAVE, GOTO, RETURN or the index too long for its type ends it;
-- procedures with an array, an indicator or a varying string passed by reference, or a `RETURN` without a value: they
-  run on the old runtime, and so do their calls (`CALLP`, `EVAL X = P(...)`). A `CONST` parameter is native, passed
+- procedures with an indicator or a varying string passed by reference: they run on the old runtime, and so do their
+  calls (`CALLP`, `EVAL X = P(...)`). An array of numbers or strings passed by reference is native, by `CALLP` from
+  the main program (an array of the program or an array field of a data structure, by name): as the old runtime does,
+  the procedure gets a copy of the array converted to the parameter (each element coerced, cut or filled up to the
+  `DIM` of the parameter), reads and writes its elements, and at the end of the call (after a `RETURN` too, not after
+  an error) the copy is converted back and given to the array passed when it differs from the array as it is then;
+  so the caller sees the writes only after the call, and an array of more elements than the parameter loses the
+  others (they become zeros or blanks). The procedure must only read and write elements of it; a `CALLP` of a
+  procedure that also names the array passed, an array passed in an expression (`EVAL X = P(A)`) and procedures that
+  return an array stay on the old runtime. Giving an array field of a data structure back fails in the old runtime
+  (`would conflict with an existing data definition`), natively too. A `RETURN` without a value ends a procedure
+  without a value natively. At the end of a native call, as at the end of an old one, the indicators above 99 (`LR`,
+  `RT`, `OF`, `KA`...) are turned off and `*INZSR` counts as not run unless the procedure exits in `RT` mode (a
+  program exiting in `RT` that calls a procedure runs its `*INZSR` again at its next call). A `CONST` parameter is native, passed
   as a `VALUE` one (the old runtime passes both the same way: a copy converted to the type of the parameter, never
   given back), when the procedure only reads it in the expressions of `EVAL`, `RETURN`, `IF`, `WHEN`, `DOW`, `DOU`,
   the limits of `DO`, and the factors of `COMP`, `Z-ADD`, `ADD`, `SUB`, `MOVE` and `MOVEL`: the old runtime refuses
