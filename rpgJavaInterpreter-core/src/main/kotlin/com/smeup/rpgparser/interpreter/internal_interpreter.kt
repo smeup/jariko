@@ -596,6 +596,10 @@ open class InternalInterpreter(
                 status.displayFiles = compilationUnit.displayFiles
                 status.callerParams = callerParams.size
                 status.params = initialValues.size
+                if (resetIndicators) {
+                    getIndicators().keys.removeIf { it in IndicatorType.Predefined.range }
+                    resetIndicators = false
+                }
                 initialize(compilationUnit, caseInsensitiveMap(initialValues), reinitialization)
                 execINZSR(compilationUnit)
                 if (compilationUnit.minTimeOut == null) {
@@ -1381,8 +1385,10 @@ open class InternalInterpreter(
         load: Boolean = true,
     ) {
         val slice = globalSymbolTable.restoreFromMemorySlice(getMemorySliceId(), getMemorySliceMgr(), initialValues, load)
-        if (slice?.inzsrExecuted == true) {
-            status.inzsrExecuted.set(true)
+        slice?.let {
+            if (it.inzsrExecuted) status.inzsrExecuted.set(true)
+            it.indicators.forEach { key -> getIndicators()[key] = BooleanValue.TRUE }
+            status.klists.putAll(it.klists)
         }
     }
 
@@ -1408,6 +1414,15 @@ open class InternalInterpreter(
         status.dbFileMap.resetForNewActivation()
     }
 
+    // Set when the program ends without keeping its state: its numbered indicators are off at the next activation.
+    // They are not removed at once, as the caller of the interpreter may still read them.
+    private var resetIndicators = false
+
+    /** Procedures share the indicators of the program that called them, so they override it. */
+    protected open fun releaseIndicators() {
+        resetIndicators = true
+    }
+
     // I had to introduce this function, which will be called from external, because symbol table cleaning before exits
     // could make failing RpgProgram.execute.
     // The failure depends on whether that the initialvalues are searched in symboltable
@@ -1417,6 +1432,9 @@ open class InternalInterpreter(
             val slice = it as MemorySlice
             slice.persist = exitingRT
             slice.inzsrExecuted = status.inzsrExecuted.get()
+            slice.indicators =
+                getIndicators().filter { (key, value) -> key in IndicatorType.Predefined.range && value.value }.keys.toList()
+            slice.klists = HashMap(status.klists)
             if (!exitingRT) {
                 getMemorySliceMgr()?.discardState(slice.memorySliceId)
             }
@@ -1425,6 +1443,7 @@ open class InternalInterpreter(
             globalSymbolTable.clear()
             // files are closed at exit: the next activation of this program finds them at their first record
             releaseFiles()
+            releaseIndicators()
             // if I exit in LR have to mark inzsrExecuted to false
             status.inzsrExecuted.set(false)
         }

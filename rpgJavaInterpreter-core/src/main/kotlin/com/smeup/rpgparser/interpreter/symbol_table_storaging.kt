@@ -2,6 +2,7 @@ package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.logging.ProgramUsageType
+import com.smeup.rpgparser.parsing.ast.IndicatorKey
 import kotlin.system.measureNanoTime
 import kotlin.time.Duration.Companion.nanoseconds
 
@@ -104,10 +105,40 @@ data class MemorySlice(
      * this slice does not run it again.
      */
     var inzsrExecuted: Boolean = false
+
+    /** The numbered indicators which are on. */
+    var indicators: List<IndicatorKey> = emptyList()
+
+    /** Key fields of the KLISTs, by name: the statement which declares one in `*INZSR` does not run again. */
+    var klists: Map<String, List<String>> = emptyMap()
+
+    /** The entries of the stored state which are not variables: '*' cannot start a variable name. */
+    fun programStateEntries(): Map<String, Value> {
+        val entries = mutableMapOf<String, Value>()
+        if (inzsrExecuted) entries[INZSR_EXECUTED_ENTRY] = BooleanValue.TRUE
+        if (indicators.isNotEmpty()) entries[INDICATORS_ENTRY] = StringValue(indicators.joinToString(","))
+        klists.forEach { (name, fields) -> entries[KLIST_ENTRY_PREFIX + name] = StringValue(fields.joinToString(",")) }
+        return entries
+    }
+
+    fun restoreProgramState(entries: Map<String, Value>) {
+        inzsrExecuted = INZSR_EXECUTED_ENTRY in entries
+        indicators = entries[INDICATORS_ENTRY]
+            ?.asString()
+            ?.value
+            ?.split(",")
+            ?.map { it.toInt() } ?: emptyList()
+        klists =
+            entries
+                .filterKeys { it.startsWith(KLIST_ENTRY_PREFIX) }
+                .map { (key, value) -> key.removePrefix(KLIST_ENTRY_PREFIX) to value.asString().value.split(",") }
+                .toMap()
+    }
 }
 
-/** Entry of a stored state which is not a variable ('*' cannot start a variable name), see [MemorySlice.inzsrExecuted]. */
 private const val INZSR_EXECUTED_ENTRY = "*INZSR"
+private const val INDICATORS_ENTRY = "*IN"
+private const val KLIST_ENTRY_PREFIX = "*KLIST "
 
 /**
  * Create a memory slice manager
@@ -187,9 +218,9 @@ class MemorySliceMgr(
         memorySlices[memorySliceId] = memorySlice
         if (load) {
             val values = loadedValues.getOrPut(memorySliceId) { storage.load(memorySliceId) }
-            memorySlice.inzsrExecuted = INZSR_EXECUTED_ENTRY in values
+            memorySlice.restoreProgramState(values)
             values.forEach { nameToValue ->
-                if (nameToValue.key == INZSR_EXECUTED_ENTRY) return@forEach
+                if (nameToValue.key.startsWith('*')) return@forEach
                 getDataDefinition(nameToValue.key, symbolTable).let { dataDef ->
                     initSymbolTableEntry.invoke(dataDef!!, nameToValue.value)
                 }
@@ -222,8 +253,7 @@ class MemorySliceMgr(
                                 .getValues()
                                 .map {
                                     encodeDataDefinition(it.key) to it.value
-                                }.toMap()
-                                .let { if (slice.inzsrExecuted) it + (INZSR_EXECUTED_ENTRY to BooleanValue.TRUE) else it }
+                                }.toMap() + slice.programStateEntries()
                         val elapsed =
                             measureNanoTime {
                                 storage.store(memorySliceId = slice.memorySliceId, values = values)
@@ -237,8 +267,6 @@ class MemorySliceMgr(
                                 elapsed,
                             ),
                         )
-                    } else if (slice.memorySliceId in discardedStates) {
-                        storage.store(memorySliceId = slice.memorySliceId, values = emptyMap())
                     }
                 }
             if (result.isFailure) {
@@ -246,6 +274,16 @@ class MemorySliceMgr(
                 throw RuntimeException(result.exceptionOrNull())
             }
         }
+        // Also the slices removed because a later call failed
+        discardedStates
+            .filter { memorySlices[it]?.persist != true }
+            .forEach {
+                val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
+                if (result.isFailure) {
+                    storage.rollbackTrans()
+                    throw RuntimeException(result.exceptionOrNull())
+                }
+            }
         storage.commitTrans()
     }
 }
