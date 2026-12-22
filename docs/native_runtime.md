@@ -620,6 +620,15 @@ main ones:
   numeric expression; an index out of the array is left to the old runtime's own error. The zoned and packed elements
   of array fields, plain (`ACOD(J)`, overlays of an array of records too) or qualified, are read and written in place
   as the fields above, at the element the index gives (NATIVE299 to NATIVE302).
+  Fixed-length string fields (not `VARYING`, an `A` field too), plain or `DS.FIELD` (of a `QUALIFIED`, `LIKEDS` or
+  local structure; the current occurrence after `OCCUR`), assigned by `EVAL`, `EVALR`, `XLATE`, `SUBST` or `%EDITC`,
+  are written in place: the characters of the value, cut to the field, copied straight into the storage of the
+  structure, then blanks to the end of the field, as the old runtime leaves it (coerce, then `DataStructValue.set`)
+  without building a string as long as the field. A field of more than 64 characters is compared with blanks in blocks
+  and only what is not blank is blanked (one `replace` of the whole field when that is more than 64 characters):
+  `StringBuilder.replace` moves all the characters after the range at every call, so a long structure (DSPERF01: 1 MB,
+  fields of 100 000) paid that at every write. Fields over each other (`OVERLAY`) see the write. Storage shorter than
+  the field (a structure sharing a shorter one's, #978) and `VARYING` fields go the old runtime's way (NATIVE313).
   Whole structures of the program (without occurrences, not arrays), in the main program and in procedures, are moved
   by `EVAL` (`=`) and `MOVE`/`MOVEL` (`(P)` included) natively (NATIVE303 to NATIVE306). `EVAL DS1 = DS2` assigns as
   the old runtime does: the target then holds the storage of the source itself, so that a later change of either is

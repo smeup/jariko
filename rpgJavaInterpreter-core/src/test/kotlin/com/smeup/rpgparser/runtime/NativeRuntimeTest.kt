@@ -3415,6 +3415,30 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * String fields of data structures written in place (FixedFieldStore): cut to the field, completed with blanks
+     * (short fields one by one, long ones compared with blanks in blocks), overlays, an `A` field, EVALR, %EDITC,
+     * `DS.FIELD`, LIKEDS, the current occurrence, after `EVAL DS = *BLANK`, in a procedure; sentinel fields after them
+     * unchanged; a VARYING field keeps its old path. No write is handed to the old runtime.
+     */
+    @Test
+    fun stringFieldsInPlace() {
+        assertSameOutput(
+            "runtime/NATIVE313",
+            listOf(
+                "[ABCDEFGH][CDEF] [xy      ][    ] [xyQQ    ]",
+                "[LONGVA][ab    ][      ab][  123   ]",
+                "1 b 1 d 100 zz 5   123",
+                "1 q 1 r 80 X Y",
+                "ZZZZZZZZZZZZ 3 abc",
+                "[abcdefghij][x         ] 2 lo [qq        ] ZZZ",
+                "[one  ] [new     ][   ] 1205",
+            ),
+        )
+        // Only the read of the VARYING field (%LEN of it), not a write
+        assertEquals(listOf("EvalStmt at line 122"), delegatedStatements("runtime/NATIVE313"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

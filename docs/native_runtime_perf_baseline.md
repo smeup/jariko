@@ -299,6 +299,38 @@ in its JVM it takes the same time before and after (1.04 and 1.06 s, cold, 3 run
 is the order of the tests (it runs after DSPERF05, which used to warm up the old runtime's code that DSPERF07 runs).
 The others do not change: they have no `CLEAR`.
 
+### Item 6 done: string fields written in place
+
+Commit after `a3a983887` (2026-12-22): a fixed-length string field of a structure (not `VARYING`; an `A` field too,
+which the old runtime coerces the same way), plain or `DS.FIELD`, assigned by `EVAL`, `EVALR`, `XLATE`, `SUBST` or
+`%EDITC`, is written straight into the storage of the structure: the characters of the value cut to the field
+(`DataStructValueBuilder.setChars`, new), then blanks to its end. See [native_runtime.md](native_runtime.md). Before,
+the old runtime's `DataStructValue.set` built the field as a string of its whole length, one character at a time for
+an `A` field (`toDataStructureValue` of a `CharacterType`: 76% of DSPERF01), then replaced it in the storage.
+`testPerformance` on `DSPerformanceTest`, native runtime on, 6 runs before and 6 after, alternated in two sets of 3;
+medians (s); DSALOOP is the loop of DSPERF01 alone, as the program measures it:
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF01 | 2.55 | 1.11 |
+| DSPERF01, DSALOOP | 1.73 | 0.28 |
+| DSPERF03 | 0.31 | 0.28 |
+| DSPERF04 | 0.32 | 0.32 |
+| DSPERF05 | 0.20 | 0.18 |
+| DSPERF06 | 0.10 | 0.10 |
+| DSPERF07 | 0.11 | 0.12 |
+
+The estimate (0.3 s) holds for the loop: the rest of DSPERF01's 1.1 s is the start of the JVM's first test (parsing
+and JIT warm-up of the whole interpreter), and DSBLOOP (5 ms). Native off, DSPERF01 stays at 2.56 s (DSALOOP 1.75 s).
+A first version that wrote the blanks with `StringBuilder.replace` took 1.0 s more: `replace` moves all the characters
+after the range at every call, even when the length does not change (JDK 21 `AbstractStringBuilder.shift`), so on a
+1 MB structure every write moved up to 900 KB. The field is now compared with blanks in blocks of 1024 characters
+(`Arrays.mismatch`) and only what is not blank is blanked; after `EVAL DSA = *BLANK` nothing but the value is written.
+DSPERF07 (a 10-character `LOC.COD` written 100 000 times, now one character at a time) is 0.11 before and 0.11 to
+0.15 after in the suite, 1.045 and 1.06 s alone in its JVM (cold): within the noise; writing short fields through one
+`replace` of a string (an allocation) instead gave the same times, so it was not kept. Native off, DSPERF03 0.55,
+DSPERF04 0.46, DSPERF05 0.52, DSPERF06 0.19, DSPERF07 0.39: unchanged.
+
 ### After item 5: where the structures stand
 
 Measured on 2026-12-22 at the commit of item 5: `testPerformance` on `DSPerformanceTest` and on the MUTE performance
@@ -333,7 +365,7 @@ native statements on the old runtime's storage.
 | 3 (done) | Whole structure moves natively: `EVAL DS1 = DS2`, `EVAL STRING = DS`, `MOVEL`/`MOVE STRING DS` (a copy of characters between storages, as `CLEAR DS` already is) | DSPERF05 | about 0.17 s of its 0.52 s |
 | 4 (done) | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
 | 5 (done) | `CLEAR` of a whole structure through the image of its cleared storage, computed once; in procedures too | DSPERF05 | 0.34 to 0.19 s |
-| 6 | String fields of a structure written in place: the characters of the value and the blanks after them written into the storage of the structure (a bulk copy and fill on the `DataStructValueBuilder`), instead of building the field as a `StringValue` of its whole length (`toDataStructureValue`) and replacing it; `EVAL DS = *BLANK` as a fill | DSPERF01, and DSPERF03, DSPERF05 (string fields) | DSPERF01 is 96% this: from 2.5 s to an estimated 0.3 s; a few ms on the others |
+| 6 (done) | String fields of a structure written in place: the characters of the value and the blanks after them written into the storage of the structure (a bulk copy and fill on the `DataStructValueBuilder`), instead of building the field as a `StringValue` of its whole length (`toDataStructureValue`) and replacing it (`EVAL DS = *BLANK` as a fill not done: the old runtime gives the structure new storage, #978) | DSPERF01, and DSPERF03, DSPERF05 (string fields) | done: the loop of DSPERF01 from 1.73 to 0.28 s (the test 2.55 to 1.11 s); DSPERF03 and DSPERF05 0.02 s each |
 | 7 | The storage of a structure found without the symbol table's hash lookup at every statement (`SymbolTable.getLocal` hashes and compares the `DataDefinition`, a data class): for instance a cached hash code, or an identity lookup | DSPERF03, DSPERF05, every statement on a structure | about 28% of the native time of DSPERF03 and DSPERF05: an estimated 0.03 to 0.05 s each |
 | 8 | String fields and string elements of array fields read from the storage into the native string view, without `DataStructValue.get`/`ProjectedArrayValue.getElement` and `coerce`; the element size and step of an array field computed once | DSPERF04, DSPERF03 | about 25% of DSPERF04 and 18% of DSPERF03: an estimated 0.03 to 0.05 s each |
 | 9 | `CLEAR` without the configuration's builder callback when it is the default one (it counts the fields of the type at every `CLEAR`) | DSPERF05 | about 7% of its native time, a few ms |

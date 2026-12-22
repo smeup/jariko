@@ -2750,11 +2750,16 @@ private class Compilation(
         val fallback = DelegatedStmt(stmt, null)
         if (target is QualifiedAccessExpr) {
             val (ds, field) = qualifiedStringOf(target)!!
+            fixedFieldStore(ds, field, value, qualified = true, structureSlot(ds))?.let { return it }
             return StrToQualifiedField(stmt, ds, field, value, fallback, structureSlot(ds))
         }
         val ref = target as DataRefExpr
         val slot = anyStringSlotOf(ref)
         if (slot != null) return StrAssign(stmt, slot, (ref.variable.referred!!.type as StringType).varying, value, fallback)
+        fieldOf(ref)
+            ?.let { field ->
+                (field.parent as? DataDefinition)?.let { fixedFieldStore(it, field, value, qualified = false) }
+            }?.let { return it }
         return StrToField(stmt, ref, value, fallback)
     }
 
@@ -3578,18 +3583,53 @@ private class Compilation(
                 StoredNumber.of(field)?.takeIf { number.scale == type.decimalDigits } ?: return FieldAssign(field, NumberValueExpr(number))
             return StoredFieldAssign(ds, field, stored, type.numberOfDigits, number, qualified = false)
         }
-        val value =
-            (expression as? EditcExpr)?.let { withBig { compileEditc(it) } }
-                ?: type.takeIf { isCharacters(it) }?.let {
-                    compileStr(expression)
-                        ?.takeIf { e ->
-                            !e.mayFallback
-                        }?.let { e -> StrValueExpr(e) }
-                }
-                ?: return null
-        val generic = FieldAssign(field, value)
-        return if (type is StringType && !type.varying) StringFieldAssign(ds, field.startOffset, type.length, value, generic) else generic
+        (expression as? EditcExpr)?.let { withBig { compileEditc(it) } }?.let { value ->
+            val generic = FieldAssign(field, value)
+            return if (isFixedField(
+                    field,
+                )
+            ) {
+                StringFieldAssign(ds, field.startOffset, field.size, value, generic, blanksFor(field))
+            } else {
+                generic
+            }
+        }
+        if (!isCharacters(type)) return null
+        val value = compileStr(expression)?.takeIf { !it.mayFallback } ?: return null
+        return fixedFieldStore(ds, field, value, qualified = false) ?: FieldAssign(field, StrValueExpr(value))
     }
+
+    /**
+     * Whether [field] is a fixed-length string field (a not varying StringType, or a CharacterType, which the old
+     * coerce cuts or completes with blanks the same way) that the old runtime writes over exactly its characters.
+     */
+    private fun isFixedField(field: FieldDefinition): Boolean {
+        val type = field.type
+        if (type !is CharacterType && (type !is StringType || type.varying)) return false
+        return field.size == type.size && field.declaredArrayInLine == null
+    }
+
+    /**
+     * The store of [value] into [field] of [ds] written in place (see [FixedFieldStore]), null when [field] is not a
+     * fixed-length string field (see [isFixedField]) or [value] may hand the statement to the old runtime.
+     */
+    private fun fixedFieldStore(
+        ds: DataDefinition,
+        field: FieldDefinition,
+        value: StrExpr,
+        qualified: Boolean,
+        slot: Int = -1,
+    ): NativeStmt? {
+        if (value.mayFallback || !isFixedField(field)) return null
+        return FixedFieldStore(ds, field, value, qualified, slot, blanksFor(field))
+    }
+
+    /** The blanks of the program's long fixed-length fields (see [blankField]), one string for each length. */
+    private val blanksOfLength = HashMap<Int, String>()
+
+    /** The blanks of [field] when it is long (see [LongFieldBlanks]), else null. */
+    private fun blanksFor(field: FieldDefinition): LongFieldBlanks? =
+        if (field.size <= SHORT_FIELD) null else LongFieldBlanks(blanksOfLength.getOrPut(field.size) { " ".repeat(field.size) })
 
     /**
      * %EDITC of a number, formatted as the old runtime formats it (formatAs): with the type the old runtime edits the
@@ -3763,8 +3803,8 @@ private class Compilation(
             return StoredFieldAssign(ds, field, stored, type.numberOfDigits, number, qualified = true, slot = slot)
         }
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val value = compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) } ?: return null
-        return QualifiedFieldAssign(ds, field, value, slot)
+        val value = compileStr(expression)?.takeIf { !it.mayFallback } ?: return null
+        return fixedFieldStore(ds, field, value, qualified = true, slot) ?: QualifiedFieldAssign(ds, field, StrValueExpr(value), slot)
     }
 
     /**
@@ -3783,8 +3823,8 @@ private class Compilation(
 
     /**
      * Whether [type] holds characters: a string, or the type of a field of a data structure declared with a length and
-     * `A` (CharacterType), which the old runtime coerces without padding or cutting, so that it is assigned by the old
-     * runtime (see [FieldAssign]), never by the fixed-length path.
+     * `A` (CharacterType), which the old runtime coerces as a fixed-length string (cut, or completed with blanks), so
+     * that it is written as one (see [FixedFieldStore]).
      */
     private fun isCharacters(type: com.smeup.rpgparser.interpreter.Type) = type is StringType || type is CharacterType
 
@@ -9370,18 +9410,125 @@ private class StringFieldAssign(
     val length: Int,
     val value: ValueExpr,
     val generic: FieldAssign,
+    val blanks: LongFieldBlanks?,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         val v = value.value(f) as? StringValue ?: return generic.exec(f)
         val storage = dataStructureOf(f, ds) ?: return generic.exec(f)
+        val chars = storage.value
+        if (start + length > chars.length) return generic.exec(f)
+        // as the old coerce (cut, or completed with blanks) and replace, without building the field's whole string
         val text = v.value
-        val fitted =
-            when {
-                text.length == length -> text
-                text.length > length -> text.substring(0, length)
-                else -> text.padEnd(length)
+        val n = minOf(text.length, length)
+        if (n < length) blankField(chars, start, length, n, blanks)
+        if (n > 0) chars.replace(start, start + n, if (n == text.length) text else text.substring(0, n))
+        return NORMAL
+    }
+}
+
+/**
+ * The blanks after the first [n] characters of a fixed-length field of [length] characters at [start] in [chars]: for
+ * a short field ([long] null) set one by one; for a long one see [LongFieldBlanks].
+ */
+private fun blankField(
+    chars: DataStructValueBuilder,
+    start: Int,
+    length: Int,
+    n: Int,
+    long: LongFieldBlanks?,
+) {
+    if (long == null) chars.fill(start + n, start + length, ' ') else long.blank(chars, start, length, n)
+}
+
+/**
+ * The blanks of a long fixed-length field. StringBuilder.replace moves all the characters after the range, whatever
+ * its length (see StringBuilderWrapper), and one by one is slow for a long field: the characters after the value are
+ * read in blocks and compared with blanks (Arrays.mismatch), and only those that are not blank are set, one by one
+ * when they are few, else the whole field is blanked with one replace of [blanks]. A field rewritten after the
+ * structure was blanked, or after a value as long, writes nothing more than its value.
+ */
+private class LongFieldBlanks(
+    val blanks: String,
+) {
+    // one per statement, as the buffer of RightAdjusted
+    private val block = CharArray(BLANK_BLOCK.size)
+
+    fun blank(
+        chars: DataStructValueBuilder,
+        start: Int,
+        length: Int,
+        n: Int,
+    ) {
+        val end = start + length
+        var first = -1
+        var last = -1
+        var p = start + n
+        while (p < end) {
+            val k = minOf(block.size, end - p)
+            chars.getChars(p, p + k, block, 0)
+            val i = java.util.Arrays.mismatch(block, 0, k, BLANK_BLOCK, 0, k)
+            if (i >= 0) {
+                if (first < 0) first = p + i
+                var j = k - 1
+                while (block[j] == ' ') j--
+                last = p + j
             }
-        storage.value.replace(start, start + length, fitted)
+            p += k
+        }
+        if (first < 0) return
+        if (last - first < SHORT_FIELD) chars.fill(first, last + 1, ' ') else chars.replace(start, end, blanks)
+    }
+}
+
+/** The blanks [LongFieldBlanks] compares a block of a field with. */
+private val BLANK_BLOCK = CharArray(1024) { ' ' }
+
+/** Up to this many characters a fixed-length field is blanked one character at a time (see [blankField]). */
+private const val SHORT_FIELD = 64
+
+/**
+ * A string computed natively stored into a fixed-length string field of a data structure (see
+ * [Compilation.fixedFieldStore]), plain ([qualified] false: the structure of the program, its current occurrence) or
+ * `DS.FIELD` (the structure named, local in [slot] or of the program): the characters of the value, cut to the field,
+ * and blanks after them, written straight into the storage of the structure (DataStructValueBuilder.setChars and
+ * fill), as the old runtime leaves it after coercing the value to the field (cut, or completed with blanks) and
+ * replacing the field's characters (DataStructValue.set), but without building a string of the whole field. As the old
+ * runtime, the value first, then the structure. Storage that is not a structure, or shorter than the field (a
+ * structure sharing another's, issue #978), gets the value through the old runtime's assign, with its result or error.
+ */
+private class FixedFieldStore(
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+    val value: StrExpr,
+    val qualified: Boolean,
+    val slot: Int,
+    /** The blanks of a long field (see [blankField]), null for a short one. */
+    val blanks: LongFieldBlanks?,
+) : NativeStmt() {
+    private val start = field.startOffset
+    private val length = field.size
+
+    override fun exec(f: Frame): Int {
+        value.eval(f)
+        val storage = if (qualified) qualifiedContainer(f, ds, slot) else dataStructureOf(f, ds)
+        val chars = storage?.value
+        if (chars == null || start + length > chars.length) {
+            val v = StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), f.viewVarying)
+            if (storage != null && qualified) {
+                storage.set(
+                    field,
+                    com.smeup.rpgparser.interpreter
+                        .coerce(v, field.type),
+                )
+            } else {
+                f.interpreter.assign(field, v)
+            }
+            return NORMAL
+        }
+        val from = f.viewFrom
+        val n = minOf(f.viewTo - from, length)
+        if (n < length) blankField(chars, start, length, n, blanks)
+        chars.setChars(start, f.viewArray, from, from + n)
         return NORMAL
     }
 }
