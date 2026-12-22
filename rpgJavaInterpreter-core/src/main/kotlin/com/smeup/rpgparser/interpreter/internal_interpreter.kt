@@ -281,10 +281,10 @@ open class InternalInterpreter(
 
                                     else -> blankValue(it)
                                 }
-                            if (passedValue == null) {
+                            if (passedValue == null && !it.ignoreFieldValues) {
                                 it.fields.forEach { field ->
                                     if (field.initializationValue != null) {
-                                        val fieldValue = coerce(eval(field.initializationValue), field.type)
+                                        val fieldValue = initialFieldValue(eval(field.initializationValue), field.type)
                                         when (value) {
                                             is DataStructValue -> value.set(field, fieldValue)
                                             is OccurableDataStructValue -> value.initializeField(field, fieldValue)
@@ -1322,6 +1322,19 @@ open class InternalInterpreter(
             EXP_ASSIGNMENT -> assignEachElement(target, eval(ExpExpr(target, value, target.position)))
         }
 
+    // Each element of a varying array gets the value as it is: coercing the string to the array would pad them
+    private fun initialFieldValue(
+        value: Value,
+        type: Type,
+    ): Value =
+        if (value is StringValue && type is ArrayType && type.element is StringType && type.element.hasLengthPrefix()) {
+            createArrayValue(type.element, type.nElements) {
+                StringValue(value.value.take(type.element.length), varying = true)
+            }
+        } else {
+            coerce(value, type)
+        }
+
     private fun blankValue(
         dataDefinition: DataDefinition,
         forceElement: Boolean = false,
@@ -1329,6 +1342,8 @@ open class InternalInterpreter(
         if (forceElement) TODO()
         return when (dataDefinition.type) {
             is DataStructureType -> createBlankFor(dataDefinition)
+            is OccurableDataStructureType ->
+                if (dataDefinition is DataDefinition && dataDefinition.inz) createBlankFor(dataDefinition) else dataDefinition.type.blank()
             else -> dataDefinition.type.blank()
         }
     }
