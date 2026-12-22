@@ -3600,11 +3600,15 @@ data class ResetStmt(
                 val initialValue = dataDefinition.initializationValue
                 interpreter.assign(
                     dataDefinition,
-                    if (initialValue != null) interpreter.eval(initialValue) else dataDefinition.type.blank(),
+                    if (initialValue != null) {
+                        initialFieldValue(interpreter.eval(initialValue), dataDefinition.type)
+                    } else {
+                        dataDefinition.type.blank()
+                    },
                 )
                 dataDefinition.container.fields
                     .filter { it.initializationValue != null && it.isOverlayingOn(dataDefinition) }
-                    .forEach { interpreter.assign(it, interpreter.eval(it.initializationValue!!)) }
+                    .forEach { interpreter.assign(it, initialFieldValue(interpreter.eval(it.initializationValue!!), it.type)) }
             }
 
             else -> this.error("Data definition $name is not a valid instance of DataDefinition")

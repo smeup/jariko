@@ -1377,7 +1377,14 @@ fun createBlankFor(dataDefinition: DataDefinition): Value =
     when (val type = dataDefinition.type) {
         is OccurableDataStructureType ->
             OccurableDataStructValue.blank(occurs = type.occurs, type = type.dataStructureType).apply {
-                for (occurrence in 1..occurs) get(occurrence).initialise(dataDefinition)
+                // the occurrences start equal: initialise the first one and copy it
+                value().initialise(dataDefinition)
+                val first = value()
+                for (occurrence in 2..occurs) {
+                    pos(occurrence)
+                    replaceCurrent(first.copyAs(type.dataStructureType))
+                }
+                pos(1)
             }
         is DataStructureType -> DataStructValue.blank(type).apply { initialise(dataDefinition) }
         else -> error("DataDefinition should be a DataStructureType")

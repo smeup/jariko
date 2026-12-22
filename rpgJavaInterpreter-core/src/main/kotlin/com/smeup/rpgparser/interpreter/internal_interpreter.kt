@@ -288,7 +288,11 @@ open class InternalInterpreter(
                                         when (value) {
                                             is DataStructValue -> value.set(field, fieldValue)
                                             is OccurableDataStructValue -> value.initializeField(field, fieldValue)
-                                            else -> throw RuntimeException("Expected value to be a DataStructure")
+                                            else ->
+                                                // an array of data structures: its array subfields are left as they are
+                                                if (value !is ArrayValue || field.type !is ArrayType) {
+                                                    throw RuntimeException("Expected value to be a DataStructure")
+                                                }
                                         }
                                     }
                                 }
@@ -1322,19 +1326,6 @@ open class InternalInterpreter(
             EXP_ASSIGNMENT -> assignEachElement(target, eval(ExpExpr(target, value, target.position)))
         }
 
-    // Each element of a varying array gets the value as it is: coercing the string to the array would pad them
-    private fun initialFieldValue(
-        value: Value,
-        type: Type,
-    ): Value =
-        if (value is StringValue && type is ArrayType && type.element is StringType && type.element.hasLengthPrefix()) {
-            createArrayValue(type.element, type.nElements) {
-                StringValue(value.value.take(type.element.length), varying = true)
-            }
-        } else {
-            coerce(value, type)
-        }
-
     private fun blankValue(
         dataDefinition: DataDefinition,
         forceElement: Boolean = false,
@@ -1501,3 +1492,16 @@ open class InternalInterpreter(
         loggingContext.emitAnalyticsReport()
     }
 }
+
+// Each element of a varying array gets the value as it is: coercing the string to the array would pad them
+internal fun initialFieldValue(
+    value: Value,
+    type: Type,
+): Value =
+    if (value is StringValue && type is ArrayType && type.element is StringType && type.element.hasLengthPrefix()) {
+        createArrayValue(type.element, type.nElements) {
+            StringValue(value.value.take(type.element.length), varying = true)
+        }
+    } else {
+        coerce(value, type)
+    }
