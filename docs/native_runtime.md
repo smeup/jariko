@@ -573,7 +573,7 @@ procedures of 32 programs do not run natively, by what holds them:
 
 | # | Reason | Procedures | Where |
 |---|---|---|---|
-| 1 | data structures of the procedure (fields in `EVAL`, the whole structure in `RETURN`, `MOVEL`, `MOVEA`) | 10 | MU108006, DTAREAPROC, NATIVE07, NATIVE261 (2), NATIVE308, NATIVE311 (2), NATIVE314, NATIVE361 |
+| 1 | data structures (listed below: of the procedure in `RETURN`, `MOVEL`, array fields; of the program in `RETURN`, `MOVEA`, `MOVEL`, overlays) | 9 (10 before NATIVE380) | MU108006, DTAREAPROC, NATIVE07, NATIVE261 (2), NATIVE308, NATIVE311, NATIVE314, NATIVE361 |
 | 2 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
 | 3 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
 | 4 | a call of a procedure that does not run natively (held by another reason of this table) | 3 | NATIVE371 PUSE, NATIVE372 PCALLS, MUTE15_09 P_RxATV (unlimited string) |
@@ -584,7 +584,19 @@ procedures of 32 programs do not run natively, by what holds them:
 | 9 | a `STATIC` array, a varying array with an `INZ` value (on purpose) | 2 | NATIVE377 PST, NATIVE379 |
 | - | one each: `CLEAR` of an array, `%XFOOT`, `TIME`, a division `RETURN` scale, `DSPLY` kept by a test, PROCEDURE_D CALL1 (not found) | 6 | MUTE15_01, NATIVE132, NATIVE142, NATIVE371, NATIVE372, PROCEDURE_D |
 
-Reason 1 is several statements of its own (local data structures in procedures) and was not ported yet.
+Reason 1 is several statements of its own. Listed with the counting build (2026-12-22, at d8a787255), the first
+statement each of the 10 procedures stops at, and what else holds it: NATIVE311 UNQ, a field of a local structure
+named without it (`EVAL U = U + 1`); NATIVE07 PROC, the same in `EVAL W = ... + F1 + %CHAR(F2)` and `EVAL F1 = ...`,
+then `EVAL %SUBST(TXT:1:3) = 'XYZ'` into a local string; NATIVE311 MVL, `MOVEL` of a literal into a local structure;
+MU108006 P_PROCEDTST, `RETURN FileOUT` of a local `LIKEDS` structure (its caller `EVAL FileDS = P()` is delegated
+too); NATIVE361 LOCA, array fields of local structures (`LA.BB(1)`, `%LEN(LV.W(1))`, their `EVAL` and `RESET`). The
+other five are not about local structures: NATIVE308 GET returns a structure of the program (`RETURN DQ`);
+DTAREAPROC POPULATE_DA moves a local array into a structure of the program (`MOVEA ARRP DS1`, with `IN` and `OUT` of a
+data area); NATIVE261 W2 writes a field of the program that overlays another one (`F2`, on purpose in the test) and
+RP calls W2; NATIVE314 RCS, a recursive procedure with `MOVEL` and `CLEAR` of structures of the program.
+Fields named without their local structure are native since NATIVE380: UNQ of NATIVE311 now runs natively, and PROC
+of NATIVE07 stops at its `%SUBST` target (re-counted on NativeRuntimeTest, MULANGT10BaseCodopTest and
+JarikoCallbackTest, which run the 10). Left: 40 procedures.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -943,10 +955,14 @@ main ones:
   Still with the old runtime: other statements on qualified names,
   structures with occurrences or declared as arrays (the old runtime refuses `EVAL` of a structure with occurrences
   into a string), a number moved into a whole structure, `EVAL` of a whole structure with an operator other than `=`;
-  in procedures, the fields of a structure of their own named without the structure (not `QUALIFIED`), a structure
+  in procedures, a structure
   of their own that is `STATIC`, has occurrences or an `INZ` of its own or a field `INZ` that is not a literal, `MOVE`
   and `MOVEL` into a structure of their own (`CLEAR` and `RESET` of one are native: new storage holding the cleared
-  image or the value it gets at every call, NATIVE312). In fixed format a qualified
+  image or the value it gets at every call, NATIVE312). The fields of a structure of their own named without the
+  structure (not `QUALIFIED`, and not arrays) are read and assigned by `EVAL` natively, as the old runtime reads and
+  assigns a variable of the procedure: read coerced to the field, assigned coerced, refused when the field cannot take
+  the value, written as `forType` gives it (NATIVE380; a field of the program of the same name stays the program's).
+  Other statements on them (`MOVE`, `Z-ADD`, `%SUBST` as a target...) keep the procedure on the old runtime. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`
   and `DIV` without factor 1 (which read their result as factor 1).

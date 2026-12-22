@@ -3598,6 +3598,8 @@ private class Compilation(
         ) {
             return if (field.type is UnlimitedStringType) {
                 compileUnlimitedEval(stmt, targetRef)
+            } else if (localFieldOf(targetRef) != null) {
+                compileLocalFieldEval(stmt, targetRef)
             } else {
                 compileFieldEval(stmt, field) ?: compileDivisionEval(stmt)
             }
@@ -4239,9 +4241,10 @@ private class Compilation(
         value: StrExpr,
         qualified: Boolean,
         slot: Int = -1,
+        unqualified: Boolean = false,
     ): NativeStmt? {
         if (value.mayFallback || !isFixedField(field)) return null
-        return FixedFieldStore(ds, field, value, qualified, slot, blanksFor(field))
+        return FixedFieldStore(ds, field, value, qualified, slot, blanksFor(field), unqualified)
     }
 
     /** The blanks of the program's long fixed-length fields (see [blankField]), one string for each length. */
@@ -4359,6 +4362,34 @@ private class Compilation(
     /** The slot of [ds] when it is a data structure local to a procedure (see [localStructureOf]), else -1. */
     private fun structureSlot(ds: DataDefinition): Int = if (slots.hasLocal(ds)) slots[ds]!! else -1
 
+    /**
+     * The data structure local to the procedure being compiled (see [localStructureOf]) and the field of it that [ref]
+     * names without the structure (one that is not QUALIFIED): a numeric or string field that is not an array. The old
+     * runtime reads it as a variable of the procedure (SymbolTable.getLocal: the field of the structure, coerced to its
+     * type) and assigns it as one (see [setStructureField]).
+     */
+    private fun localFieldOf(ref: DataRefExpr): Pair<DataDefinition, FieldDefinition>? {
+        if (scope == null) return null
+        val named = ref.variable.referred as? FieldDefinition ?: return null
+        val ds = localStructureOf(named.container) ?: return null
+        val field = ds.fields.firstOrNull { it.name == named.name } ?: return null
+        if (field.declaredArrayInLine != null || field.type is ArrayType) return null
+        if (field.type !is NumberType && field.type !is StringType) return null
+        return ds to field
+    }
+
+    /** A numeric field of a local structure named without it (see [localFieldOf]), read as the old runtime reads it. */
+    private fun compileLocalFieldNumber(ref: DataRefExpr): LongExpr? {
+        val (ds, field) = localFieldOf(ref) ?: return null
+        val type = field.type as? NumberType ?: return null
+        if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
+        val slot = structureSlot(ds)
+        val old = QualifiedFieldNumber(ds, field, type.decimalDigits, slot, unqualified = true)
+        // a zoned or packed field decoded in place (see StoredFieldNumber)
+        val stored = StoredNumber.of(field) ?: return old
+        return StoredFieldNumber(ds, stored, type.integer, old, qualified = true, slot = slot)
+    }
+
     /** The data structure and the field of a numeric `DS.FIELD` (see [qualifiedOf]). */
     private fun qualifiedNumberOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? =
         qualifiedOf(expr)?.takeIf { it.second.type is NumberType }
@@ -4387,14 +4418,41 @@ private class Compilation(
         target: QualifiedAccessExpr,
     ): NativeStmt? {
         val (ds, field) = qualifiedOf(target, local = true) ?: return null
+        return compileStructureFieldEval(stmt, target, ds, field, unqualified = false)
+    }
+
+    /**
+     * EVAL to a field of a data structure local to the procedure named without its structure (see [localFieldOf]): as
+     * `DS.FIELD` (see [compileQualifiedEval]), but assigned as the old runtime assigns a variable (see
+     * [setStructureField]).
+     */
+    private fun compileLocalFieldEval(
+        stmt: EvalStmt,
+        target: DataRefExpr,
+    ): NativeStmt? {
+        val (ds, field) = localFieldOf(target) ?: return null
+        return compileStructureFieldEval(stmt, target, ds, field, unqualified = true)
+    }
+
+    /**
+     * EVAL to [field] of [ds] named by [target]: `DS.FIELD`, or a field of a local structure named alone
+     * ([unqualified], see [setStructureField]).
+     */
+    private fun compileStructureFieldEval(
+        stmt: EvalStmt,
+        target: AssignableExpression,
+        ds: DataDefinition,
+        field: FieldDefinition,
+        unqualified: Boolean,
+    ): NativeStmt? {
         val slot = structureSlot(ds)
         // *ALL'x' into a string field: coerced by the old runtime's coerce, as its assign does (see compileFieldEval)
         if (stmt.expression is AllExpr) {
-            return allValueOf(stmt)?.takeIf { field.type is StringType }?.let { QualifiedFieldAssign(ds, field, it, slot) }
+            return allValueOf(stmt)?.takeIf { field.type is StringType }?.let { QualifiedFieldAssign(ds, field, it, slot, unqualified) }
         }
         // *BLANKS, *ZEROS, *HIVAL and *LOVAL: the old runtime evaluates them to their figurative values and assigns them
         // as any value (coerced to the field, then written into the data structure, so that it reads back as the field)
-        figurativeOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it, slot) }
+        figurativeOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it, slot, unqualified) }
         val expression =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
@@ -4419,12 +4477,22 @@ private class Compilation(
             // a zoned or packed field gets the digits of a number that fits it written in place (see StoredFieldAssign)
             val stored =
                 StoredNumber.of(field)?.takeIf { number.scale == type.decimalDigits }
-                    ?: return QualifiedFieldAssign(ds, field, NumberValueExpr(number), slot)
-            return StoredFieldAssign(ds, field, stored, type.numberOfDigits, number, qualified = true, slot = slot)
+                    ?: return QualifiedFieldAssign(ds, field, NumberValueExpr(number), slot, unqualified)
+            return StoredFieldAssign(
+                ds,
+                field,
+                stored,
+                type.numberOfDigits,
+                number,
+                qualified = true,
+                slot = slot,
+                unqualified = unqualified,
+            )
         }
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val value = compileStr(expression)?.takeIf { !it.mayFallback } ?: return null
-        return fixedFieldStore(ds, field, value, qualified = true, slot) ?: QualifiedFieldAssign(ds, field, StrValueExpr(value), slot)
+        return fixedFieldStore(ds, field, value, qualified = true, slot, unqualified)
+            ?: QualifiedFieldAssign(ds, field, StrValueExpr(value), slot, unqualified)
     }
 
     /**
@@ -4518,6 +4586,7 @@ private class Compilation(
             is DataRefExpr ->
                 slotOf(expr)?.let { if (isBigSlot(it)) BigVarExpr(it, slotScale(it)) else VarExpr(it, slotScale(it)) }
                     ?: compileFieldNumber(expr)
+                    ?: compileLocalFieldNumber(expr)
                     ?: programConstantNumber(expr)
             is PlusExpr -> binary(expr.left, expr.right) { l, r -> AddExpr(l, r) }
             is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
@@ -5708,6 +5777,9 @@ private class Compilation(
                 anyStringSlotOf(expr)?.let { slot ->
                     if ((expr.variable.referred!!.type as StringType).varying) StrVaryingVar(slot) else StrFixedVar(slot)
                 } ?: fieldOf(expr)?.takeIf { isCharacters(it.type) }?.let { storedField(it.container, it, qualified = false, -1) }
+                    ?: localFieldOf(expr)?.takeIf { it.second.type is StringType }?.let { (ds, field) ->
+                        storedField(ds, field, qualified = true, structureSlot(ds), unqualified = true)
+                    }
                     ?: oldStringOf(expr)
             is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
@@ -5801,10 +5873,11 @@ private class Compilation(
         field: FieldDefinition,
         qualified: Boolean,
         slot: Int,
+        unqualified: Boolean = false,
     ): StrExpr {
         val old =
             if (qualified) {
-                StrOfValue(QualifiedFieldValue(ds, field, slot), null, bufferCount++)
+                StrOfValue(QualifiedFieldValue(ds, field, slot, unqualified), null, bufferCount++)
             } else {
                 StrField(field, bufferCount++)
             }
@@ -10246,6 +10319,8 @@ private class StoredFieldAssign(
     val qualified: Boolean,
     /** The slot of a `DS.FIELD` of a data structure local to a native procedure, -1 for none (see [structureValue]). */
     val slot: Int = -1,
+    /** A field of a local structure named without it (see [setStructureField]). */
+    val unqualified: Boolean = false,
 ) : NativeStmt() {
     private val limit = TEN_POWERS_LONG[digits]
 
@@ -10275,11 +10350,7 @@ private class StoredFieldAssign(
         value: Value,
     ): Int {
         if (qualified) {
-            qualifiedContainer(f, ds, slot).set(
-                field,
-                com.smeup.rpgparser.interpreter
-                    .coerce(value, field.type),
-            )
+            setStructureField(qualifiedContainer(f, ds, slot), field, value, unqualified)
         } else {
             f.interpreter.assign(field, value)
         }
@@ -10391,6 +10462,8 @@ private class FixedFieldStore(
     val slot: Int,
     /** The blanks of a long field (see [blankField]), null for a short one. */
     val blanks: LongFieldBlanks?,
+    /** A field of a local structure named without it (see [setStructureField]). */
+    val unqualified: Boolean = false,
 ) : NativeStmt() {
     private val start = field.startOffset
     private val length = field.size
@@ -10402,11 +10475,7 @@ private class FixedFieldStore(
         if (chars == null || start + length > chars.length) {
             val v = StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), f.viewVarying)
             if (storage != null && qualified) {
-                storage.set(
-                    field,
-                    com.smeup.rpgparser.interpreter
-                        .coerce(v, field.type),
-                )
+                setStructureField(storage, field, v, unqualified)
             } else {
                 f.interpreter.assign(field, v)
             }
@@ -10928,8 +10997,18 @@ private class QualifiedFieldValue(
     val ds: DataDefinition,
     val field: FieldDefinition,
     val slot: Int = -1,
+    /** A field of a local structure named without it: read as a variable, coerced to its type (SymbolTable.getLocal). */
+    val unqualified: Boolean = false,
 ) : ValueExpr() {
-    override fun value(f: Frame): Value = qualifiedContainer(f, ds, slot)[field]
+    override fun value(f: Frame): Value {
+        val v = qualifiedContainer(f, ds, slot)[field]
+        return if (unqualified) {
+            com.smeup.rpgparser.interpreter
+                .coerce(v, field.type)
+        } else {
+            v
+        }
+    }
 }
 
 /** A numeric `DS.FIELD`, read as [QualifiedFieldValue] reads it, and asked about as [FieldNumber] is. */
@@ -10938,8 +11017,20 @@ private class QualifiedFieldNumber(
     val field: FieldDefinition,
     scale: Int,
     val slot: Int = -1,
+    /** A field of a local structure named without it, read as [QualifiedFieldValue] reads one. */
+    val unqualified: Boolean = false,
 ) : LongExpr(scale) {
-    private fun read(f: Frame) = qualifiedContainer(f, ds, slot)[field] as NumberValue
+    private fun read(f: Frame): NumberValue {
+        val v = qualifiedContainer(f, ds, slot)[field]
+        return (
+            if (unqualified) {
+                com.smeup.rpgparser.interpreter
+                    .coerce(v, field.type)
+            } else {
+                v
+            }
+        ) as NumberValue
+    }
 
     override fun eval(f: Frame): Long =
         when (val v = read(f)) {
@@ -10961,16 +11052,37 @@ private class QualifiedFieldAssign(
     val field: FieldDefinition,
     val value: ValueExpr,
     val slot: Int = -1,
+    /** A field of a local structure named without it (see [setStructureField]). */
+    val unqualified: Boolean = false,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         val v = value.value(f)
-        qualifiedContainer(f, ds, slot).set(
-            field,
-            com.smeup.rpgparser.interpreter
-                .coerce(v, field.type),
-        )
+        setStructureField(qualifiedContainer(f, ds, slot), field, v, unqualified)
         return NORMAL
     }
+}
+
+/**
+ * [value] set into [field] of [container] as the old runtime assigns it: for `DS.FIELD` coerced to the field
+ * (InternalInterpreter.assign of a QualifiedAccessExpr); for a field named without its structure ([unqualified]) as a
+ * variable (InternalInterpreter.assign of the data, then SymbolTable.setLocal: coerced, refused when the field cannot
+ * take it, set as Value.forType gives it).
+ */
+private fun setStructureField(
+    container: DataStructValue,
+    field: FieldDefinition,
+    value: Value,
+    unqualified: Boolean,
+) {
+    val coerced =
+        com.smeup.rpgparser.interpreter
+            .coerce(value, field.type)
+    if (!unqualified) {
+        container.set(field, coerced)
+        return
+    }
+    if (!field.type.canBeAssigned(coerced)) throw notAssignable(field.name, field.type, coerced)
+    container.set(field, coerced.forType(field.type))
 }
 
 /** An assignment to a data structure field, through the interpreter as the old runtime does it. */

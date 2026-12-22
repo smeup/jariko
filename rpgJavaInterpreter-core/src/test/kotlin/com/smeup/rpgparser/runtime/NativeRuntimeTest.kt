@@ -4164,13 +4164,27 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * Statements on structures local to a procedure that keep the procedure on the old runtime (MOVEL into one, a field
-     * named without its structure, a STATIC structure; CLEAR and RESET of one are native since NATIVE312): the old
-     * results.
+     * Statements on structures local to a procedure that keep the procedure on the old runtime (MOVEL into one, a STATIC
+     * structure; CLEAR and RESET of one are native since NATIVE312, a field named without its structure since
+     * NATIVE380): the old results.
      */
     @Test
     fun localStructuresOnOldRuntime() {
         assertSameOutput("runtime/NATIVE311", listOf("42 5", "4 4 1 1"))
+    }
+
+    /**
+     * Fields of a structure local to a procedure named without it (not QUALIFIED), read and written by EVAL natively:
+     * from its INZ at every call, an overlay, a field with the name of a variable of the program (which stays the
+     * program's), *BLANKS, and a procedure calling itself that keeps its own copy.
+     */
+    @Test
+    fun unqualifiedLocalStructureFields() {
+        assertSameOutput(
+            "runtime/NATIVE380",
+            listOf("HELLO|7|LO|WORLD|11|LD|.|PROGRAM", "HELLO|7|LO|WORLD|12|LD|.|PROGRAM", "123"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE380"))
     }
 
     /**
