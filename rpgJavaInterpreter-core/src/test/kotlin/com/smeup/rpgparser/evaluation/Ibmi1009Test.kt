@@ -29,8 +29,8 @@ import com.smeup.rpgparser.interpreter.FileMetadata
 import com.smeup.rpgparser.interpreter.MemoryStorage
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
-import kotlin.test.assertEquals
 import org.junit.Test
+import kotlin.test.assertEquals
 
 /**
  * Each test runs a program whose output was verified on a real IBM i (jariko issue 1009).
@@ -121,6 +121,39 @@ open class Ibmi1009Test : AbstractTest() {
     fun issue1009IndicatorsAndKListWithinOneRequest() {
         val actual = "IBMI1009N".outputOf(configuration = fileConfiguration())
         assertEquals(expectedOfInzsrSetup, actual.filter { it.first().isDigit() })
+    }
+
+    /**
+     * The state saved by an earlier request is dropped when the program ends with LR, also when a later call of the
+     * same request fails. IBM i run of IBMI1009F, which makes these calls of IBMI1009E; here they are three requests.
+     */
+    @Test
+    fun issue1009StateIsDroppedWhenACallAfterLRFails() {
+        val configuration = Configuration(memorySliceStorage = MemoryStorage())
+        val requests = listOf(listOf("RT", "RT"), listOf("LR", "ER"), listOf("RT", "RT"))
+        var call = 0
+        val actual =
+            requests.flatMap { modes ->
+                val statements =
+                    modes.joinToString("\n") { mode ->
+                        val prefix = "%02d %s".format(++call, mode)
+                        listOf(
+                            "     C                   EVAL      Msg = 'failed'",
+                            "     C                   CALL(E)   'IBMI1009E'",
+                            "     C                   PARM      '$mode'          Mode              2",
+                            "     C                   PARM                    Msg",
+                            "     C                   EVAL      Txt = '$prefix ' + Msg",
+                            "     C     Txt           DSPLY",
+                        ).joinToString("\n")
+                    }
+                listOf(
+                    "     D Msg             S             30",
+                    "     D Txt             S             40",
+                    statements,
+                    "     C                   SETON                                        LR",
+                ).joinToString("\n").outputOf(configuration = configuration)
+            }
+        assertEquals(listOf("01 RT RUN=1", "02 RT RUN=2", "03 LR RUN=3", "04 ER failed", "05 RT RUN=1", "06 RT RUN=2"), actual)
     }
 
     private fun fileConfiguration(): Configuration {
