@@ -454,7 +454,7 @@ a data-structure cost.
 | 1 (done) | Figurative constants into numbers natively (`Z-ADD *ALL'9'`, `EVAL N = *LOVAL`, `*HIVAL`), so that the numbers they name are no longer held by the old runtime and the 25 `CLEAR`s of MUTE10_07 become native | MUTE10_07 | about a quarter of its 1.37 s (the delegated statements' share of the profile): to about 1.0 s, its `TIMEOUT` |
 | 2 (done) | Faster native divisions (`NativeDiv`, `DIV` through the old `OldDivValue`) | MUTE10_07, MUTE10_83 | done: warm MUTE10_07 from about 700 to 143 ms, MUTE10_83 from about 700 to 126 ms |
 | 3 (done, small) | The start of a native procedure or program call (frame, slots, initial values, `CALL` of a program) made cheaper, and less code to warm up on the first call | PERFPROC01, MUTE10_05 | done: both are bound by one-time costs (see item 3 below); `EXSR` cheaper: warm MUTE10_07 126 to 113 ms, MUTE10_83 111 to 103 ms |
-| 4 | The statement loop itself (dispatch per statement, about 3 ns) | MUTE10_57 | small per statement; only a different execution model (fused statements, generated code) would halve it |
+| 4 (done) | The statement loop itself (dispatch per statement, about 3 ns) | MUTE10_57 | done: runs of plain copies fused into one statement, warm MUTE10_57 from 331 to 169 ms, under its `TIMEOUT` |
 | 5 | Remaining structure costs: compile-time index per structure instead of the identity map | DSPERF03, DSPERF05 | about 9% of DSPERF03 warm (about 10 ms) |
 
 ### Perf-suite item 1 done: figurative constants into numbers
@@ -582,6 +582,48 @@ order), median of the last 8.
 and MUTE10_05 stay where their one-time costs put them, as the profile said. Whole `testPerformance`, native on, once
 after: 221 tests, 203 passed, 18 failed (19 at the last checkpoint: MUTE10_78 passed this time, a cold-JIT test),
 sum of the test times 72.9 s (78.1 s at the last checkpoint). Next: the statement loop of MUTE10_57.
+
+### Perf-suite item 4 done: runs of plain copies
+
+Profile first (Java Flight Recorder, 1 ms, native runtime on, MUTE10_57 run 8 times in one JVM). At the commit of
+item 3 MUTE10_57 measured 345 ms against its `TIMEOUT(260)` (the item 9 figure, about 700 ms, was before the
+perf-suite items), warm 331 ms: 1.5 ns per statement for its 220 million statements. 93% of the samples were in
+`CopyVar.exec` (`EVAL $VARnn = $X`, inlined into `Wrapped.exec` and the statement loop of `execBlock`), 5% in the
+`DOU` condition, 2% in `$X = $X + 1`: no per-statement check (the interrupt is tested once per block, the timeout
+once at the end of the main body, as before), no boxing (the slots are `long` arrays already), and the `DOU` limit is
+a constant. The cost is the call of each statement through the statement loop and its error wrapper, and the three
+reads of the frame's arrays each copy makes.
+
+Changed (see [native_runtime.md](native_runtime.md)): two or more `CopyVar` in a row in a block are one `CopyRun`,
+which copies them in their order with the arrays of the frame read once, and reads the source once when all the
+copies read the same variable and none writes it; a copy, which cannot fail, is no longer wrapped for its error line.
+Tried first: the run without the single-source case gave warm 222 ms; with it, 169 ms.
+
+Native on, 4 runs before and 4 after, alternated (2 before-first, 2 after-first). Test: the JUnit time of the test run
+alone in a new JVM, parsing included, and the time against the `TIMEOUT` when it fails. Warm: MUTE10_57, MUTE10_07,
+MUTE10_83, PERFPROC01 and DSPERF03 run 12 times each in one JVM, in that order; the loop time the program displays
+(MUTE10_57, MUTE10_07) or the wall time of a run (the others, parsing included), median of the last 8.
+
+| | Before | After |
+|---|---|---|
+| MUTE10_57 test (s), measured (ms) | 1.14, 1.15, 1.17, 1.16; 345 each time | 0.97, 0.98, 0.98, 0.99; under 260 (the first run in a JVM displays 154 to 156) |
+| MUTE10_07 test (s) | 1.09, 1.07, 1.10, 1.07 | 1.09, 1.07, 1.08, 1.09 |
+| MUTE10_83 test (s) | 1.07, 1.06, 1.05, 1.12 | 1.09, 1.10, 1.07, 1.07 |
+| PERFPROC01 test (s) | 1.40, 1.39, 1.43, 1.43 | 1.40, 1.41, 1.37, 1.39 |
+| MUTE10_57 warm (ms) | 332, 330, 331, 330 | 170, 169, 169.5, 169 |
+| MUTE10_07 warm (ms) | 93, 94, 94, 91 | 104, 104, 109.5, 104.5 |
+| MUTE10_83 warm (ms) | 152.5, 154, 152, 153 | 159.5, 164.5, 169, 161 |
+| PERFPROC01 warm (ms) | 295, 302.5, 307.5, 299.5 | 289, 303, 307.5, 301 |
+| DSPERF03 warm (ms) | 120, 119, 121.5, 120 | 118.5, 120, 116, 118.5 |
+
+MUTE10_57 is twice as fast warm and meets its `TIMEOUT`. MUTE10_07 and MUTE10_83, which have no run of copies, are
+slower warm only after MUTE10_57 in the same JVM (the statement loop and the error wrapper, shared by all programs,
+are compiled by the JIT for what MUTE10_57 ran through them first): run without MUTE10_57, 2 runs each alternated,
+MUTE10_07 warm is 91 and 91 ms before, 92.5 and 91 after, MUTE10_83 (wall) 156.5 and 160 before, 155 and 156.5 after;
+their test times, one test per JVM, do not move. Whole `testPerformance`, native on, once after: 221 tests, 204
+passed, 17 failed (18 after item 3: MUTE10_57 and its `*Compiled` twin pass now; MUTE10_05's `*Compiled` twin, bound by
+the JIT warm-up, passed this time), sum of the test times 74.1 s (72.9 s after item 3). Next: item 5, the remaining
+structure costs (DSPERF03, DSPERF05), or the one-time costs of PERFPROC01 and MUTE10_05 outside the native runtime.
 
 ### After item 5: where the structures stand
 

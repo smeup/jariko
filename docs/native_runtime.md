@@ -118,6 +118,14 @@ pushed on the subroutine stack of the execution context, and its run and its tim
 program, and each `EXSR` keeps what the analytics context records for its subroutine, as long as the context is the
 same (a program compiled once can run in several contexts, and threads, one after the other or at once).
 
+Two or more plain copies in a row in a block (`EVAL X = Y` between numbers of up to 18 digits with the same
+decimals, where X holds every value Y can hold: `CopyVar`) are compiled as one statement, `CopyRun`. It copies them in
+their order, so a copy reads what an earlier one wrote, reading the arrays of the frame once instead of a call and
+three array reads per copy; when all the copies read the same variable and none of them writes it, its value is read
+once. A copy cannot fail, so it is not wrapped to give its errors the line of its statement. The jump tables of `GOTO`
+keep the copies one by one: once a `GOTO` has jumped, the rest of the main body or subroutine runs one statement at a
+time, as before.
+
 ### Slots and frame
 
 Every variable the native runtime holds gets a **slot**, an index in the arrays of a `Frame`:

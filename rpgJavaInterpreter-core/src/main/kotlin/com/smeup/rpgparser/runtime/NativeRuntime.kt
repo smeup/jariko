@@ -1264,7 +1264,30 @@ private class Compilation(
         return Jumps(natives, IntArray(unwrapped.size) { unwrapped[it].nextOperationOffset }, tags, main == null)
     }
 
-    private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = stmts.map { compileStmt(it) }.toTypedArray()
+    private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = fused(stmts.map { compileStmt(it) })
+
+    /**
+     * [natives] with each run of two or more consecutive [CopyVar] made one [CopyRun], which copies them in their
+     * order without a call each. A copy never fails nor jumps, so the run behaves as its statements one by one; the
+     * jump tables of GOTO keep the statements one by one (see [jumpsOf]).
+     */
+    private fun fused(natives: List<NativeStmt>): Array<NativeStmt> {
+        var i = 0
+        val out = ArrayList<NativeStmt>(natives.size)
+        while (i < natives.size) {
+            var end = i
+            while (end < natives.size && natives[end] is CopyVar) end++
+            if (end - i >= 2) {
+                @Suppress("UNCHECKED_CAST")
+                out += CopyRun(natives.subList(i, end) as List<CopyVar>)
+                i = end
+            } else {
+                out += natives[i]
+                i++
+            }
+        }
+        return out.toTypedArray()
+    }
 
     private fun compileStmt(stmt: Statement): NativeStmt =
         compileStmtOnce(stmt).also {
@@ -1278,7 +1301,7 @@ private class Compilation(
         if (scope != null && (native == null || (native is ReportsOwnErrors && native.canFallBack()))) throw NotNative
         // Statements with a fallback to the old runtime report their own errors: the fallback must not be reported twice
         return native
-            ?.let { if (it is ReportsOwnErrors) it else Wrapped(stmt, it) }
+            ?.let { if (it is ReportsOwnErrors || it is CopyVar) it else Wrapped(stmt, it) }
             ?.let { if (stmt.indicatorCondition != null) Conditioned(stmt, it) else it }
             ?: delegation(stmt)
                 .also {
@@ -8050,7 +8073,10 @@ private class BigAssign(
     }
 }
 
-/** `X = Y` with the same decimals: the value and its kind are copied (a decimal target always holds a DecimalValue). */
+/**
+ * `X = Y` with the same decimals: the value and its kind are copied (a decimal target always holds a DecimalValue).
+ * It never fails, so it is not [Wrapped].
+ */
 private class CopyVar(
     val slot: Int,
     val source: Int,
@@ -8060,6 +8086,45 @@ private class CopyVar(
         f.decimal[slot] = decimalTarget || f.decimal[source]
         f.longs[slot] = f.longs[source]
         f.dirty[slot] = true
+        return NORMAL
+    }
+}
+
+/**
+ * Consecutive [CopyVar] statements of a block, copied in their order, a copy reading what an earlier one wrote, with
+ * the arrays of the frame read once instead of a call and three reads per copy.
+ */
+private class CopyRun(
+    copies: List<CopyVar>,
+) : NativeStmt() {
+    private val slots = IntArray(copies.size) { copies[it].slot }
+    private val sources = IntArray(copies.size) { copies[it].source }
+    private val decimalTargets = BooleanArray(copies.size) { copies[it].decimalTarget }
+    private val fanOut = sources.all { it == sources[0] } && slots.none { it == sources[0] }
+
+    override fun exec(f: Frame): Int {
+        val longs = f.longs
+        val decimal = f.decimal
+        val dirty = f.dirty
+        if (fanOut) {
+            val source = sources[0]
+            val v = longs[source]
+            val d = decimal[source]
+            for (i in slots.indices) {
+                val slot = slots[i]
+                decimal[slot] = decimalTargets[i] || d
+                longs[slot] = v
+                dirty[slot] = true
+            }
+            return NORMAL
+        }
+        for (i in slots.indices) {
+            val slot = slots[i]
+            val source = sources[i]
+            decimal[slot] = decimalTargets[i] || decimal[source]
+            longs[slot] = longs[source]
+            dirty[slot] = true
+        }
         return NORMAL
     }
 }

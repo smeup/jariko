@@ -21,6 +21,7 @@ import com.smeup.rpgparser.ExtendedCollectorSystemInterface
 import com.smeup.rpgparser.execute
 import com.smeup.rpgparser.execution.Configuration
 import com.smeup.rpgparser.execution.MainExecutionContext
+import com.smeup.rpgparser.execution.Options
 import com.smeup.rpgparser.interpreter.DataStructValue
 import com.smeup.rpgparser.interpreter.FeatureFlag
 import com.smeup.rpgparser.interpreter.IndexedStringBuilder
@@ -29,6 +30,7 @@ import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
 import com.smeup.rpgparser.jvminterop.JvmMockProgram
+import com.smeup.rpgparser.mute.executeMuteAnnotations
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -3704,6 +3706,48 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Runs of plain copies (EVAL X = Y with the same decimals), run as one statement each, among strings, decimals,
+     * ITER, LEAVE, EXSR, GOTO and loops whose limit a copy changes.
+     */
+    @Test
+    fun copyRuns() {
+        assertSameOutput("runtime/NATIVE335", EXPECTED_NATIVE335)
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE335"))
+    }
+
+    /** Copies left to the old runtime between runs of copies: each reads what the run before it wrote. */
+    @Test
+    fun copyRunWithADelegatedCopy() =
+        keepingOnTheOldRuntime("runtime/NATIVE335", "DLG = ") {
+            assertEquals(listOf(157, 158, 161, 164).map { "EvalStmt at line $it" }, delegatedStatements("runtime/NATIVE335"))
+            assertSameOutput("runtime/NATIVE335", EXPECTED_NATIVE335)
+        }
+
+    /** An error between two runs of copies: the same error, at the same line, on both runtimes. */
+    @Test
+    fun errorAmongCopyRuns() = assertSameError("runtime/NATIVE336")
+
+    /**
+     * The MUTE time limit of a long loop of copies: InterpreterTimeoutException after the main body on both runtimes.
+     * Run as MUTE programs are, which reads the MU* TIMEOUT annotation.
+     */
+    @Test
+    fun timeoutOfALoopOfCopyRuns() {
+        val program = java.io.File(javaClass.getResource("/runtime/NATIVE337.rpgle")!!.toURI())
+        for (on in listOf(false, true)) {
+            val configuration = Configuration(options = Options(muteSupport = true))
+            val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+            configuration.jarikoCallback.featureFlagIsOn = { flag ->
+                if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+            }
+            val si = ExtendedCollectorSystemInterface()
+            val error = assertFails { executeMuteAnnotations(programSrc = program, systemInterface = si, configuration = configuration) }
+            assertTrue(causes(error).any { it.startsWith("InterpreterTimeoutException") }, "on = $on: ${causes(error)}")
+            assertEquals(listOf("1000000"), si.displayed.map { it.trim() }, "on = $on")
+        }
+    }
+
+    /**
      * A Java program called from a subroutine, NATSPY, which records what it sees of the execution context: the
      * subroutines running and the runs of each subroutine the analytics context counts (subroutine|microseconds|runs,
      * without the time).
@@ -3826,6 +3870,22 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     private companion object {
+        val EXPECTED_NATIVE335 =
+            listOf(
+                "1000 1000 1000 1000 1000 1000",
+                "1250.00 1250.00 1250.00",
+                "2 1 2 2 2",
+                "123 123 123.00",
+                "6 6 6 6 5 5",
+                "7 7 7 7 7",
+                "5 5 5 5 5",
+                "3",
+                "10 11 10 10",
+                "4 4 4",
+                "3 3 3 3",
+                "0 0 9 9",
+            )
+
         val EXPECTED_NATIVE109 = listOf("5", "13", "BD", "YZ", "3", "PSR", "NL", "JE", "K")
 
         val EXPECTED_NATIVE03 =
