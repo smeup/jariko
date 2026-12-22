@@ -62,4 +62,38 @@ open class Ibmi962Test : AbstractTest() {
             "IBMI962".outputOf(),
         )
     }
+
+    /**
+     * The other element types: a character array in a data structure (T1-T4), numeric arrays in a data structure,
+     * where the elements before the start keep their bytes (G1-G5), integer, unsigned and binary arrays (I, U, B);
+     * an index past the end raises error 00121 and changes nothing (X1, X2).
+     */
+    @Test
+    fun issue962MoveaOfAFigurativeConstantOnOtherArrays() {
+        assertEquals(
+            listOf(
+                "T1 [ababxxxx]",
+                "T2 [xyzxyzxy]",
+                "T3 [abab0000]",
+                "T4 [ab      ]",
+                "G1 [ABCDEF000000]",
+                "G2 [ABCDEF999999]",
+                "G3 [000000000000]",
+                "G4 [999999999999]",
+                "G5 [      000000]",
+                "I1 7 0 0",
+                "I2 7 32767 32767",
+                "I3 7 -32768 -32768",
+                "U1 7 0 0",
+                "U2 7 65535 65535",
+                "U3 7 0 0",
+                "B1 7 0 0",
+                "B2 7 999999999 999999999",
+                "B3 7 -999999999 -999999999",
+                "X1 error 121",
+                "X2 [abab]",
+            ),
+            "IBMI962B".outputOf(),
+        )
+    }
 }

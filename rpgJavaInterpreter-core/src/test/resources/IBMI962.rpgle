@@ -1,4 +1,13 @@
       * jariko #962: MOVEA of a figurative constant into an array element
+      * Checks MOVEA of a figurative constant into an array element: the
+      * array is filled from that element on. Run by Ibmi962Test; the
+      * expected lines are the output of this program on IBM i.
+      * RPG notes: D lines declare fields and arrays (DIM = number of
+      * elements; A = text, S = zoned number, I = integer, U = unsigned,
+      * B = binary). Subfields after a DS line share the bytes of the data
+      * structure. MOVEA moves a value into an array starting at the element
+      * named in the last column. *ALL'xy' repeats xy to fill the space.
+      * EVAL assigns, DSPLY prints; each printed line starts with its case.
       * *ALL'9' into a numeric array does not compile (RNF7108): removed
       * MOVEA on a varying array (RNF7561) or on an array overlaying
       * another one with gaps (RNF7552) does not compile: removed
@@ -9,6 +18,7 @@
      D DS1             DS
      D  SA                            2    DIM(4)
      D R               S             60    VARYING
+      * B, Z, A, W, F: text array of 4 elements of 2, all 'ab'
      C                   EVAL      AR = 'ab'
      C                   EVAL      NZ = 7
      C                   EVAL      NP = 1.50
@@ -79,6 +89,7 @@
      C                   EVAL      R = 'F2 [' + AR(1) + AR(2)
      C                             + AR(3) + AR(4) + ']'
      C     R             DSPLY
+      * P, I: operation extender (P), and a variable index
      C                   EVAL      AR = 'ab'
      C                   EVAL      NZ = 7
      C                   EVAL      NP = 1.50
@@ -94,6 +105,7 @@
      C                   EVAL      R = 'I1 [' + AR(1) + AR(2)
      C                             + AR(3) + AR(4) + ']'
      C     R             DSPLY
+      * H, L: highest and lowest value, checked by comparison
      C                   EVAL      AR = 'ab'
      C                   EVAL      NZ = 7
      C                   EVAL      NP = 1.50
@@ -118,6 +130,7 @@
      C                   EVAL      R = R + ' 4'
      C                   ENDIF
      C     R             DSPLY
+      * N: zoned and packed arrays
      C                   EVAL      AR = 'ab'
      C                   EVAL      NZ = 7
      C                   EVAL      NP = 1.50
@@ -166,6 +179,7 @@
      C                             + %CHAR(NP(2)) + ' '
      C                             + %CHAR(NP(3)) + ' ' + %CHAR(NP(4))
      C     R             DSPLY
+      * S: array inside a data structure
      C                   EVAL      SA = 'ab'
      C                   MOVEA     *BLANKS       SA(3)
      C                   EVAL      R = 'S1 [' + DS1 + ']'
