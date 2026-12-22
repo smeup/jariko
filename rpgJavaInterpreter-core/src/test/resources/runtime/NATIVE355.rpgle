@@ -79,8 +79,8 @@
      C                   EVAL      R = '|' + I1 + *IN03
      C     R             DSPLY
       * PLIT negates pI and returns pS followed by it; literals and *IN01
-      * get nothing back: AB 0CD 1EF 1. With I1 (a variable it writes,
-      * on the old runtime) I1 gets *ON back: GH 11
+      * get nothing back: AB 0CD 1EF 1. With I1 (a variable it writes)
+      * I1 gets *ON back: GH 11
      C                   EVAL      R = PLIT('1': 'AB') + PLIT('0': 'CD')
      C                   EVAL      R = R + PLIT(*IN01: 'EF')
      C     R             DSPLY
@@ -88,15 +88,15 @@
      C                   EVAL      R = R + I1
      C     R             DSPLY
       * Varying strings: literals shorter and longer than pV (cut to 10)
-      * give nothing back; V, a variable PVARW writes, gets abx back (on
-      * the old runtime): |abc||abcdefghij|abx
+      * give nothing back; V, a variable PVARW writes, gets abx back:
+      * |abc||abcdefghij|abx
      C                   EVAL      V = 'ab'
      C                   CALLP     PVARW(V)
      C                   EVAL      R = PVAR('abc') + PVAR('abcdefghijkl') + V
      C     R             DSPLY
       * *NOPASS: PNOP gives %PARMS * 10, + 1 when pB is *ON. Both passed
-      * (I2 *ON): 21; pB left out (on the old runtime), read as *OFF
-      * without an error: 10. Output: 21 10
+      * (I2 *ON): 21; pB left out, read as *OFF without an error: 10.
+      * Output: 21 10
      C                   EVAL      X = PNOP(1: I2)
      C                   EVAL      Y = PNOP(1)
      C                   EVAL      R = %CHAR(X) + ' ' + %CHAR(Y)

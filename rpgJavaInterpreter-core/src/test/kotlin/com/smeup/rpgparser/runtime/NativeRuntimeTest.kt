@@ -2538,8 +2538,8 @@ open class NativeRuntimeTest : AbstractTest() {
      * runtime reads X at the same point of the calls as the old one (as an argument, or after the calls: CH(X) + X),
      * also nested, in IF and DOW conditions, recursive, from a procedure with a local of the same name and with callbacks
      * (calls made by the old runtime). X read
-     * before a call that changes it (X + CH(X), RD(X + CH(1))), X += of a call, by reference and string parameters
-     * stay on the old runtime; a CONST one is native.
+     * before a call that changes it (X + CH(X), RD(X + CH(1))), X += of a call and string parameters stay on the old
+     * runtime; a CONST one and one by reference (given back after the call) are native.
      */
     @Test
     fun callsReachingTheirArguments() {
@@ -2559,7 +2559,6 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf(
                 "EvalStmt at line 118",
                 "EvalStmt at line 120",
-                "EvalStmt at line 122",
                 "EvalStmt at line 126",
                 "EvalStmt at line 127",
                 "CallPStmt at line 133",
@@ -3902,7 +3901,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * Indicators and varying strings passed to procedures: by reference a copy of the argument, given back at the end
      * of the call only to a variable and only when it changed (not to *INxx, literals or expressions); a call in an
-     * expression that gives nothing back runs natively, *NOPASS with every argument passed too.
+     * expression runs natively, *NOPASS passed or left out too.
      */
     @Test
     fun indicatorParameters() {
@@ -3911,7 +3910,7 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("|010", "|10", "3 11", "|00", "AB 0CD 1EF 1", "GH 11", "|abc||abcdefghij|abx", "21 10", "|0"),
         )
         assertEquals(
-            listOf("EvalStmt at line 87", "CallPStmt at line 94", "EvalStmt at line 101", "CallPStmt at line 107"),
+            listOf("CallPStmt at line 107"),
             delegatedStatements("runtime/NATIVE355"),
         )
     }
@@ -3922,6 +3921,62 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameError("runtime/NATIVE356")
         // DSPLY of an indicator, never reached, stays on the old runtime
         assertEquals(listOf("DisplayStmt at line 15"), delegatedStatements("runtime/NATIVE356", failing = true))
+    }
+
+    /**
+     * Strings and numbers passed by reference, by CALLP and in expressions: a copy of the argument, given back right
+     * after the call (before the rest of the expression) only to a variable and only when it changed, coerced to it (a
+     * varying variable passed to a fixed-length parameter gets it padded back); a variable read before a call that
+     * gives it back stays on the old runtime, as a procedure on the old runtime does.
+     */
+    @Test
+    fun referenceParameters() {
+        assertSameOutput(
+            "runtime/NATIVE357",
+            listOf(
+                "4 12 4",
+                "11 23 E 13",
+                "|ab        ab        |cd        |10",
+                "2 2 10 10cd        |",
+                "|abx|abx abx|abxx| abxx",
+                "6 0",
+                "16",
+            ),
+        )
+        assertEquals(
+            listOf("EvalStmt at line 59", "EvalStmt at line 96", "CallPStmt at line 109"),
+            delegatedStatements("runtime/NATIVE357"),
+        )
+    }
+
+    /**
+     * An error in a procedure called in an expression after it wrote its string and numeric parameters passed by
+     * reference: the same error on both runtimes, the call running natively.
+     */
+    @Test
+    fun referenceParameterError() {
+        assertSameError("runtime/NATIVE358")
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE358", failing = true))
+    }
+
+    /**
+     * Procedures returning an indicator: the condition of their RETURN, read natively as a condition (EVAL into an
+     * indicator, IF, recursion); a concatenation with the value stays on the old runtime.
+     */
+    @Test
+    fun indicatorReturns() {
+        assertSameOutput("runtime/NATIVE359", listOf("R01", "E4 O3", "Y A1"))
+        assertEquals(listOf("IfStmt at line 45", "EvalStmt at line 48"), delegatedStatements("runtime/NATIVE359"))
+    }
+
+    /**
+     * Calls leaving out *NOPASS parameters, by CALLP and in expressions: %PARMS of the running call (recursion with
+     * different counts included), a parameter left out read as its blank value, nothing given back to it.
+     */
+    @Test
+    fun noPassParameters() {
+        assertSameOutput("runtime/NATIVE360", listOf("R 1:0||0 2:5||0 3:6|ab|2 1:0||0 7abz", "121 2"))
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE360"))
     }
 
     /**

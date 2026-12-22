@@ -112,9 +112,9 @@
      C     R             DSPLY
       * On the old runtime: X read before CH changes it (5 + 10 = 15,
       * X = 6), X read before CH inside the arguments of RD (6 + 2 +
-      * 7 = 15, X = 7), by reference (BR: (7 + 1) + 7, then X = 8),
-      * X += CH(0) (8 + 0: the X CH wrote is lost), a string (S + 'AB');
-      * natively: CONST (8 + 8)
+      * 7 = 15, X = 7), X += CH(0) (8 + 0: the X CH wrote is lost), a
+      * string (S + 'AB'); natively: by reference (BR: (7 + 1) + 7, then
+      * X = 8 given back), CONST (8 + 8)
      C                   EVAL      Y = X + CH(X)
      C                   EVAL      A = Y
      C                   EVAL      Y = RD(X + CH(1))

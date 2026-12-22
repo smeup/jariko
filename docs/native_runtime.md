@@ -309,8 +309,11 @@ The native runtime reproduces what the old runtime does, including behaviours th
   an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
   errors.
 - `%DEC` of a string that is not a number raises status 00105 (issue #875).
-- `%PARMS` in a procedure that runs natively is the number of its parameters: a call runs it natively only when it
-  passes all of them, and the old runtime gives the number of arguments the procedure received.
+- `%PARMS` in a procedure that runs natively is the number of arguments of the running call, held in a slot of the
+  procedure that each call sets (and a recursive call puts back), as the old runtime gives the number of arguments
+  the procedure received. A `*NOPASS` parameter a call leaves out has its blank value (zero, blanks, an empty varying
+  string, `*OFF`), read without an error as in the old runtime (on IBM i reading it is an error), and gives nothing
+  back.
 - `%DEC` of a date or timestamp calls the old runtime's own `toDecimal` and `toDecimalIn`; a timestamp gives 20
   digits, computed on `BigDecimal`.
 - Numeric `MOVE` and `MOVEL` work on zero-padded digit strings without sign, through the old runtime's `moveString`:
@@ -511,6 +514,15 @@ had one, 3 now run natively (NEGATE_CALLP of PROCEDURE_K, whose `CALLP` is nativ
 and MUDRNRAPU00269, called natively in an `IF` with literals passed to its `*NOPASS` parameters by reference); the
 other 3 are held by something else: NEGATE_EVAL of PROCEDURE_K returns an indicator, P_RxATV of MUTE15_09 and
 UNLIMIT_DS returns an array (and in MUTE15_09 has an `EVAL` without a native form).
+Strings and numbers passed by reference are native by `CALLP` and in expressions, indicators returned and calls
+leaving out `*NOPASS` parameters too (NATIVE357-360): re-counted on the whole unit-test suite (3593 tests) against the
+previous commit, 31 places in 9 programs left the old runtime (14 `EVAL`, 10 `RETURN`, 7 `CALLP`: PROCEDURE_K 9,
+PROCEDURE_O 6, PROCEDURE_R 5, NATIVE355 5, PROCEDURE_M 2, MUDRNRAPU001129, PROCEDURE2, PROCEDURE_P and NATIVE260 1
+each) and none came; PROCEDURE_M, PROCEDURE_O, PROCEDURE_P and PROCEDURE_R now run with nothing on the old runtime,
+and NEGATE_EVAL of PROCEDURE_K runs natively (PROCEDURE_K keeps TOTAL_EVAL, which returns an array, and `DSPLY` of
+an indicator). Still there: `%CHAR` of a call of a procedure whose `RETURN` adds a call (`RETURN pD + P(...)`: the
+old scale of such a value is not computed natively, so `%CHAR(P(I)) + I` stays on the old runtime because of
+`%CHAR(P(I))`), and 136 `CALLP` and 137 `EVAL` places with calls (67 programs) of procedures held by something else.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -600,15 +612,19 @@ main ones:
   program, a numeric field of a data structure or `DS.FIELD` (assigned as the old runtime assigns them); `XFOOT` in a
   procedure of an array field of a data structure;
 - `CALLP`: with an error indicator, in procedures, of a procedure that reaches a string passed or a data structure
-  field passed by reference (a number it reaches is native: both runtimes read the arguments before the call, and a
-  parameter passed by reference comes back only when it changed, over what the procedure wrote to the variable), with
-  a parameter passed by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
-  procedure that does not run natively (strings by reference, data structures…); a string variable passed by
-  reference (fixed or varying) keeps the `CALLP` there; calls in expressions still need parameters that give nothing
-  back and a value: `VALUE` or `CONST`, a parameter passed by reference whose argument is not a variable (a literal,
-  an expression, `*INxx`: the old runtime gives values back only to a variable), an indicator passed by reference
-  that the procedure only reads (it keeps the value passed, which the old runtime then does not give back), or a
-  structure of the program passed by reference to a fixed-length string parameter from the main program (see Data
+  field passed by reference (a number or an indicator it reaches is native: both runtimes read the arguments before
+  the call, and a parameter passed by reference comes back only when it changed, over what the procedure wrote to the
+  variable), with a numeric parameter passed by reference of a type other than the variable's or to a variable that
+  may hold `*ZEROS` (issue #884), or of a procedure that does not run natively (data structures…). A string variable
+  passed by reference (fixed or varying) gets the value back as the old runtime gives it: when the copy differs from
+  the value passed (by content), converted to the variable, so a varying variable passed to a fixed-length parameter
+  gets the copy back padded to the parameter (or cut to its own length), even when the procedure did not change it.
+  The same parameters passed by reference are native in calls in expressions of the main program (in a procedure
+  only those that give nothing back: an argument that is not a variable, or an indicator the procedure only reads):
+  the value goes back right after the call, before the rest of the expression, as in the old runtime, so `X = P(X) +
+  X` reads the X that P gave back; a variable read before a call that gives it a value back (`X + P(X)`) keeps the
+  statement on the old runtime, as for the data the procedure reaches (see Fallback). A structure of the program
+  passed by reference to a fixed-length string parameter from the main program gets its value back too (see Data
   structures below);
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
@@ -652,9 +668,10 @@ main ones:
   being `*ON` and any other `*OFF`), and at the end of a call that did not fail the copy goes back only to an argument
   that is a variable, when it differs from the value passed: `*INxx` passed by reference never gets the value back
   (on IBM i it would), and a procedure writing the variable of the program it is passed does not see it in its copy.
-  An indicator variable gets the value back by `CALLP` from the main program; a string variable passed by reference,
-  an indicator `CONST` parameter, a `CALLP` leaving out a `*NOPASS` parameter (the old runtime reads it as blanks or
-  `*OFF`, without an error, and `%PARMS` gives the arguments passed) and a procedure returning an indicator stay on
+  An indicator variable gets the value back by `CALLP` and in expressions of the main program; an indicator `CONST`
+  parameter stays on the old runtime. A procedure returning an indicator is native: its `RETURN` gives the condition
+  as it is (the old runtime returns the `BooleanValue` whatever the type of the procedure), read natively as a
+  condition (`EVAL` into an indicator, `IF`, recursion); a call of it in a string or a number (`'A' + P()`) stays on
   the old runtime. An array of numbers or strings passed by reference is native, by `CALLP` from
   the main program (an array of the program or an array field of a data structure, by name): as the old runtime does,
   the procedure gets a copy of the array converted to the parameter (each element coerced, cut or filled up to the
