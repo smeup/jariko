@@ -485,6 +485,8 @@ The kinds without a native form, by number of programs (static):
 | 14 | `SETGT` | 13 | 48 | 70 | files |
 | 15 | `ADD` | 13 | 18 | 16 | arrays (8) |
 
+Since then: indicators as the right operand of a string concatenation are native (NATIVE338).
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -775,7 +777,9 @@ main ones:
   (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and
   fixed-length strings of array fields of data structures).
 - **Indicators**, which stay in the old runtime's map (the client API reads it): the native runtime reads them in
-  conditions and `%CHAR`, and writes them by `SETON`, `SETOFF` and `EVAL`, there.
+  conditions, `%CHAR` and on the right of a concatenation (`'A' + *IN21`: "1" or "0" added to the string, as the
+  old runtime's `plusValues` adds them; `*ON`, `*OFF` and indicator variables too; on the left the old runtime fails,
+  and the statement stays there), and writes them by `SETON`, `SETOFF` and `EVAL`, there.
 - **Unlimited strings** (type `0`), which stay in the old runtime's symbol table: an `EVAL` into one is native, the
   statements that read one are not.
 

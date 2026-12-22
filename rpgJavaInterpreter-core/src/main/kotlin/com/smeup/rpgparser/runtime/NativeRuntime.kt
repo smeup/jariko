@@ -5234,7 +5234,7 @@ private class Compilation(
             }
             is PlusExpr -> {
                 val left = compileStr(expr.left)
-                val right = compileStr(expr.right)
+                val right = compileStr(expr.right) ?: booleanString(expr.right)
                 if (left == null || right == null) null else StrConcat(left, right, bufferCount++)
             }
             is EditcExpr -> withBig { compileEditc(expr) }?.let { StrOfValue(it, null, bufferCount++) }
@@ -5253,6 +5253,23 @@ private class Compilation(
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) < 0 }?.let { StrVaryingVar(it) }
             else -> null
         }
+
+    /**
+     * An indicator (*INxx, *IN(index), an indicator variable, *ON or *OFF) on the right of a concatenation: plusValues
+     * adds to a StringValue on the left the characters of BooleanValue.asString, "1" or "0", not varying (see
+     * [StrOfBoolean]). Only on the right: the old runtime fails on a value that is not a string on the left.
+     */
+    private fun booleanString(expr: Expression): StrExpr? {
+        val value =
+            when (expr) {
+                is IndicatorExpr -> compileIndicator(expr)
+                is OnRefExpr -> BooleanConst(true)
+                is OffRefExpr -> BooleanConst(false)
+                is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) }
+                else -> null
+            } ?: return null
+        return StrOfBoolean(value)
+    }
 
     /**
      * An element of a global array of strings: fixed-length, or varying when the array is not a field of a data
@@ -8623,6 +8640,19 @@ private class StrOfValue(
         f.view(out, 0, text.length, text.length, keepVarying && v is StringValue && v.varying)
     }
 }
+
+/** "1" or "0" for [value] true or false, as BooleanValue.asString gives it: not varying. */
+private class StrOfBoolean(
+    val value: BoolExpr,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val chars = if (value.eval(f)) BOOLEAN_TRUE_CHARS else BOOLEAN_FALSE_CHARS
+        f.view(chars, 0, 1, 1, false)
+    }
+}
+
+private val BOOLEAN_TRUE_CHARS = charArrayOf('1')
+private val BOOLEAN_FALSE_CHARS = charArrayOf('0')
 
 /** The characters of [value], not varying: %CHAR of a string, a StringValue of its characters for the old runtime. */
 private class NotVarying(

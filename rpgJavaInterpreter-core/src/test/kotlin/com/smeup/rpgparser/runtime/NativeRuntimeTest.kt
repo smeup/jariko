@@ -3748,6 +3748,23 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Indicators added to strings (*INxx, *IN(I), *ON, *OFF, an indicator variable): "1" or "0" at the end, in a loop
+     * and in a procedure, a varying string keeping its trailing blank; nothing is handed to the old runtime.
+     */
+    @Test
+    fun indicatorsAddedToStrings() {
+        assertSameOutput(
+            "runtime/NATIVE338",
+            listOf("A1", "A0", "-01-10-01", "21:1 22:0", "X10(1)", "(0)", "[AB 1]", "P5-1"),
+        )
+        assertEquals(emptyList(), delegatedStatements("runtime/NATIVE338"))
+    }
+
+    /** An indicator on the left of a concatenation: the same error on both runtimes. */
+    @Test
+    fun indicatorOnTheLeftOfAString() = assertSameError("runtime/NATIVE339")
+
+    /**
      * A Java program called from a subroutine, NATSPY, which records what it sees of the execution context: the
      * subroutines running and the runs of each subroutine the analytics context counts (subroutine|microseconds|runs,
      * without the time).
