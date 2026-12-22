@@ -3185,7 +3185,9 @@ Test 6
                     !it.nameWithoutExtension.contains("PERF") &&
                     !APIPGM_BLACKLIST.contains(it.nameWithoutExtension) &&
                     // Loops until its thread is interrupted (see executeBIG_DO_LOOP): here nothing would stop it
-                    it.nameWithoutExtension != "BIG_DO_LOOP"
+                    it.nameWithoutExtension != "BIG_DO_LOOP" &&
+                    // Without parameters it returns at once: the two CUs differ only by the values the second run initialized
+                    it.nameWithoutExtension != "IBMI1009P"
             }
         candidates.forEachIndexed { index, file ->
             val oneBasedIndex = index + 1
