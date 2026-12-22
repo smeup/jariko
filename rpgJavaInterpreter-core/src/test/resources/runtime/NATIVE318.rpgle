@@ -9,6 +9,8 @@
       * runtime but the final RETURN, and that the variables hold at the end
       * the same values, of the same kind (an integer or a decimal), on both
       * runtimes.
+      * B9 (9B 2) keeps its 2 decimals since issue #988 was fixed (before,
+      * the old runtime read it as an integer of 9 digits: 999999999).
       *
       * RPG notes: fixed format; D lines declare data (S = a standalone
       * variable; the number before the type letter is its digits, the one
@@ -41,7 +43,7 @@
       * binary), or of the size of an integer or unsigned field. Not into U20,
       * which the old runtime refuses (an error).
       * Expected (a line too long goes on, indented):
-      * 99999 99999.99 99999 999999.999 9999 999999999 99999999999999.9999999
+      * 99999 99999.99 99999 999999.999 9999 9999999.99 99999999999999.9999999
       * 127 32767 2147483647 9223372036854775807 255 65535 4294967295 7
      C                   EXSR      SET7
      C                   EVAL      Z5 = *HIVAL
@@ -61,7 +63,7 @@
      C                   EXSR      SHOW
       * EVAL *LOVAL: the smallest one (0 for an unsigned field).
       * Expected (a line too long goes on, indented):
-      * -99999 -99999.99 -99999 -999999.999 -9999 -999999999
+      * -99999 -99999.99 -99999 -999999.999 -9999 -9999999.99
       *   -99999999999999.9999999
       * -128 -32768 -2147483648 -9223372036854775808 0 0 0 0
      C                   EXSR      SET7
@@ -83,7 +85,7 @@
      C                   EXSR      SHOW
       * EVAL *ZEROS: zero, with the decimals of the type (.00).
       * Expected (a line too long goes on, indented):
-      * 0 .00 0 .000 0 0 .0000000
+      * 0 .00 0 .000 0 .00 .0000000
       * 0 0 0 0 0 0 0 0
      C                   EXSR      SET7
      C                   EVAL      Z5 = *ZEROS
@@ -104,7 +106,7 @@
      C                   EXSR      SHOW
       * EVAL *BLANKS: zero too, as CLEAR gives it.
       * Expected (a line too long goes on, indented):
-      * 0 .00 0 .000 0 0 .0000000
+      * 0 .00 0 .000 0 .00 .0000000
       * 0 0 0 0 0 0 0 0
      C                   EXSR      SET7
      C                   EVAL      Z5 = *BLANKS
@@ -128,7 +130,7 @@
       * reads the character codes as binary). Not into B4, which the old
       * runtime refuses (an error).
       * Expected (a line too long goes on, indented):
-      * 99999 99999.99 999 99.999 7 960051513 99999999999999.9999999
+      * 99999 99999.99 999 99.999 7 9600515.13 99999999999999.9999999
       * 57 14649 960051513 4123389851770370361 57 14649 960051513 960051513
      C                   EXSR      SET7
      C                   EVAL      Z5 = *ALL'9'
@@ -149,7 +151,7 @@
       * EVAL *ALL'12': '12' repeated the same way. Not into B4, which the old
       * runtime refuses (an error).
       * Expected (a line too long goes on, indented):
-      * 12121 12121.21 121 12.121 7 842084913 12121212121212.1212121
+      * 12121 12121.21 121 12.121 7 8420849.13 12121212121212.1212121
       * 49 12849 842084913 3616727162632090161 49 12849 842084913 842084913
      C                   EXSR      SET7
      C                   EVAL      Z5 = *ALL'12'
@@ -170,7 +172,7 @@
       * EVAL *ALL'X': 'X' repeated: only the types that do not refuse it. Not
       * into Z5, Z7, B4, B9, Z21, which the old runtime refuses (an error).
       * Expected (a line too long goes on, indented):
-      * 7 7.00 58585 585858.585 7 7 7.0000000
+      * 7 7.00 58585 585858.585 7 7.00 7.0000000
       * 88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792
      C                   EXSR      SET7
      C                   EVAL      P5 = *ALL'X'

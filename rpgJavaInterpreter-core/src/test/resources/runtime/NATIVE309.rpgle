@@ -68,10 +68,11 @@
      C                   EVAL      N = SUM(3)
      C                   EVAL      R = %CHAR(N)
      C     R             DSPLY
-      * TXT: a LIKEDS structure with INZ read into a string; the old
-      * runtime ignores INZ on LIKEDS (blanks, where IBM i has zeros
-      * in QTA and PRZ), but not on a plain structure (LI.Z: 0).
-      * Expected: "     tx                0"
+      * TXT: a LIKEDS structure with INZ read into a string: INZ gives
+      * its numeric fields QTA and PRZ zeros, as on IBM i (since issue
+      * #980 was fixed; before, the old runtime left them blank), as it
+      * does on a plain structure (LI.Z: 0).
+      * Expected: "00000tx        0000000 0"
      C                   EVAL      N = 9
      C                   EVAL      STR = TXT()
      C                   EVAL      R = STR + ' ' + %CHAR(N)

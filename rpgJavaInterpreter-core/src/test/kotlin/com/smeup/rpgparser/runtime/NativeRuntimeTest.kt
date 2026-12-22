@@ -3370,13 +3370,13 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * Data structures local to native procedures: new at every call with their INZ, LIKEDS, a copy of a global
      * structure moved into them or from them (issue #978), moved from and to strings, and kept apart by a procedure
-     * that calls itself.
+     * that calls itself. A `LIKEDS(X) INZ` one starts with the zeros of its numeric fields (issue #980).
      */
     @Test
     fun localStructures() {
         assertSameOutput(
             "runtime/NATIVE309",
-            listOf("8 8", "99 5 gds", "13 13 str .00 00013str       0000000", "6", "     tx                0"),
+            listOf("8 8", "99 5 gds", "13 13 str .00 00013str       0000000", "6", "00000tx        0000000 0"),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE309"))
     }
@@ -3544,23 +3544,23 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE318",
             listOf(
-                "99999 99999.99 99999 999999.999 9999 999999999 99999999999999.9999999",
+                "99999 99999.99 99999 999999.999 9999 9999999.99 99999999999999.9999999",
                 "127 32767 2147483647 9223372036854775807 255 65535 4294967295 7",
-                "-99999 -99999.99 -99999 -999999.999 -9999 -999999999 -99999999999999.9999999",
+                "-99999 -99999.99 -99999 -999999.999 -9999 -9999999.99 -99999999999999.9999999",
                 "-128 -32768 -2147483648 -9223372036854775808 0 0 0 0",
-                "0 .00 0 .000 0 0 .0000000",
+                "0 .00 0 .000 0 .00 .0000000",
                 "0 0 0 0 0 0 0 0",
-                "0 .00 0 .000 0 0 .0000000",
+                "0 .00 0 .000 0 .00 .0000000",
                 "0 0 0 0 0 0 0 0",
-                "99999 99999.99 999 99.999 7 960051513 99999999999999.9999999",
+                "99999 99999.99 999 99.999 7 9600515.13 99999999999999.9999999",
                 "57 14649 960051513 4123389851770370361 57 14649 960051513 960051513",
-                "12121 12121.21 121 12.121 7 842084913 12121212121212.1212121",
+                "12121 12121.21 121 12.121 7 8420849.13 12121212121212.1212121",
                 "49 12849 842084913 3616727162632090161 49 12849 842084913 842084913",
-                "7 7.00 58585 585858.585 7 7 7.0000000",
+                "7 7.00 58585 585858.585 7 7.00 7.0000000",
                 "88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792",
             ),
         )
-        assertEquals(listOf("ReturnStmt at line 189"), delegatedStatements("runtime/NATIVE318"))
+        assertEquals(listOf("ReturnStmt at line 191"), delegatedStatements("runtime/NATIVE318"))
         // What the numbers hold at the end, written back to the symbol table: the kind of value (an IntValue or a
         // DecimalValue) and the value, as the old runtime stores them
         val names = listOf("Z5", "Z7", "P5", "P9", "B4", "B9", "Z21", "I3", "I5", "I10", "I20", "U3", "U5", "U10", "U20")
@@ -4080,9 +4080,63 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Binary fields with decimals (issue #988) and the initial values of data structures (issue #980), as the old runtime
+     * gives them since both were fixed: a standalone `7B 2` assigned, added to, moved to and from strings; binary
+     * fields with decimals of a structure with INZ; structures local to a procedure new at every call (a `LIKEDS(X)
+     * INZ` one with the defaults of the types, not the INZ of X; a varying array field with its INZ in each element,
+     * length 2 before 'ab'), RESET to their INZ. LOC runs natively; LOCA, which reads array fields of its local
+     * structures, on the old runtime.
+     */
+    @Test
+    fun binaryDecimalsAndInitialValues() {
+        assertSameOutput(
+            "runtime/NATIVE361",
+            listOf(
+                "B1 12345.67",
+                "B2 24691.34",
+                "B3 [   2469134]",
+                "B4 24612.34",
+                "D1 10.800 .0 12.3",
+                "D2 [ 000010800]",
+                "1.25 0 0[   ]2 ab|1.5 2.25 9 zz|1.25 0|\u0000\u0002ab  \u0000\u0002ab",
+                "1.25 0 0[   ]2 ab|3.0 3.25 9 zz|1.25 0|\u0000\u0002ab  \u0000\u0002ab",
+                ".00 0 2 ab ab|1.50 zz|.00 0 ab",
+                ".00 0 2 ab ab|3.00 zz|.00 0 ab",
+            ),
+        )
+        // Only the calls of LOCA
+        assertEquals(listOf("EvalStmt at line 83", "EvalStmt at line 85"), delegatedStatements("runtime/NATIVE361"))
+    }
+
+    /**
+     * The programs develop checks against the IBM i output for issues #980 and #988 (Ibmi980Test, Ibmi988Test) give
+     * the same output on both runtimes. What stays on the old runtime: %LEN of varying fields and elements and reads of
+     * array fields of a structure with occurrences (IBMI980), RESET of a field (IBMI980B), %CHAR of %XFOOT (IBMI988B).
+     */
+    @Test
+    fun ibmi980And988Programs() {
+        for (program in listOf("IBMI980", "IBMI980B", "IBMI988", "IBMI988B")) {
+            assertEquals(outputWithNativeRuntime(program, on = false), outputWithNativeRuntime(program, on = true), program)
+        }
+        val delegated980 = delegatedStatements("IBMI980")!!
+        assertEquals(46, delegated980.size)
+        assertTrue(delegated980.all { it.startsWith("EvalStmt") })
+        assertEquals(
+            listOf("ResetStmt at line 20", "ResetStmt at line 21"),
+            delegatedStatements("IBMI980B")!!.filter {
+                !it.startsWith("EvalStmt")
+            },
+        )
+        assertEquals(emptyList(), delegatedStatements("IBMI988"))
+        // SORTA of array fields of a data structure is native (by value for binary elements)
+        assertEquals(listOf("EvalStmt at line 72", "EvalStmt at line 74"), delegatedStatements("IBMI988B"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
+
     private fun delegatedStatements(
         programName: String,
         configure: (Configuration) -> Unit = {},

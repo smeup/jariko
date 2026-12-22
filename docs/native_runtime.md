@@ -287,6 +287,15 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - A `VARYING` left operand of `+` keeps its trailing blanks (issue #896, fixed in the old runtime).
 - `%SQRT` is computed through a `double`, as `BigDecimal.valueOf(sqrt(x))`; of a negative value it is status 00101
   (issue #893, fixed in the old runtime).
+- A binary field with decimals (`9B 2`) keeps them: its value, `MOVE` from and into it, its bytes in a data structure,
+  `*HIVAL`/`*LOVAL` of its digits, the zeros of an `INZ` binary array and `SORTA` of a binary array by value come from
+  the old runtime's own type, `coerce`, `movel` and `sortA` (issue #988, fixed there). The native runtime reads and
+  writes binary fields of data structures through the old runtime (only zoned and packed ones in place).
+- The initial values of data structures are the old runtime's (`createBlankFor`, `initialFieldValue`): `INZ` of an
+  array field, a structure with occurrences (every occurrence) and a `LIKEDS(X) INZ` structure (the defaults of the
+  types) as on IBM i, and `RESET` of a varying array field restores its `INZ` in each element (issue #980, fixed in the
+  old runtime). The native runtime uses them as computed there (the defaults kept for `RESET` of a structure, the
+  initial value of a structure local to a procedure; `RESET` of a field of a data structure stays on the old runtime).
 - `%XFOOT`, `%EDITW` and `%DIFF` call the old runtime's own `xfoot`, `formatAsWord` and `durationBetween`, so a fix
   there applies to both runtimes (issues #886, #887, #888 and #891).
 - `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`):
@@ -609,8 +618,10 @@ main ones:
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
 - `%XFOOT`, `XFOOT`, `SORTA`: in a procedure, of an array the procedure declares (its locals have no storage for
   arrays: the procedure then runs on the old runtime); `XFOOT` into anything but a numeric variable, or, in the main
-  program, a numeric field of a data structure or `DS.FIELD` (assigned as the old runtime assigns them); `XFOOT` in a
-  procedure of an array field of a data structure;
+  program, a numeric field of a data structure or `DS.FIELD` (assigned as the old runtime assigns them); `XFOOT`,
+  `%XFOOT` and `SORTA` in a procedure of an array field of a data structure (in the main program they are native: the
+  old runtime's `xfoot` and `sortA` on the array field, which `sortA` sorts in the structure, binary elements by value,
+  issue #988);
 - `CALLP`: with an error indicator, in procedures, of a procedure that reaches a string passed or a data structure
   field passed by reference (a number or an indicator it reaches is native: both runtimes read the arguments before
   the call, and a parameter passed by reference comes back only when it changed, over what the procedure wrote to the
@@ -821,8 +832,10 @@ main ones:
   not with occurrences or declared as arrays, no unlimited string field) live in a slot of the frame that holds their
   storage, new at every call with their initial value (a copy without the configuration's builder callback, as the old
   runtime copies the template of its initial values), as the old runtime initializes them (blanks; with `INZ`, or a
-  field's own `INZ`, zeros in the numeric fields; then the literal `INZ` of each field; the old runtime ignores `INZ`
-  on a `LIKEDS` structure, which stays blank, and so does the native one), and kept apart while the procedure calls
+  field's own `INZ`, zeros in the numeric fields and in each element of a binary, integer or unsigned array field;
+  then the literal `INZ` of each field, a varying array field getting it in each element: `createBlankFor` and
+  `initialFieldValue` of the old runtime; a `LIKEDS(X) INZ` structure gets the defaults of its types, not the `INZ` of
+  the fields of X, issue #980, fixed in the old runtime), and kept apart while the procedure calls
   itself. Their `DS.FIELD` are read, compared, given to `%CHAR` and assigned by `EVAL` as those of a structure of the
   program (in place for zoned and packed fields), and the whole structure is moved by `EVAL` to and from strings and
   structures of the program, as the old runtime moves them (`EVAL LOC = DS` and `EVAL DS = LOC` copy, #978; a string

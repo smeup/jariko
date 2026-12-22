@@ -98,6 +98,7 @@ import com.smeup.rpgparser.interpreter.forType
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
+import com.smeup.rpgparser.interpreter.initialFieldValue
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.lookupIndex
 import com.smeup.rpgparser.interpreter.minusValues
@@ -2206,21 +2207,20 @@ private class Compilation(
     /**
      * The value a data structure local to a procedure, [ds], has at every call, as the old runtime initializes it
      * (InternalInterpreter.initialize): blanks with the zeros of its numeric fields when it is INZ or the field has an
-     * INZ (createBlankFor), then the INZ of each field, coerced to it. An INZ of the structure itself, or of a field
-     * that is not a literal, is evaluated at every call by the old runtime: the procedure does not run natively.
+     * INZ (createBlankFor), then the INZ of each field (initialFieldValue: coerced to it, a varying array gets the
+     * value in each element), none for a `LIKEDS(...) INZ` structure (ignoreFieldValues: the defaults of the types).
+     * An INZ of the structure itself, or of a field that is not a literal, is evaluated at every call by the old
+     * runtime: the procedure does not run natively.
      */
     private fun structureInitialValue(ds: DataDefinition): Value {
         if (ds.initializationValue != null) throw NotNative
         val value = createBlankFor(ds) as DataStructValue
+        if (ds.ignoreFieldValues) return value
         for (field in ds.fields) {
             val initialization = field.initializationValue ?: continue
             when (initialization) {
                 is IntLiteral, is RealLiteral, is StringLiteral ->
-                    value.set(
-                        field,
-                        com.smeup.rpgparser.interpreter
-                            .coerce(interpreter.eval(initialization), field.type),
-                    )
+                    value.set(field, initialFieldValue(interpreter.eval(initialization), field.type))
                 else -> throw NotNative
             }
         }
@@ -2756,9 +2756,12 @@ private class Compilation(
         return data.takeIf { it in interpreter.getGlobalSymbolTable() }
     }
 
-    /** %XFOOT of a numeric array of the program, in the main program or in a procedure (see [XFootOf]). */
+    /**
+     * %XFOOT of a numeric array of the program, in the main program or in a procedure, or, in the main program, of an
+     * array field of a data structure (see [oldArrayOf]), as XFOOT (see [XFootOf]).
+     */
     private fun compileXFootOf(expr: XFootExpr): LongExpr? {
-        val array = programVariable(expr.value) ?: return null
+        val array = programVariable(expr.value) ?: (if (scope == null) oldArrayOf(expr.value) else null) ?: return null
         val element = (array.type as? ArrayType)?.element as? NumberType ?: return null
         return XFootOf(array, element.decimalDigits)
     }
@@ -2941,14 +2944,15 @@ private class Compilation(
 
     /**
      * SORTA of an array of the program (see [NativeSortA]), or of %SUBARR of one (see [SubarrSortA]), in the main
-     * program or in a procedure.
+     * program or in a procedure; in the main program also of an array field of a data structure (see [oldArrayOf]),
+     * which the old runtime's sortA sorts in the structure (by value for binary elements, issue #988).
      */
     private fun compileSortA(stmt: SortAStmt): NativeStmt? {
         if (stmt.target is SubarrExpr) {
             val type = typeOrNull(stmt.target) as? ArrayType ?: return null
             return compileSubarr(stmt.target)?.let { SubarrSortA(it, type) }
         }
-        val data = programVariable(stmt.target) ?: return null
+        val data = programVariable(stmt.target) ?: (if (scope == null) oldArrayOf(stmt.target) else null) ?: return null
         val type = data.type as? ArrayType ?: return null
         return NativeSortA(stmt, data, type)
     }
