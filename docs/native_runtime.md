@@ -141,7 +141,8 @@ file) counts the fields of all its database files. Callbacks, parameters and mem
 
 A procedure of the program runs natively when all of its statements do, with no fallback: there is no symbol table
 for it. It runs in the frame of its caller: its parameters, locals and result are slots of that frame, initialized at
-every call and saved while the procedure calls itself. STATIC data stays in the static symbol table of the procedure.
+every call and saved while the procedure calls itself (a data structure of its own too: its slot holds its storage).
+STATIC data stays in the static symbol table of the procedure.
 
 A call is run before the statement that contains it, in the order of the old runtime (arguments first, from left to
 right), and the statement reads its result. That is allowed only where the order cannot be seen: the procedure must
@@ -491,7 +492,8 @@ main ones:
   parameter passed by reference comes back only when it changed, over what the procedure wrote to the variable), with
   a parameter passed by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
   procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
-  `VALUE` parameters and a value;
+  `VALUE` parameters and a value, but for a structure of the program passed by reference to a fixed-length string
+  parameter from the main program (see Data structures below);
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
@@ -628,10 +630,29 @@ main ones:
   DS2`), a structure passed to a parameter that is a structure and that parameter, wherever the program or one of its
   procedures does it, whether it runs or not: `Y = F1 + P(1)`, with `F1` a field of `DS1` and P writing a field of
   `DS2`, stays on the old runtime (NATIVE307, NATIVE308).
+  Structures local to a native procedure (`QUALIFIED`, `LIKEDS` of a structure of the program, `INZ`; not `STATIC`,
+  not with occurrences or declared as arrays, no unlimited string field) live in a slot of the frame that holds their
+  storage, new at every call with their initial value, as the old runtime initializes them (blanks; with `INZ`, or a
+  field's own `INZ`, zeros in the numeric fields; then the literal `INZ` of each field; the old runtime ignores `INZ`
+  on a `LIKEDS` structure, which stays blank, and so does the native one), and kept apart while the procedure calls
+  itself. Their `DS.FIELD` are read, compared, given to `%CHAR` and assigned by `EVAL` as those of a structure of the
+  program (in place for zoned and packed fields), and the whole structure is moved by `EVAL` to and from strings and
+  structures of the program, with the old runtime's sharing (`EVAL LOC = DS` and `EVAL DS = LOC` share the storage,
+  #978, until the call ends; a string gives new storage). A structure local to a procedure that may hold the storage
+  of one of the program counts as that one in the checks of the order of calls (NATIVE309).
+  A structure of the program passed by reference to a fixed-length string parameter of a procedure called in an
+  expression of the main program (DSPERF07) is passed as its characters, cut or completed with blanks to the
+  parameter, and gets the value of the parameter back at the end of every call, as `FunctionWrapper` gives it: the
+  string coerced to the structure, new storage (a structure that shared its storage no longer does; a shorter one
+  keeps the longer string, as in the old runtime), also when the procedure does not change or name the parameter (a
+  string never equals the structure passed). The checks of the order of calls count the structure as data the call
+  reaches: a field read before such a call stays on the old runtime (NATIVE310).
   Still with the old runtime: other statements on qualified names,
   structures with occurrences or declared as arrays (the old runtime refuses `EVAL` of a structure with occurrences
   into a string), a number moved into a whole structure, `EVAL` of a whole structure with an operator other than `=`;
-  in procedures, a whole structure of their own, and `CLEAR` of a whole structure. In fixed format a qualified
+  in procedures, the fields of a structure of their own named without the structure (not `QUALIFIED`), a structure
+  of their own that is `STATIC`, has occurrences or an `INZ` of its own or a field `INZ` that is not a literal, `MOVE`
+  and `MOVEL` into a structure of their own, and `CLEAR` of a whole structure. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`
   and `DIV` without factor 1 (which read their result as factor 1).

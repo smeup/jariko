@@ -248,6 +248,30 @@ s slower in the suite run: alone in its JVM it takes the same time before and af
 its profile is the same. In the suite it runs after DSPERF05, whose delegated statements used to warm up the old
 runtime's code it runs.
 
+### Item 4 done: structures local to procedures
+
+Commit after `5e55d337d` (2026-12-22): data structures local to a native procedure (`QUALIFIED`, `LIKEDS`, `INZ`)
+live in a slot of the frame, new at every call, with their `DS.FIELD` read and written as those of the program's
+structures and whole moves to and from strings and structures of the program; a structure of the program passed by
+reference to a fixed-length string parameter of a procedure called in an expression gets the parameter back at the
+end of every call, as the old runtime gives it (see [native_runtime.md](native_runtime.md)). DSPERF07 no longer hands
+anything to the old runtime: its procedure `CALC` (100 000 calls) runs natively. `testPerformance` on
+`DSPerformanceTest`, native runtime on, 3 runs before and 3 after, alternated; medians (s):
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF07 | 0.41 | 0.11 |
+| DSPERF03 | 0.30 | 0.30 |
+| DSPERF04 | 0.31 | 0.32 |
+| DSPERF05 | 0.33 | 0.32 |
+| DSPERF06 | 0.10 | 0.10 |
+| DSPERF01 | 2.61 | 2.63 |
+
+With the native runtime off, once, same machine: DSPERF07 0.37 s (native now 0.11), DSPERF03 0.52, DSPERF04 0.43,
+DSPERF05 0.49, DSPERF06 0.20. The gain is the cost of an old call: a `FunctionInterpreter`, its symbol table and the
+initialization of every variable at each of the 100 000 calls, where the native call sets a few slots and builds
+the local structure's storage. The other changes are noise.
+
 ### Data-structure items to port, ranked
 
 | # | Item | Programs it should speed up | Expected gain |
@@ -255,7 +279,7 @@ runtime's code it runs.
 | 1 (done) | Numeric fields of a structure read natively from its storage: decode the zoned (and packed) digits of the field straight into a `long`, without cutting a string, `coerce` and a `BigDecimal`; `isDecimal()` from the field's type instead of a second read; writes encoding the digits in place | DSPERF03, DSPERF06, DSPERF05, and every native statement on a field (MUTE10_78, MUTE10_80, DSPERF01) | the largest and widest: about half of DSPERF03 and DSPERF06 is decoding, so an estimated 0.59 to 0.35 s and 0.23 to 0.13 s; then native beats old on structures |
 | 2 (done) | Array fields of a `QUALIFIED` structure (`QD.COD(J)`) read and written natively, as array fields of a plain structure already are; overlay array fields not at position 1 written natively | DSPERF04 | the delegated statements are about 0.3 s of its 0.49 s; with item 1, an estimated 0.2 s |
 | 3 (done) | Whole structure moves natively: `EVAL DS1 = DS2`, `EVAL STRING = DS`, `MOVEL`/`MOVE STRING DS` (a copy of characters between storages, as `CLEAR DS` already is) | DSPERF05 | about 0.17 s of its 0.52 s |
-| 4 | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
+| 4 (done) | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
 | 5 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap |
 
 Parser support for `ART(I).COD` and for `LIKEDS` parameters is outside the native runtime: they would have to be added

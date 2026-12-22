@@ -3365,6 +3365,40 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Data structures local to native procedures: new at every call with their INZ, LIKEDS, sharing the storage of a
+     * global structure moved into them or from them (issue #978), moved from and to strings, and kept apart by a
+     * procedure that calls itself.
+     */
+    @Test
+    fun localStructures() {
+        assertSameOutput(
+            "runtime/NATIVE309",
+            listOf("8 8", "99 99 lk", "13 13 str 1.50 00013str       0000150", "6", "     tx                0"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE309"))
+    }
+
+    /**
+     * A data structure passed by reference to a string parameter of a procedure called in an expression (DSPERF07): it
+     * gets the parameter back at the end of every call, as new storage, also when the procedure does not name it; a
+     * field read before such a call stays on the old runtime.
+     */
+    @Test
+    fun structureByReference() {
+        assertSameOutput("runtime/NATIVE310", listOf("24.00 12.00 BIG", "12.00", "15.00 5.00", "9.00 6.00", "9 1", "37 abcde 40 xyz"))
+        assertEquals(listOf("EvalStmt at line 62", "EvalStmt at line 70"), delegatedStatements("runtime/NATIVE310"))
+    }
+
+    /**
+     * Statements on structures local to a procedure that keep the procedure on the old runtime (MOVEL into one, CLEAR,
+     * RESET, a field named without its structure, a STATIC structure): the old results.
+     */
+    @Test
+    fun localStructuresOnOldRuntime() {
+        assertSameOutput("runtime/NATIVE311", listOf("42 5", "4 4 1 1"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

@@ -81,10 +81,12 @@ import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.compareCharsPadded
 import com.smeup.rpgparser.interpreter.createArrayValue
+import com.smeup.rpgparser.interpreter.createBlankFor
 import com.smeup.rpgparser.interpreter.divideValues
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.editedType
 import com.smeup.rpgparser.interpreter.elementByElement
+import com.smeup.rpgparser.interpreter.forType
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
@@ -329,8 +331,16 @@ internal class Frame(
     bufferCount: Int = 0,
     hasBigSlots: Boolean = false,
     procedureCount: Int = 0,
+    hasStructureSlots: Boolean = false,
 ) {
     val longs = LongArray(size)
+
+    /**
+     * The value each data structure slot holds (null for the other slots): the DataStructValue of a data structure
+     * local to a native procedure, set at every call (see NativeProcedure.initialize). Allocated only for the programs
+     * that have such slots.
+     */
+    val structures: Array<Value?> = if (hasStructureSlots) arrayOfNulls(size) else NO_STRUCTURES
 
     /** How many calls of each native procedure are running: a call of a running one saves its locals first. */
     val depths = IntArray(procedureCount)
@@ -432,6 +442,8 @@ private val EMPTY_CHARS = CharArray(0)
 
 private val NO_BIGS = arrayOfNulls<BigDecimal>(0)
 
+private val NO_STRUCTURES = arrayOfNulls<Value>(0)
+
 /** The most digits whose scaled value always fits a long; a variable with more digits is a big one. */
 private const val LONG_DIGITS = 18
 
@@ -495,6 +507,7 @@ internal class NativeProgram(
     /** The variables of more than 18 digits, whose value may not fit a long. */
     private val bigSlots = BooleanArray(slots.size) { isBig(slots[it]) }
     private val hasBigSlots = bigSlots.any { it }
+    private val hasStructureSlots = slotScales.any { it == STRUCTURE_SCALE }
 
     /**
      * The main body, resumed at its TAG after every GOTO, as InternalInterpreter.execute(MainBody) does. A TAG it does
@@ -523,7 +536,7 @@ internal class NativeProgram(
      */
     fun run(interpreter: InternalInterpreter): Boolean {
         val sync = Sync(interpreter, slots, slotScales, bigSlots, synced)
-        val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots, procedureCount)
+        val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots, procedureCount, hasStructureSlots)
         if (!sync.loadFirst(frame)) return false
         try {
             if (jumps == null) execBlock(main, frame) else runWithJumps(frame, jumps)
@@ -614,6 +627,11 @@ internal class Sync(
         val scale = slotScales[i]
         if (scale == BOOLEAN_SCALE) {
             f.longs[i] = if ((value as? BooleanValue ?: value.asBoolean()).value) 1 else 0
+            f.dirty[i] = false
+            return
+        }
+        if (scale == STRUCTURE_SCALE) {
+            f.structures[i] = value
             f.dirty[i] = false
             return
         }
@@ -717,6 +735,8 @@ internal class Sync(
     ): Value =
         if (slotScales[i] == BOOLEAN_SCALE) {
             if (f.longs[i] != 0L) BooleanValue.TRUE else BooleanValue.FALSE
+        } else if (slotScales[i] == STRUCTURE_SCALE) {
+            f.structures[i]!!
         } else if (slotScales[i] < 0) {
             // What the old runtime stores after an assignment: coerced to the type, varying or not
             if ((slots[i].type as StringType).varying) {
@@ -910,12 +930,13 @@ internal object NativeCompiler {
             }
         }
         if (parent.isEmpty()) return emptyMap()
-        // Each group stands as one of its structures of the program: the checks see only the data of the program
+        // Each group stands as one of its structures of the program: the checks see only the data of the program. A
+        // structure local to a procedure in the group of one of the program stands as it too: it may hold its storage
         val structures = program.dataDefinitions.filter { it.type is DataStructureType && it in parent }
         val standing = HashMap<AbstractDataDefinition, AbstractDataDefinition>()
         for (data in structures) standing.putIfAbsent(find(data), data)
         val groups = HashMap<AbstractDataDefinition, AbstractDataDefinition>()
-        for (data in structures) groups[data] = standing.getValue(find(data))
+        for (data in parent.keys) standing[find(data)]?.let { groups[data] = it }
         return groups
     }
 
@@ -1407,16 +1428,18 @@ private class Compilation(
         // already in the map), by storage: the fields of a data structure share it (they may overlap)
         val reachedBy =
             ordered.map { call ->
-                procedureData(call.function.name, HashMap())?.mapTo(HashSet()) { storageOf(it) }?.filterTo(HashSet()) { it in globals }
-                    ?: return null
+                val reached = procedureData(call.function.name, HashMap())?.mapTo(HashSet()) { storageOf(it) } ?: return null
+                for (ds in passedByReference(call)) reached += storageOf(ds)
+                reached.filterTo(HashSet()) { it in globals }
             }
         val named = reachedBy.flatMapTo(HashSet()) { it }
         if (named.isEmpty()) return ordered.map { compileCall(it) ?: return null }.toTypedArray()
-        // A local of the procedure being compiled is its own: the procedures it calls cannot reach it
+        // A local of the procedure being compiled is its own: the procedures it calls cannot reach it, unless it is a
+        // data structure that may hold the storage of one of the program (see storageOf)
         val read =
             expressions.flatMap { it.collectByType(DataRefExpr::class.java) }.filter { ref ->
-                ref.variable.referred?.let { scope?.canonical(it) } ==
-                    null
+                val data = ref.variable.referred
+                data == null || scope?.canonical(data) == null || storageGroups.containsKey(data)
             }
         if (read.any { ref -> ref.variable.referred?.let { storageOf(it) } in named && !readInOldOrder(ref, ordered, reachedBy) }) {
             return null
@@ -1459,7 +1482,8 @@ private class Compilation(
         reachedBy: List<Set<AbstractDataDefinition>>,
     ): Boolean {
         val data = ref.variable.referred ?: return false
-        if (data.type !is NumberType) return false
+        // A whole data structure too: the old runtime reads it into a copy (a string, a parameter), never shared
+        if (data.type !is NumberType && data.type !is DataStructureType) return false
         val end = ref.position?.end ?: return false
         val storage = storageOf(data)
         // The innermost call whose arguments hold ref: the calls are ordered, inner calls end first
@@ -1548,16 +1572,29 @@ private class Compilation(
         val procedure = procedureFor(call.function.name) ?: return null
         if (call.args.size != procedure.parameters.size) return null
         // In an expression, a procedure without a value, or one that gives values back through parameters passed by
-        // reference, stays on the old runtime: only CALLP runs it (see compileCallP)
-        if (copyOut === NO_COPY_OUT && (procedure.void || procedure.byReference)) return null
+        // reference, stays on the old runtime: only CALLP runs it (see compileCallP), but for the data structures of
+        // the program passed to strings by reference (see structuresGivenBack)
+        val structuresOut =
+            if (copyOut === NO_COPY_OUT &&
+                procedure.byReference
+            ) {
+                structuresGivenBack(call, procedure) ?: return null
+            } else {
+                null
+            }
+        if (copyOut === NO_COPY_OUT && procedure.void) return null
         // A call of a procedure being compiled, before any of its RETURN statements: the kind of its value is unknown
         if (!procedure.void && procedure.returnScale < 0 && !procedure.returnsString) return null
         val arguments =
             call.args.mapIndexed { index, arg ->
                 val parameter = procedure.parameters[index]
                 if (parameter.type is StringType) {
-                    // The value of the argument as it is: the call coerces it to the parameter (see CallStep)
-                    val value = compileStr(arg) ?: return null
+                    // The value of the argument as it is: the call coerces it to the parameter (see CallStep); a whole
+                    // data structure as its characters, to a fixed-length parameter (coerce gives a copy of them)
+                    val value =
+                        compileStr(arg)
+                            ?: structureStr(arg, parameter.type)?.takeIf { !(parameter.type as StringType).varying }
+                            ?: return null
                     if (value.mayFallback) return null
                     val slot = frameSlot("*ARG${slots.size}", RAW_STRING)
                     return@mapIndexed StrStore(value, slot) to slot
@@ -1583,7 +1620,47 @@ private class Compilation(
             procedureData(call.function.name, HashMap()).orEmpty(),
             copyOut,
             Array(call.args.size) { k -> oldArgumentData(call.args[k]) },
+            structuresOut,
         )
+    }
+
+    /**
+     * For a call in an expression of the main program of [procedure], which has parameters passed by reference: the
+     * data structure of the program each one gets back (null for the others), when every such parameter is a
+     * fixed-length string and its argument a whole data structure of the program (see [structureOf]); null for any
+     * other call, left to the old runtime. As FunctionWrapper does, the structure gets the value of the parameter at the
+     * end of the call, always (a string never equals the structure passed), as new storage (see CallStep).
+     */
+    private fun structuresGivenBack(
+        call: FunctionCall,
+        procedure: NativeProcedure,
+    ): Array<DataDefinition?>? {
+        if (scope != null) return null
+        return Array(procedure.parameters.size) { k ->
+            val parameter = procedure.parameters[k]
+            if (parameter.paramPassedBy != ParamPassedBy.Reference) return@Array null
+            val type = parameter.type as? StringType ?: return null
+            if (type.varying) return null
+            structureOf(call.args[k]) ?: return null
+        }
+    }
+
+    /**
+     * The data structures of the program [call] passes by reference (see [structuresGivenBack]), which it may write when
+     * it ends: data the call reaches (see [callSteps]).
+     */
+    private fun passedByReference(call: FunctionCall): List<AbstractDataDefinition> {
+        val function =
+            try {
+                interpreter.getSystemInterface().findFunction(interpreter.getGlobalSymbolTable(), call.function.name)
+            } catch (e: Exception) {
+                null
+            } as? RpgFunction ?: return emptyList()
+        val parameters = function.compilationUnit.proceduresParamsDataDefinitions.orEmpty()
+        return call.args.indices.mapNotNull { k ->
+            if (parameters.getOrNull(k)?.paramPassedBy != ParamPassedBy.Reference) return@mapNotNull null
+            ((call.args[k] as? DataRefExpr)?.variable?.referred as? DataDefinition)?.takeIf { it.type is DataStructureType }
+        }
     }
 
     private var zeroAssignedData: Set<AbstractDataDefinition>? = null
@@ -1687,7 +1764,9 @@ private class Compilation(
             cu.procedureName != null &&
                 parameters.all {
                     (it.paramPassedBy == ParamPassedBy.Value && (it.type is NumberType || it.type is StringType)) ||
-                        (it.paramPassedBy == ParamPassedBy.Reference && it.type is NumberType)
+                        (it.paramPassedBy == ParamPassedBy.Reference && it.type is NumberType) ||
+                        // only a data structure of the program passed in an expression (see structuresGivenBack)
+                        (it.paramPassedBy == ParamPassedBy.Reference && it.type.let { t -> t is StringType && !t.varying })
                 } &&
                 cu.allDataDefinitions.filter { it.static }.all {
                     it is DataDefinition &&
@@ -1757,6 +1836,7 @@ private class Compilation(
 
     /** The value [data], a local of a procedure, has at every call: its INZ, or the blank value of its type. */
     private fun initialValue(data: AbstractDataDefinition): Value {
+        if (data.type is DataStructureType) return structureInitialValue(data as? DataDefinition ?: throw NotNative)
         val initialization = (data as? DataDefinition)?.initializationValue
         val value =
             when (initialization) {
@@ -1767,6 +1847,30 @@ private class Compilation(
             }
         return com.smeup.rpgparser.interpreter
             .coerce(value, data.type)
+    }
+
+    /**
+     * The value a data structure local to a procedure, [ds], has at every call, as the old runtime initializes it
+     * (InternalInterpreter.initialize): blanks with the zeros of its numeric fields when it is INZ or the field has an
+     * INZ (createBlankFor), then the INZ of each field, coerced to it. An INZ of the structure itself, or of a field
+     * that is not a literal, is evaluated at every call by the old runtime: the procedure does not run natively.
+     */
+    private fun structureInitialValue(ds: DataDefinition): Value {
+        if (ds.initializationValue != null) throw NotNative
+        val value = createBlankFor(ds) as DataStructValue
+        for (field in ds.fields) {
+            val initialization = field.initializationValue ?: continue
+            when (initialization) {
+                is IntLiteral, is RealLiteral, is StringLiteral ->
+                    value.set(
+                        field,
+                        com.smeup.rpgparser.interpreter
+                            .coerce(interpreter.eval(initialization), field.type),
+                    )
+                else -> throw NotNative
+            }
+        }
+        return value
     }
 
     /** %INT of a string (fixed-length, not varying: the old runtime reads its whole value) or of a number. */
@@ -2618,7 +2722,7 @@ private class Compilation(
      * one keeps the value as it is (cut to its length), and read back through DataStructValue.get.
      */
     private fun qualifiedStringOf(target: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? =
-        qualifiedOf(target)?.takeIf { it.second.type is StringType }
+        qualifiedOf(target, local = true)?.takeIf { it.second.type is StringType }
 
     /**
      * The assignment of [value] to [target] (see [isStringTarget]) a statement that computes a string makes: to the slot of a variable (see [StrAssign]), or as the old runtime assigns it to a field (see
@@ -2632,7 +2736,7 @@ private class Compilation(
         val fallback = DelegatedStmt(stmt, null)
         if (target is QualifiedAccessExpr) {
             val (ds, field) = qualifiedStringOf(target)!!
-            return StrToQualifiedField(stmt, ds, field, value, fallback)
+            return StrToQualifiedField(stmt, ds, field, value, fallback, structureSlot(ds))
         }
         val ref = target as DataRefExpr
         val slot = anyStringSlotOf(ref)
@@ -3550,9 +3654,12 @@ private class Compilation(
      * structure named (a structure declared LIKEDS has its own storage), in the program's symbol table from a
      * procedure too.
      */
-    private fun qualifiedOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? {
+    private fun qualifiedOf(
+        expr: QualifiedAccessExpr,
+        local: Boolean = false,
+    ): Pair<DataDefinition, FieldDefinition>? {
         val named = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
-        val ds = programVariable(named) ?: return null
+        val ds = programVariable(named) ?: (if (local) localStructureOf(named) else null) ?: return null
         if (ds.type !is DataStructureType || ds.isArray()) return null
         val field = expr.field.referred ?: return null
         if (field.declaredArrayInLine != null || field.type is ArrayType) return null
@@ -3560,19 +3667,38 @@ private class Compilation(
         return ds to field
     }
 
+    /**
+     * A data structure local to the procedure being compiled that [named] names (see [qualifiedOf] and [structureOf]),
+     * with a slot of its own that holds its storage (see [Frame.structures]), given new storage at every call (see
+     * [structureInitialValue]): one that is not STATIC, an array, a constant, a structure with occurrences, nor one with
+     * an unlimited string field, which its storage does not hold. Null for any other data.
+     */
+    private fun localStructureOf(named: DataDefinition): DataDefinition? {
+        val local = scope?.canonical(named) as? DataDefinition ?: return null
+        if (local.type !is DataStructureType) return null
+        if (local.isArray() || local.const || local.static) return null
+        if (local.fields.any { it.type is UnlimitedStringType }) return null
+        slotFor(local)
+        return local
+    }
+
+    /** The slot of [ds] when it is a data structure local to a procedure (see [localStructureOf]), else -1. */
+    private fun structureSlot(ds: DataDefinition): Int = if (slots.hasLocal(ds)) slots[ds]!! else -1
+
     /** The data structure and the field of a numeric `DS.FIELD` (see [qualifiedOf]). */
     private fun qualifiedNumberOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? =
         qualifiedOf(expr)?.takeIf { it.second.type is NumberType }
 
     /** A numeric `DS.FIELD`, read as the old runtime reads it (see [QualifiedFieldNumber]). */
     private fun compileQualifiedNumber(expr: QualifiedAccessExpr): LongExpr? {
-        val (ds, field) = qualifiedOf(expr) ?: return null
+        val (ds, field) = qualifiedOf(expr, local = true) ?: return null
         val type = field.type as? NumberType ?: return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
-        val old = QualifiedFieldNumber(ds, field, type.decimalDigits)
+        val slot = structureSlot(ds)
+        val old = QualifiedFieldNumber(ds, field, type.decimalDigits, slot)
         // a zoned or packed field decoded in place (see StoredFieldNumber)
         val stored = StoredNumber.of(field) ?: return old
-        return StoredFieldNumber(ds, stored, type.integer, old, qualified = true)
+        return StoredFieldNumber(ds, stored, type.integer, old, qualified = true, slot = slot)
     }
 
     /**
@@ -3586,14 +3712,15 @@ private class Compilation(
         stmt: EvalStmt,
         target: QualifiedAccessExpr,
     ): NativeStmt? {
-        val (ds, field) = qualifiedOf(target) ?: return null
+        val (ds, field) = qualifiedOf(target, local = true) ?: return null
+        val slot = structureSlot(ds)
         // *ALL'x' into a string field: coerced by the old runtime's coerce, as its assign does (see compileFieldEval)
         if (stmt.expression is AllExpr) {
-            return allValueOf(stmt)?.takeIf { field.type is StringType }?.let { QualifiedFieldAssign(ds, field, it) }
+            return allValueOf(stmt)?.takeIf { field.type is StringType }?.let { QualifiedFieldAssign(ds, field, it, slot) }
         }
         // *BLANKS, *ZEROS, *HIVAL and *LOVAL: the old runtime evaluates them to their figurative values and assigns them
         // as any value (coerced to the field, then written into the data structure, so that it reads back as the field)
-        figurativeOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it) }
+        figurativeOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it, slot) }
         val expression =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
@@ -3618,12 +3745,12 @@ private class Compilation(
             // a zoned or packed field gets the digits of a number that fits it written in place (see StoredFieldAssign)
             val stored =
                 StoredNumber.of(field)?.takeIf { number.scale == type.decimalDigits }
-                    ?: return QualifiedFieldAssign(ds, field, NumberValueExpr(number))
-            return StoredFieldAssign(ds, field, stored, type.numberOfDigits, number, qualified = true)
+                    ?: return QualifiedFieldAssign(ds, field, NumberValueExpr(number), slot)
+            return StoredFieldAssign(ds, field, stored, type.numberOfDigits, number, qualified = true, slot = slot)
         }
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         val value = compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) } ?: return null
-        return QualifiedFieldAssign(ds, field, value)
+        return QualifiedFieldAssign(ds, field, value, slot)
     }
 
     /**
@@ -4102,6 +4229,7 @@ private class Compilation(
         when (val type = data.type) {
             is NumberType -> type.decimalDigits
             is BooleanType -> BOOLEAN_SCALE
+            is DataStructureType -> STRUCTURE_SCALE
             else -> -1
         }
 
@@ -4433,8 +4561,14 @@ private class Compilation(
      * A whole data structure of the program (in the main program or in a procedure that does not hide it): one
      * without occurrences that is not an array, nor a constant; null for anything else.
      */
-    private fun structureOf(expr: Expression): DataDefinition? {
-        val data = programVariable(expr) ?: return null
+    private fun structureOf(
+        expr: Expression,
+        local: Boolean = false,
+    ): DataDefinition? {
+        val data =
+            programVariable(expr)
+                ?: (if (local) ((expr as? DataRefExpr)?.variable?.referred as? DataDefinition)?.let { localStructureOf(it) } else null)
+                ?: return null
         return data.takeIf { it.type is DataStructureType && !it.isArray() && !it.const }
     }
 
@@ -4445,7 +4579,7 @@ private class Compilation(
     private fun structureStr(
         expr: Expression,
         type: com.smeup.rpgparser.interpreter.Type?,
-    ): StrExpr? = structureOf(expr)?.let { StrStructure(it, bufferCount++, type) }
+    ): StrExpr? = structureOf(expr, local = true)?.let { StrStructure(it, bufferCount++, type, structureSlot(it)) }
 
     /**
      * EVAL of a whole data structure of the program (see [structureOf]) with `=`. Of another one, as the old runtime
@@ -4459,11 +4593,13 @@ private class Compilation(
         targetRef: DataRefExpr,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val target = structureOf(targetRef) ?: return null
+        val target = structureOf(targetRef, local = true) ?: return null
+        val targetSlot = structureSlot(target)
         val expression = stmt.expression
-        structureOf(expression)?.let { return StructureAlias(target, it) }
+        structureOf(expression, local = true)?.let { return StructureAlias(target, it, targetSlot, structureSlot(it)) }
         if (typeOrNull(expression) !is StringType) return null
         val value = compileStr(expression) ?: return null
+        if (targetSlot >= 0) return if (value.mayFallback) null else StrToLocalStructure(target, targetSlot, value)
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
 
@@ -4485,7 +4621,8 @@ private class Compilation(
                 is DataStructureType -> structureStr(value, null)
                 else -> null
             } ?: return null
-        val sourceStructure = if (source is StrStructure) source.ds else null
+        // A local structure always holds a DataStructValue: only one of the program is checked
+        val sourceStructure = if (source is StrStructure && source.slot < 0) source.ds else null
         return StructureMove(ds, ds.type.size, source, sourceStructure, left, extender != null, bufferCount++, bufferCount++)
     }
 
@@ -4805,9 +4942,9 @@ private class Compilation(
             // a varying field too: the old DataStructValue.get gives its characters, as long as the length stored
             // before them (issue #971), which QualifiedFieldValue reads as it is
             is QualifiedAccessExpr ->
-                qualifiedOf(expr)
+                qualifiedOf(expr, local = true)
                     ?.takeIf { it.second.type is StringType }
-                    ?.let { (ds, field) -> StrOfValue(QualifiedFieldValue(ds, field), null, bufferCount++) }
+                    ?.let { (ds, field) -> StrOfValue(QualifiedFieldValue(ds, field, structureSlot(ds)), null, bufferCount++) }
             // The value its procedure returned, as it is
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) < 0 }?.let { StrVaryingVar(it) }
             else -> null
@@ -4911,9 +5048,9 @@ private class Compilation(
         if (type is StringType) return compileStr(operand)?.let { NotVarying(it) }
         // A numeric DS.FIELD: the value read from the data structure named, represented as the old runtime represents it
         if (operand is QualifiedAccessExpr) {
-            val (ds, field) = qualifiedOf(operand) ?: return null
+            val (ds, field) = qualifiedOf(operand, local = true) ?: return null
             if (field.type !is NumberType) return null
-            return StrOfValue(QualifiedFieldValue(ds, field), expr.format, bufferCount++)
+            return StrOfValue(QualifiedFieldValue(ds, field, structureSlot(ds)), expr.format, bufferCount++)
         }
         // A sum, difference, product, negation, %ABS or %DEC: computed with the scale the old runtime gives its value
         // (%ABS through a double, see OldAbs; %DEC with the decimals asked for, see compileOldDec)
@@ -8150,6 +8287,7 @@ private class StrToQualifiedField(
     val field: FieldDefinition,
     val value: StrExpr,
     val fallback: DelegatedStmt,
+    val slot: Int = -1,
 ) : NativeStmt(),
     ReportsOwnErrors {
     override fun canFallBack() = value.mayFallback
@@ -8158,7 +8296,7 @@ private class StrToQualifiedField(
         try {
             value.eval(f)
             val v = StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), false)
-            qualifiedContainer(f, ds).set(
+            qualifiedContainer(f, ds, slot).set(
                 field,
                 com.smeup.rpgparser.interpreter
                     .coerce(v, field.type),
@@ -8659,6 +8797,9 @@ private class BooleanValueOf(
 /** The scale that marks an indicator variable (type N): its long is 1 or 0. */
 private const val BOOLEAN_SCALE = -2
 
+/** The scale of a slot that holds a data structure (see [Frame.structures]). */
+private const val STRUCTURE_SCALE = -3
+
 private class BooleanVar(
     val slot: Int,
 ) : BoolExpr() {
@@ -9057,10 +9198,12 @@ private class StoredFieldNumber(
     val fallback: LongExpr,
     /** Whether the structure is that of a `DS.FIELD`, which the old runtime takes only as it is (no occurrence). */
     val qualified: Boolean,
+    /** The slot of a `DS.FIELD` of a data structure local to a native procedure, -1 for none (see [structureValue]). */
+    val slot: Int = -1,
 ) : LongExpr(fallback.scale) {
     private fun storage(f: Frame): DataStructValueBuilder? =
         if (qualified) {
-            (f.interpreter.getGlobalSymbolTable()[container] as? DataStructValue)?.value
+            (structureValue(f, container, slot) as? DataStructValue)?.value
         } else {
             dataStructureOf(f, container)?.value
         }
@@ -9100,6 +9243,8 @@ private class StoredFieldAssign(
     val number: LongExpr,
     /** Whether the target is a `DS.FIELD`, whose structure the old runtime takes only as it is (no occurrence). */
     val qualified: Boolean,
+    /** The slot of a `DS.FIELD` of a data structure local to a native procedure, -1 for none (see [structureValue]). */
+    val slot: Int = -1,
 ) : NativeStmt() {
     private val limit = TEN_POWERS_LONG[digits]
 
@@ -9113,7 +9258,7 @@ private class StoredFieldAssign(
         if (v <= -limit || v >= limit) return assignOld(f, numberValueOf(f, number, v))
         val storage =
             if (qualified) {
-                f.interpreter.getGlobalSymbolTable()[ds] as? DataStructValue
+                structureValue(f, ds, slot) as? DataStructValue
             } else {
                 dataStructureOf(f, ds)
             }
@@ -9129,7 +9274,7 @@ private class StoredFieldAssign(
         value: Value,
     ): Int {
         if (qualified) {
-            qualifiedContainer(f, ds).set(
+            qualifiedContainer(f, ds, slot).set(
                 field,
                 com.smeup.rpgparser.interpreter
                     .coerce(value, field.type),
@@ -9240,9 +9385,11 @@ private class StrStructure(
     val ds: DataDefinition,
     val buffer: Int,
     val type: com.smeup.rpgparser.interpreter.Type?,
+    /** The slot of a data structure local to a native procedure, -1 for none (see [structureValue]). */
+    val slot: Int = -1,
 ) : StrExpr() {
     override fun eval(f: Frame) {
-        val value = f.interpreter.getGlobalSymbolTable()[ds]
+        val value = structureValue(f, ds, slot)
         if (value is DataStructValue) {
             val chars = value.value
             val n = chars.length
@@ -9275,11 +9422,53 @@ private class StrStructure(
 private class StructureAlias(
     val target: DataDefinition,
     val source: DataDefinition,
+    /** The slots of the target and of the source when they are local to a native procedure, -1 for none. */
+    val targetSlot: Int = -1,
+    val sourceSlot: Int = -1,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val table = f.interpreter.getGlobalSymbolTable()
-        val value = table[source]
-        if (value is DataStructValue) table[target] = value else f.interpreter.assign(target, oldValueOf(f, source))
+        val value = structureValue(f, source, sourceSlot)
+        if (targetSlot >= 0) {
+            assignLocalStructure(f, targetSlot, target, value)
+        } else if (value is DataStructValue) {
+            f.interpreter.getGlobalSymbolTable()[target] = value
+        } else {
+            f.interpreter.assign(target, if (sourceSlot >= 0) value else oldValueOf(f, source))
+        }
+        return NORMAL
+    }
+}
+
+/**
+ * The assignment of [value] to [ds], a data structure local to a native procedure held in [slot], as the old runtime
+ * assigns a variable (InternalInterpreter.assign and set): coerced to the structure (a DataStructValue as it is, so
+ * that the two share their storage, issue #978; a string as new storage), refused when it cannot be assigned.
+ */
+private fun assignLocalStructure(
+    f: Frame,
+    slot: Int,
+    ds: DataDefinition,
+    value: Value,
+) {
+    val coerced =
+        com.smeup.rpgparser.interpreter
+            .coerce(value, ds.type)
+    if (!ds.canBeAssigned(coerced)) throw notAssignable(ds.name, ds.type, coerced)
+    f.structures[slot] = coerced.forType(ds.type)
+}
+
+/**
+ * EVAL of a string into a data structure local to a native procedure, held in [slot]: the characters computed
+ * natively, assigned as the old runtime assigns them (see [assignLocalStructure]).
+ */
+private class StrToLocalStructure(
+    val ds: DataDefinition,
+    val slot: Int,
+    val value: StrExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        value.eval(f)
+        assignLocalStructure(f, slot, ds, StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), false))
         return NORMAL
     }
 }
@@ -9451,12 +9640,23 @@ private class DataStructureClear(
     }
 }
 
-/** The data structure [ds], as the old runtime evaluates the container of `DS.FIELD`. */
+/**
+ * The value data structure [ds] holds: in the symbol table of the program, or for a data structure local to a native
+ * procedure, in its [slot] (see [Frame.structures]; -1 for none).
+ */
+private fun structureValue(
+    f: Frame,
+    ds: DataDefinition,
+    slot: Int,
+): Value = if (slot < 0) f.interpreter.getGlobalSymbolTable()[ds] else f.structures[slot]!!
+
+/** The data structure [ds] (local in [slot], see [structureValue]), as the old runtime evaluates the container of `DS.FIELD`. */
 private fun qualifiedContainer(
     f: Frame,
     ds: DataDefinition,
+    slot: Int = -1,
 ): DataStructValue =
-    when (val value = f.interpreter.getGlobalSymbolTable()[ds]) {
+    when (val value = structureValue(f, ds, slot)) {
         is DataStructValue -> value
         else -> throw ClassCastException(value::class.java.name)
     }
@@ -9465,8 +9665,9 @@ private fun qualifiedContainer(
 private class QualifiedFieldValue(
     val ds: DataDefinition,
     val field: FieldDefinition,
+    val slot: Int = -1,
 ) : ValueExpr() {
-    override fun value(f: Frame): Value = qualifiedContainer(f, ds)[field]
+    override fun value(f: Frame): Value = qualifiedContainer(f, ds, slot)[field]
 }
 
 /** A numeric `DS.FIELD`, read as [QualifiedFieldValue] reads it, and asked about as [FieldNumber] is. */
@@ -9474,8 +9675,9 @@ private class QualifiedFieldNumber(
     val ds: DataDefinition,
     val field: FieldDefinition,
     scale: Int,
+    val slot: Int = -1,
 ) : LongExpr(scale) {
-    private fun read(f: Frame) = qualifiedContainer(f, ds)[field] as NumberValue
+    private fun read(f: Frame) = qualifiedContainer(f, ds, slot)[field] as NumberValue
 
     override fun eval(f: Frame): Long =
         when (val v = read(f)) {
@@ -9496,10 +9698,11 @@ private class QualifiedFieldAssign(
     val ds: DataDefinition,
     val field: FieldDefinition,
     val value: ValueExpr,
+    val slot: Int = -1,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         val v = value.value(f)
-        qualifiedContainer(f, ds).set(
+        qualifiedContainer(f, ds, slot).set(
             field,
             com.smeup.rpgparser.interpreter
                 .coerce(v, field.type),
@@ -10194,6 +10397,10 @@ private class NativeProcedure(
     private lateinit var initialSlots: IntArray
     private lateinit var initial: Array<Value>
 
+    /** For each local of [initialSlots] that is a data structure, its type, the storage of its initial value in [initialStorage]. */
+    private lateinit var initialStructures: Array<DataStructureType?>
+    private lateinit var initialStorage: Array<String?>
+
     fun resolve(
         index: Int,
         slots: SlotMap,
@@ -10204,6 +10411,8 @@ private class NativeProcedure(
         staticSlots = staticData.mapNotNull { slots[it] }.toIntArray()
         initialSlots = initialValues.map { slots[it.first]!! }.toIntArray()
         initial = initialValues.map { it.second }.toTypedArray()
+        initialStructures = Array(initialValues.size) { initialValues[it].first.type as? DataStructureType }
+        initialStorage = Array(initialValues.size) { (initialValues[it].second as? DataStructValue)?.value?.toString() }
         check(localSlots.none { synced[it] }) { "A local of $name is synchronized" }
     }
 
@@ -10228,7 +10437,15 @@ private class NativeProcedure(
 
     /** Gives every local, parameters aside, its initial value. */
     fun initialize(f: Frame) {
-        for (i in initialSlots.indices) f.sync.loadValue(f, initialSlots[i], initial[i])
+        for (i in initialSlots.indices) {
+            val type = initialStructures[i]
+            // A data structure gets new storage at every call, as FunctionInterpreter gives it a copy of its initial value
+            if (type != null) {
+                f.structures[initialSlots[i]] = DataStructValue(initialStorage[i]!!, type)
+            } else {
+                f.sync.loadValue(f, initialSlots[i], initial[i])
+            }
+        }
     }
 
     /** The values of the locals of the running call, which a call of the same procedure would overwrite. */
@@ -10248,12 +10465,16 @@ private class SavedSlots(
     private val blankFrom = IntArray(slots.size) { f.blankFrom[slots[it]] }
     private val varyingValue = BooleanArray(slots.size) { f.varyingValue[slots[it]] }
 
+    // The storage itself: the call that runs gives its local structures new storage (see NativeProcedure.initialize)
+    private val structures = if (f.structures.isEmpty()) NO_STRUCTURES else Array(slots.size) { f.structures[slots[it]] }
+
     fun restore(f: Frame) {
         for (k in slots.indices) {
             val i = slots[k]
             f.longs[i] = longs[k]
             f.decimal[i] = decimal[k]
             if (bigs.isNotEmpty()) f.bigs[i] = bigs[k]
+            if (structures.isNotEmpty()) f.structures[i] = structures[k]
             val saved = chars[k]
             if (saved != null) {
                 // A slot of a string held as it is gets a larger array for a longer value (see storeRawString)
@@ -10345,6 +10566,11 @@ private class CallStep(
     val copyOut: IntArray,
     /** For each argument, the variable of the program it is, passed from the symbol table on the old runtime. */
     val oldArguments: Array<AbstractDataDefinition?>,
+    /**
+     * For each parameter, the data structure of the program passed to it by reference, which gets its value back at
+     * the end of the call (see Compilation.structuresGivenBack); null when there is none.
+     */
+    val structuresOut: Array<DataDefinition?>? = null,
 ) {
     private val name = call.function.name
 
@@ -10374,6 +10600,8 @@ private class CallStep(
         val value: Long
         val decimal: Boolean
         val big: BigDecimal?
+        // The values of the parameters given back to structures, taken before the locals are put back
+        var givenBack: Array<String?>? = null
         try {
             procedure.initialize(f)
             val parameterSlots = procedure.parameterSlots
@@ -10385,6 +10613,7 @@ private class CallStep(
             }
             procedure.run(f)
             if (copyOut.isNotEmpty()) copyOut(f, parameterSlots)
+            if (structuresOut != null) givenBack = parameterValues(f, parameterSlots)
             val slot = procedure.returnSlot
             // A procedure without a value has no return slot
             value = if (slot < 0) 0 else f.longs[slot]
@@ -10403,6 +10632,7 @@ private class CallStep(
             saved?.restore(f)
         }
         if (first) procedure.persistStatics()
+        if (givenBack != null) giveBack(f, givenBack)
         if (procedure.void) return
         if (procedure.returnsString) {
             if (string != null) {
@@ -10436,6 +10666,47 @@ private class CallStep(
             f.longs[target] = f.longs[slot]
             f.decimal[target] = f.decimal[slot]
             f.dirty[target] = true
+        }
+    }
+
+    /**
+     * The value each parameter passed a structure by reference has at the end of the call (null for the others), as
+     * the old runtime holds it: its characters, or for a parameter the procedure never names the argument coerced to it
+     * (cut to its length, padded with blanks).
+     */
+    private fun parameterValues(
+        f: Frame,
+        parameterSlots: IntArray,
+    ): Array<String?> {
+        val out = structuresOut!!
+        return Array(out.size) { k ->
+            if (out[k] == null) return@Array null
+            val length = stringTypes[k]!!.length
+            val slot = parameterSlots[k]
+            if (slot >= 0) {
+                String(f.chars[slot]!!, 0, length)
+            } else {
+                val passed = argumentSlots[k]
+                String(f.chars[passed]!!, 0, minOf(f.lens[passed], length)).padEnd(length)
+            }
+        }
+    }
+
+    /**
+     * The structures passed by reference get the values of their parameters back, as FunctionWrapper gives them: the
+     * string coerced to the structure, new storage it then holds (no longer shared with another structure, issue #978).
+     */
+    private fun giveBack(
+        f: Frame,
+        values: Array<String?>,
+    ) {
+        val out = structuresOut!!
+        val table = f.interpreter.getGlobalSymbolTable()
+        for (k in out.indices) {
+            val ds = out[k] ?: continue
+            table[ds] =
+                com.smeup.rpgparser.interpreter
+                    .coerce(StringValue(values[k]!!, false), ds.type)
         }
     }
 
