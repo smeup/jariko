@@ -20,6 +20,7 @@ import com.smeup.rpgparser.execution.JarikoCallback
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.execution.defaultCreateDataStructValueBuilder
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
+import com.smeup.rpgparser.interpreter.AbstractDataStructureType
 import com.smeup.rpgparser.interpreter.AllValue
 import com.smeup.rpgparser.interpreter.ArrayType
 import com.smeup.rpgparser.interpreter.ArrayValue
@@ -67,6 +68,7 @@ import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.ParamOption
 import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.ProjectedArrayValue
+import com.smeup.rpgparser.interpreter.RecordFormatType
 import com.smeup.rpgparser.interpreter.ReturnException
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringBuilderWrapper
@@ -103,6 +105,7 @@ import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.initialFieldValue
+import com.smeup.rpgparser.interpreter.legacyZAddValue
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.lookupIndex
 import com.smeup.rpgparser.interpreter.minusValues
@@ -271,6 +274,10 @@ import com.smeup.rpgparser.parsing.ast.TranslateExpr
 import com.smeup.rpgparser.parsing.ast.TrimExpr
 import com.smeup.rpgparser.parsing.ast.TrimlExpr
 import com.smeup.rpgparser.parsing.ast.TrimrExpr
+import com.smeup.rpgparser.parsing.ast.UDateRefExpr
+import com.smeup.rpgparser.parsing.ast.UDayRefExpr
+import com.smeup.rpgparser.parsing.ast.UMonthRefExpr
+import com.smeup.rpgparser.parsing.ast.UYearRefExpr
 import com.smeup.rpgparser.parsing.ast.UnlockStmt
 import com.smeup.rpgparser.parsing.ast.WithRightIndicators
 import com.smeup.rpgparser.parsing.ast.XFootExpr
@@ -2731,9 +2738,10 @@ private class Compilation(
             is ZSubStmt -> compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> WrapNegExpr(v) }
             is ZAddStmt ->
                 if (zaddLegacy) {
-                    null
+                    compileLegacyZAdd(stmt)
                 } else {
                     compileFigurativeZAdd(stmt)
+                        ?: compileWholeArrayZAdd(stmt)
                         ?: compileFixed(stmt, stmt.target, stmt.expression, null) { v, _ -> v }
                 }
             is DOWxxStmt -> compileDowxx(stmt)
@@ -3988,6 +3996,18 @@ private class Compilation(
             val r = right?.let { compileWithOldNumbers(it) ?: return null }
             return QualifiedFieldAssign(ds, field, TruncatedValueExpr(NumberValueExpr(build(l, r)), field.type))
         }
+        // An element of a numeric array the old runtime keeps (see elementArrayOf): the value computed natively, cut to
+        // the integer digits of the element, then assigned as the old assign assigns an element (the array, the index,
+        // the value coerced, see NumberElementAssign). Not with calls, which could change the array or the index
+        if (target is ArrayAccessExpr) {
+            if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+            val data = elementArrayOf(target.array) ?: aloneArrayOf(target.array) ?: return null
+            val element = data.type.element as? NumberType ?: return null
+            val index = compileIndex(target.index) ?: return null
+            val l = compileWithOldNumbers(left) ?: return null
+            val r = right?.let { compileWithOldNumbers(it) ?: return null }
+            return NumberElementAssign(data, data.type, index, TruncatedValueExpr(NumberValueExpr(build(l, r)), element), null)
+        }
         val targetRef = target as? DataRefExpr ?: return null
         // A numeric field of a data structure: the value computed natively, assigned as the old runtime assigns it
         fieldOf(targetRef)?.let { field ->
@@ -4031,12 +4051,19 @@ private class Compilation(
         } ?: run {
             // A number of the program the old runtime holds: as the old execute, add (or sub, or the value, or
             // its negation), truncatedToIntegerDigitsOf the target type, then the old assign
-            val data = programVariable(targetRef) ?: return null
-            withBig { oldNumberOf(targetRef) } ?: return null
+            // a variable a statement of the main program defines too (`Z-ADD 1 Y 5 0`), in its symbol table as the others
+            val data = programVariable(targetRef) ?: definedInMain(targetRef)?.takeIf { isOldNumber(it) } ?: return null
+            if (data is DataDefinition) withBig { oldNumberOf(targetRef) } ?: return null
             val l = withBig { compileWithOldNumbers(left) } ?: return null
             val r = right?.let { withBig { compileWithOldNumbers(it) } ?: return null }
             OldAssign(stmt, data, -1, TruncatedValueExpr(NumberValueExpr(build(l, r)), data.type))
         }
+    }
+
+    /** Whether [data] is a number only the old runtime holds (no slot), whose value fits the native forms. */
+    private fun isOldNumber(data: AbstractDataDefinition): Boolean {
+        val type = data.type as? NumberType ?: return false
+        return !data.const && slotIfAny(data) < 0 && type.decimalDigits <= LONG_DIGITS
     }
 
     /** Whether ADD, SUB, Z-ADD and Z-SUB cut an overflowing result in [type]: all but integer and unsigned fields. */
@@ -5116,8 +5143,45 @@ private class Compilation(
      * them, gets length 0 (issue #892: see [emptyVaryingOf]).
      */
     private fun compileClear(stmt: ClearStmt): NativeStmt? {
+        (stmt.value as? ArrayAccessExpr)?.let { return compileElementClear(it) }
         val ref = stmt.value as? DataRefExpr ?: return null
-        return compileBlanking(ref, stmt.position, clear = true)
+        return compileBlanking(ref, stmt.position, clear = true) ?: compileOldClear(ref, stmt.position)
+    }
+
+    /**
+     * CLEAR of an element of an array the old runtime keeps (see [elementArrayOf]), as ClearStmt assigns it: an empty
+     * varying string to an element of an array (or array field) of varying strings named by itself, else *BLANKS (the
+     * blank value of the element's type: zero for a number), assigned as the old assign assigns an element (see
+     * [NumberElementAssign]). Not with a call in the index.
+     */
+    private fun compileElementClear(target: ArrayAccessExpr): NativeStmt? {
+        if (target.index.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val data = elementArrayOf(target.array) ?: aloneArrayOf(target.array) ?: return null
+        val index = compileIndex(target.index) ?: return null
+        val array = (target.array as? DataRefExpr)?.variable?.referred
+        val element = data.type.element
+        val varying = (array is DataDefinition || array is FieldDefinition) && element is StringType && element.varying
+        val value = if (varying) FreshValue { StringValue("", varying = true) } else ConstantValue(BlanksValue)
+        return NumberElementAssign(data, data.type, index, value, null)
+    }
+
+    /**
+     * CLEAR of a scalar of the main program that only the old runtime holds (no slot: a variable a delegated statement
+     * in a loop names, a date or a timestamp, one a statement defines): its own assignment of *BLANKS, or of an empty
+     * varying string (see [emptyVaryingOf]), in the symbol table, as ClearStmt makes it (see [StructureClear]). Not a
+     * structure, an array or a record format (whose fields the native runtime may hold), compiled elsewhere or left
+     * to the old runtime.
+     */
+    private fun compileOldClear(
+        ref: DataRefExpr,
+        position: Position?,
+    ): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        val data = programVariable(ref) ?: definedInMain(ref) ?: return null
+        val type = data.type
+        if (data.const || type is AbstractDataStructureType || type is ArrayType || type is RecordFormatType) return null
+        if (slotIfAny(data) >= 0) return null
+        return StructureClear(ref, BlanksRefExpr(position), emptyVaryingOf(data))
     }
 
     /**
@@ -5672,6 +5736,60 @@ private class Compilation(
         val figurative = figurativeValueOf(expression) ?: return null
         return compileFigurativeMove(stmt, stmt.target, false, figurative)
     }
+
+    /**
+     * Z-ADD of a number into a whole numeric array the old runtime keeps (see [oldArrayOf]: of the program, or an array
+     * field of one of its structures without occurrences), as the old zadd does it: the value (truncatedToIntegerDigitsOf
+     * keeps it as it is for an array), then the old assign, which coerces it to the array, every element getting it
+     * (see [WholeArrayAssign]). The value may read the numbers the old runtime holds (see [compileWithOldNumbers]).
+     */
+    private fun compileWholeArrayZAdd(stmt: ZAddStmt): NativeStmt? {
+        val target = stmt.target as? DataRefExpr ?: return null
+        val type = target.variable.referred?.type as? ArrayType ?: return null
+        if (type.element !is NumberType || stmt.expression is FigurativeConstantRef) return null
+        val data = oldArrayOf(target) ?: return null
+        val value = compileWithOldNumbers(stmt.expression) ?: return null
+        return WholeArrayAssign(target, data, NumberValueExpr(value), false)
+    }
+
+    /**
+     * Z-ADD with ZAddLegacyFlag into a number of the main program, one a statement defines too (`Z-ADD SRC RES 4 0`),
+     * as the old zadd does it: the value as the old eval gives it (see [legacyZAddSourceOf]), its integer and decimal
+     * digits cut apart to those of the target (legacyZAddValue, the old runtime's own function), then the old assign,
+     * the slot of the target, if any, read again (see [OldAssign]).
+     */
+    private fun compileLegacyZAdd(stmt: ZAddStmt): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        val target = stmt.target as? DataRefExpr ?: return null
+        val data = programVariable(target) ?: definedInMain(target) ?: return null
+        val type = data.type as? NumberType ?: return null
+        if (data.const) return null
+        val source = legacyZAddSourceOf(stmt.expression) ?: return null
+        return OldAssign(stmt, data, slotIfAny(data), LegacyZAddValue(source, type))
+    }
+
+    /**
+     * The value of the factor of a legacy Z-ADD (see [compileLegacyZAdd]) as the old eval gives it, its kind and scale
+     * included (legacyZAddValue cuts its text): a literal, a number of the program as its symbol table holds it (from
+     * its slot, see [SlotValueOf], or from the symbol table, see [OldValue]), UDATE, UYEAR, UMONTH or UDAY as their
+     * integer (zadd reads them by asInt). Null for anything else.
+     */
+    private fun legacyZAddSourceOf(expr: Expression): ValueExpr? =
+        when (expr) {
+            is IntLiteral -> ConstantValue(IntValue(expr.value))
+            is RealLiteral -> ConstantValue(DecimalValue(expr.value))
+            is UDateRefExpr, is UYearRefExpr, is UMonthRefExpr, is UDayRefExpr -> OldIntegerOf(expr)
+            is DataRefExpr -> {
+                val data = programVariable(expr) ?: definedInMain(expr)
+                if (data == null || data.type !is NumberType) {
+                    null
+                } else {
+                    val slot = slotIfAny(data)
+                    if (slot >= 0) SlotValueOf(slot) else OldValue(data)
+                }
+            }
+            else -> null
+        }
 
     /**
      * A figurative [constant], as the old runtime evaluates it (see [figurativeValueOf]), assigned by EVAL, MOVE, MOVEL
@@ -6312,7 +6430,9 @@ private class Compilation(
                 return null
             }
         }
-        val data = elementArrayOf(target.array) ?: return null
+        // In a procedure the old runtime runs (compiled alone), an array of the program too, which its
+        // FunctionInterpreter writes in the table of the program (see aloneArrayOf)
+        val data = elementArrayOf(target.array) ?: aloneArrayOf(target.array) ?: return null
         val type = data.type
         val element = type.element as? NumberType ?: return null
         val index = compileIndex(target.index) ?: return null
@@ -6484,7 +6604,9 @@ private class Compilation(
      * than 18 digits only where [allowBig] is set, as for variables.
      */
     private fun compileNumberElement(expr: ArrayAccessExpr): LongExpr? {
-        val data = elementArrayOf(expr.array) ?: return null
+        // In a procedure the old runtime runs (compiled alone), an array of the program too, read in the table of the
+        // program as its FunctionInterpreter reads it (see aloneArrayOf)
+        val data = elementArrayOf(expr.array) ?: aloneArrayOf(expr.array) ?: return null
         val type = data.type.element as? NumberType ?: return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
         val index = compileIndex(expr.index) ?: return null
@@ -9523,6 +9645,24 @@ private class FixedAssign(
         f.dirty[slot] = true
         return NORMAL
     }
+}
+
+/** The value Z-ADD assigns with ZAddLegacyFlag (legacyZAddValue, see Compilation.compileLegacyZAdd). */
+private class LegacyZAddValue(
+    val source: ValueExpr,
+    val type: NumberType,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val v = source.value(f)
+        return if (v is NumberValue) legacyZAddValue(v, type) else v.truncatedToIntegerDigitsOf(type)
+    }
+}
+
+/** UDATE, UYEAR, UMONTH or UDAY as the old zadd reads them: the old eval (the text of today's date), by asInt. */
+private class OldIntegerOf(
+    val expr: Expression,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = f.interpreter.eval(expr).asInt()
 }
 
 /** A number for a field of a data structure, cut to its integer digits as ADD, SUB, Z-ADD and Z-SUB cut it. */

@@ -883,6 +883,60 @@ an unlimited field into an unlimited field, NATIVE275 in a procedure not native)
 left of `RETURN` outside the procedures that do not run natively: NATIVE371 PMUL (`D * PEL()`, a call of a procedure
 the old runtime runs), NATIVE415 PO and NATIVE420 PB on purpose.
 
+The reasons of `CLEAR`, `Z-ADD` and `SETGT`, and of the statements on files, counted the same way (2026-12-23, at
+a71bf81b9 with the counting build, which now also records the target and the value of each `CLEAR` and `Z-ADD`
+handed whole to the old runtime; the whole unit-test suite, 3718 tests). The counting build now names the programs
+the MUTE tests run without a program stack (they were all counted as one program before), so at a71bf81b9 the
+places left to the old runtime without a native form are 1144 in 383 programs (1124 in 374 before), `CLEAR` 19
+programs (58 places) and `Z-ADD` 13 (27). The columns give programs and places, before and after NATIVE421-423:
+
+| Kind | Reason | Before (programs, places) | After |
+|---|---|---|---|
+| `CLEAR` | a scalar of the main program only the old runtime holds: named by statements the old runtime runs in a loop or a subroutine (MUTE12_11-14 `RESULT`, MUTE09_04/05, MUTE13_07, JAJAX1 `$XMLVAL`), a timestamp (TIMEST_CLR) | 9, 40 | 0 |
+| `CLEAR` | an element of an array (CLEARARRAY1, IBMI892, JAJAX0) or of an array field (CLEARARRAY, IBMI971) | 5, 5 | 0 |
+| `CLEAR` | a record format (db/CLEARRECF, db/OPEN, db/OPEN_RENAME: the old runtime blanks each field of the record by its name, fields the native runtime may hold) | 3, 4 | 3, 4 |
+| `CLEAR` | X1X2110 (a test artifact, see `EVAL` above), NATIVE261 CD (on purpose) | 2, 3 | 2, 3 |
+| `Z-ADD` | with ZAddLegacyFlag (MUDRNRAPU00168-171, MUDRNRAPU00206 with `UDATE`, `UYEAR`, `UMONTH`, `UDAY`): the native runtime left every `Z-ADD` to the old runtime when the flag is on | 5, 8 | 0 |
+| `Z-ADD` | into a whole array (MUDRNRAPU00120) or array field (MUDRNRAPU00115, MUDRNRAPU001127) | 3, 6 | 0 |
+| `Z-ADD` | into an element (RESULTTARG, T10_A20_P19) | 2, 3 | 0 |
+| `Z-ADD` | into a number a `Z-ADD` defines that the old runtime holds (JCODFISD `Z-ADD 1 Y 5 0`) | 1, 2 | 0 |
+| `Z-ADD` | into a whole array field of a structure with occurrences (MUDRNRAPU001126, MUDRNRAPU001128) | 2, 6 | 2, 6 |
+| `Z-ADD` | an element of an array the old runtime holds into another one (JCODFISD `Z-ADD PA(Y) NU(XC)`) | 1, 2 | 1, 2 |
+| `SETGT` | on database files: the db tests (IBMI859 20 places, DESCKEYS1 and DESCKEYS2 6 each, SELOMIT 4, IBMI918, SETGTHIVALUNKEYED, SETGTHIVALUNKEYEDEMPTY 2 each, JOINLF 1) and MUDRNRAPU001102, MUDRNRAPU001103, MUDRNRAPU001120, MUDRNRAPU001139 (1 each), by design (see below) | 12, 47 | 12, 47 |
+| `SETGT` | in a procedure that does not run natively (MUDRNRAPU001138) | 1, 1 | 1, 1 |
+
+The statements on files are left to the old runtime by design, as `CALL`: `CHAIN` (25 programs, 40 places), `READ`
+(24, 79), `SETLL` (19, 78), `SETGT` (13, 48), `OPEN` (9, 10), `READP` (9, 20), `READE` (8, 11), `CLOSE` (7, 8),
+`EXFMT` (4, 4), `WRITE` (4, 6), `READPE` (4, 4): 310 places in 58 programs, 32 of them db tests. Their work is the
+old runtime's file layer (the database access the SystemInterface gives, the display files of `EXFMT`), which fills
+the fields of the record in the symbol table and sets `%FOUND`, `%EOF`, `%EQUAL` and the indicators; they synchronize
+only the data they reach (see [Synchronization](#synchronization-with-the-symbol-table)), and their time goes to the
+database, so a native form would gain nothing on speed. A native form would run their own execute (the key, the
+access, the record fields, the status) and is needed only to delete the old runtime (see
+[Order of the work](#order-of-the-work)).
+
+Ported in NATIVE421-423 (re-counted at a71bf81b9 plus these changes, the same way, 3724 tests): `CLEAR` of an element
+of an array (the old runtime's own assignment of *BLANKS to the element, an empty varying string to an element of an
+array of varying strings named by itself) and of a scalar of the main program only the old runtime holds (its own
+assignment of *BLANKS, or of an empty varying string, in the symbol table; not a structure, an array or a record
+format); `Z-ADD`, `ADD`, `SUB` and `Z-SUB` into an element of a numeric array (the value cut to the integer digits of
+the element, then assigned as the old runtime assigns an element); `Z-ADD` of a number into a whole numeric array or
+array field (the old assign, which gives every element the value) and into a number a `Z-ADD` of the main program
+defines that the old runtime holds; `Z-ADD` with ZAddLegacyFlag in the main program, into a number of the program or
+one a `Z-ADD` defines, of a literal, a numeric variable, `UDATE`, `UYEAR`, `UMONTH` or `UDAY` (the old zadd's own
+function, legacyZAddValue, which cuts the integer and the decimal digits apart as text: the minus sign of -241122
+cut to 4 digits is lost, as there); in a procedure the old runtime runs (compiled alone), elements of arrays of the
+program as the targets of `EVAL`, `CLEAR`, `Z-ADD`, `ADD`, `SUB` and `Z-SUB`, and read in any numeric expression.
+Places left to the old runtime without a native form: 1144 (383 programs) -> 1064 (361): 80 gone (51 `CLEAR`, 19
+`Z-ADD`, 7 `EVAL` of elements in procedures the old runtime runs: IBMI957 PX and PY, NATIVE299 PQ, NATIVE347 PGLB,
+NATIVE350 PBOTH and PDIR, NATIVE420 PW; 1 `ADD` and 1 `SUB` of T10_A20_P35-38, 1 `Z-SUB` of T10_A20_P40), none new.
+The 7 `EVAL` places are procedures the old runtime runs that have no loop: compiled alone they hold nothing natively,
+so they still run all on the old runtime. `CLEAR` 19 programs (58 places) -> 5 (7), `Z-ADD` 13 (27) -> 3 (8),
+`EVAL` 131 (319) -> 130 (312). By programs the kinds left are now `CALL` (130 programs, 229 places), `EVAL` (130,
+312), `CHAIN` (25, 40), `READ` (24, 79), `CALLP` (21, 59), `SETLL` (19, 78), `SETGT` (13, 48), `RETURN` (12, 14),
+then `DOWxx` (9, 15), `READP` (9, 20), `OPEN` (9, 10), `ADD` (8, 13), `READE` (8, 11), `CLOSE` (7, 8), `CLEAR` (5,
+7), `RESET` (5, 11), `MOVEL` (4, 4), `Z-ADD` (3, 8), `MOVE` (3, 7).
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -912,7 +966,14 @@ main ones:
   with occurrences or declared as arrays; of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences in procedures, data structures declared as arrays, array fields of
   structures with occurrences or declared as arrays (an array a procedure declares, or an array parameter, is native
-  since NATIVE394: *BLANKS, or empty varying strings, coerced to a new array, as `ClearStmt` assigns it);
+  since NATIVE394: *BLANKS, or empty varying strings, coerced to a new array, as `ClearStmt` assigns it), record
+  formats, indicators `*INxx`, elements with a call in the index; elements of arrays and scalars of the main program
+  only the old runtime holds (dates, timestamps, variables named by statements the old runtime runs in a loop) are
+  native since NATIVE421, assigned as `ClearStmt` assigns them;
+- `Z-ADD`: into whole array fields of structures with occurrences, into a field or `DS.FIELD` of a non-numeric type,
+  of `UDATE` and the like without ZAddLegacyFlag; with ZAddLegacyFlag (native since NATIVE422 in the main program, into
+  a number of the program or one a `Z-ADD` defines, of a literal, a numeric variable or `UDATE`, `UYEAR`, `UMONTH`,
+  `UDAY`) into fields, elements and `DS.FIELD`, of other expressions and in procedures;
 - `EVAL %SUBST(S:start:length) = value` (NATIVE383-385): native into a string variable of the program or of a
   procedure (fixed or varying), a string field of a structure (of the program, `DS.FIELD`, a field of a local
   structure named alone) and an element of an array of strings, with a string value and start and length computed

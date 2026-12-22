@@ -5716,6 +5716,60 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * CLEAR of array elements (fixed, varying, numeric, an array field) and of variables only the old runtime holds (named
+     * by statements kept there in a loop: a string, a varying string, a number; a timestamp), Z-ADD, ADD and SUB into
+     * elements, Z-ADD into whole arrays and into a variable a Z-ADD defines: natively, each assigned as the old runtime
+     * assigns it. Only the statements with KEPT are left to the old runtime.
+     */
+    @Test
+    fun clearAndZAddOfElementsArraysAndOldData() =
+        keepingOnTheOldRuntime("runtime/NATIVE421", "KEPT") {
+            assertSameOutput(
+                "runtime/NATIVE421",
+                listOf(
+                    "[aaa   ccc] 2 0 1.50 .00 [3 0 5]",
+                    "13.50 456.78 -2 7",
+                    "3.00 3.00 9 9",
+                    "3",
+                    "[          ] 0 0",
+                    "41",
+                    "0001-01-01-00.00.00.000000",
+                ),
+            )
+            assertEquals(
+                listOf("EvalStmt at line 86", "EvalStmt at line 87", "EvalStmt at line 88", "EvalStmt at line 89"),
+                delegatedStatements("runtime/NATIVE421"),
+            )
+        }
+
+    /**
+     * Z-ADD with ZAddLegacyFlag (the integer and the decimal digits cut apart, as text) of variables, a literal and
+     * UDAY, into numbers of the program and numbers the Z-ADD defines: natively, the value the old zadd assigns.
+     */
+    @Test
+    fun legacyZAdd() {
+        val legacy = { configuration: Configuration ->
+            configuration.jarikoCallback.featureFlagIsOn = { it == FeatureFlag.ZAddLegacyFlag }
+        }
+        val expected = listOf("1122", "23.45", "1122", "5.1", "124.45", "122.00", "ok")
+        assertEquals(expected, outputWithNativeRuntime("runtime/NATIVE422", on = false, configure = legacy), "old runtime")
+        assertEquals(expected, outputWithNativeRuntime("runtime/NATIVE422", on = true, configure = legacy), "native runtime")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE422", legacy))
+    }
+
+    /**
+     * EVAL (`=` and `+=`), CLEAR, Z-ADD and ADD into elements of arrays of the program (an array, an array field of a
+     * structure) in a procedure the old runtime runs (its call kept there with KEPT): natively, written in the table of
+     * the program as its FunctionInterpreter writes them.
+     */
+    @Test
+    fun programElementTargetsInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE423", "KEPT") {
+            assertSameOutput("runtime/NATIVE423", listOf("45 15 0 30 8.50 2.25"))
+            assertEquals(mapOf("PL" to listOf()), delegatedInProcedures("runtime/NATIVE423"))
+        }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */
