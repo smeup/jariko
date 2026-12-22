@@ -1,16 +1,16 @@
-      * NATIVE217: %CHAR of the value of a call of a procedure that
-      * runs natively. Run by NativeRuntimeTest.charOfCalls, which
-      * expects the same output on both runtimes and no statement left
-      * to the old runtime but the EVAL with ABSV(C) and the CALLP of
-      * P3. The old runtime gives the value a RETURN computes as it is
-      * (not coerced to the type of the procedure): %CHAR shows its
-      * decimals. ABSV returns %ABS, which the old runtime computes on
-      * the decimal value (issue #956, 12.30): %CHAR of it stays
-      * on the old runtime. The loop runs with A and B negative, then positive.
-      * P1 declares a local A and calls TWICE, which reads the
-      * program's A (the old runtime resolves some names in the caller
-      * first: issue #923); P3 does the same, but runs on the old
-      * runtime (CALLP inside a procedure is not native).
+      * NATIVE217: %CHAR of the value of a call of a procedure that runs
+      * natively. Run by NativeRuntimeTest.charOfCalls, which expects the same
+      * output on both runtimes and no statement left to the old runtime but the
+      * EVAL with ABSV(C) (and the CALLP of P3 when its hook keeps CALLP inside
+      * procedures there). The old runtime gives the value a RETURN computes as
+      * it is (not coerced to the type of the procedure): %CHAR shows its
+      * decimals. ABSV returns %ABS, which the old runtime computes on the
+      * decimal value (issue #956, 12.30): %CHAR of it stays on the old runtime.
+      * The loop runs with A and B negative, then positive.
+      * P1 declares a local A and calls TWICE, which reads the program's A (the
+      * old runtime resolves some names in the caller first: issue #923); P3
+      * calls P1 by CALLP and does the same: natively, or on the old runtime
+      * with the hook.
       *
       * RPG notes: see NATIVE143 (procedures). %CHAR shows a number with
       * a leading '-' and without leading zeros (0.25 gives .25).
@@ -86,7 +86,7 @@
      C                   EVAL      L = %CHAR(A) + ' ' + %CHAR(TWICE())
      C     L             DSPLY
      PP1               E
-      * P3: as P1 (its A is -6.66), but on the old runtime
+      * P3: P1 by CALLP, then as P1 (its A is -6.66); old runtime with the hook
      PP3               B
      DP3               PI
      DA                S              7  2 INZ(-6.66)

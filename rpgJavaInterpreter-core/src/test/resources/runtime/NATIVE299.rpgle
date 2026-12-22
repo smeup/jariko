@@ -133,9 +133,9 @@
      C                   EVAL      R = R + '|' + %CHAR(ACOD(3)) + ' '
      C                             + %CHAR(S)
      C     R             DSPLY
-      * A native procedure writing and reading an element of QD; OLD
-      * (run by the old runtime) reads the elements written natively
-      * and writes QD.COD(5)
+      * A native procedure writing and reading an element of QD; OLD (on the old
+      * runtime with the test hook) reads the elements written natively and
+      * writes QD.COD(5)
       * Expected: -154 -77 -154 999
      C                   EVAL      J = PQ(2)
      C                   CALLP     OLD()
@@ -159,9 +159,9 @@
      C                   EVAL      QD.COD(I) = QD.COD(I) + 1
      C                   RETURN    QD.COD(I) * 2
      PPQ               E
-      * OLD: R gets QD.COD(2) and QD.COD(2) read through PQ's write;
-      * QD.COD(5) = 999. NOP, called by CALLP, only makes OLD run on
-      * the old runtime
+      * OLD: R gets QD.COD(2) and QD.COD(2) read through PQ's write; QD.COD(5) =
+      * 999. NOP (by CALLP) does nothing; the test hook keeping CALLP inside
+      * procedures on the old runtime runs OLD there
      POLD              B
      DOLD              PI
      C                   EVAL      R = %CHAR(QD.COD(2)) + ' '

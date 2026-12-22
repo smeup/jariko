@@ -1,8 +1,8 @@
-      * NATIVE245: EVAL ARR(I) += x, -= x and *= x into elements of
-      * numeric arrays, where x calls procedures, natively. Run by
-      * NativeRuntimeTest.evalOpAssignWithCallsIntoNumberElements, which
-      * checks the same output on both runtimes and that no statement
-      * is handed to the old runtime but the three named below.
+      * NATIVE245: EVAL ARR(I) += x, -= x and *= x into elements of numeric
+      * arrays, where x calls procedures, natively. Run by
+      * NativeRuntimeTest.evalOpAssignWithCallsIntoNumberElements, which checks
+      * the same output on both runtimes and that no statement is handed to the
+      * old runtime but BUMP's (and, with its test hook, the CALLP of P3).
       * As in the old runtime, ARR(I) += x is the assignment of
       * ARR(I) + x: the element is read first, then x (its calls), then
       * the result is assigned to the element (cut to its decimals).
@@ -10,11 +10,11 @@
       * BUMP changes I: the old runtime reads IA(I) before the call and
       * assigns IA(I) after it, so the sum of IA(1) goes to IA(2); that
       * statement stays on the old runtime.
-      * PADD does PA(I) += x from a procedure; P1 has a local I and
-      * calls PADD in an expression (PADD still adds to PA(I) of the
-      * program, I = 2), P3 the same through CALLP (on the old runtime).
-      * IA(K) += CNT(2) / 4 stays on the old runtime: after += it divides
-      * with 34 digits (issue #946), natively only without calls.
+      * PADD does PA(I) += x from a procedure; P1 has a local I and calls PADD
+      * in an expression (PADD still adds to PA(I) of the program, I = 2), P3
+      * the same through CALLP (native; on the old runtime when the hook keeps
+      * CALLP inside procedures there). IA(K) += CNT(2) / 4 divides with 34
+      * digits after += (issue #946), natively too.
       *
       * RPG notes: fixed format, D = declarations (DIM(n) = array of n
       * elements; 7 2 = a number of 7 digits, 2 of them decimals; INZ =

@@ -14,9 +14,9 @@
       * parameter + 1; RC is recursive and returns X plus its parameter.
       * BR takes its parameter by reference, SR a string: their calls
       * stay on the old runtime; CO takes it as CONST (native, read
-      * before the call as VALUE is). PQ has a local X and calls
-      * RD with it (RD reads the X of the program); RP also, but runs
-      * on the old runtime (it has a CALLP).
+      * before the call as VALUE is). PQ has a local X and calls RD with it (RD
+      * reads the X of the program); RP also (native; on the old runtime when
+      * the test keeps its CALLP there).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 7 0 = a number of 7 digits, none decimal; INZ =
@@ -129,7 +129,7 @@
      C                             + %CHAR(C) + ' ' + %CHAR(D) + ' '
      C                             + %CHAR(X) + ' ' + R
      C     R             DSPLY
-      * RP (old runtime): RD(50) + the X of the program (8)
+      * RP (old runtime with the hook): RD(50) + the X of the program (8)
      C                   CALLP     RP()
      C     R             DSPLY
      C                   SETON                                        LR
@@ -188,9 +188,9 @@
      DX                S              7  0 INZ(100)
      C                   RETURN    RD(X)
      PPQ               E
-      * RP: a local X (50) passed to RD; R of the program gets the
-      * value. NOP, called by CALLP, only makes RP run on the old
-      * runtime
+      * RP: a local X (50) passed to RD; R of the program gets the value. NOP,
+      * called by CALLP, does nothing: with the test hook keeping CALLP inside
+      * procedures on the old runtime, RP runs there
      PRP               B
      DRP               PI
      DX                S              7  0 INZ(50)

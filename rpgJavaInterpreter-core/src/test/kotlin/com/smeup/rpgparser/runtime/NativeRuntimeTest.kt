@@ -1519,8 +1519,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL and EVAL(H) into fields of a data structure and into numeric array elements run natively: (H) rounds any
-     * decimal result (issue #934); a procedure called natively or by the old runtime writes the
-     * field, not a same-named local of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
+     * decimal result (issue #934); a procedure called natively or by the old runtime writes the field, not a same-named
+     * local of its caller. P3 calls P2 by CALLP. The test also runs it keeping CALLP inside procedures on the old
+     * runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as
+     * before CALLP inside procedures was native.
      */
     @Test
     fun evalHalfAdjustIntoFieldsAndElements() {
@@ -1571,7 +1573,10 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalHalfAdjustIntoFieldByZero() = assertSameError("runtime/NATIVE225")
 
     /**
-     * EVAL and EVAL(H) into qualified fields of a data structure: (H) rounds any decimal result (issue #934); P2 called from P1 (native) and from P3 (old runtime) writes Q.F1, not the callers' local F1.
+     * EVAL and EVAL(H) into qualified fields of a data structure: (H) rounds any decimal result (issue #934); P2 called
+     * from P1 (native) and from P3 (by CALLP) writes Q.F1, not the callers' local F1. The test also runs it keeping
+     * CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old
+     * runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun evalHalfAdjustIntoQualifiedFields() {
@@ -2128,9 +2133,12 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
-     * DO with an index, ADD, SUB, Z-ADD, Z-SUB, MULT and DIV inside procedures into numbers of the program that the
-     * old runtime holds, a procedure with locals of the same names calling the one that names them (issue #923), in an
-     * expression (both native) and by CALLP (the caller on the old runtime, compiled alone with the procedure inside).
+     * DO with an index, ADD, SUB, Z-ADD, Z-SUB, MULT and DIV inside procedures into numbers of the program that the old
+     * runtime holds, a procedure with locals of the same names calling the one that names them (issue #923), in an
+     * expression (both native) and by CALLP (native too; with the hook the caller runs on the old runtime, compiled
+     * alone with the procedure inside). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun fixedArithmeticInProceduresOfNumbersTheOldRuntimeHolds() =
@@ -2179,7 +2187,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * DIV and MVR inside procedures, of results not known in advance to fit (a variable divisor, (H), MVR), into
      * numbers of the program the native runtime holds, into one the old runtime holds and into locals; a procedure with
-     * locals of the same names calling the one that names them (issue #923), in an expression and by CALLP.
+     * locals of the same names calling the one that names them (issue #923), in an expression and by CALLP. The test
+     * also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the
+     * hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun divAndMvrInProcedures() =
@@ -2225,7 +2235,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * %CHAR of sums, differences, products, negations and divisions of numbers of the program that the old runtime
      * holds, in the main program and inside procedures, a procedure with locals of the same names calling the one that
-     * names them (issue #923), in an expression (both native) and by CALLP (the caller on the old runtime).
+     * names them (issue #923), in an expression (both native) and by CALLP (native too). The test also runs it keeping
+     * CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old
+     * runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun charOfExpressionsOfNumbersTheOldRuntimeHolds() =
@@ -2271,9 +2283,11 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * EVAL into a number the native runtime holds (a variable of the main program, a local of a procedure) of sums,
      * differences, products and negations of numbers of the program the old runtime holds runs natively, with `+=`,
-     * `-=`, `*=` and (H); a procedure reads the program's numbers, not the same-named locals of its caller, whether
-     * called natively or by the old runtime (CALLP from a procedure). The CALLP of P3 and the EVAL with %SQRT stay
-     * on the old runtime.
+     * `-=`, `*=` and (H); a procedure reads the program's numbers, not the same-named locals of its caller, in an
+     * expression or by CALLP from a procedure. The EVAL with %SQRT stays on the old runtime (and the CALLP of P3 with
+     * the hook). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun evalOfNumbersTheOldRuntimeHolds() =
@@ -2318,9 +2332,11 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * RETURN in a procedure of numbers of the program the old runtime holds (a variable, a sum, a product, a negation)
-     * runs natively; a procedure reads the program's numbers, not the same-named locals of its caller, whether called
-     * natively or by the old runtime (from P3, which has a CALLP). The CALLP of P3 and the EVAL with %SQRT stay on the
-     * old runtime.
+     * runs natively; a procedure reads the program's numbers, not the same-named locals of its caller, also when called
+     * from P3, which calls by CALLP. The EVAL with %SQRT stays on the old runtime (and the CALLP of P3 with the hook).
+     * The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun returnOfNumbersTheOldRuntimeHolds() =
@@ -2358,8 +2374,10 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * EVAL into numeric fields of a data structure (zoned and packed, with =, +=, -= and *=) of numbers of the program
      * the old runtime holds runs natively; a procedure reads the program's numbers, not the same-named locals of its
-     * caller, whether called natively or by the old runtime (from P3, which has a CALLP). The CALLP of P3 and the EVAL
-     * with %SQRT stay on the old runtime.
+     * caller, also when called from P3, which calls by CALLP. The EVAL with %SQRT stays on the old runtime (and the
+     * CALLP of P3 with the hook). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun fieldEvalOfNumbersTheOldRuntimeHolds() =
@@ -2403,9 +2421,10 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
-     * %CHAR of the value of a call of a native procedure: the value its RETURN computed, with the decimals the
-     * old runtime gives it (not those of the procedure). A procedure returning %ABS stays on the old runtime
-     * there.
+     * %CHAR of the value of a call of a native procedure: the value its RETURN computed, with the decimals the old
+     * runtime gives it (not those of the procedure). A procedure returning %ABS stays on the old runtime there. The
+     * test also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime:
+     * "the hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun charOfCalls() {
@@ -2448,7 +2467,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * %CHAR of a sum, difference, product, negation or division with calls of native procedures among its operands:
      * computed on the values their RETURN computed, with the decimals the old runtime gives the result. A procedure
-     * returning %ABS stays on the old runtime there.
+     * returning %ABS stays on the old runtime there. The test also runs it keeping CALLP inside procedures on the old
+     * runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as
+     * before CALLP inside procedures was native.
      */
     @Test
     fun charOfExpressionsWithCalls() {
@@ -2495,6 +2516,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * EVAL X += A / B, -= and *= into a number, a field of a data structure, a qualified field and an integer: the
      * division is computed to 34 digits (issue #946), then added, subtracted or multiplied, the result rounded by (H).
+     * The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun evalOperatorOfDivision() {
@@ -2558,9 +2582,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL ARR(I) += x, -= x and *= x into numeric elements (of arrays and of an array field of a data structure) run
-     * natively: the sum, difference or product truncated to the element, or rounded by (H); P2,
-     * called from P1 (native) and from P3 (old runtime), adds to the element at the I of the program, not at the local I
-     * of its caller. Only the CALLP of P3 (which has a CALLP) stays on the old runtime.
+     * natively: the sum, difference or product truncated to the element, or rounded by (H); P2, called from P1 (native)
+     * and from P3 (by CALLP), adds to the element at the I of the program, not at the local I of its caller. The test
+     * also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the
+     * hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun evalOperatorsIntoArrayElements() {
@@ -2594,7 +2619,11 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun evalOperatorIntoElementOutOfRange() = assertSameError("runtime/NATIVE234")
 
-    /** EVAL ARR(I) += x into elements of string arrays, fixed and varying, natively (the CALLP of P3 runs on the old runtime). */
+    /**
+     * EVAL ARR(I) += x into elements of string arrays, fixed and varying, natively (also from P3, by CALLP). The test
+     * also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the
+     * hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
+     */
     @Test
     fun evalPlusIntoStringElements() {
         // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
@@ -2631,7 +2660,9 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL ARR(I) += x into string elements where x calls procedures, natively (the element read before the calls),
-     * also from a procedure whose caller has a local I; a call that changes I stays on the old runtime.
+     * also from a procedure whose caller has a local I; a call that changes I stays on the old runtime. The test also
+     * runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"),
+     * so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun evalPlusWithCallsIntoStringElements() {
@@ -2670,8 +2701,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL ARR(I) += x, -= x and *= x into numeric elements where x calls procedures, natively, also from a procedure
-     * whose caller has a local of the name of the index (the CALLP of P3 runs on the old runtime); `+=` of a division
-     * with a call stays on the old runtime (issue #946).
+     * whose caller has a local of the name of the index (P3 calls by CALLP); `+=` of a division with a call computes
+     * the division to 34 digits (issue #946), natively too. The test also runs it keeping CALLP inside procedures on
+     * the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the
+     * procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun evalOpAssignWithCallsIntoNumberElements() {
@@ -2740,8 +2773,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL X += x, -= x, *= x and /= x with a division and a procedure call in x, into variables, data structure fields
-     * and array elements, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3
-     * runs on the old runtime); a division before the call stays on the old runtime.
+     * and array elements, natively, also from a procedure whose caller has locals of the same names (P3 calls by
+     * CALLP); a division before the call stays on the old runtime. The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun evalOpAssignDivisionsWithCalls() {
@@ -2809,7 +2844,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * %LEN of numeric array elements and expressions: the digits of the result (issue #926), natively, after computing
      * the value, so an index out of the array fails as in the old runtime; also in a procedure reading program data
-     * whose callers have locals of the same name (the CALLP of LENP inside RP runs on the old runtime).
+     * whose callers have locals of the same name (RP calls LENP by CALLP). The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun lenOfNumericExpressions() {
@@ -2833,7 +2870,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * %LEN of %ABS of a variable, an element or an expression (the digits of its operand, issue #926), natively; an
      * element out of the array fails as in the old runtime; from a procedure, also with callers that have a local of
-     * the same name as the program index (the CALLP inside RP runs on the old runtime).
+     * the same name as the program index (RP calls by CALLP). The test also runs it keeping CALLP inside procedures on
+     * the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the
+     * procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun lenOfAbsoluteValues() {
@@ -2857,7 +2896,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * %ABS inside larger numeric expressions (%CHAR, %LEN, EVAL with a division, EVAL(H), EVAL op= into a whole array),
      * natively, computed on the decimal value as the old runtime computes it (issue #956), also in a procedure reading
-     * variables of the program from callers with locals of the same names.
+     * variables of the program from callers with locals of the same names. The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun absoluteValuesInExpressions() {
@@ -2897,10 +2938,12 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * A variable of the program passed to a procedure that reads or changes it (EVAL Y = P(X)): native when the native
      * runtime reads X at the same point of the calls as the old one (as an argument, or after the calls: CH(X) + X),
-     * also nested, in IF and DOW conditions, recursive, from a procedure with a local of the same name and with callbacks
-     * (calls made by the old runtime). X read
-     * before a call that changes it (X + CH(X), RD(X + CH(1))), X += of a call and string parameters stay on the old
-     * runtime; a CONST one and one by reference (given back after the call) are native.
+     * also nested, in IF and DOW conditions, recursive, from a procedure with a local of the same name and with
+     * callbacks (calls made by the old runtime). X read before a call that changes it (X + CH(X), RD(X + CH(1))), X +=
+     * of a call and string parameters stay on the old runtime; a CONST one and one by reference (given back after the
+     * call) are native. The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun callsReachingTheirArguments() {
@@ -2963,8 +3006,10 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * CALLP of a procedure that reads or changes the number passed to it (by value, or by reference: the parameter
      * comes back only when it changed, over what the procedure wrote to the variable; the same variable passed twice),
-     * natively. A string the procedure reads, a field by reference over storage the procedure writes and a CALLP from
-     * a procedure with its own X (old runtime) stay on the old runtime.
+     * natively. A string the procedure reads, a field by reference over storage the procedure writes stay on the old
+     * runtime; a CALLP from a procedure with its own X (RP) is native. The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun callPReachingItsArguments() {
@@ -2983,8 +3028,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL of *ALL'x' into fields of data structures (`DS.FIELD` too), elements of a string array and long strings the
-     * old runtime keeps (the statement with %TRIM(L) is kept there), natively, in loops and from a procedure called
-     * by the main program and by a caller with its own variable of the same name (RP, on the old runtime).
+     * old runtime keeps (the statement with %TRIM(L) is kept there), natively, in loops and from a procedure called by
+     * the main program and by a caller with its own variable of the same name (RP). The test also runs it keeping CALLP
+     * inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old
+     * runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun evalOfAllIntoFieldsAndElements() {
@@ -3010,8 +3057,10 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * ADD, SUB, Z-ADD, Z-SUB, MOVE, MOVEL (and their (P)) into numeric and string fields of QUALIFIED and LIKEDS data
      * structures (`DS.FIELD`), with decimals, negative values and results cut to the integer digits of the field, in
-     * the main program and in procedures called by a native caller and by one on the old runtime, both with a local of
-     * the name of the structure: run natively as the old runtime runs them.
+     * the main program and in procedures called by a native caller and by RP (on the old runtime with the hook), both
+     * with a local of the name of the structure: run natively as the old runtime runs them. The test also runs it
+     * keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that
+     * the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun fixedOpcodesIntoQualifiedFields() {
@@ -3047,10 +3096,12 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * MULT, DIV and MVR into qualified fields (DS.FIELD) of a QUALIFIED and a LIKEDS structure: truncated or rounded
-     * by (H), negative, a product losing its high-order digits, MVR into DS.FIELD after a DIV into a standalone; in the
-     * main program and in procedures called by a native caller and by one on the old runtime with a local named like
-     * the structure.
+     * MULT, DIV and MVR into qualified fields (DS.FIELD) of a QUALIFIED and a LIKEDS structure: truncated or rounded by
+     * (H), negative, a product losing its high-order digits, MVR into DS.FIELD after a DIV into a standalone; in the
+     * main program and in procedures called by a native caller and by RP (on the old runtime with the hook) with a
+     * local named like the structure. The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun fixedMultDivIntoQualifiedFields() {
@@ -3095,7 +3146,10 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * EVALR, XLATE (with a start) and SUBST (with a start, a length, (P)) into fixed-length string fields of QUALIFIED
      * and LIKEDS data structures (`DS.FIELD`), in the main program and in procedures called by a native caller and by
-     * one on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs them.
+     * RP (on the old runtime with the hook), both with a local of the name of the structure: run natively as the old
+     * runtime runs them. The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun fixedStringOpcodesIntoQualifiedFields() {
@@ -3134,9 +3188,11 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL of *BLANKS, *ZEROS, *HIVAL and *LOVAL into numeric, string and varying fields of QUALIFIED and LIKEDS data
-     * structures (`DS.FIELD`), in a loop, and in a procedure called by the main program, by a native caller and by
-     * one on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs
-     * them (only the CALLP of the procedure on the old runtime stays there).
+     * structures (`DS.FIELD`), in a loop, and in a procedure called by the main program, by a native caller and by RP
+     * (on the old runtime with the hook), both with a local of the name of the structure: run natively as the old
+     * runtime runs them (with the hook only the CALLP of RP stays there). The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun figurativeConstantsIntoQualifiedFields() {
@@ -3171,9 +3227,11 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * VARYING fields of QUALIFIED and LIKEDS data structures (`DS.FIELD`) read in concatenations, %TRIM, %LEN, an
      * assignment to a fixed string and a comparison, blank and with trailing blanks, in the main program and in a
-     * procedure called by the main program, by a native caller and by one on the old runtime, both with a local of the
-     * name of the structure: run natively as the old runtime reads them (only the CALLP of the procedure on the old
-     * runtime stays there).
+     * procedure called by the main program, by a native caller and by RP (on the old runtime with the hook), both with
+     * a local of the name of the structure: run natively as the old runtime reads them (with the hook only the CALLP of
+     * RP stays there). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun varyingQualifiedFieldsRead() {
@@ -3195,10 +3253,12 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVALR, MOVE, MOVEL, XLATE and SUBST (with and without (P)) into VARYING fields of QUALIFIED and LIKEDS data
-     * structures (`DS.FIELD`), in a loop, and in procedures called by the main program, by a native caller and by one
-     * on the old runtime, both with a local of the name of the structure: run natively as the old runtime runs them,
-     * over the field with the length it keeps (#971) and with EVALR losing the last 2 characters (only the
-     * CALLP of the procedure on the old runtime stays there).
+     * structures (`DS.FIELD`), in a loop, and in procedures called by the main program, by a native caller and by RP
+     * (on the old runtime with the hook), both with a local of the name of the structure: run natively as the old
+     * runtime runs them, over the field with the length it keeps (#971) and with EVALR losing the last 2 characters
+     * (with the hook only the CALLP of RP stays there). The test also runs it keeping CALLP inside procedures on the
+     * old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures,
+     * as before CALLP inside procedures was native.
      */
     @Test
     fun varyingQualifiedFieldsWritten() {
@@ -3235,9 +3295,11 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * MOVE and MOVEL (with and without (P)) of *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' into string, varying and
      * numeric variables, fields of a data structure and `DS.FIELD`, in a loop, and in procedures: into the program's
-     * data from procedures called by the main program, by a native caller and by one on the old runtime, both with
-     * locals of the same names, and into a procedure's own locals. Run natively as the old runtime assigns them (*ZEROS
-     * into a varying string keeps its current length); only the CALLP of the procedure on the old runtime stays there.
+     * data from procedures called by the main program, by a native caller and by RP (on the old runtime with the hook),
+     * both with locals of the same names, and into a procedure's own locals. Run natively as the old runtime assigns
+     * them (*ZEROS into a varying string keeps its current length); with the hook only the CALLP of RP stays there. The
+     * test also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime:
+     * "the hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun figurativeConstantsMoved() {
@@ -3335,8 +3397,10 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * MOVEA in native procedures between arrays and strings of the program (a string into an array, a literal from an
      * element on, an array into a string, a numeric array into another, *BLANKS from an element on, which the old
-     * runtime moves from that element, issue #962), also from a procedure called by a caller with locals of the same names, and
-     * from a procedure called by one on the old runtime.
+     * runtime moves from that element, issue #962), also from a procedure called by a caller with locals of the same
+     * names, and from a procedure called by RP (on the old runtime with the hook). The test also runs it keeping CALLP
+     * inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old
+     * runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun moveaInProcedures() {
@@ -3366,8 +3430,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * MOVEA in native procedures into and from fields of a data structure of the program (a string field, array fields,
-     * an element of one, a figurative constant), from a native caller with its own data of the same names and from a
-     * caller on the old runtime with its own data of the names of the field and of the data structure.
+     * an element of one, a figurative constant), from a native caller with its own data of the same names and from RP
+     * (on the old runtime with the hook) with its own data of the names of the field and of the data structure. The
+     * test also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime:
+     * "the hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun moveaOfFieldsInProcedures() {
@@ -3426,8 +3492,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * RESET in procedures of variables of the program (a number, a string, a data structure), natively, also from a
-     * procedure called by a caller with a local of the same name (the CALLP of CHG inside RP runs on the old runtime).
-     * A data structure is reset to its initial values every time (#955), on both runtimes.
+     * procedure called by a caller with a local of the same name (RP, which also calls by CALLP). A data structure is
+     * reset to its initial values every time (#955), on both runtimes. The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun resetProgramDataInProcedures() {
@@ -3450,8 +3518,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL +=, -=, *= and /= of a number or of an array into whole numeric arrays of the program and %SUBARR of them
-     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (the CALLP of
-     * RP, which runs on the old runtime, is delegated).
+     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (RP; with the
+     * hook its CALLP is delegated). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun arrayArithmeticAssign() {
@@ -3491,8 +3561,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL of sums, differences, products and divisions with array operands into whole numeric arrays of the program
-     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (the CALLP of
-     * RP, which runs on the old runtime, is delegated).
+     * (issue #928), natively, in a loop and from a procedure whose callers have a local of the same name (RP; with the
+     * hook its CALLP is delegated). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun arrayExpressionAssign() {
@@ -3556,8 +3628,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL with -=, *=, /= and += of a value with array operands into whole numeric arrays (ND -= NA * 2, ND /= NA / Z
-     * ...), natively, also from a procedure whose caller has a local of the same name (the CALLP of RP runs on the old
-     * runtime).
+     * ...), natively, also from a procedure whose caller has a local of the same name (RP, on the old runtime with the
+     * hook). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun arrayExpressionOperatorAssign() {
@@ -3620,9 +3694,11 @@ open class NativeRuntimeTest : AbstractTest() {
     fun arrayExpressionDivideAssignByZero() = assertSameError("runtime/NATIVE257")
 
     /**
-     * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and
-     * /=, natively, also from a procedure whose caller has locals of the same names (the CALLP of P3 runs on the old
-     * runtime).
+     * EVAL into variables, data structure fields and array elements with a division inside a larger expression, and /=,
+     * natively, also from a procedure whose caller has locals of the same names (P3, on the old runtime with the hook).
+     * The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun evalNestedDivisions() {
@@ -3657,9 +3733,11 @@ open class NativeRuntimeTest : AbstractTest() {
     fun evalNestedDivisionByZero() = assertSameError("runtime/NATIVE238")
 
     /**
-     * EVAL into numeric locals of a procedure with a division inside a larger expression, and /=: P1 runs natively
-     * when called from the main program and from a native procedure with locals of the same names, and compiled alone
-     * when called from a procedure on the old runtime.
+     * EVAL into numeric locals of a procedure with a division inside a larger expression, and /=: P1 runs natively when
+     * called from the main program and from a native procedure with locals of the same names, and from P3 by CALLP
+     * (with the hook P3 runs on the old runtime, which compiles P1 alone). The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun evalNestedDivisionsIntoLocals() {
@@ -3699,8 +3777,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * EVAL with divisions inside larger expressions and /= into numeric variables of the program the native runtime
-     * holds, from a procedure called by the main program, by a native procedure with same-named locals and by one on
-     * the old runtime.
+     * holds, from a procedure called by the main program, by a native procedure with same-named locals and by P3
+     * through CALLP (on the old runtime with the hook). The test also runs it keeping CALLP inside procedures on the
+     * old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures,
+     * as before CALLP inside procedures was native.
      */
     @Test
     fun evalNestedDivisionsIntoProgramFromProcedure() {
@@ -3796,7 +3876,9 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * Numeric fields of the program written by a procedure called from the main program, from a native procedure and
-     * from one the old runtime runs (CALLP), both with their own variables named as the fields.
+     * from OLD by CALLP (on the old runtime with the hook), both with their own variables named as the fields. The test
+     * also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the
+     * hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun numericFieldsWrittenByProcedures() {
@@ -3841,8 +3923,11 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * Elements of array fields of a QUALIFIED structure (QD.COD(J): zoned, packed, strings), of a LIKEDS copy, of a
      * QUALIFIED structure with OCCURS, and of arrays overlaying an array of records, read and written at indexes that
-     * are variables and expressions, with op=, figurative constants and %LEN; a native procedure and an old-runtime one
-     * writing them; calls writing the element the statement reads first stay on the old runtime.
+     * are variables and expressions, with op=, figurative constants and %LEN; a native procedure and OLD (on the old
+     * runtime with the hook) writing them; calls writing the element the statement reads first stay on the old runtime.
+     * The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun qualifiedArrayFields() {
@@ -4474,8 +4559,10 @@ open class NativeRuntimeTest : AbstractTest() {
      * CONST parameters, passed as VALUE ones: numbers converted to the type of the parameter (zoned, integer, more
      * decimals, into an integer), strings cut or padded (fixed and varying), fields, elements, expressions, literals
      * and calls as arguments, recursion, CALLP of a procedure without a value, mixed with a VALUE parameter, and a call
-     * from a procedure the old runtime runs. A CONST parameter read by a statement the native runtime does not take as a
-     * read (CAT) leaves its procedure to the old runtime.
+     * from PNN (on the old runtime with the hook). A CONST parameter read by a statement the native runtime does not
+     * take as a read (CAT) leaves its procedure to the old runtime. The test also runs it keeping CALLP inside
+     * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
+     * calls the procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun constParameters() {
@@ -4524,10 +4611,13 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * Arrays passed by reference: the procedure gets a copy converted to its parameter (fewer elements, fewer decimals),
-     * given back at the end of the call when it differs from the array passed; numbers and strings, a procedure that
-     * never names its array. A procedure that also names the array passed, a recursive one, one called by a procedure
-     * the old runtime runs, and an array passed in an expression stay on the old runtime.
+     * Arrays passed by reference: the procedure gets a copy converted to its parameter (fewer elements, fewer
+     * decimals), given back at the end of the call when it differs from the array passed; numbers and strings, a
+     * procedure that never names its array. A procedure that also names the array passed and an array passed in an
+     * expression stay on the old runtime; a recursive one and one called by PCALLER are native (old runtime with the
+     * hook). The test also runs it keeping CALLP inside procedures on the old runtime
+     * (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures, as before
+     * CALLP inside procedures was native.
      */
     @Test
     fun arrayParameters() {
@@ -4610,7 +4700,9 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * Indicators and varying strings passed to procedures: by reference a copy of the argument, given back at the end
      * of the call only to a variable and only when it changed (not to *INxx, literals or expressions); a call in an
-     * expression runs natively, *NOPASS passed or left out too.
+     * expression runs natively, *NOPASS passed or left out too. The test also runs it keeping CALLP inside procedures
+     * on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the
+     * procedures, as before CALLP inside procedures was native.
      */
     @Test
     fun indicatorParameters() {

@@ -1,27 +1,27 @@
-      * NATIVE252: EVAL with +=, -=, *= and /= into whole numeric
-      * arrays of the program (issue #928): a number is combined with
-      * each element, an array element by element up to the smaller of
-      * the two arrays (the other elements of the target stay as they
-      * are), each result cut to the decimals of the element (EVAL(H)
-      * does not round an array). Run by NativeRuntimeTest.
-      * arrayArithmeticAssign, which expects the same output on both
-      * runtimes and no statement left to the old runtime but CALLP RP.
-      * SHRINK changes the arrays from a procedure; Q and RP have a
-      * local NA: Q calls SHRINK in an expression, RP (on the old
-      * runtime: it has a CALLP) too; SHRINK must change the NA of the
-      * program, not the NA of its caller.
+      * NATIVE252: EVAL with +=, -=, *= and /= into whole numeric arrays of the
+      * program (issue #928): a number is combined with each element, an array
+      * element by element up to the smaller of the two arrays (the other
+      * elements of the target stay as they are), each result cut to the
+      * decimals of the element (EVAL(H) does not round an array). Run by
+      * NativeRuntimeTest. arrayArithmeticAssign, which expects the same output
+      * on both runtimes and no statement left to the old runtime (but CALLP RP
+      * when the test keeps CALLP inside procedures there). SHRINK changes the
+      * arrays from a procedure; Q and RP have a local NA: Q calls SHRINK in an
+      * expression, RP (native, or on the old runtime with that test hook) too;
+      * SHRINK must change the NA of the program, not the NA of its caller.
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 7 2 = a number of 7 digits, 2 of them decimals;
-      * DIM(n) = an array of n elements, NA(1) its first; INZ = initial
-      * value), C = code. DO n K ... ENDDO = loop with K from 1 to n;
-      * EVAL = assignment, EVAL A -= 2 = A = A - 2; %SUBARR(A:s:n) =
-      * the n elements of A from element s (all from s without n);
-      * EXSR/BEGSR = subroutine call/start; %CHAR = number as text;
-      * DSPLY = displayed output (what the test checks); SETON LR =
-      * end. P ... B and P ... E = start and end of a procedure (PR =
-      * its prototype, PI = its interface, RETURN = its value, CALLP =
-      * call of a procedure).
+      * DIM(n) = an array of n elements, NA(1) its first; INZ =
+      * initial value), C = code. DO n K ... ENDDO = loop with K
+      * from 1 to n; EVAL = assignment, EVAL A -= 2 = A = A - 2;
+      * %SUBARR(A:s:n) = the n elements of A from element s (all
+      * from s without n); EXSR/BEGSR = subroutine call/start;
+      * %CHAR = number as text; DSPLY = displayed output (what the
+      * test checks); SETON LR = end. P ... B and P ... E = start
+      * and end of a procedure (PR = its prototype, PI = its
+      * interface, RETURN = its value, CALLP = call of a
+      * procedure).
      DNA               S              5  0 DIM(3)
      DND               S              7  2 DIM(3)
      DNB               S              3  0 DIM(2)
@@ -63,8 +63,8 @@
      C                   EXSR      SHOW
      C                   EVAL      R = %CHAR(J)
      C     R             DSPLY
-      * RP: SHRINK again, called by the old runtime; R gets the local
-      * NA of RP, still 6
+      * RP: SHRINK again, called by RP (on the old runtime with the hook); R
+      * gets the local NA of RP, still 6
      C                   CALLP     RP()
      C     R             DSPLY
      C                   EXSR      SHOW
@@ -94,9 +94,9 @@
      C                   EVAL      NA = NA + SHRINK()
      C                   RETURN    NA
      PQ                E
-      * RP: a local NA (5 + 1), then SHRINK in an expression; R of the
-      * program gets the NA of RP, 6. NOP, called by CALLP, does
-      * nothing: it only makes RP run on the old runtime
+      * RP: a local NA (5 + 1), then SHRINK in an expression; R of the program
+      * gets the NA of RP, 6. NOP, called by CALLP, does nothing (RP runs on the
+      * old runtime when the test keeps CALLP in procedures there)
      PRP               B
      DRP               PI
      DNA               S              5  0 INZ(5)

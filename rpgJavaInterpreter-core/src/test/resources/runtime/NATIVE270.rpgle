@@ -1,27 +1,27 @@
-      * NATIVE270: EVAL of the figurative constants *BLANKS, *ZEROS,
-      * *HIVAL and *LOVAL into fields of QUALIFIED data structures
-      * (DS.FIELD), run by NativeRuntimeTest.figurativeConstants-
-      * IntoQualifiedFields, which expects the same output on both
-      * runtimes and checks that no statement of the main program runs
-      * on the old runtime.
-      * *BLANKS = all blanks (a number gets 0); *ZEROS = all zeros (a
-      * string gets 0 characters); *HIVAL / *LOVAL = the highest /
-      * lowest value of the field (999 / -999 for 3 digits; for a
-      * string the highest / lowest character). The old runtime writes
-      * them into the data structure as any value.
+      * NATIVE270: EVAL of the figurative constants *BLANKS, *ZEROS, *HIVAL and
+      * *LOVAL into fields of QUALIFIED data structures (DS.FIELD), run by
+      * NativeRuntimeTest.figurativeConstantsIntoQualifiedFields, which expects
+      * the same output on both runtimes and checks that no statement of the
+      * main program runs on the old runtime (but CALLP RP, when the test keeps
+      * CALLP inside procedures there). *BLANKS = all blanks (a number gets 0);
+      * *ZEROS = all zeros (a string gets 0 characters); *HIVAL / *LOVAL = the
+      * highest / lowest value of the field (999 / -999 for 3 digits; for a
+      * string the highest / lowest character). The old runtime writes them into
+      * the data structure as any value.
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 7 2 = a number of 7
       * digits, 2 of them decimals; VARYING = a string whose length
-      * changes; DS = data structure, the lines under it its fields;
-      * QUALIFIED = its fields are named DS.FIELD; LIKEDS(QD) = a second
-      * structure with the fields of QD and its own storage), C = code.
-      * EVAL = assignment; + of strings joins them; %CHAR = number as
-      * text; DO = counted loop; IF ... ENDIF = condition; DSPLY =
-      * displayed output (what the test checks); SETON LR = end.
-      * P ... B and P ... E = start and end of a procedure (PR = its
-      * prototype, PI = its interface; CALLP = call; RETURN = the value
-      * of the procedure).
+      * changes; DS = data structure, the lines under it its
+      * fields; QUALIFIED = its fields are named DS.FIELD;
+      * LIKEDS(QD) = a second structure with the fields of QD and
+      * its own storage), C = code. EVAL = assignment; + of strings
+      * joins them; %CHAR = number as text; DO = counted loop; IF
+      * ... ENDIF = condition; DSPLY = displayed output (what the
+      * test checks); SETON LR = end. P ... B and P ... E = start
+      * and end of a procedure (PR = its prototype, PI = its
+      * interface; CALLP = call; RETURN = the value of the
+      * procedure).
      DQD               DS                  QUALIFIED
      D  N                             7  2
      D  I                             3  0
@@ -107,8 +107,8 @@
      C                   EVAL      QD.N = *BLANKS
      C                   RETURN    QD.I
      PFG               E
-      * RP: its own QD, then FG; R gets RP's QD. NOP, called by CALLP,
-      * only makes RP run on the old runtime
+      * RP: its own QD, then FG; R gets RP's QD. NOP (by CALLP) does nothing; RP
+      * runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DQD               S              3    INZ('loc')

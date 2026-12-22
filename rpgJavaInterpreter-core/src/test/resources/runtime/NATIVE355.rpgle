@@ -101,7 +101,7 @@
      C                   EVAL      Y = PNOP(1)
      C                   EVAL      R = %CHAR(X) + ' ' + %CHAR(Y)
      C     R             DSPLY
-      * PCALLER (on the old runtime: a CALLP in it) calls PNEG(I2: I1):
+      * PCALLER (old runtime only with the test hook) calls PNEG(I2: I1):
       * I1 *OFF: |0
      C                   EVAL      I1 = *ON
      C                   CALLP     PCALLER()

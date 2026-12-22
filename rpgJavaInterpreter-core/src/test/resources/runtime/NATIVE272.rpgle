@@ -1,33 +1,33 @@
-      * NATIVE272: EVALR, MOVE, MOVEL, XLATE and SUBST into VARYING
-      * string fields of QUALIFIED data structures (DS.FIELD), run by
-      * NativeRuntimeTest.varyingQualifiedFieldsWritten, which expects
-      * the same output on both runtimes and checks that no statement
-      * of the main program runs on the old runtime.
-      * Such a field keeps its length in the data structure (issue
-      * #971, as on IBM i), so a MOVE, MOVEL or SUBST works over its
-      * value, trailing blanks included. EVALR right-adjusts the value
-      * to the length of the field plus 2, then cuts it to the length:
-      * its last 2 characters are lost (issue #960; see NATIVE271 for
-      * the reads).
+      * NATIVE272: EVALR, MOVE, MOVEL, XLATE and SUBST into VARYING string
+      * fields of QUALIFIED data structures (DS.FIELD), run by
+      * NativeRuntimeTest.varyingQualifiedFieldsWritten, which expects the same
+      * output on both runtimes and checks that no statement of the main program
+      * runs on the old runtime (but CALLP RP, when the test keeps CALLP inside
+      * procedures there). Such a field keeps its length in the data structure
+      * (issue #971, as on IBM i), so a MOVE, MOVEL or SUBST works over its
+      * value, trailing blanks included. EVALR right-adjusts the value to the
+      * length of the field plus 2, then cuts it to the length: its last 2
+      * characters are lost (issue #960; see NATIVE271 for the reads).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 5 0 = a number of 5
-      * digits, none decimal; VARYING = a string whose length changes;
-      * DS = data structure, the lines under it its fields; QUALIFIED =
-      * its fields are named DS.FIELD; LIKEDS(QD) = a second structure
-      * with the fields of QD and its own storage), C = code. EVAL =
-      * assignment; EVALR = assignment aligned to the right; MOVE =
-      * factor 2 written over the right of the result, MOVEL over its
-      * left; (P) = blanks first. XLATE from:to = factor 2 with each
-      * character of "from" replaced by the one of "to" into the result.
-      * SUBST = the first characters of factor 2 (as many as factor 1
-      * says, or all of it; from the position after the colon) written
-      * over the start of the result. + of strings joins them; %CHAR =
-      * number as text; %LEN = length; DO = counted loop; DSPLY =
-      * displayed output (what the test checks); SETON LR = end. P ...
-      * B and P ... E = start and end of a procedure (PR = its
-      * prototype, PI = its interface; CALLP = call; RETURN = the value
-      * of the procedure).
+      * digits, none decimal; VARYING = a string whose length
+      * changes; DS = data structure, the lines under it its fields;
+      * QUALIFIED = its fields are named DS.FIELD; LIKEDS(QD) = a
+      * second structure with the fields of QD and its own storage),
+      * C = code. EVAL = assignment; EVALR = assignment aligned to
+      * the right; MOVE = factor 2 written over the right of the
+      * result, MOVEL over its left; (P) = blanks first. XLATE
+      * from:to = factor 2 with each character of "from" replaced by
+      * the one of "to" into the result. SUBST = the first characters
+      * of factor 2 (as many as factor 1 says, or all of it; from the
+      * position after the colon) written over the start of the
+      * result. + of strings joins them; %CHAR = number as text; %LEN
+      * = length; DO = counted loop; DSPLY = displayed output (what
+      * the test checks); SETON LR = end. P ... B and P ... E = start
+      * and end of a procedure (PR = its prototype, PI = its
+      * interface; CALLP = call; RETURN = the value of the
+      * procedure).
      DQD               DS                  QUALIFIED
      D  V                             6    VARYING
      D  W                             8    VARYING
@@ -134,8 +134,8 @@
      C                   SUBST     'zz'          QL.W
      C     'p':'x'       XLATE     'pqqr'        QL.V
      PPA               E
-      * RP: its own QD, then PA; R gets RP's QD. NOP, called by CALLP,
-      * only makes RP run on the old runtime
+      * RP: its own QD, then PA; R gets RP's QD. NOP (by CALLP) does nothing; RP
+      * runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DQD               S              3    INZ('loc')

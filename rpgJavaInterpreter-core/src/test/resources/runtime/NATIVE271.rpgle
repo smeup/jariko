@@ -1,24 +1,24 @@
-      * NATIVE271: VARYING string fields of QUALIFIED data structures
-      * (DS.FIELD) read in expressions, run by NativeRuntimeTest.
-      * varyingQualifiedFieldsRead, which expects the same output on
-      * both runtimes and checks that no statement of the main program
-      * runs on the old runtime.
-      * Such a field keeps its length in the data structure (issue
-      * #971, as on IBM i): it reads as the value assigned to it,
-      * trailing blanks included.
+      * NATIVE271: VARYING string fields of QUALIFIED data structures (DS.FIELD)
+      * read in expressions, run by NativeRuntimeTest.
+      * varyingQualifiedFieldsRead, which expects the same output on both
+      * runtimes and checks that no statement of the main program runs on the
+      * old runtime (but CALLP RP, when the test keeps CALLP inside procedures
+      * there). Such a field keeps its length in the data structure (issue #971,
+      * as on IBM i): it reads as the value assigned to it, trailing blanks
+      * included.
       *
-      * RPG notes: fixed format, D = declarations (S = standalone
-      * variable; 8 = a string of 8 characters, 5 0 = a number of 5
-      * digits, none decimal; VARYING = a string whose length changes;
-      * DS = data structure, the lines under it its fields; QUALIFIED =
-      * its fields are named DS.FIELD; LIKEDS(QD) = a second structure
-      * with the fields of QD and its own storage), C = code. EVAL =
-      * assignment; + of strings joins them; %CHAR = number as text;
-      * %LEN = length; %TRIM = without blanks at both ends; DO = counted
-      * loop; IF ... ENDIF = condition; DSPLY = displayed output (what
-      * the test checks); SETON LR = end. P ... B and P ... E = start and
-      * end of a procedure (PR = its prototype, PI = its interface;
-      * CALLP = call; RETURN = the value of the procedure).
+      * RPG notes: fixed format, D = declarations (S = standalone variable;
+      * 8 = a string of 8 characters, 5 0 = a number of 5 digits, none
+      * decimal; VARYING = a string whose length changes; DS = data
+      * structure, the lines under it its fields; QUALIFIED = its fields are
+      * named DS.FIELD; LIKEDS(QD) = a second structure with the fields of
+      * QD and its own storage), C = code. EVAL = assignment; + of strings
+      * joins them; %CHAR = number as text; %LEN = length; %TRIM = without
+      * blanks at both ends; DO = counted loop; IF ... ENDIF = condition;
+      * DSPLY = displayed output (what the test checks); SETON LR = end. P
+      * ... B and P ... E = start and end of a procedure (PR = its
+      * prototype, PI = its interface; CALLP = call; RETURN = the value of
+      * the procedure).
      DQD               DS                  QUALIFIED
      D  S                             4
      D  V                             8    VARYING
@@ -77,8 +77,8 @@
      C                   EVAL      R = '<' + QD.V + '>'
      C                   RETURN    %LEN(QD.V)
      PRD               E
-      * RP: its own QD, then RD; R gets RP's QD after RD's text. NOP,
-      * called by CALLP, only makes RP run on the old runtime
+      * RP: its own QD, then RD; R gets RP's QD after RD's text. NOP (by CALLP)
+      * does nothing; RP runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DQD               S              3    INZ('loc')

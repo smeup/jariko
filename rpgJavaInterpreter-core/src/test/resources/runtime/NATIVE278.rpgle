@@ -1,8 +1,8 @@
-      * NATIVE278: MOVEA in procedures, into arrays and strings of the
-      * program, run by NativeRuntimeTest.moveaInProcedures, which
-      * expects the same output on both runtimes and checks that no
-      * statement of the main program runs on the old runtime but the
-      * CALLP of RP.
+      * NATIVE278: MOVEA in procedures, into arrays and strings of the program,
+      * run by NativeRuntimeTest.moveaInProcedures, which expects the same
+      * output on both runtimes and checks that no statement of the main program
+      * runs on the old runtime (but CALLP RP, when the test keeps CALLP inside
+      * procedures there).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; DIM(4) = an array of 4 elements, AR(I) its element
@@ -10,11 +10,11 @@
       * digits, 2 of them decimal; VARYING = a string whose length
       * changes), C = code. EVAL = assignment; MOVEA = factor 2 moved
       * over the result as one sequence of characters (or of
-      * numbers), from the element given on; (P) = blanks first; +
-      * of strings joins them; %CHAR = number as text; DO = counted
+      * numbers), from the element given on; (P) = blanks first; + of
+      * strings joins them; %CHAR = number as text; DO = counted
       * loop; EXSR = run a subroutine (BEGSR ... ENDSR); DSPLY =
-      * displayed output (what the test checks); SETON LR = end.
-      * P ... B and P ... E = start and end of a procedure (PR = its
+      * displayed output (what the test checks); SETON LR = end. P
+      * ... B and P ... E = start and end of a procedure (PR = its
       * prototype, PI = its interface; CALLP = call; RETURN = the
       * value of the procedure).
      DAR               S              3    DIM(4)
@@ -49,9 +49,9 @@
      C                   EVAL      R = R + '/' + %CHAR(J) + '/'
      C                   EXSR      SHOW
      C     R             DSPLY
-      * RP, which has its own AR and I, calls PA (from the old
-      * runtime: RP has a CALLP), which moves S into AR of the
-      * program from AR(I), I = 2. R gets RP's AR and I first.
+      * RP, which has its own AR and I, calls PA (natively, or from the old
+      * runtime with the test hook), which moves S into AR of the program from
+      * AR(I), I = 2. R gets RP's AR and I first.
      C                   EXSR      SET
      C                   EVAL      I = 2
      C                   CALLP     RP()
@@ -110,8 +110,8 @@
      C                   EVAL      R = AR + ' ' + %CHAR(I)
      C                   RETURN    X
      PNC               E
-      * RP: its own AR and I, then PA; R gets RP's AR and I. NOP,
-      * called by CALLP, only makes RP run on the old runtime
+      * RP: its own AR and I, then PA; R gets RP's AR and I. NOP (by CALLP) does
+      * nothing; RP runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DAR               S              3    INZ('rp')

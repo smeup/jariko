@@ -1,8 +1,8 @@
       * NATIVE344: CONST parameters, run by NativeRuntimeTest.constParameters,
       * which expects the same output on both runtimes and checks which
       * statements run on the old runtime: only the call of PCT (a CONST
-      * parameter in CAT, which the native runtime does not take as a read)
-      * and the call of PNN (a CALLP makes it run on the old runtime).
+      * parameter in CAT, which the native runtime does not take as a read) and,
+      * when the test keeps CALLP inside procedures there, the call of PNN.
       * A CONST parameter is read-only: the old runtime passes it as a VALUE
       * one, a copy of the argument converted to the type of the parameter,
       * never given back to the caller. The argument can be a literal, an
@@ -107,8 +107,8 @@
      C                   CALLP     PVOID(N7)
      C                   EVAL      R = R + ' ' + %CHAR(G) + ' ' + %CHAR(N7)
      C     R             DSPLY
-      * On the old runtime: PCT (its CONST parameter read by CAT), PNN
-      * (a CALLP), which calls PSTR: |HELLOX||Q    |
+      * On the old runtime: PCT (its CONST parameter read by CAT), PNN (with the
+      * test hook), which calls PSTR: |HELLOX||Q |
      C                   EVAL      R = PCT(S)
      C                   EVAL      R = R + PNN()
      C     R             DSPLY
@@ -168,8 +168,8 @@
      C     pS            CAT       'X'           L
      C                   RETURN    '|' + %TRIM(L) + '|'
      PPCT              E
-      * PNN: PSTR(Q); NOP, called by CALLP, only makes it run on the old
-      * runtime
+      * PNN: PSTR(Q); NOP, called by CALLP, does nothing (the test hook runs PNN
+      * on the old runtime)
      PPNN              B
      DPNN              PI            30    VARYING
      DL                S             30    VARYING

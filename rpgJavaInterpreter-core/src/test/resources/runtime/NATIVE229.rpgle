@@ -1,7 +1,7 @@
-      * NATIVE229: EVAL with +=, -= and *= of a division (X += A / B),
-      * natively. Run by NativeRuntimeTest.evalOperatorOfDivision, which
-      * checks the same output on both runtimes and that no statement
-      * is handed to the old runtime but the CALLP of P3.
+      * NATIVE229: EVAL with +=, -= and *= of a division (X += A / B), natively.
+      * Run by NativeRuntimeTest.evalOperatorOfDivision, which checks the same
+      * output on both runtimes and that no statement is handed to the old
+      * runtime but, with its test hook, the CALLP of P3.
       * In the old runtime X += A / B is X = X + (A / B), where the
       * division is computed to 34 digits (issue #946); the sum (or the
       * difference, or the product) is then truncated to the decimals
@@ -10,11 +10,11 @@
       * structure D, a qualified field Q.F (packed, zoned with no
       * decimals) and an integer I. Values are negative with decimals at
       * the first pass of the loop, positive at the second.
-      * The main program then calls P1, which declares a local X and
-      * calls P2 in an expression: P2 adds to the program variable X,
-      * not to the local of P1. P3 does the same through CALLP: P3 runs
-      * on the old runtime (CALLP inside a procedure is not native),
-      * which compiles it alone, with P2 inside.
+      * The main program then calls P1, which declares a local X and calls P2 in
+      * an expression: P2 adds to the program variable X, not to the local of
+      * P1. P3 does the same through CALLP: P3 is native; the hook keeps CALLP
+      * inside procedures on the old runtime, which then runs P3, compiled alone
+      * with P2.
       *
       * RPG notes: see NATIVE224 and NATIVE120 (QUALIFIED = fields named
       * DS.FIELD, 7 2 = zoned number of 7 digits, 2 of them decimals,

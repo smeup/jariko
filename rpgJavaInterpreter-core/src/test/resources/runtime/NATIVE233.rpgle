@@ -1,19 +1,19 @@
-      * NATIVE233: EVAL ARR(I) += x, -= x and *= x into elements of
-      * numeric arrays, natively. Run by NativeRuntimeTest.
-      * evalOperatorsIntoArrayElements, which checks the same output on
-      * both runtimes and that no statement is handed to the old runtime
-      * but the CALLP of P3.
+      * NATIVE233: EVAL ARR(I) += x, -= x and *= x into elements of numeric
+      * arrays, natively. Run by NativeRuntimeTest.
+      * evalOperatorsIntoArrayElements, which checks the same output on both
+      * runtimes and that no statement is handed to the old runtime (with its
+      * hook keeping CALLP inside procedures there, only the CALLP of P3).
       * As in the old runtime, ARR(I) += x is the assignment of
       * ARR(I) + x: the sum is computed exactly, then truncated to the
       * decimals of the element (IA has none), or rounded by EVAL(H). A
       * division after += or -= is computed to 34 digits (issue #946).
       * Values are negative with decimals at the first pass of the
       * loop, positive at the second.
-      * The main program then calls P1, which declares a local I and
-      * calls P2 in an expression: P2 adds 1 to ARR(I) with the I of
-      * the program (2), not the local of P1 (4). P3 does the same
-      * through CALLP: P3 runs on the old runtime (CALLP inside a
-      * procedure is not native), which compiles it alone, with P2.
+      * The main program then calls P1, which declares a local I and calls P2
+      * in an expression: P2 adds 1 to ARR(I) with the I of the program (2),
+      * not the local of P1 (4). P3 does the same through CALLP: P3 is native;
+      * with the hook it runs on the old runtime, which compiles it alone, with
+      * P2.
       *
       * RPG notes: fixed format, D = declarations (DS = data structure,
       * FLD is an array field of it; DIM(n) = array of n elements; 7 2

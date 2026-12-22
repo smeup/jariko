@@ -1,25 +1,25 @@
       * NATIVE264: ADD, SUB, Z-ADD, Z-SUB, MOVE and MOVEL into fields of
       * QUALIFIED data structures (DS.FIELD), run by NativeRuntimeTest.
-      * fixedOpcodesIntoQualifiedFields, which expects the same output
-      * on both runtimes and checks that no statement runs on the old
-      * runtime.
+      * fixedOpcodesIntoQualifiedFields, which expects the same output on both
+      * runtimes and checks that no statement runs on the old runtime (but CALLP
+      * RP, when the test keeps CALLP inside procedures there).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 7 2 = a number of 7
       * digits, 2 of them decimals; DS = data structure, the lines under
       * it its fields; QUALIFIED = its fields are named DS.FIELD;
-      * LIKEDS(QD) = a second structure with the fields of QD and its
-      * own storage), C = code. ADD/SUB = factor 1 (or the result when
-      * factor 1 is empty) plus/minus factor 2 into the result; Z-ADD /
-      * Z-SUB = factor 2 (negated) into the result; a result with more
-      * integer digits than the field loses the high-order ones.
-      * MOVE/MOVEL = the characters (digits) of factor 2 written over the
-      * right/left end of the result; (P) = blanks/zeros first.
-      * EVAL = assignment; + of strings joins them; %CHAR = number as
-      * text; DO = counted loop; DSPLY = displayed output (what the test
-      * checks); SETON LR = end. P ... B and P ... E = start and end of
-      * a procedure (PR = its prototype, PI = its interface; CALLP =
-      * call; RETURN = the value of the procedure).
+      * LIKEDS(QD) = a second structure with the fields of QD and its own
+      * storage), C = code. ADD/SUB = factor 1 (or the result when factor
+      * 1 is empty) plus/minus factor 2 into the result; Z-ADD / Z-SUB =
+      * factor 2 (negated) into the result; a result with more integer
+      * digits than the field loses the high-order ones. MOVE/MOVEL = the
+      * characters (digits) of factor 2 written over the right/left end of
+      * the result; (P) = blanks/zeros first. EVAL = assignment; + of
+      * strings joins them; %CHAR = number as text; DO = counted loop;
+      * DSPLY = displayed output (what the test checks); SETON LR = end. P
+      * ... B and P ... E = start and end of a procedure (PR = its
+      * prototype, PI = its interface; CALLP = call; RETURN = the value of
+      * the procedure).
      DQD               DS                  QUALIFIED
      D  N                             7  2
      D  I                             3  0
@@ -110,8 +110,8 @@
      C                   MOVE      'pa'          QD.S
      C                   Z-ADD     1.25          QD.N
      PPA               E
-      * RP: its own QD, then PA; R gets RP's QD. NOP, called by CALLP,
-      * only makes RP run on the old runtime
+      * RP: its own QD, then PA; R gets RP's QD. NOP (by CALLP) does nothing; RP
+      * runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DQD               S              3    INZ('loc')

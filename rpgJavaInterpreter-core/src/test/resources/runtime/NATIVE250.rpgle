@@ -6,10 +6,10 @@
       * more than its larger operand, a product the digits of both
       * operands. The value is still computed, so an index out of the
       * array fails (MONITOR shows 'ERR').
-      * LENP, a procedure, reads the array PA and the index I of the
-      * program; Q and R call it with locals named I (out of the
-      * array): LENP must read the I of the program. Q calls it in an
-      * expression, R by CALLP (R runs on the old runtime).
+      * LENP, a procedure, reads the array PA and the index I of the program; Q
+      * and R call it with locals named I (out of the array): LENP must read the
+      * I of the program. Q calls it in an expression, R by CALLP (R is native;
+      * the test also keeps CALLP in procedures on the old runtime).
       *
       * RPG notes: fixed format, D = declarations (DS = data structure;
       * DIM(n) = array of n elements; 7 2 = a number of 7 digits, 2 of

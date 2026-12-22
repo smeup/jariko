@@ -1,8 +1,8 @@
-      * NATIVE243: EVAL ARR(I) += x into elements of string arrays, where
-      * x calls procedures, natively. Run by NativeRuntimeTest.
-      * evalPlusWithCallsIntoStringElements, which checks the same
-      * output on both runtimes and that no statement is handed to the
-      * old runtime but the two named below.
+      * NATIVE243: EVAL ARR(I) += x into elements of string arrays, where x
+      * calls procedures, natively. Run by NativeRuntimeTest.
+      * evalPlusWithCallsIntoStringElements, which checks the same output on
+      * both runtimes and that no statement is handed to the old runtime but
+      * BUMP's, below (and, with its test hook, the CALLP of P3).
       * As in the old runtime, ARR(I) += x is the assignment of
       * ARR(I) + x: the element is read first, then x (its calls), then
       * the sum is assigned to the element. A fixed element (FA) keeps
@@ -11,9 +11,9 @@
       * TAG counts its calls in N. BUMP changes I: the old runtime reads
       * VA(I) before the call and assigns VA(I) after it, so the sum of
       * VA(1) goes to VA(2); that statement stays on the old runtime.
-      * PADD does the same += from a procedure; P1 has a local I and
-      * calls PADD in an expression (PADD still adds to VA(I) of the
-      * program, I = 2), P3 the same through CALLP (on the old runtime).
+      * PADD does the same += from a procedure; P1 has a local I and calls PADD
+      * in an expression (it still adds to VA(I) of the program, I = 2), P3 the
+      * same by CALLP (native; old runtime with the hook).
       *
       * RPG notes: fixed format, D = declarations (DIM(n) = array of n
       * elements; 5 = a string of 5 characters, padded with blanks;

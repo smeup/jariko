@@ -1,18 +1,18 @@
-      * NATIVE226: EVAL and EVAL(H) into qualified fields (DS.FIELD) of
-      * a data structure, natively. Run by NativeRuntimeTest.
-      * evalHalfAdjustIntoQualifiedFields, which checks the same output
-      * on both runtimes and that no statement is handed to the old
-      * runtime but the CALLP of P3.
-      * As in the old runtime (issue #934), (H) rounds the last decimal
-      * kept (half away from zero): EVAL(H) Q.F = A / B and EVAL(H) Q.F
-      * = A * C round, EVAL Q.F = A / B truncates. Values are
-      * negative with decimals at the first pass of the loop, positive
-      * at the second.
-      * The main program then calls P1, which declares a local F1 and
-      * calls P2 in an expression: P2 writes the field Q.F1 of the data
-      * structure, not the local of P1. P3 does the same through CALLP:
-      * P3 runs on the old runtime (CALLP inside a procedure is not
-      * native), which compiles it alone, with P2 inside.
+      * NATIVE226: EVAL and EVAL(H) into qualified fields (DS.FIELD) of a data
+      * structure, natively. Run by NativeRuntimeTest.
+      * evalHalfAdjustIntoQualifiedFields, which checks the same output on
+      * both runtimes and that no statement is handed to the old runtime; it
+      * also keeps CALLP inside procedures on the old runtime (its test hook),
+      * and then only the CALLP of P3 is.
+      * As in the old runtime (issue #934), (H) rounds the last decimal kept
+      * (half away from zero): EVAL(H) Q.F = A / B and EVAL(H) Q.F = A * C
+      * round, EVAL Q.F = A / B truncates. Values are negative with decimals
+      * at the first pass of the loop, positive at the second. The main
+      * program then calls P1, which declares a local F1 and calls P2 in an
+      * expression: P2 writes the field Q.F1 of the data structure, not the
+      * local of P1. P3 does the same through CALLP: P3 is native; with the
+      * hook it runs on the old runtime, which compiles it alone, with P2
+      * inside.
       *
       * RPG notes: see NATIVE224 and NATIVE120 (QUALIFIED = fields named
       * DS.FIELD, 7 2 = zoned number of 7 digits, 2 of them decimals,

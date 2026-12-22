@@ -1,8 +1,8 @@
-      * NATIVE247: EVAL X += x, -= x, *= x and /= x into numbers, where
-      * x calls a procedure and has a division, natively. Run by
-      * NativeRuntimeTest.evalOpAssignDivisionsWithCalls, which checks
-      * the same output on both runtimes and that no statement is
-      * handed to the old runtime but the two named below.
+      * NATIVE247: EVAL X += x, -= x, *= x and /= x into numbers, where x calls
+      * a procedure and has a division, natively. Run by
+      * NativeRuntimeTest.evalOpAssignDivisionsWithCalls, which checks the same
+      * output on both runtimes and that no statement is handed to the old
+      * runtime but one, below (and the CALLP of P3 with its test hook).
       * As in the old runtime, X op= x is the assignment of X op x: X
       * is read first, then x (its calls, then its division, computed
       * to 34 digits, issue #946), then the result is truncated to the
@@ -16,11 +16,11 @@
       * X += 1 / C + CNT(1), at the end, stays on the old runtime: the
       * old runtime divides before the call (with C = 0 it would fail
       * before it).
-      * The main program then calls P1, which declares locals Y and F
-      * and calls P2 in an expression: P2 assigns the Y and F of the
-      * program, not the locals of P1. P3 does the same through CALLP:
-      * P3 runs on the old runtime (CALLP inside a procedure is not
-      * native), which compiles it alone, with P2.
+      * The main program then calls P1, which declares locals Y and F and calls
+      * P2 in an expression: P2 assigns the Y and F of the program, not the
+      * locals of P1. P3 does the same through CALLP: P3 is native; the hook
+      * keeps CALLP inside procedures on the old runtime, which then runs P3,
+      * compiled alone with P2.
       *
       * RPG notes: fixed format, D = declarations (DS = data structure,
       * QUALIFIED = its fields are named DS2.Q; DIM(n) = array of n

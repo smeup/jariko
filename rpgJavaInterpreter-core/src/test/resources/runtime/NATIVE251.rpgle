@@ -1,27 +1,27 @@
-      * NATIVE251: RESET, inside procedures, of variables of the
-      * program, run by NativeRuntimeTest.resetProgramDataInProcedures,
-      * which expects the same output on both runtimes. A procedure
-      * resets a name it does not declare to the initial value (INZ)
-      * of the variable of the program of that name, never to a local
-      * of its caller with that name (issue #923).
-      * CHG changes X (a number with decimals, negative at start), S (a
-      * string) and DS1 (a data structure), then resets them; it
-      * returns X after its RESET. Q and R have a local X: Q calls CHG
-      * in an expression (CHG must reset the X of the program, not the
-      * X of Q). RP, with a local X too, runs on the old runtime (it
-      * has a CALLP): it calls RSN, which only resets X, in an
-      * expression (RSN must reset the X of the program, not the X of
-      * RP).
+      * NATIVE251: RESET, inside procedures, of variables of the program, run by
+      * NativeRuntimeTest.resetProgramDataInProcedures, which expects the same
+      * output on both runtimes. A procedure resets a name it does not declare
+      * to the initial value (INZ) of the variable of the program of that name,
+      * never to a local of its caller with that name (issue #923). CHG changes
+      * X (a number with decimals, negative at start), S (a string) and DS1 (a
+      * data structure), then resets them; it returns X after its RESET. Q and R
+      * have a local X: Q calls CHG in an expression (CHG must reset the X of
+      * the program, not the X of Q). RP, with a local X too (native; on the old
+      * runtime when the test keeps CALLP inside procedures there), calls RSN,
+      * which only resets X, in an expression (RSN must reset the X of the
+      * program, not the X of RP).
       *
-      * RPG notes: fixed format, D = declarations (S = standalone
-      * variable, DS = data structure; 7 2 = a number of 7 digits, 2 of
-      * them decimals; INZ = initial value), C = code. DO n K ... ENDDO
-      * = loop with K from 1 to n; EVAL = assignment; RESET = back to
-      * the initial value; %CHAR = number as text; DSPLY = displayed
-      * output (what the test checks); SETON LR = end.
-      * P ... B and P ... E = start and end of a procedure (PR = its
-      * prototype, PI = its interface, RETURN = its value, CALLP = call
-      * of a procedure).
+      * RPG notes: fixed format, D = declarations (S =
+      * standalone variable, DS = data structure; 7 2 = a
+      * number of 7 digits, 2 of them decimals; INZ =
+      * initial value), C = code. DO n K ... ENDDO = loop
+      * with K from 1 to n; EVAL = assignment; RESET =
+      * back to the initial value; %CHAR = number as text;
+      * DSPLY = displayed output (what the test checks);
+      * SETON LR = end. P ... B and P ... E = start and
+      * end of a procedure (PR = its prototype, PI = its
+      * interface, RETURN = its value, CALLP = call of a
+      * procedure).
      D DS1             DS
      D  F1                            5  1 INZ(-2.5)
      D  F2                            4    INZ('DS')
@@ -75,9 +75,9 @@
      C                   EVAL      X = X + CHG()
      C                   RETURN    X
      PQ                E
-      * RP: a local X (5 + 1), then RSN in an expression; R of the
-      * program gets the X of RP, still 6. NOP, called by CALLP, does
-      * nothing: it only makes RP run on the old runtime
+      * RP: a local X (5 + 1), then RSN in an expression; R of the program gets
+      * the X of RP, still 6. NOP, called by CALLP, does nothing (RP runs on the
+      * old runtime when the test keeps CALLP in procedures there)
      PRP               B
      DRP               PI
      DX                S              7  2 INZ(5)

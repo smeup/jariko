@@ -1,20 +1,20 @@
-      * NATIVE211: DIV and MVR inside procedures, natively, of results
-      * that the native runtime cannot know in advance to fit (a
-      * variable divisor, a rounded (H) quotient, an MVR): into numbers
-      * of the program the native runtime holds (A, Q, R, H), into a
-      * number of the program the old runtime holds (O, named by the
-      * statement with %SQRT in the loop of the main program, which
-      * NativeRuntimeTest.divAndMvrInProcedures keeps on the old
-      * runtime) and into locals. The main program calls P1, which
-      * declares locals Q, R, O and H and calls P2 in an expression: P2
+      * NATIVE211: DIV and MVR inside procedures, natively, of results that
+      * the native runtime cannot know in advance to fit (a variable divisor,
+      * a rounded (H) quotient, an MVR): into numbers of the program the
+      * native runtime holds (A, Q, R, H), into a number of the program the
+      * old runtime holds (O, named by the statement with %SQRT in the loop
+      * of the main program, which NativeRuntimeTest.divAndMvrInProcedures
+      * keeps on the old runtime) and into locals. The main program calls P1,
+      * which declares locals Q, R, O and H and calls P2 in an expression: P2
       * must write the program's numbers, not the locals of P1 (the old
-      * runtime resolves some names in the caller first: issue #923).
-      * It then calls P3, which does the same through CALLP: P3 runs on
-      * the old runtime (CALLP inside a procedure is not native), which
-      * compiles it alone, with P2 inside. The divisor is positive at
-      * the first pass and negative at the second; the test checks the
-      * same output on both runtimes and the statements handed to the
-      * old runtime (values in the test).
+      * runtime resolves some names in the caller first: issue #923). It then
+      * calls P3, which does the same through CALLP: P3 is native; the test
+      * also keeps CALLP inside procedures on the old runtime (its test
+      * hook), where P3 runs on the old runtime, which compiles it alone,
+      * with P2 inside. The divisor is positive at the first pass and
+      * negative at the second; the test checks the same output on both
+      * runtimes and the statements handed to the old runtime (values in the
+      * test).
       *
       * RPG notes: see NATIVE143 (procedures) and NATIVE209 (fixed
       * format arithmetic). In a C line factor 1 comes before the

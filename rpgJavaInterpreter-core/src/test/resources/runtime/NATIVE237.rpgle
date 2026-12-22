@@ -1,29 +1,29 @@
-      * NATIVE237: EVAL into numbers with a division inside a larger
-      * expression, and /=, natively. Run by NativeRuntimeTest.
-      * evalNestedDivisions, which checks the same output on both
-      * runtimes and that no statement is handed to the old runtime but
-      * the CALLP of P3.
-      * As in the old runtime, a division inside a larger expression
-      * is computed to 34 digits (MathContext.DECIMAL128), then the
-      * whole result is truncated to the decimals of the target, or
-      * rounded by EVAL(H) (issue #934). X /= C is the division X / C,
-      * computed to 34 digits too. Targets: a variable (X, Y), a field
-      * of a data structure (F), a field of a qualified data structure
-      * (DS2.Q) and array elements (ARR). Values are negative with
-      * decimals at the first pass of the loop, positive at the second.
-      * The main program then calls P1, which declares locals Y and F
-      * and calls P2 in an expression: P2 assigns the Y and F of the
-      * program, not the locals of P1. P3 does the same through CALLP:
-      * P3 runs on the old runtime (CALLP inside a procedure is not
-      * native), which compiles it alone, with P2.
+      * NATIVE237: EVAL into numbers with a division inside a larger expression,
+      * and /=, natively. Run by NativeRuntimeTest. evalNestedDivisions, which
+      * checks the same output on both runtimes and that no statement is handed
+      * to the old runtime (but the CALLP of P3 when the test keeps CALLP inside
+      * procedures there). As in the old runtime, a division inside a larger
+      * expression is computed to 34 digits (MathContext.DECIMAL128), then the
+      * whole result is truncated to the decimals of the target, or rounded by
+      * EVAL(H) (issue #934). X /= C is the division X / C, computed to 34
+      * digits too. Targets: a variable (X, Y), a field of a data structure (F),
+      * a field of a qualified data structure (DS2.Q) and array elements (ARR).
+      * Values are negative with decimals at the first pass of the loop,
+      * positive at the second. The main program then calls P1, which declares
+      * locals Y and F and calls P2 in an expression: P2 assigns the Y and F of
+      * the program, not the locals of P1. P3 does the same through CALLP: P3 is
+      * native; with the test hook it runs on the old runtime, which compiles it
+      * alone, with P2.
       *
-      * RPG notes: fixed format, D = declarations (DS = data structure,
-      * QUALIFIED = its fields are named DS2.Q; DIM(n) = array of n
-      * elements; 7 2 = a number of 7 digits with 2 decimals), C = code.
-      * DO n K ... ENDDO = loop with K from 1 to n; EVAL = assignment
-      * (EVAL(H) rounds); %CHAR = number as text (without leading zeros,
-      * '-' when negative); DSPLY = displayed output (what the test
-      * checks); SETON LR = end. Procedures: see NATIVE143.
+      * RPG notes: fixed format, D = declarations (DS = data
+      * structure, QUALIFIED = its fields are named DS2.Q;
+      * DIM(n) = array of n elements; 7 2 = a number of 7
+      * digits with 2 decimals), C = code. DO n K ... ENDDO =
+      * loop with K from 1 to n; EVAL = assignment (EVAL(H)
+      * rounds); %CHAR = number as text (without leading zeros,
+      * '-' when negative); DSPLY = displayed output (what the
+      * test checks); SETON LR = end. Procedures: see
+      * NATIVE143.
      D DS1             DS
      D  F                             7  2
      D DS2             DS                  QUALIFIED

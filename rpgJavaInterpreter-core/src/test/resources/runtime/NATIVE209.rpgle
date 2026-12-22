@@ -1,21 +1,21 @@
-      * NATIVE209: DO, ADD, SUB, Z-ADD, Z-SUB, MULT and DIV inside
-      * procedures into numbers of the program that the old runtime
-      * holds, natively. N, I, M, Q and W are named by a statement
-      * left to the old runtime in the loop of the main program (the
-      * one with %SQRT, which NativeRuntimeTest.
-      * fixedArithmeticInProceduresOfNumbersTheOldRuntimeHolds keeps
-      * there), so the native runtime keeps no copy of them. The main
-      * program calls P1, which declares locals of the same names and
-      * calls P2: P2 must write the program's numbers, not the locals of
-      * P1 (the old runtime resolves some names in the caller first:
-      * issue #923). It then calls P3, which does the same through
-      * CALLP: P3 runs on the old runtime (CALLP inside a procedure is
-      * not native), which compiles it alone, with P2 inside; there too
-      * P2 must not write the locals of P3. Values are negative with
-      * decimals at the first pass, positive at the second; the test
-      * checks the same output on both runtimes and that no statement
-      * is handed to the old runtime but the CALLP of P3 and the one
-      * with %SQRT (values in the test).
+      * NATIVE209: DO, ADD, SUB, Z-ADD, Z-SUB, MULT and DIV inside procedures
+      * into numbers of the program that the old runtime holds, natively. N, I,
+      * M, Q and W are named by a statement left to the old runtime in the loop
+      * of the main program (the one with %SQRT, which NativeRuntimeTest.
+      * fixedArithmeticInProceduresOfNumbersTheOldRuntimeHolds keeps there), so
+      * the native runtime keeps no copy of them.
+      * The main program calls P1, which declares locals of the same names and
+      * calls P2: P2 must write the program's numbers, not the locals of P1 (the
+      * old runtime resolves some names in the caller first: issue #923).
+      * It then calls P3, which does the same through CALLP: P3 is native; the
+      * test also keeps CALLP inside procedures on the old runtime (its test
+      * hook), where P3 runs on the old runtime, which compiles it alone, with
+      * P2 inside; there too P2 must not write the locals of P3.
+      * Values are negative with decimals at the first pass,
+      * positive at the second; the test checks the same output on
+      * both runtimes and that no statement is handed to the old
+      * runtime but the one with %SQRT (and the CALLP of P3 with the
+      * hook).
       *
       * RPG notes: see NATIVE143 (procedures) and NATIVE207. In the
       * fixed format C lines, factor 1 comes before the operation code,

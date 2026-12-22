@@ -1,11 +1,11 @@
-      * NATIVE295: a procedure writing numeric fields of data
-      * structures of the program (a zoned and a packed field, and a
-      * QUALIFIED one), called from the main program, from a native
-      * procedure and from a procedure the old runtime runs, both
+      * NATIVE295: a procedure writing numeric fields of data structures of the
+      * program (a zoned and a packed field, and a QUALIFIED one), called from
+      * the main program, from a native procedure and from OLD (native; on the
+      * old runtime when the test keeps CALLP inside procedures there), both
       * with their own variables named as those fields. Run by
-      * NativeRuntimeTest.numericFieldsWrittenByProcedures, which
-      * expects the same output on both runtimes and checks that no
-      * statement of the main program runs on the old runtime.
+      * NativeRuntimeTest.numericFieldsWrittenByProcedures, which expects the
+      * same output on both runtimes and checks that no statement of the main
+      * program runs on the old runtime (but CALLP OLD with that hook).
       *
       * RPG notes: see NATIVE294 for the declarations. P ... B and
       * P ... E = start and end of a procedure (PR = its prototype,
@@ -39,7 +39,7 @@
      C                   EVAL      R = %CHAR(F) + ' ' + %CHAR(G) + ' '
      C                             + %CHAR(QD.N) + ' ' + %CHAR(J) + ' ' + R
      C     R             DSPLY
-      * OLD (run by the old runtime: it has a CALLP) has its own F and
+      * OLD (old runtime only with the test hook) has its own F and
       * G too and calls WR(-3.5) with CALLP: F = .25, G = -3,
       * QD.N = .5; R gets OLD's own F (50.00) and the QD.N it reads
       * Expected: .25 -3 .50 50.00 .50
@@ -68,9 +68,9 @@
      C                   EVAL      R = %CHAR(F)
      C                   RETURN    X + G
      PNAT              E
-      * OLD: its own F and G; calls WR with CALLP; R gets its F and the
-      * QD.N of the program. NOP, called by CALLP, only makes OLD run
-      * on the old runtime
+      * OLD: its own F and G; calls WR with CALLP; R gets its F
+      * and the QD.N of the program. NOP (by CALLP) does
+      * nothing
      POLD              B
      DOLD              PI
      DF                S              7  2 INZ(50)

@@ -1,15 +1,15 @@
-      * NATIVE279: MOVEA in procedures, into and from fields of a
-      * data structure of the program, run by
-      * NativeRuntimeTest.moveaOfFieldsInProcedures, which expects
-      * the same output on both runtimes and checks that no
-      * statement of the main program runs on the old runtime but the
-      * CALLP of RP.
+      * NATIVE279: MOVEA in procedures, into and from fields of a data structure
+      * of the program, run by NativeRuntimeTest.moveaOfFieldsInProcedures,
+      * which expects the same output on both runtimes and checks that no
+      * statement of the main program runs on the old runtime (but CALLP RP,
+      * when the test keeps CALLP inside procedures there).
       *
-      * RPG notes: see NATIVE278. Here DS is a data structure (DS
-      * on the D line): its fields F1 (6 characters), FA (an array
-      * field of 3 elements of 2 characters) and FN (an array field
-      * of 2 numbers of 5 digits, 2 decimal) follow each other in
-      * its storage.
+      * RPG notes: see NATIVE278. Here DS is a data
+      * structure (DS on the D line): its fields F1 (6
+      * characters), FA (an array field of 3 elements of 2
+      * characters) and FN (an array field of 2 numbers of
+      * 5 digits, 2 decimal) follow each other in its
+      * storage.
      DDS               DS
      DF1                              6
      DFA                              2    DIM(3)
@@ -45,9 +45,9 @@
      C                   EVAL      R = R + '/' + %CHAR(J) + '/'
      C                   EXSR      SHOW
      C     R             DSPLY
-      * RP, which has its own DS and F1, calls PA (from the old
-      * runtime: RP has a CALLP), which moves S into FA, then FA
-      * into F1 of the program. R gets RP's DS and F1 first.
+      * RP, which has its own DS and F1, calls PA (natively, or from the old
+      * runtime with the test hook), which moves S into FA, then FA into F1 of
+      * the program. R gets RP's DS and F1 first.
      C                   EXSR      SET
      C                   CALLP     RP()
      C                   EVAL      R = R + '/'
@@ -111,8 +111,8 @@
      C                   EVAL      R = F1 + ' ' + %CHAR(I)
      C                   RETURN    X
      PNC               E
-      * RP: its own DS and F1, then PA; R gets RP's DS and F1. NOP,
-      * called by CALLP, only makes RP run on the old runtime
+      * RP: its own DS and F1, then PA; R gets RP's DS and F1. NOP (by CALLP)
+      * does nothing; RP runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DDS               S              4    INZ('rpds')

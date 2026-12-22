@@ -1,28 +1,28 @@
-      * NATIVE254: EVAL of a value with array operands into whole
-      * numeric arrays of the program (issue #928): ARR = ARR2 * 2,
-      * 10 - ARR, ARR2 + ARR3, (ARR - ARR2) / Z ... An array operand
-      * is combined element by element with a number, two arrays up
-      * to the smaller of the two (the other elements of the target
-      * stay as they are); each result is cut to the decimals of the
-      * element (EVAL(H) does not round an array, but a division that
-      * is the whole value is rounded by (H)). Run by NativeRuntimeTest.
-      * arrayExpressionAssign, which expects the same output on both
-      * runtimes and no statement left to the old runtime but CALLP RP.
-      * GROW changes NA from a procedure; Q and RP have a local NA: Q
-      * calls GROW in an expression, RP (on the old runtime: it has a
-      * CALLP) too; GROW must change the NA of the program, not the
-      * NA of its caller.
+      * NATIVE254: EVAL of a value with array operands into whole numeric arrays
+      * of the program (issue #928): ARR = ARR2 * 2, 10 - ARR, ARR2 + ARR3, (ARR
+      * - ARR2) / Z ... An array operand is combined element by element with a
+      * number, two arrays up to the smaller of the two (the other elements of
+      * the target stay as they are); each result is cut to the decimals of the
+      * element (EVAL(H) does not round an array, but a division that is the
+      * whole value is rounded by (H)). Run by NativeRuntimeTest.
+      * arrayExpressionAssign, which expects the same output on both runtimes
+      * and no statement left to the old runtime (but CALLP RP when the test
+      * keeps CALLP inside procedures there). GROW changes NA from a procedure;
+      * Q and RP have a local NA: Q calls GROW in an expression, RP (native, or
+      * on the old runtime with that test hook) too; GROW must change the NA of
+      * the program, not the NA of its caller.
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 7 2 = a number of 7 digits, 2 of them decimals;
-      * DIM(n) = an array of n elements, NA(1) its first; INZ = initial
-      * value), C = code. DO n K ... ENDDO = loop with K from 1 to n;
-      * EVAL = assignment, EVAL(H) = assignment rounded; %SUBARR(A:s)
-      * = the elements of A from element s; EXSR/BEGSR = subroutine
-      * call/start; %CHAR = number as text; DSPLY = displayed output
-      * (what the test checks); SETON LR = end. P ... B and P ... E =
-      * start and end of a procedure (PR = its prototype, PI = its
-      * interface, RETURN = its value, CALLP = call of a procedure).
+      * DIM(n) = an array of n elements, NA(1) its first; INZ =
+      * initial value), C = code. DO n K ... ENDDO = loop with K from
+      * 1 to n; EVAL = assignment, EVAL(H) = assignment rounded;
+      * %SUBARR(A:s) = the elements of A from element s; EXSR/BEGSR =
+      * subroutine call/start; %CHAR = number as text; DSPLY =
+      * displayed output (what the test checks); SETON LR = end. P ...
+      * B and P ... E = start and end of a procedure (PR = its
+      * prototype, PI = its interface, RETURN = its value, CALLP =
+      * call of a procedure).
      DNA               S              5  0 DIM(3)
      DND               S              7  2 DIM(3)
      DNB               S              3  0 DIM(2)
@@ -73,8 +73,8 @@
      C                   EXSR      SHOW
      C                   EVAL      R = %CHAR(J)
      C     R             DSPLY
-      * RP: GROW again, called by the old runtime; R gets the local
-      * NA of RP, still 6
+      * RP: GROW again, called by RP (on the old runtime with the hook); R gets
+      * the local NA of RP, still 6
      C                   CALLP     RP()
      C     R             DSPLY
      C                   EXSR      SHOW
@@ -102,9 +102,9 @@
      C                   EVAL      NA = NA + GROW()
      C                   RETURN    NA
      PQ                E
-      * RP: a local NA (5 + 1), then GROW in an expression; R of the
-      * program gets the NA of RP, 6. NOP, called by CALLP, does
-      * nothing: it only makes RP run on the old runtime
+      * RP: a local NA (5 + 1), then GROW in an expression; R of the program
+      * gets the NA of RP, 6. NOP, called by CALLP, does nothing (RP runs on the
+      * old runtime when the test keeps CALLP in procedures there)
      PRP               B
      DRP               PI
      DNA               S              5  0 INZ(5)

@@ -16,8 +16,8 @@
       * by reference. Stay on the old runtime: SS (a string the
       * procedure reads), FR (a field by reference the procedure
       * writes), FV (a field by value, F2 written over F1) is native.
-      * RP has its own X and calls AR with it on the old runtime (it
-      * has a CALLP, NOP).
+      * RP has its own X and calls AR with it (on the old runtime when the test
+      * keeps its CALLP of NOP there).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 7 0 = a number of 7 digits, none decimal; DS = data
@@ -152,8 +152,8 @@
      DpN                              5  0 VALUE
      C                   EVAL      F2 = F2 + 100 + pN
      PFV               E
-      * RP: its own X (50) passed to AR; R gets it after the call.
-      * NOP, called by CALLP, only makes RP run on the old runtime
+      * RP: its own X (50) passed to AR; R gets it after the call. NOP, called
+      * by CALLP, does nothing (see the header)
      PRP               B
      DRP               PI
      DX                S              7  0 INZ(50)

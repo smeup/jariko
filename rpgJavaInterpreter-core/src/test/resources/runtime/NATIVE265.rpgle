@@ -1,26 +1,26 @@
-      * NATIVE265: MULT, DIV and MVR into fields of QUALIFIED data
-      * structures (DS.FIELD), run by NativeRuntimeTest.
-      * fixedMultDivIntoQualifiedFields, which expects the same output
-      * on both runtimes and checks that no statement of the main
-      * program runs on the old runtime.
+      * NATIVE265: MULT, DIV and MVR into fields of QUALIFIED data structures
+      * (DS.FIELD), run by NativeRuntimeTest. fixedMultDivIntoQualifiedFields,
+      * which expects the same output on both runtimes and checks that no
+      * statement of the main program runs on the old runtime (but CALLP RP,
+      * when the test keeps CALLP inside procedures there).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 7 2 = a number of 7
       * digits, 2 of them decimals; DS = data structure, the lines under
       * it its fields; QUALIFIED = its fields are named DS.FIELD;
-      * LIKEDS(QD) = a second structure with the fields of QD and its
-      * own storage), C = code. MULT = factor 1 (or the result when
-      * factor 1 is empty) times factor 2 into the result; DIV = factor 1
-      * (or the result) divided by factor 2 into the result; MVR right
-      * after DIV = the remainder of that division into its result. The
-      * result is truncated to the decimals of its field, or rounded
-      * with (H); a product with more integer digits than the field
-      * loses the high-order ones. Z-ADD = factor 2 into the result.
-      * EVAL = assignment; + of strings joins them; %CHAR = number as
-      * text; DO = counted loop; DSPLY = displayed output (what the test
-      * checks); SETON LR = end. P ... B and P ... E = start and end of
-      * a procedure (PR = its prototype, PI = its interface; CALLP =
-      * call; RETURN = the value of the procedure).
+      * LIKEDS(QD) = a second structure with the fields of QD and its own
+      * storage), C = code. MULT = factor 1 (or the result when factor 1
+      * is empty) times factor 2 into the result; DIV = factor 1 (or the
+      * result) divided by factor 2 into the result; MVR right after DIV =
+      * the remainder of that division into its result. The result is
+      * truncated to the decimals of its field, or rounded with (H); a
+      * product with more integer digits than the field loses the
+      * high-order ones. Z-ADD = factor 2 into the result. EVAL =
+      * assignment; + of strings joins them; %CHAR = number as text; DO =
+      * counted loop; DSPLY = displayed output (what the test checks);
+      * SETON LR = end. P ... B and P ... E = start and end of a procedure
+      * (PR = its prototype, PI = its interface; CALLP = call; RETURN =
+      * the value of the procedure).
      DQD               DS                  QUALIFIED
      D  N                             7  2
      D  I                             3  0
@@ -134,8 +134,8 @@
      C     -3.4          DIV       4             QD.N
      C     0.5           MULT      0.25          QD.M
      PPA               E
-      * RP: its own QD, then PA; R gets RP's QD. NOP, called by CALLP,
-      * only makes RP run on the old runtime
+      * RP: its own QD, then PA; R gets RP's QD. NOP (by CALLP) does nothing; RP
+      * runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DQD               S              3    INZ('loc')

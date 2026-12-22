@@ -90,8 +90,8 @@
      C                   EVAL      QD.Q = *ALL'#'
      C                   EVAL      AR(1) = *ALL'+'
      PFL               E
-      * RP: its own A, then FL; R gets RP's A. NOP, called by CALLP,
-      * only makes RP run on the old runtime
+      * RP: its own A, then FL; R gets RP's A. NOP (by CALLP) does nothing; RP
+      * runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DA                S              3    INZ('loc')

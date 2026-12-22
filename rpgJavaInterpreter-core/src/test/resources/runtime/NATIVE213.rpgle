@@ -1,22 +1,22 @@
       * NATIVE213: %CHAR of sums, differences, products, negations and
       * divisions of numbers of the program that the old runtime holds,
-      * natively, in the main program and in procedures. N, I and M are
-      * named by a statement left to the old runtime in the loop of the
-      * main program (the one with %SQRT, which NativeRuntimeTest.
-      * charOfExpressionsOfNumbersTheOldRuntimeHolds keeps there), so
-      * the native runtime keeps no copy of them; Z is held by the
-      * native runtime. The text %CHAR gives follows the decimals of the
-      * value computed (2 + 3 decimals for a product, at least 10 for a
-      * division). The main program calls P1, which declares locals N
-      * and I and calls P2: P2 must read the program's N and I, not the
-      * locals of P1 (the old runtime resolves some names in the caller
-      * first: issue #923). It then calls P3, which does the same
-      * through CALLP: P3 runs on the old runtime (CALLP inside a
-      * procedure is not native), which compiles it alone, with P2
-      * inside. Values are negative with decimals at the first pass,
-      * positive at the second; the test checks the same output on both
-      * runtimes and that no statement is handed to the old runtime but
-      * the CALLP of P3 and the one with %SQRT (values in the test).
+      * natively, in the main program and in procedures. N, I and M are named
+      * by a statement left to the old runtime in the loop of the main program
+      * (the one with %SQRT, which NativeRuntimeTest.
+      * charOfExpressionsOfNumbersTheOldRuntimeHolds keeps there), so the
+      * native runtime keeps no copy of them; Z is held by the native runtime.
+      * The text %CHAR gives follows the decimals of the value computed (2 + 3
+      * decimals for a product, at least 10 for a division). The main program
+      * calls P1, which declares locals N and I and calls P2: P2 must read the
+      * program's N and I, not the locals of P1 (the old runtime resolves some
+      * names in the caller first: issue #923). It then calls P3, which does
+      * the same through CALLP: P3 is native; the test also keeps CALLP inside
+      * procedures on the old runtime (its test hook), where P3 runs on the old
+      * runtime, which compiles it alone, with P2 inside. Values are negative
+      * with decimals at the first pass, positive at the second; the test
+      * checks the same output on both runtimes and that no statement is handed
+      * to the old runtime but the one with %SQRT (and the CALLP of P3 with the
+      * hook; values in the test).
       *
       * RPG notes: see NATIVE143 (procedures) and NATIVE207. %CHAR(x):
       * the text of a number, without leading zeros (0.50 gives .50)

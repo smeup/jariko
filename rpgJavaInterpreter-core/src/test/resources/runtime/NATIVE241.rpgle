@@ -1,34 +1,34 @@
-      * NATIVE241: EVAL into numeric variables of the program, from a
-      * procedure, with a division inside a larger expression, and /=,
-      * natively. Run by NativeRuntimeTest.
-      * evalNestedDivisionsIntoProgramFromProcedure, which checks the
-      * same output on both runtimes and that no statement of the main
-      * program is handed to the old runtime but the CALLP of P3 (EVAL
-      * J = P1(A) and J = P4() stay native only when P1 and P4 run
-      * natively).
-      * As in the old runtime, a division inside a larger expression
-      * is computed to 34 digits (MathContext.DECIMAL128), then the
-      * whole result is truncated to the decimals of the target, or
-      * rounded by EVAL(H) (issue #934). T /= C is the division
-      * T / C, computed to 34 digits too. P1 writes the variables T, U
-      * and W of the program. P1 is called from the main program, from
-      * P4 (native, with locals T, U and C of its own, which P1 does not
-      * see) and from P3 (on the old runtime, because CALLP inside a
-      * procedure is not native; it is compiled alone, with P1). Values
-      * are negative with decimals at the first pass of the loop,
-      * positive at the second.
+      * NATIVE241: EVAL into numeric variables of the program, from a procedure,
+      * with a division inside a larger expression, and /=, natively. Run by
+      * NativeRuntimeTest. evalNestedDivisionsIntoProgramFromProcedure, which
+      * checks the same output on both runtimes and that no statement of the
+      * main program is handed to the old runtime (but the CALLP of P3 when the
+      * test keeps CALLP inside procedures there; EVAL J = P1(A) and J = P4()
+      * stay native only when P1 and P4 run natively). As in the old runtime, a
+      * division inside a larger expression is computed to 34 digits
+      * (MathContext.DECIMAL128), then the whole result is truncated to the
+      * decimals of the target, or rounded by EVAL(H) (issue #934). T /= C is
+      * the division T / C, computed to 34 digits too. P1 writes the variables
+      * T, U and W of the program. P1 is called from the main program, from P4
+      * (native, with locals T, U and C of its own, which P1 does not see) and
+      * from P3 (native; with the test hook on the old runtime, which compiles
+      * it alone, with P1). Values are negative with decimals at the first pass
+      * of the loop, positive at the second.
       *
-      * RPG notes: fixed format, D = declarations (S = standalone
-      * variable; 9 3 = a number of 9 digits with 3 decimals; INZ =
-      * initial value; VARYING = string of varying length; PR =
-      * prototype of a procedure, PI = its interface, VALUE = parameter
-      * passed by value), C = code. P ... B and P ... E = start and end
-      * of a procedure, whose D lines are its own (local) data, set to
-      * their initial value at each call. DO n K ... ENDDO = loop with K
-      * from 1 to n; EVAL = assignment (EVAL(H) rounds); %CHAR = number
-      * as text (without leading zeros, '-' when negative); RETURN = the
-      * value of the procedure; DSPLY = displayed output (what the test
-      * checks); SETON LR = end of program.
+      * RPG notes: fixed format, D = declarations (S =
+      * standalone variable; 9 3 = a number of 9 digits
+      * with 3 decimals; INZ = initial value; VARYING =
+      * string of varying length; PR = prototype of a
+      * procedure, PI = its interface, VALUE = parameter
+      * passed by value), C = code. P ... B and P ... E =
+      * start and end of a procedure, whose D lines are its
+      * own (local) data, set to their initial value at
+      * each call. DO n K ... ENDDO = loop with K from 1 to
+      * n; EVAL = assignment (EVAL(H) rounds); %CHAR =
+      * number as text (without leading zeros, '-' when
+      * negative); RETURN = the value of the procedure;
+      * DSPLY = displayed output (what the test checks);
+      * SETON LR = end of program.
      DA                S              7  2 INZ(-10.15)
      DB                S              5  0 INZ(10)
      DC                S              5  0 INZ(3)
@@ -53,7 +53,7 @@
      C                   EVAL      R = %CHAR(J) + ' ' + %CHAR(T) + ' '
      C                             + %CHAR(U) + ' ' + %CHAR(W)
      C     R             DSPLY
-      * P1 called by P3, which runs on the old runtime
+      * P1 called by P3, (on the old runtime with the hook)
      C                   CALLP     P3()
      C                   EVAL      R = %CHAR(J) + ' ' + %CHAR(T) + ' '
      C                             + %CHAR(U) + ' ' + %CHAR(W)
@@ -84,7 +84,7 @@
      C                   EVAL      T = P1(T * 4)
      C                   RETURN    T + U + C
      PP4               E
-      * P3: as P4, but on the old runtime (CALLP inside a procedure)
+      * P3: as P4, P1 by CALLP too (old runtime with the test hook)
      PP3               B
      DP3               PI
      DT                S              9  3 INZ(2.5)

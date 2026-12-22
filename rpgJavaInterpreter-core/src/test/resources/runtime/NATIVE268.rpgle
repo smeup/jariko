@@ -1,26 +1,26 @@
-      * NATIVE268: EVALR, XLATE and SUBST into string fields of
-      * QUALIFIED data structures (DS.FIELD), run by NativeRuntimeTest.
-      * fixedStringOpcodesIntoQualifiedFields, which expects the same
-      * output on both runtimes and checks that no statement of the
-      * main program runs on the old runtime.
+      * NATIVE268: EVALR, XLATE and SUBST into string fields of QUALIFIED data
+      * structures (DS.FIELD), run by NativeRuntimeTest.
+      * fixedStringOpcodesIntoQualifiedFields, which expects the same output on
+      * both runtimes and checks that no statement of the main program runs on
+      * the old runtime (but CALLP RP, when the test keeps CALLP inside
+      * procedures there).
       *
-      * RPG notes: fixed format, D = declarations (S = standalone
-      * variable; 6 = a string of 6 characters, 7 2 = a number of 7
-      * digits, 2 of them decimals; DS = data structure, the lines under
-      * it its fields; QUALIFIED = its fields are named DS.FIELD;
-      * LIKEDS(QD) = a second structure with the fields of QD and its
-      * own storage), C = code. EVALR = assignment aligned to the right
-      * (blanks on the left). XLATE from:to = factor 2 with each
-      * character of "from" replaced by the one of "to" (from the
-      * position after the colon in factor 2, if any) into the result. SUBST =
-      * the first characters of factor 2 (as many as factor 1 says, or
-      * all of it; from the position after the colon) written over the
-      * start of the result; (P) = blanks first. EVAL = assignment; +
-      * of strings joins them; %CHAR = number as text; DO = counted
-      * loop; DSPLY = displayed output (what the test checks); SETON LR
-      * = end. P ... B and P ... E = start and end of a procedure (PR =
-      * its prototype, PI = its interface; CALLP = call; RETURN = the
-      * value of the procedure).
+      * RPG notes: fixed format, D = declarations (S = standalone variable;
+      * 6 = a string of 6 characters, 7 2 = a number of 7 digits, 2 of them
+      * decimals; DS = data structure, the lines under it its fields;
+      * QUALIFIED = its fields are named DS.FIELD; LIKEDS(QD) = a second
+      * structure with the fields of QD and its own storage), C = code.
+      * EVALR = assignment aligned to the right (blanks on the left). XLATE
+      * from:to = factor 2 with each character of "from" replaced by the one
+      * of "to" (from the position after the colon in factor 2, if any) into
+      * the result. SUBST = the first characters of factor 2 (as many as
+      * factor 1 says, or all of it; from the position after the colon)
+      * written over the start of the result; (P) = blanks first. EVAL =
+      * assignment; + of strings joins them; %CHAR = number as text; DO =
+      * counted loop; DSPLY = displayed output (what the test checks); SETON
+      * LR = end. P ... B and P ... E = start and end of a procedure (PR =
+      * its prototype, PI = its interface; CALLP = call; RETURN = the value
+      * of the procedure).
      DQD               DS                  QUALIFIED
      D  N                             7  2
      D  S                             6
@@ -101,8 +101,8 @@
      C     'pq':'xy'     XLATE     'pqqr'        QD.T
      C                   SUBST     'zz'          QL.S
      PPA               E
-      * RP: its own QD, then PA; R gets RP's QD. NOP, called by CALLP,
-      * only makes RP run on the old runtime
+      * RP: its own QD, then PA; R gets RP's QD. NOP (by CALLP) does nothing; RP
+      * runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DQD               S              3    INZ('loc')

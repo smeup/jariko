@@ -1,23 +1,23 @@
-      * NATIVE216: EVAL into a numeric field of a data structure of
-      * sums, differences, products and negations of numbers of the
-      * program that the old runtime holds, natively. Run by
-      * NativeRuntimeTest.fieldEvalOfNumbersTheOldRuntimeHolds. N, I
-      * and M are named by a statement left to the old runtime in the
-      * loop of the main program (the one with %SQRT, which the test
-      * keeps there), so the native runtime keeps no copy of them. The
-      * fields of DS are zoned (ZF, ZD: digits as characters) and
-      * packed (PF): an EVAL into one cuts the decimals it has no room
-      * for; +=, -= and *= add to, subtract from and multiply it. The
-      * main program calls P1, which declares locals N and I and calls
-      * P2: P2 must read the program's N and I, not the locals of P1
-      * (the old runtime resolves some names in the caller first: issue
-      * #923). It then calls P3, which does the same through CALLP: P3
-      * runs on the old runtime (CALLP inside a procedure is not
-      * native), which compiles it alone, with P2 inside. Values are
-      * negative with decimals at the first pass, positive at the
-      * second; the test checks the same output on both runtimes and
-      * that no statement is handed to the old runtime but the CALLP of
-      * P3 and the one with %SQRT.
+      * NATIVE216: EVAL into a numeric field of a data structure of sums,
+      * differences, products and negations of numbers of the program that
+      * the old runtime holds, natively. Run by
+      * NativeRuntimeTest.fieldEvalOfNumbersTheOldRuntimeHolds. N, I and M
+      * are named by a statement left to the old runtime in the loop of the
+      * main program (the one with %SQRT, which the test keeps there), so
+      * the native runtime keeps no copy of them. The fields of DS are zoned
+      * (ZF, ZD: digits as characters) and packed (PF): an EVAL into one
+      * cuts the decimals it has no room for; +=, -= and *= add to, subtract
+      * from and multiply it. The main program calls P1, which declares
+      * locals N and I and calls P2: P2 must read the program's N and I, not
+      * the locals of P1 (the old runtime resolves some names in the caller
+      * first: issue #923). It then calls P3, which does the same through
+      * CALLP: P3 is native; the test also keeps CALLP inside procedures on
+      * the old runtime (its test hook), where P3 runs on the old runtime,
+      * which compiles it alone, with P2 inside. Values are negative with
+      * decimals at the first pass, positive at the second; the test checks
+      * the same output on both runtimes and that no statement is handed to
+      * the old runtime but the one with %SQRT (and the CALLP of P3 with the
+      * hook).
       *
       * RPG notes: see NATIVE143 (procedures) and NATIVE207. DS ... DS
       * declares a data structure whose fields (the indented D lines)

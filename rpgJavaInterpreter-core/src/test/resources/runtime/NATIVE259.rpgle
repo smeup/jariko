@@ -8,11 +8,11 @@
       * digits of the expression (issue #926); EVAL(H) rounds.
       * An element out of the array inside %ABS fails (MONITOR shows
       * 'ERR').
-      * ABSP, a procedure, reads the array PA, the index I and X of
-      * the program and writes N of the program; Q and RP call it with
-      * locals named I and X: ABSP must use the I and X of the
-      * program. Q calls it in an expression, RP by CALLP (RP runs on
-      * the old runtime).
+      * ABSP, a procedure, reads the array PA, the index I and X of the program
+      * and writes N of the program; Q and RP call it with locals named I and X:
+      * ABSP must use the I and X of the program. Q calls it in an expression,
+      * RP by CALLP (RP is native; the test also runs RP on the old runtime,
+      * keeping CALLP inside procedures there).
       *
       * RPG notes: fixed format, D = declarations (DIM(n) = array of
       * n elements; 7 2 = a number of 7 digits, 2 of them decimals;

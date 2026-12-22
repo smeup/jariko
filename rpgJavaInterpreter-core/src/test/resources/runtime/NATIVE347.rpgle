@@ -83,9 +83,9 @@
      C                   CALLP     PGLB(NA)
      C                   EVAL      R = %CHAR(N) + ' ' + %CHAR(NA(1))
      C     R             DSPLY
-      * On the old runtime: PREC (recursive: a CALLP in a procedure) adds 1
-      * to the first element 3 times (6.00); PCALLER (a CALLP in it) calls
-      * PDBL (12.00); NA(1) read in the statement that calls PF (NA(1) * 10,
+      * PREC (recursive) adds 1 to the first element 3 times (6.00); PCALLER
+      * calls PDBL (12.00) (old runtime with the test hook); on the old runtime:
+      * NA(1) read in the statement that calls PF (NA(1) * 10,
       * an array passed in an expression): 12.00 132.00
      C                   CALLP     PREC(NA: 3)
      C                   CALLP     PCALLER()

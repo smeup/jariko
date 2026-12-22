@@ -1,17 +1,16 @@
-      * NATIVE273: MOVE and MOVEL of figurative constants (*BLANKS,
-      * *ZEROS, *HIVAL, *LOVAL, *ALL'x') into variables, fields of
-      * data structures and fields of QUALIFIED data structures
-      * (DS.FIELD), run by NativeRuntimeTest.figurativeConstantsMoved,
-      * which expects the same output on both runtimes and checks that
-      * no statement of the main program runs on the old runtime but
-      * the CALLP of RP.
-      * MOVE and MOVEL of a figurative constant ignore their kind
-      * (right or left) and (P): the target gets the constant as EVAL
-      * gives it (*BLANKS: blanks or zero, *ZEROS: zeros, *HIVAL: the
-      * highest value, *LOVAL: the lowest number, x'00' for a string
-      * (issue #959), *ALL'x': x repeated), but *ZEROS into a VARYING
-      * string gives as many zeros as its current length (a VARYING
-      * field of a data structure keeps its length: issue #971).
+      * NATIVE273: MOVE and MOVEL of figurative constants (*BLANKS, *ZEROS,
+      * *HIVAL, *LOVAL, *ALL'x') into variables, fields of data structures and
+      * fields of QUALIFIED data structures (DS.FIELD), run by
+      * NativeRuntimeTest.figurativeConstantsMoved, which expects the same
+      * output on both runtimes and checks that no statement of the main program
+      * runs on the old runtime (but CALLP RP, when the test keeps CALLP inside
+      * procedures there). MOVE and MOVEL of a figurative constant ignore their
+      * kind (right or left) and (P): the target gets the constant as EVAL gives
+      * it (*BLANKS: blanks or zero, *ZEROS: zeros, *HIVAL: the highest value,
+      * *LOVAL: the lowest number, x'00' for a string (issue #959), *ALL'x': x
+      * repeated), but *ZEROS into a VARYING string gives as many zeros as its
+      * current length (a VARYING field of a data structure keeps its length:
+      * issue #971).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 7 2 = a number of 7
@@ -24,7 +23,8 @@
       * %LEN = length; DO = counted loop; DSPLY = displayed output
       * (what the test checks); SETON LR = end. P ... B and P ... E =
       * start and end of a procedure (PR = its prototype, PI = its
-      * interface; CALLP = call; RETURN = the value of the procedure).
+      * interface; CALLP = call; RETURN = the value of the
+      * procedure).
      DS                S              6
      DV                S              6    VARYING
      DN                S              7  2
@@ -169,8 +169,8 @@
      C                   MOVE(P)   *ALL'z'       F
      C                   MOVEL     *LOVAL        QD.N
      PPA               E
-      * RP: its own S, V and N, then PA; R gets RP's S, V and N. NOP,
-      * called by CALLP, only makes RP run on the old runtime
+      * RP: its own S, V and N, then PA; R gets RP's S, V and N. NOP (by CALLP)
+      * does nothing; RP runs on the old runtime only with the test hook
      PRP               B
      DRP               PI
      DS                S              3    INZ('rp')

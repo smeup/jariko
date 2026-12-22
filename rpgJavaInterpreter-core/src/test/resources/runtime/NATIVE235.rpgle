@@ -1,17 +1,17 @@
-      * NATIVE235: EVAL ARR(I) += x into elements of string arrays,
-      * natively. Run by NativeRuntimeTest.evalPlusIntoStringElements,
-      * which checks the same output on both runtimes and that no
-      * statement is handed to the old runtime but the CALLP of P3.
+      * NATIVE235: EVAL ARR(I) += x into elements of string arrays, natively.
+      * Run by NativeRuntimeTest.evalPlusIntoStringElements, which checks the
+      * same output on both runtimes and that no statement is handed to the old
+      * runtime but, with its test hook, the CALLP of P3.
       * As in the old runtime, ARR(I) += x is the assignment of
       * ARR(I) + x: a fixed element keeps its trailing blanks, so the
       * text added is lost when the element is full (FA); a varying
       * element (VA) keeps its trailing blanks too (issue #896); the
       * result is then cut to the length of the element (5).
-      * The main program then calls P1, which declares a local I and
-      * calls P2 in an expression: P2 adds '!' to VA(I) with the I of
-      * the program (3), not the local of P1 (1). P3 does the same
-      * through CALLP: P3 runs on the old runtime (CALLP inside a
-      * procedure is not native), which compiles it alone, with P2.
+      * The main program then calls P1, which declares a local I and calls P2 in
+      * an expression: P2 adds '!' to VA(I) with the I of the program (3), not
+      * the local of P1 (1). P3 does the same through CALLP: P3 is native; the
+      * hook keeps CALLP inside procedures on the old runtime, which then runs
+      * P3, compiled alone with P2.
       *
       * RPG notes: fixed format, D = declarations (DS = data structure,
       * FLD is an array field of it; DIM(n) = array of n elements; 5 =
