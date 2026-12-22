@@ -1553,12 +1553,15 @@ private class Compilation(
         val named = reachedBy.flatMapTo(HashSet()) { it }
         val given = givenBy.flatMapTo(HashSet()) { it }
         if (named.isEmpty() && given.isEmpty()) return ordered.map { compileCall(it) ?: return null }.toTypedArray()
+        // An array passed to an array parameter is read by the call itself, when it runs (see CallStep.arrayCopies)
+        val passedArrays = Collections.newSetFromMap(IdentityHashMap<Expression, Boolean>())
+        for (call in ordered) passedArrays += arraysPassed(call)
         // A local of the procedure being compiled is its own: the procedures it calls cannot reach it, unless it is a
         // data structure that may hold the storage of one of the program (see storageOf)
         val read =
             expressions.flatMap { it.collectByType(DataRefExpr::class.java) }.filter { ref ->
                 val data = ref.variable.referred
-                data == null || scope?.canonical(data) == null || storageGroups.containsKey(data)
+                ref !in passedArrays && (data == null || scope?.canonical(data) == null || storageGroups.containsKey(data))
             }
         if (read.any { ref ->
                 val storage = ref.variable.referred?.let { storageOf(it) }
@@ -1715,14 +1718,23 @@ private class Compilation(
                 null
             }
         // A call of a procedure being compiled, before any of its RETURN statements: the kind of its value is unknown
-        if (!procedure.void && procedure.returnScale < 0 && !procedure.returnsString && !procedure.returnsBoolean) return null
+        if (!procedure.void &&
+            procedure.returnScale < 0 &&
+            !procedure.returnsString &&
+            !procedure.returnsBoolean &&
+            procedure.returnsArray == null
+        ) {
+            return null
+        }
         val arguments =
             call.args.mapIndexed { index, arg ->
                 val parameter = procedure.parameters[index]
-                // An array of the main program passed to an array parameter, by CALLP: read by the call itself (see
-                // CallStep.arrayCopies), which gives it back
+                // An array of the main program passed to an array parameter, by CALLP or in an expression: read by the
+                // call itself (see CallStep.arrayCopies), which gives it back right after the call, before the rest of
+                // the expression, as FunctionWrapper does (the expression reading it is left to the old runtime, see
+                // passedByReference and readInOldOrder)
                 if (parameter.type is ArrayType) {
-                    if (scope != null || copyOut === NO_COPY_OUT || callerArrayOf(arg) == null) return null
+                    if (scope != null || callerArrayOf(arg) == null) return null
                     return@mapIndexed Nop to -1
                 }
                 if (parameter.type is BooleanType) {
@@ -1755,6 +1767,7 @@ private class Compilation(
                 procedure.void -> -1
                 procedure.returnsString -> frameSlot("*RESULT${slots.size}", RAW_STRING)
                 procedure.returnsBoolean -> frameSlot("*RESULT${slots.size}", BooleanType)
+                procedure.returnsArray != null -> frameSlot("*RESULT${slots.size}", procedure.returnsArray!!)
                 else -> frameSlot("*RESULT${slots.size}", NumberType(RESULT_DIGITS - procedure.returnScale, procedure.returnScale))
             }
         if (result >= 0) callResults[call] = result
@@ -1889,6 +1902,21 @@ private class Compilation(
             (call.args[k] as? DataRefExpr)?.variable?.referred?.takeIf {
                 (it is DataDefinition && it.type is DataStructureType) || it.type is ArrayType
             }
+        }
+    }
+
+    /** The arguments of [call] that are arrays passed to its array parameters (see [isArrayParameter]). */
+    private fun arraysPassed(call: FunctionCall): List<Expression> {
+        val function =
+            try {
+                interpreter.getSystemInterface().findFunction(interpreter.getGlobalSymbolTable(), call.function.name)
+            } catch (e: Exception) {
+                null
+            } as? RpgFunction ?: return emptyList()
+        val parameters = function.compilationUnit.proceduresParamsDataDefinitions.orEmpty()
+        return call.args.indices.mapNotNull { k ->
+            val arg = call.args[k] as? DataRefExpr ?: return@mapNotNull null
+            arg.takeIf { parameters.getOrNull(k)?.let { isArrayParameter(it) } == true && arg.variable.referred?.type is ArrayType }
         }
     }
 
@@ -2061,7 +2089,14 @@ private class Compilation(
             procedure.body = compileBlock(cu.main.stmts)
             // GOTO, TAG and CABxx: as in the main body of a program (see Jumps)
             if (statementsOf(cu).any { it is GotoStmt || it is TagStmt || it is CabStmt }) procedure.jumps = jumpsOf(cu)
-            if (!procedure.void && procedure.returnScale < 0 && !procedure.returnsString && !procedure.returnsBoolean) throw NotNative
+            if (!procedure.void &&
+                procedure.returnScale < 0 &&
+                !procedure.returnsString &&
+                !procedure.returnsBoolean &&
+                procedure.returnsArray == null
+            ) {
+                throw NotNative
+            }
             procedure.parameterSlots =
                 IntArray(parameters.size) { index -> slots[procedureScope.canonical(parameters[index]) ?: parameters[index]] ?: -1 }
             // Only the locals it gave a slot: a local it never names must not take the slot of the program's data
@@ -2172,21 +2207,68 @@ private class Compilation(
     }
 
     /**
-     * The array parameter (see [isArrayParameter]) of the procedure being compiled that [expr] names, held in a slot of
-     * the frame (Frame.structures) as the copy the call gives it; null for any other expression.
+     * The array parameter (see [isArrayParameter]) or the local array (see [isLocalArray]) of the procedure being
+     * compiled that [expr] names, held in a slot of the frame (Frame.structures): the copy the call gives a parameter,
+     * a new array for a local at every call; null for any other expression.
      */
     private fun arrayParameterOf(expr: Expression): OldArray? {
         val scope = scope ?: return null
         val data = (expr as? DataRefExpr)?.variable?.referred ?: return null
         val local = scope.canonical(data) as? DataDefinition ?: return null
-        if (!isArrayParameter(local) || scope.procedure.parameters.none { it === local } || isExcluded(local)) return null
+        // A parameter by name too: a program compiled to its serialized AST may have another instance of it (the
+        // locals exclude the parameters by name, see procedureFor)
+        val parameter = scope.procedure.parameters.any { it === local || it.name == local.name }
+        if (!(if (parameter) isArrayParameter(local) else isLocalArray(local)) || isExcluded(local)) return null
         return OldArray(local, null, slotFor(local) ?: return null)
     }
 
-    /** Whether the last statement of [cu] is a RETURN with a value. */
+    /**
+     * Whether [local], data a procedure declares that is not one of its parameters, is an array of numbers or strings
+     * without INZ, compile-time data or STATIC: FunctionInterpreter gives it at every call a new array, the blank value
+     * of its type coerced to it (see NativeProcedure.initialize), which the procedure changes in place.
+     */
+    private fun isLocalArray(local: DataDefinition): Boolean {
+        val type = local.type as? ArrayType ?: return false
+        return (type.element is NumberType || type.element is StringType) &&
+            !local.static &&
+            local.initializationValue == null &&
+            !local.isCompileTimeArray() &&
+            local.fields.isEmpty()
+    }
+
+    /**
+     * Whether the main body of [cu] always ends with a RETURN with a value: the old runtime gives the call no value
+     * (VoidValue) when the procedure ends without one, which the native runtime does not give. Its last statement is a
+     * RETURN that no indicator conditions, or an IF with an ELSE or a SELECT with an OTHER whose blocks all end so; a
+     * RETURN in the middle (in a loop, a block, a subroutine) ends the procedure on both runtimes. With GOTO, TAG or
+     * CABxx, which may jump over the last statement of a block, only a RETURN as the last statement of the body.
+     */
     private fun endsWithReturn(cu: CompilationUnit): Boolean {
-        val last = cu.main.stmts.lastOrNull()
-        return last is ReturnStmt && last.expression != null
+        val jumps = statementsOf(cu).any { it is GotoStmt || it is TagStmt || it is CabStmt }
+        return alwaysReturns(cu.main.stmts, blocks = !jumps)
+    }
+
+    /** Whether [stmts] always end with a RETURN with a value (see [endsWithReturn]); in IF and SELECT when [blocks]. */
+    private fun alwaysReturns(
+        stmts: List<Statement>,
+        blocks: Boolean,
+    ): Boolean {
+        val last = stmts.lastOrNull() ?: return false
+        if (last.indicatorCondition != null) return false
+        return when {
+            last is ReturnStmt -> last.expression != null
+            !blocks -> false
+            last is IfStmt ->
+                last.elseClause != null &&
+                    alwaysReturns(last.thenBody, blocks) &&
+                    last.elseIfClauses.all { alwaysReturns(it.body, blocks) } &&
+                    alwaysReturns(last.elseClause.body, blocks)
+            last is SelectStmt ->
+                last.other != null &&
+                    last.cases.all { alwaysReturns(it.body, blocks) } &&
+                    alwaysReturns(last.other!!.body, blocks)
+            else -> false
+        }
     }
 
     /** The value [data], a local of a procedure, has at every call: its INZ, or the blank value of its type. */
@@ -2313,6 +2395,18 @@ private class Compilation(
         expression: Expression,
     ): NativeStmt? {
         val procedure = scope.procedure
+        // An array of the procedure (a parameter or a local): the old RETURN gives the array itself, the value its
+        // symbol table holds, not a copy, whatever the type of the procedure
+        if (expression is DataRefExpr && expression.variable.referred?.type is ArrayType) {
+            val array = arrayParameterOf(expression) ?: return null
+            if (procedure.returnsString || procedure.returnScale >= 0 || procedure.returnsBoolean) return null
+            if (procedure.returnsArray == null) {
+                procedure.returnsArray = array.type
+                procedure.returnSlot = frameSlot("*RETURN${slots.size}", array.type)
+            }
+            return ArrayReturn(array.slot, procedure.returnSlot)
+        }
+        if (procedure.returnsArray != null) return null
         // An indicator: the old RETURN gives the BooleanValue of the condition as it is, whatever the type of the
         // procedure
         val condition = compileBool(expression)
@@ -2689,8 +2783,8 @@ private class Compilation(
     private fun callResultValue(call: FunctionCall): ValueExpr? {
         val slot = callResults[call] ?: return null
         val scale = slotScale(slot)
-        // An indicator: read only as a condition (see compileBool)
-        if (scale == BOOLEAN_SCALE) return null
+        // An indicator: read only as a condition (see compileBool); an array only by EVAL (see compileArrayOperand)
+        if (scale == BOOLEAN_SCALE || scale == STRUCTURE_SCALE) return null
         if (scale < 0) return StrValueExpr(StrVaryingVar(slot))
         val procedure = procedureFor(call.function.name) ?: return null
         if (!procedure.complete || !procedure.returnsOldScaled) return null
@@ -2876,6 +2970,10 @@ private class Compilation(
                 }
             is PlusExpr, is MinusExpr, is MultExpr, is DivExpr ->
                 if (typeOrNull(expr) is ArrayType) compileArrayExpression(expr) else scalarOperand(expr)
+            // A call of a native procedure giving an array: the array its RETURN gave, as it is (see ArrayReturn)
+            is FunctionCall ->
+                callResults[expr]?.let { slot -> if (slotScale(slot) == STRUCTURE_SCALE) StructureSlotValue(slot) else null }
+                    ?: scalarOperand(expr)
             else -> scalarOperand(expr)
         }
 
@@ -11544,6 +11642,12 @@ private class NativeProcedure(
     /** Whether its RETURN statements give indicators, held as 1 or 0 in [returnSlot] (see BooleanReturn). */
     var returnsBoolean = false
 
+    /**
+     * The type of the array its RETURN statements give, held as it is in [returnSlot] (see ArrayReturn); null when they
+     * give no array.
+     */
+    var returnsArray: ArrayType? = null
+
     /** The slot of the number of arguments of the running call, which %PARMS reads; -1 when it has no %PARMS. */
     var parmsSlot = -1
 
@@ -11591,6 +11695,9 @@ private class NativeProcedure(
     private lateinit var initialStructures: Array<DataStructureType?>
     private lateinit var initialStorage: Array<String?>
 
+    /** For each local of [initialSlots] that is an array (see Compilation.isLocalArray), its type; null for the others. */
+    private lateinit var initialArrays: Array<ArrayType?>
+
     fun resolve(
         index: Int,
         slots: SlotMap,
@@ -11603,6 +11710,7 @@ private class NativeProcedure(
         initial = initialValues.map { it.second }.toTypedArray()
         initialStructures = Array(initialValues.size) { initialValues[it].first.type as? DataStructureType }
         initialStorage = Array(initialValues.size) { (initialValues[it].second as? DataStructValue)?.value?.toString() }
+        initialArrays = Array(initialValues.size) { initialValues[it].first.type as? ArrayType }
         check(localSlots.none { synced[it] }) { "A local of $name is synchronized" }
     }
 
@@ -11634,6 +11742,14 @@ private class NativeProcedure(
             // configuration's builder callback)
             if (type != null) {
                 f.structures[initialSlots[i]] = DataStructValue(initialStorage[i]!!)
+                continue
+            }
+            // An array gets a new one, as InternalInterpreter.initialize gives it: its blank value coerced to its type
+            val array = initialArrays[i]
+            if (array != null) {
+                f.structures[initialSlots[i]] =
+                    com.smeup.rpgparser.interpreter
+                        .coerce(array.blank(), array)
             } else {
                 f.sync.loadValue(f, initialSlots[i], initial[i])
             }
@@ -11811,6 +11927,8 @@ private class CallStep(
         val saved = if (depth > 0) procedure.save(f) else null
         var string: CharArray? = null
         var varying = false
+        // The array a procedure giving one returned, taken before the locals are put back
+        var array: Value? = null
         f.depths[procedure.index] = depth + 1
         val caller = f.programName
         f.programName = procedure.programName
@@ -11858,6 +11976,7 @@ private class CallStep(
             value = if (slot < 0) 0 else f.longs[slot]
             decimal = slot >= 0 && f.decimal[slot]
             big = if (slot < 0 || f.bigs.isEmpty()) null else f.bigs[slot]
+            if (procedure.returnsArray != null) array = f.structures[slot]
             // Put back with the locals below: copied first
             if (procedure.returnsString) {
                 varying = f.varyingValue[slot]
@@ -11875,6 +11994,10 @@ private class CallStep(
         if (givenBack != null) giveBack(f, givenBack)
         if (copies != null) giveArraysBack(f, passed!!, copies)
         if (procedure.void) return
+        if (array != null) {
+            f.structures[result] = array
+            return
+        }
         if (procedure.returnsString) {
             if (string != null) {
                 storeRawString(f, result, string, 0, string.size, varying)
@@ -12605,6 +12728,25 @@ private fun digitsOf(v: Long): Int {
         digits++
     }
     return digits
+}
+
+/** RETURN of an array by a native procedure: the RT indicator on, the array itself (not a copy) in the return slot. */
+private class ArrayReturn(
+    val array: Int,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
+        f.structures[slot] = f.structures[array]
+        return RETURN
+    }
+}
+
+/** The value a slot of [Frame.structures] holds: the array a call gave (see Compilation.compileArrayOperand). */
+private class StructureSlotValue(
+    val slot: Int,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = f.structures[slot]!!
 }
 
 /** RETURN of an indicator by a native procedure: the RT indicator on, the condition as 1 or 0 in the return slot. */

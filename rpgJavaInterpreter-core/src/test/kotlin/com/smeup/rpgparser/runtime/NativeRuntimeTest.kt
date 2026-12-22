@@ -4133,10 +4133,107 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * RETURN with a value in the middle of a procedure (IF/ELSEIF/ELSE, SELECT, nested loops, a subroutine, a
+     * recursion, conditioned by an indicator): natively when the procedure cannot end without one; PNOELSE, whose last
+     * statement is an IF without ELSE, stays on the old runtime.
+     */
+    @Test
+    fun returnNotLast() {
+        assertSameOutput("runtime/NATIVE362", listOf("1 -1 0", "10 20 300", "23 -1", "120", "|ONE|MANY|", "PN", "5 7", "30"))
+        assertEquals(listOf("EvalStmt at line 88"), delegatedStatements("runtime/NATIVE362"))
+    }
+
+    /** A procedure with a value ending without a RETURN: the old runtime gives no value, the same error natively. */
+    @Test
+    fun procedureEndingWithoutReturn() {
+        assertSameError("runtime/NATIVE363")
+        assertEquals(listOf("EvalStmt at line 14"), delegatedStatements("runtime/NATIVE363", failing = true))
+    }
+
+    /**
+     * Arrays passed by reference to procedures called in expressions: a copy, given back right after the call, seen
+     * by a call on its right; an expression also reading the array stays on the old runtime.
+     */
+    @Test
+    fun arrayArgumentsInExpressions() {
+        assertSameOutput(
+            "runtime/NATIVE364",
+            listOf(
+                "6.75 2.50 5.00 6.00",
+                "40.50 10.00 20.00 24.00",
+                "74.00 20.00 40.00 48.00",
+                "BIG",
+                "40.00 40.00",
+                "20 1.200 2.500 9.900 .000",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 37"), delegatedStatements("runtime/NATIVE364"))
+    }
+
+    /** An array given back by a call in an expression that does not fit the array passed: the same error, natively. */
+    @Test
+    fun arrayGivenBackTooLongInExpression() {
+        assertSameError("runtime/NATIVE365")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE365", failing = true))
+    }
+
+    /**
+     * Programs of the test suite with RETURN not last or arrays passed in expressions: £MUGTP of T02_A70_P01 (its last
+     * statement an IF whose blocks all return) and CALL1 of PROCEDURE_G run natively.
+     */
+    @Test
+    fun returnNotLastInSuitePrograms() {
+        assertEquals(listOf(), delegatedStatements("PROCEDURE_G"))
+        // Compiled (serialized AST), EVAL OSZ = XCA of £MUGTP (OSZ a STATIC LIKE string) has no native form (not
+        // investigated): £MUGTP and its calls stay on the old runtime
+        val expected = if (useCompiledVersion()) listOf("EvalStmt at line 9", "EvalStmt at line 13") else listOf()
+        assertEquals(expected, delegatedStatements("smeup/T02_A70_P01"))
+    }
+
+    /**
+     * Procedures returning an array (a local array, new at every call, or an array parameter), assigned by EVAL to an
+     * array of the program of the same or another type and DIM, or added to one by +=: natively; assigned in a
+     * procedure (PWRAP) on the old runtime.
+     */
+    @Test
+    fun arrayReturns() {
+        assertSameOutput(
+            "runtime/NATIVE366",
+            listOf(
+                ".50 1.00 1.50",
+                "1.000 2.000 3.000 9.000 9.000",
+                "2 4",
+                ".00 1.00 1.50",
+                "|AB  |CDEF|",
+                ".00 .00 .00",
+                "5.00 .00 .00",
+                "4.00 .00 .00",
+                "4.50 1.00 1.50",
+                "1.00 2.00 3.00",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 78"), delegatedStatements("runtime/NATIVE366"))
+    }
+
+    /** An array returned whose elements do not fit the array assigned: the same error on both runtimes, natively. */
+    @Test
+    fun arrayReturnedTooLong() {
+        assertSameError("runtime/NATIVE367")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE367", failing = true))
+    }
+
+    /** Programs of the test suite returning arrays: CALL1 of PROCEDURE_H and TOTAL_EVAL of PROCEDURE_K run natively. */
+    @Test
+    fun arrayReturnsInSuitePrograms() {
+        assertEquals(listOf(), delegatedStatements("PROCEDURE_H"))
+        // DSPLY of an indicator, twice
+        assertEquals(listOf("DisplayStmt at line 118", "DisplayStmt at line 170"), delegatedStatements("PROCEDURE_K"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
-
     private fun delegatedStatements(
         programName: String,
         configure: (Configuration) -> Unit = {},
