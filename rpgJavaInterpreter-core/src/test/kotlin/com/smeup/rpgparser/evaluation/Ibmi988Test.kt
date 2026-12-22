@@ -78,4 +78,33 @@ open class Ibmi988Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI988".outputOf())
     }
+
+    @Test
+    fun executeIBMI988B() {
+        val expected =
+            listOf(
+                "M1       1234",
+                "M2 .5678",
+                "M3 5678",
+                "M4 .9178",
+                "M5       0000",
+                "M6       9999",
+                "M7       001K",
+                "M8       0150",
+                "M9       072J",
+                "N1 1.23",
+                "N2 -45.60",
+                "N3 .00",
+                "N4A 123",
+                "N4B -45",
+                "N5 -44.37",
+                "N6 78",
+                "N7A 1.23",
+                "N7B -45.60",
+                "N8A -45.60",
+                "N8B 1.23",
+                "N9 7.50",
+            )
+        assertEquals(expected, "IBMI988B".outputOf())
+    }
 }

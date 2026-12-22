@@ -1,3 +1,8 @@
+      * Checks binary fields with decimal positions (jariko issue 988). Run by Ibmi988Test.
+      * D lines declare variables: "9B 2" is a binary number of 9 digits, 2 of them
+      * decimals, held in 4 bytes (1 to 4 digits are held in 2 bytes). INZ is the
+      * initial value, DS a data structure (fields sharing one area of memory), DIM an
+      * array. EVAL assigns, DSPLY prints R, %CHAR turns a number into text.
      DB9               S              9B 2 INZ(-12.34)
      DB4               S              4B 1 INZ(12.5)
      DB99              S              9B 9 INZ(-0.000000005)
@@ -17,6 +22,7 @@
      DZ                S             11S 2
      DCH               S             10
      DR                S             80    VARYING
+      * A: initial values, LIKE (same type as another field) and arrays
      C                   EVAL      R = 'A01 ' + %CHAR(B9)
      C     R             DSPLY
      C                   EVAL      R = 'A02 ' + %CHAR(B4)
@@ -35,6 +41,8 @@
      C                   EVAL      BA(2) = -45.67
      C                   EVAL      R = 'A08 ' + %CHAR(BA(2))
      C     R             DSPLY
+      * B: EVAL (extra decimals are cut, EVAL(H) rounds), comparisons, editing
+      * and built-in functions on the value
      C                   EVAL      B9 = 7.25
      C                   EVAL      R = 'B01 ' + %CHAR(B9)
      C     R             DSPLY
@@ -108,6 +116,7 @@
      C     R             DSPLY
      C                   EVAL      R = 'B26 ' + %CHAR(%ABS(B9))
      C     R             DSPLY
+      * C: fixed-format operations: the result field is on the right
      C                   Z-ADD     3.45          B9
      C                   EVAL      R = 'C01 ' + %CHAR(B9)
      C     R             DSPLY
@@ -136,6 +145,7 @@
      C                   MOVEL     '987'         B9
      C                   EVAL      R = 'C09 ' + %CHAR(B9)
      C     R             DSPLY
+      * D: *HIVAL / *LOVAL are the largest and smallest value of the field
      C                   EVAL      B9 = *HIVAL
      C                   EVAL      R = 'D01 ' + %CHAR(B9)
      C     R             DSPLY
@@ -152,6 +162,8 @@
      C                   CLEAR                   B9
      C                   EVAL      R = 'D05 ' + %CHAR(B9)
      C     R             DSPLY
+      * E: a result too big for the field raises status 103, caught by MONITOR;
+      * Z-ADD just drops the high digits
      C                   EVAL      R = 'E01 ok'
      C                   MONITOR
      C                   EVAL      B4 = 999.9 + 0.1
@@ -171,6 +183,7 @@
      C                   Z-ADD     1234.5        B4
      C                   EVAL      R = 'E04 ' + %CHAR(B4)
      C     R             DSPLY
+      * F: binary subfields of a data structure, with their size in bytes
      C                   EVAL      R = 'F01 ' + %CHAR(SB9)
      C     R             DSPLY
      C                   EVAL      R = 'F02 ' + %CHAR(SI)
@@ -197,6 +210,7 @@
      C     R             DSPLY
      C                   EVAL      R = 'F11 ' + %CHAR(SB9)
      C     R             DSPLY
+      * G: subfields declared by their first and last byte (from 1 to 2, 3 to 6)
      C                   EVAL      PB4 = 12.5
      C                   EVAL      PB9 = -12.34
      C                   EVAL      R = 'G01 ' + %CHAR(PB4)
