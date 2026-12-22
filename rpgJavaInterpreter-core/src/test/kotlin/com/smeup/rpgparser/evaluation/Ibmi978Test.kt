@@ -57,4 +57,17 @@ open class Ibmi978Test : AbstractTest() {
             "IBMI978".outputOf(),
         )
     }
+
+    /**
+     * The copy does not write into the storage the target had, which other variables may still use: a data structure
+     * parameter longer than the one passed by the caller (C1, run on IBM i with the program name qualified with its
+     * library), and an element of a data structure array the source was assigned to (A1).
+     */
+    @Test
+    fun issue978TheCopyDoesNotWriteIntoSharedStorage() {
+        assertEquals(
+            listOf("C1 [11111]", "A1 [aaa]"),
+            "IBMI978C".outputOf().map { it.trimEnd() }.filter { it.startsWith("C1") || it.startsWith("A1") },
+        )
+    }
 }
