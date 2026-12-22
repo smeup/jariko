@@ -49,9 +49,9 @@
      C                   EVAL      DS1 = 'ppppp00042'
      C                   EVAL      R = R + ' ' + %CHAR(N) + ' ' + A
      C     R             DSPLY
-      * EVAL DS1 = DS2: DS1 gets the storage of DS2, so writing M
-      * (of DS2) is seen in N (of DS1) when the old runtime shares it
-      * (issue 978). Expected: 5 9 bbb
+      * EVAL DS1 = DS2: DS1 gets a new copy of DS2 (issue 978), so
+      * writing M (of DS2) is not seen in N (of DS1), which must be
+      * read from the new storage. Expected: 5 5 bbb
      C                   EVAL      M = 5
      C                   EVAL      B = 'bbb'
      C                   EVAL      X = N

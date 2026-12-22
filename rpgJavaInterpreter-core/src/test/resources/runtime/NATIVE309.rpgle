@@ -2,9 +2,9 @@
       * gets its local structures new, with their initial values
       * (INZ), so that a call does not see what the previous call
       * wrote (CNT); a LIKEDS structure takes the layout of a global
-      * one (LK, LS); a local structure assigned a global one shares
-      * its storage (issue #978, as the old runtime does), so that a
-      * field written after the move changes both (LK.QTA, LS.PRZ);
+      * one (LK, LS); a local structure assigned a global one gets a
+      * copy (issue #978, as the old runtime does), so that a field
+      * written after the move changes only one (LK.QTA, LS.PRZ);
       * a structure is also moved to and from strings, and a
       * procedure that calls itself keeps its own structure (SUM).
       * Run by NativeRuntimeTest.localStructures, which expects the
@@ -42,9 +42,9 @@
      C                   EVAL      M = CNT(1)
      C                   EVAL      R = %CHAR(N) + ' ' + %CHAR(M)
      C     R             DSPLY
-      * SHR: LK = GDS shares the storage of GDS: LK.QTA = 99 and
-      * LK.NAM = 'lk' written there change GDS too.
-      * Expected: 99 99 lk
+      * SHR: LK = GDS gives LK a copy of GDS: LK.QTA = 99 and
+      * LK.NAM = 'lk' written there do not change GDS.
+      * Expected: 99 5 gds
      C                   EVAL      GDS.QTA = 5
      C                   EVAL      GDS.NAM = 'gds'
      C                   EVAL      N = SHR()
@@ -52,9 +52,9 @@
      C                   EVAL      R = R + ' ' + GDS.NAM
      C     R             DSPLY
       * FRS: a string into a local structure (QTA 12 + 1), the local
-      * into GDS, then LS.PRZ written after the move (1.50) is seen
-      * in GDS. STR = GDS: the characters of GDS.
-      * Expected: 13 13 str 1.50 00013str       0000150
+      * into GDS, then LS.PRZ written after the move (1.50) is not
+      * seen in GDS. STR = GDS: the characters of GDS.
+      * Expected: 13 13 str .00 00013str       0000000
      C                   EVAL      STR = '00012str       0000000'
      C                   EVAL      N = FRS(STR)
      C                   EVAL      R = %CHAR(N) + ' ' + %CHAR(GDS.QTA)
@@ -88,7 +88,7 @@
      C                   EVAL      LOC.TAG = 'used'
      C                   RETURN    LOC.CNT
      PCNT              E
-      * SHR: its LK shares the storage of GDS after LK = GDS
+      * SHR: its LK gets a copy of GDS by LK = GDS
      PSHR              B
      DSHR              PI             7  0
      DLK               DS                  LIKEDS(GDS)

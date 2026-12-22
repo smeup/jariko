@@ -31,8 +31,8 @@
      DNOP              PR
       * PF, called in an expression (natively), moves S into AR, 'xy'
       * into AR from AR(I), I = 2, AR back into S, NB into NA, then
-      * *BLANKS from AR(I). S is written by the main program just
-      * before, AR, NA and S are read after.
+      * *BLANKS from AR(I) (only AR(I) on, issue #962). S is written
+      * by the main program just before, AR, NA and S are read after.
      C                   EXSR      SET
      C                   EVAL      I = 2
      C                   EVAL      J = PF()

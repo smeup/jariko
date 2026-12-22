@@ -1,8 +1,8 @@
       * NATIVE304: MOVE and MOVEL into and out of whole data
       * structures. A string into a structure: written over its left
       * (MOVEL) or its right (MOVE), with (P) over blanks, a longer
-      * one cut; the structure gets new storage, no longer shared with
-      * one assigned to it before (EVAL SAV = REC, issue #978); a
+      * one cut; the structure gets new storage, not seen by one
+      * assigned from it before (EVAL SAV = REC, a copy, #978); a
       * varying string moves its data, not its length (issue #971). A
       * structure into a string, a field, a number, another structure
       * and itself. Run by NativeRuntimeTest.wholeStructureMove, which
@@ -34,8 +34,8 @@
      DN                S              4  0
      DR                S             60    VARYING
       * A record kept in SAV and in BUF, cleared, loaded back from
-      * BUF (packed RQTA included). SAV still holds the record the
-      * first EVAL shared (CLEAR and MOVEL give REC new storage).
+      * BUF (packed RQTA included). SAV still holds the copy the
+      * first EVAL made (CLEAR and MOVEL give REC new storage).
       * Expected: K1 2026 12 -35 K1 K2 (K1 with the blanks of RKEY)
      C                   EVAL      RKEY = 'K1'
      C                   EVAL      RDAT = 20261221

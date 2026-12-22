@@ -4,8 +4,8 @@
       * to the old runtime but the EVAL with ABSV(C) and the CALLP of
       * P3. The old runtime gives the value a RETURN computes as it is
       * (not coerced to the type of the procedure): %CHAR shows its
-      * decimals. ABSV returns %ABS, whose decimals the old runtime
-      * computes through a double (12.30 gives 12.3): %CHAR of it stays
+      * decimals. ABSV returns %ABS, which the old runtime computes on
+      * the decimal value (issue #956, 12.30): %CHAR of it stays
       * on the old runtime. The loop runs with A and B negative, then positive.
       * P1 declares a local A and calls TWICE, which reads the
       * program's A (the old runtime resolves some names in the caller
@@ -43,8 +43,8 @@
      C                   EVAL      A = A * -1 + 0.25
      C                   EVAL      B = B * -1 + 1
      C                   ENDDO
-      * Left to the old runtime: %ABS has the decimals of a double
-      * (12.3). Out of the loop: a statement left to the old runtime in
+      * Left to the old runtime: %CHAR of a call returning %ABS
+      * (12.30). Out of the loop: a statement left to the old runtime in
       * a loop would leave C to the old runtime there too.
      C                   EVAL      R = %CHAR(ABSV(C))
      C     R             DSPLY

@@ -2,9 +2,9 @@
       * parameter of a procedure called in an expression, as in
       * DSPERF07. The old runtime gives the structure the value of
       * the parameter at the end of every call, as new storage: also
-      * when the procedure does not change it, so that a structure
-      * that shared its storage (EVAL SAV = ORD, issue #978) no
-      * longer does. A statement that reads a field of the structure
+      * when the procedure does not change it; a structure assigned
+      * from it before (EVAL SAV = ORD, a copy since issue #978)
+      * keeps its values. A statement that reads a field of the structure
       * before the call stays on the old runtime (which reads it
       * before the call), one that reads it after the call does not.
       * Run by NativeRuntimeTest.structureByReference, which expects
@@ -70,8 +70,8 @@
      C                   EVAL      N = UIMP + CALC(UNQ)
      C                   EVAL      R = %CHAR(N) + ' ' + %CHAR(UIMP)
      C     R             DSPLY
-      * SAV = ORD shares the storage of ORD; KEEP does not name its
-      * parameter, yet ORD gets new storage back: SAV.QTA stays 1.
+      * SAV = ORD copies ORD; KEEP does not name its parameter, yet
+      * ORD gets new storage back: SAV.QTA stays 1.
       * Expected: 9 1
      C                   EVAL      SAV = ORD
      C                   EVAL      I = KEEP(ORD)

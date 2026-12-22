@@ -1,18 +1,18 @@
       * NATIVE307: the order of a procedure call and of the read of a
-      * data structure that shares its storage with another one.
-      * After EVAL DA = DB the old runtime makes DA hold the storage
-      * of DB itself (issue #978): a procedure that writes a field of
-      * DB changes the fields of DA too. A statement that reads DA
-      * (a numeric field, a string field, the whole structure) and
-      * calls such a procedure on its right must read DA before the
-      * call, as the old runtime does. Also the other direction (a
-      * procedure writing DA, a statement reading DB), the sharing
-      * made by a procedure (SHR) and the read made in a procedure
-      * (RDA). Run by NativeRuntimeTest.sharedStructuresAndCalls,
-      * which expects the same output on both runtimes and checks
-      * which statements of the main program run on the old runtime:
-      * those that read a shared structure before such a call, not
-      * the one on the unrelated structure DC.
+      * data structure assigned another one. After EVAL DA = DB the
+      * old runtime gives DA a copy of DB (issue #978; before, DA held
+      * the storage of DB itself): a procedure that writes a field of
+      * DB does not change DA. A statement that reads DA (a numeric
+      * field, a string field, the whole structure) and calls such a
+      * procedure on its right can read DA after the call, so it runs
+      * natively. Also the other direction (a procedure writing DA, a
+      * statement reading DB), the copy made by a procedure (SHR) and
+      * the read made in a procedure (RDA). Run by
+      * NativeRuntimeTest.sharedStructuresAndCalls, which expects the
+      * same output on both runtimes and checks which statements of
+      * the main program run on the old runtime: none of those that
+      * read a structure before such a call (the structures share no
+      * storage), as the one on the unrelated structure DC.
       *
       * RPG notes: fixed format, D = declarations (DS = data
       * structure, the lines under it its fields, which share its
@@ -48,7 +48,7 @@
      D  V                             4  0 VALUE
      DSHR              PR
      DRDA              PR             5  0
-      * DA = DB: DA then holds the storage of DB (AN 20, AS bbb).
+      * DA = DB: DA then holds a copy of DB (AN 20, AS bbb).
      C                   EVAL      AN = 10
      C                   EVAL      AS = 'aaa'
      C                   EVAL      BN = 20
@@ -57,8 +57,8 @@
      C                   EVAL      DA = DB
       * A numeric field of DA read before PB writes BN: 20 + 1.
       * A string field of DA read before PS writes BS: bbb p.
-      * DA whole read before PS writes BS: 0050p, then q.
-      * Expected: 21 bbb p 0050pq
+      * DA whole: 0020bbb, then q (PS writes BS only).
+      * Expected: 21 bbb p 0020bbbq
      C                   EVAL      N = AN + PB(50)
      C                   EVAL      R = %CHAR(N)
      C                   EVAL      R = R + ' ' + %TRIMR(AS + PS('p'))
@@ -66,23 +66,23 @@
      C     R             DSPLY
       * The other direction: BN read before PA writes AN: 50 + 1.
       * An unrelated structure DC: CN read, PB writes BN: 30 + 1.
-      * Expected: 51 31 60
+      * AN is 60 (PA). Expected: 51 31 50
      C                   EVAL      N = BN + PA(60)
      C                   EVAL      R = %CHAR(N)
      C                   EVAL      N = CN + PB(70)
      C                   EVAL      R = R + ' ' + %CHAR(N) + ' '
      C                             + %CHAR(AN - 10)
      C     R             DSPLY
-      * SHR makes DX share the storage of DY: XN read before PY
-      * writes YN: 40 + 1.
-      * Expected: 41 80
+      * SHR gives DX a copy of DY: XN (40) read, PY writes YN only:
+      * 40 + 1.
+      * Expected: 41 40
      C                   EVAL      YN = 40
      C                   CALLP     SHR()
      C                   EVAL      N = XN + PY(80)
      C                   EVAL      R = %CHAR(N) + ' ' + %CHAR(XN)
      C     R             DSPLY
-      * RDA reads AN (now 70) before PB writes BN: 70 + 1.
-      * Expected: 71 90
+      * RDA reads AN (60, PB writes BN only): 60 + 1.
+      * Expected: 61 60
      C                   EVAL      N = RDA()
      C                   EVAL      R = %CHAR(N) + ' ' + %CHAR(AN)
      C     R             DSPLY
@@ -115,12 +115,12 @@
      C                   EVAL      YN = V
      C                   RETURN    1
      PPY               E
-      * SHR: DX = DY, DX then holds the storage of DY
+      * SHR: DX = DY, DX then holds a copy of DY
      PSHR              B
      DSHR              PI
      C                   EVAL      DX = DY
      PSHR              E
-      * RDA: AN read before PB writes BN (of DB, shared with DA)
+      * RDA: AN read, PB writes BN (of DB, not shared with DA)
      PRDA              B
      DRDA              PI             5  0
      C                   RETURN    AN + PB(90)

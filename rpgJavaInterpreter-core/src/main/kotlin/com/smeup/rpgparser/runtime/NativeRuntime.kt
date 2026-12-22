@@ -935,12 +935,11 @@ internal object NativeCompiler {
     /**
      * The data structures of the program that may share their storage with another one, each mapped to one data
      * structure of the program that stands for all the structures it may share storage with (see
-     * Compilation.storageOf): the old runtime makes the target of `EVAL DS1 = DS2` hold the storage of the source
-     * itself (issue #978), passes a structure to a parameter as the value it holds, and returns the value a structure
-     * holds. Found over the whole program, its procedures included ([cu] may be one of them), whatever the statement
-     * runs: a structure assigned to, or from, another one, given to a parameter that is a structure, or assigned the
-     * result of a procedure that returns one, is in the group of the other one, of the parameter or of what the
-     * procedure returns.
+     * Compilation.storageOf): the old runtime passes a structure to a parameter as the value it holds. Found over the
+     * whole program, its procedures included ([cu] may be one of them), whatever the statement runs: a structure given
+     * to a parameter that is a structure is in the group of the parameter. `EVAL DS1 = DS2` and `EVAL DS = P()` of a
+     * procedure returning a structure give the target a new copy (InternalInterpreter.copyDataStructure, issue #978):
+     * they share nothing.
      */
     private fun storageGroups(cu: CompilationUnit): Map<AbstractDataDefinition, AbstractDataDefinition> {
         val program = cu.getContainingCompilationUnit() ?: cu
@@ -989,22 +988,9 @@ internal object NativeCompiler {
         // of every expression of the program)
         val structureParameters =
             units.drop(1).any { unit -> unit.proceduresParamsDataDefinitions.orEmpty().any { it.type is DataStructureType } }
-
-        fun returned(name: String): List<AbstractDataDefinition> =
-            procedures[name.uppercase()]
-                ?.let { statementsOf(it) }
-                ?.filterIsInstance<ReturnStmt>()
-                ?.mapNotNull { r -> structure(r.expression, procedures.getValue(name.uppercase())) }
-                .orEmpty()
+        if (!structureParameters) return emptyMap()
         for (unit in units) {
             for (stmt in statementsOf(unit)) {
-                if (stmt is EvalStmt) {
-                    structure(stmt.target, unit)?.let { target ->
-                        structure(stmt.expression, unit)?.let { union(target, it) }
-                        (stmt.expression as? FunctionCall)?.let { call -> for (r in returned(call.function.name)) union(target, r) }
-                    }
-                }
-                if (!structureParameters) continue
                 for (call in stmt.collectByType(FunctionCall::class.java)) {
                     val parameters = procedures[call.function.name.uppercase()]?.proceduresParamsDataDefinitions ?: continue
                     for (k in call.args.indices) {
@@ -1575,7 +1561,7 @@ private class Compilation(
     /**
      * The data whose storage [data] is: the data structure of a field (its fields overlay each other and the data
      * structure itself: a call writing one may change another), [data] itself otherwise; for a data structure that may
-     * share its storage with others (`EVAL DS1 = DS2`, issue #978), the one that stands for all of them (see
+     * share its storage with others (a structure passed to a parameter), the one that stands for all of them (see
      * NativeCompiler.storageGroups): a call writing one of them may change the others.
      */
     private fun storageOf(data: AbstractDataDefinition): AbstractDataDefinition {
@@ -2526,7 +2512,8 @@ private class Compilation(
             values[k] =
                 when (typeOrNull(operand)) {
                     is StringType -> compileStr(operand)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
-                    // %ABS and %SQRT give a value whose decimals depend on the value (see AbsOf), which DSPLY shows
+                    // %SQRT gives a value whose decimals depend on the value, %ABS the scale of the old value of its
+                    // operand (see AbsOf), which DSPLY shows
                     is NumberType ->
                         if (operand.collectByType(AbsExpr::class.java).isEmpty() &&
                             operand.collectByType(SqrtExpr::class.java).isEmpty()
@@ -5003,8 +4990,8 @@ private class Compilation(
 
     /**
      * EVAL of a whole data structure of the program (see [structureOf]) with `=`. Of another one, as the old runtime
-     * assigns it: coerce gives the source structure itself, which the target then holds, so that the two share their
-     * storage (issue #978, see [StructureAlias]). Of a string expression: assigned through the old runtime's assign
+     * assigns it: the target gets a new copy of the source (issue #978, see [StructureAlias]). Of a string expression:
+     * assigned through the old runtime's assign
      * (see [StrToField]), which makes new storage of its characters, completed with blanks to the size of the
      * structure, or blank storage for a blank value (coerce).
      */
@@ -5519,7 +5506,7 @@ private class Compilation(
             return StrOfValue(QualifiedFieldValue(ds, field, structureSlot(ds)), expr.format, bufferCount++)
         }
         // A sum, difference, product, negation, %ABS or %DEC: computed with the scale the old runtime gives its value
-        // (%ABS through a double, see OldAbs; %DEC with the decimals asked for, see compileOldDec)
+        // (%ABS, see OldAbs; %DEC with the decimals asked for, see compileOldDec)
         if (operand is PlusExpr ||
             operand is MinusExpr ||
             operand is MultExpr ||
@@ -5582,7 +5569,7 @@ private class Compilation(
      * operands are those of [compileOldScaled], numeric elements of arrays the old runtime holds and numeric variables
      * of the program only the old runtime holds (see [oldNumberValue]) and calls of native procedures (see
      * [callResultValue]). Divisions too, which the old runtime computes with MathContext.DECIMAL128 there, and %ABS
-     * of any of them, through a double (see [OldAbs]).
+     * of any of them (see [OldAbs]).
      */
     private fun compileOldValue(expr: Expression): ValueExpr? =
         when (expr) {
@@ -5591,7 +5578,7 @@ private class Compilation(
             is MultExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldArithmetic(expr, l, r) } }
             is NegationExpr -> compileOldValue(expr.value1)?.let { OldNegation(it) }
             is DivExpr -> compileOldValue(expr.left)?.let { l -> compileOldValue(expr.right)?.let { r -> OldDivision(expr, l, r) } }
-            // %ABS through a double, as the old runtime computes it (issue #956): its decimals depend on the value
+            // %ABS on the decimal value, as the old runtime computes it (issue #956)
             is AbsExpr -> compileOldValue(expr.value)?.let { OldAbs(it) }
             is DecNumericExpr -> compileOldDec(expr)?.let { NumberValueExpr(it) }
             is ArrayAccessExpr -> {
@@ -9483,22 +9470,14 @@ private class OldNegation(
     override fun value(f: Frame): Value = DecimalValue(-value.value(f).asDecimal().value)
 }
 
-/** %ABS of the old value [value], as the old runtime computes it (eval of AbsExpr: through a double). */
+/**
+ * %ABS of the old value [value], as the old runtime computes it (eval of AbsExpr, issue #956): the absolute value of
+ * the decimal, with its scale (a negative one, of a quotient such as 2E+2, set to 0).
+ */
 private class OldAbs(
     val value: ValueExpr,
 ) : ValueExpr() {
-    override fun value(f: Frame): Value =
-        DecimalValue(
-            BigDecimal.valueOf(
-                abs(
-                    value
-                        .value(f)
-                        .asDecimal()
-                        .value
-                        .toDouble(),
-                ),
-            ),
-        )
+    override fun value(f: Frame): Value = DecimalValue(absoluteOf(value.value(f).asDecimal().value))
 
     override val mayFallback get() = value.mayFallback
 }
@@ -9945,7 +9924,7 @@ private const val SHORT_FIELD = 64
  * fill), as the old runtime leaves it after coercing the value to the field (cut, or completed with blanks) and
  * replacing the field's characters (DataStructValue.set), but without building a string of the whole field. As the old
  * runtime, the value first, then the structure. Storage that is not a structure, or shorter than the field (a
- * structure sharing another's, issue #978), gets the value through the old runtime's assign, with its result or error.
+ * structure that `EVAL DS = STR` gave a longer string), gets the value through the old runtime's assign, with its result or error.
  */
 private class FixedFieldStore(
     val ds: DataDefinition,
@@ -10115,7 +10094,7 @@ private class StrStoredElement(
 /**
  * A whole data structure as a string: all the characters of its storage, copied in bulk into a work buffer, as the
  * old runtime reads it into a string (coerce of a DataStructValue to a string, valueToString for MOVE and MOVEL: its
- * asString, whatever the length of the storage, which a structure sharing another's may have, issue #978). Varying
+ * asString, whatever the length of the storage, which `EVAL DS = STR` of a longer string may give it). Varying
  * subfields give their stored length too (issue #971). A structure that holds another value (`EVAL DS = *ZEROS` leaves
  * the figurative constant there) is read as the old runtime reads it: coerced to [type], the string an EVAL assigns
  * it to, or else (MOVE and MOVEL) by its asString.
@@ -10153,10 +10132,10 @@ private class StrStructure(
 }
 
 /**
- * EVAL of a whole data structure into another, as the old runtime assigns it (InternalInterpreter.assign: coerce of a
- * DataStructValue to a data structure gives it as it is): the target holds the storage of the source itself, so that a
- * later change of either is seen in the other (issue #978, which IBM i copies instead), whatever their lengths. A
- * source that holds another value is assigned by the old runtime's assign.
+ * EVAL of a whole data structure into another, as the old runtime assigns it (InternalInterpreter.copyDataStructure,
+ * issue #978): the target gets a new copy of the storage of the source (DataStructValue.copyAs), cut or completed
+ * with blanks to the size of the target, so that a later change of either is not seen in the other. A source that
+ * holds another value is assigned by the old runtime's assign.
  */
 private class StructureAlias(
     val target: DataDefinition,
@@ -10167,10 +10146,16 @@ private class StructureAlias(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         val value = structureValue(f, source, sourceSlot)
-        if (targetSlot >= 0) {
+        if (value is DataStructValue) {
+            val copy = value.copyAs(target.type as DataStructureType)
+            if (targetSlot >= 0) {
+                if (!target.canBeAssigned(copy)) throw notAssignable(target.name, target.type, copy)
+                f.structures[targetSlot] = copy
+            } else {
+                f.interpreter.getGlobalSymbolTable()[target] = copy
+            }
+        } else if (targetSlot >= 0) {
             assignLocalStructure(f, targetSlot, target, value)
-        } else if (value is DataStructValue) {
-            f.interpreter.getGlobalSymbolTable()[target] = value
         } else {
             f.interpreter.assign(target, if (sourceSlot >= 0) value else oldValueOf(f, source))
         }
@@ -10180,8 +10165,8 @@ private class StructureAlias(
 
 /**
  * The assignment of [value] to [ds], a data structure local to a native procedure held in [slot], as the old runtime
- * assigns a variable (InternalInterpreter.assign and set): coerced to the structure (a DataStructValue as it is, so
- * that the two share their storage, issue #978; a string as new storage), refused when it cannot be assigned.
+ * assigns a variable (InternalInterpreter.assign and set): coerced to the structure (a string as new storage; a
+ * DataStructValue is copied by [StructureAlias] first, issue #978), refused when it cannot be assigned.
  */
 private fun assignLocalStructure(
     f: Frame,
@@ -10218,7 +10203,7 @@ private class StrToLocalStructure(
  * data, without the length that a varying subfield stores, issue #971) written over the left (MOVEL) or the right
  * (MOVE) of all the characters of the structure (with (P) [clear], of blanks of its [size]), or a longer source cut to
  * the length of the structure; the result is new storage the structure holds (stringToValue makes a DataStructValue of
- * it), no longer shared with a structure assigned to it before (issue #978). The old errors are raised as the old
+ * it), no longer shared with a parameter it was passed to. The old errors are raised as the old
  * runtime raises them: a source longer than the blanks of (P) but not than the storage, a source structure that holds
  * another value than a DataStructValue (toDataStructureValue).
  */
@@ -10383,7 +10368,7 @@ private class DataStructureClear(
  * CLEAR of a whole data structure [ds] through the [image] of its cleared storage (see Compilation.clearedImage): as
  * the old runtime, the structure gets new storage (the builder the configuration creates for [type], as
  * DataStructValue.blank gives it; see [newStorage], [kind] from [defaultBuilderKind]), so that it no longer shares its
- * storage with a structure assigned to it before (issue #978); in the symbol table of the program, or in its [slot] for
+ * storage with a parameter it was passed to; in the symbol table of the program, or in its [slot] for
  * a structure local to a native procedure.
  */
 private class ImageClear(
@@ -11750,7 +11735,7 @@ private class CallStep(
 
     /**
      * The structures passed by reference get the values of their parameters back, as FunctionWrapper gives them: the
-     * string coerced to the structure, new storage it then holds (no longer shared with another structure, issue #978).
+     * string coerced to the structure, new storage it then holds (no longer shared with the parameter).
      */
     private fun giveBack(
         f: Frame,
@@ -12051,33 +12036,25 @@ private class IntOfString(
 }
 
 /**
- * %ABS, as the old runtime computes it: through a double, the DecimalValue of BigDecimal.valueOf. Its value is held at
- * the decimals of the operand: the shortest decimal form of a double has no more decimals than the number it was read
- * from. Its own decimals depend on the value (5.0 for 5), which only a representation shows: DSPLY leaves it to the old
- * runtime, %CHAR and %EDITC do not take it.
+ * %ABS, as the old runtime computes it (issue #956): the absolute value of the decimal value of its operand, a
+ * DecimalValue with the scale of that value (see [absoluteOf]). Its value is held at the decimals of the operand. The
+ * scale of the old value of the operand is not always the one of the native one, which only a representation shows:
+ * DSPLY leaves it to the old runtime, %CHAR and %EDITC do not take it.
  */
 private class AbsOf(
     val value: LongExpr,
 ) : LongExpr(value.scale) {
-    override fun eval(f: Frame): Long =
-        absolute(f)
-            .setScale(scale)
-            .unscaledValue()
-            .longValueExact()
+    override fun eval(f: Frame): Long = value.eval(f).let { if (it < 0) Math.negateExact(it) else it }
 
     override fun isDecimal(f: Frame) = true
 
-    override fun big(f: Frame): BigDecimal = absolute(f)
+    override fun big(f: Frame): BigDecimal = absoluteOf(value.big(f))
+}
 
-    private fun absolute(f: Frame): BigDecimal {
-        val v =
-            try {
-                BigDecimal.valueOf(value.eval(f), value.scale)
-            } catch (e: ArithmeticException) {
-                value.big(f)
-            }
-        return BigDecimal.valueOf(abs(v.toDouble()))
-    }
+/** The absolute value of [v] as the old %ABS gives it: a negative scale (a quotient such as 2E+2) set to 0. */
+private fun absoluteOf(v: BigDecimal): BigDecimal {
+    val result = v.abs()
+    return if (result.scale() < 0) result.setScale(0) else result
 }
 
 /**

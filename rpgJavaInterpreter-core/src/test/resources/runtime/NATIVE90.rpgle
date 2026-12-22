@@ -1,7 +1,7 @@
-      * %ABS (absolute value), natively. The old runtime computes it through a
-      * floating point number (a double): an 18-digit value can lose its last
-      * digits (123456789012345678 gives 123456789012345680), and the native
-      * runtime must lose them the same way. Run by NativeRuntimeTest, with the
+      * %ABS (absolute value), natively. The old runtime computes it on the
+      * decimal value (issue #956; it went through a double before): an
+      * 18-digit value keeps all its digits (123456789012345678), on the
+      * native runtime too. Run by NativeRuntimeTest, with the
       * native runtime off and on: the output must be the same. RPG notes: fixed
       * format, D = declarations (numbers: digits and decimals; R: varying
       * string), C = code. %ABS = absolute value; %CHAR = a number as text; + of

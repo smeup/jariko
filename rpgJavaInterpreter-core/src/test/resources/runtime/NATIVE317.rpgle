@@ -14,8 +14,8 @@
       *
       * RPG notes: see NATIVE309; CLEAR = blanks and zeros; DIM(n) =
       * an array of n elements; QUALIFIED = fields named Q.N; LIKEDS(Q)
-      * = a structure like Q; EVAL Q2 = Q makes Q2 share the storage of
-      * Q (issue #978) until one of them gets new storage (CLEAR).
+      * = a structure like Q; EVAL Q2 = Q gives Q2 a copy of Q (issue
+      * #978), which a CLEAR of Q does not change.
      DREC              DS
      D  RK                            4
      D  RN                            5  0
@@ -44,8 +44,8 @@
      C                   EVAL      R = %CHAR(T) + ' [' + RK + '] '
      C                   EVAL      R = R + %CHAR(RN)
      C     R             DSPLY
-      * Q2 = Q shares the storage of Q; CLEAR Q gives Q new storage,
-      * so Q2 keeps 5 and 'qq' when Q.N becomes 7.
+      * Q2 = Q copies Q; CLEAR Q gives Q new storage, so Q2 keeps
+      * 5 and 'qq' when Q.N becomes 7.
       * Expected: 5 [qq  ] 7 [    ]
      C                   EVAL      Q.N = 5
      C                   EVAL      Q.S = 'qq'

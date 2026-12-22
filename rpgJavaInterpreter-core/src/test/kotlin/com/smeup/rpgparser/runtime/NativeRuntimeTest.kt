@@ -761,12 +761,12 @@ open class NativeRuntimeTest : AbstractTest() {
         }
     }
 
-    /** %ABS of integers and decimals, an 18-digit one losing its last digit through a double as in the old runtime. */
+    /** %ABS of integers and decimals, an 18-digit one exact (issue #956: no longer through a double). */
     @Test
     fun absOfNumbers() =
         assertSameOutput(
             "runtime/NATIVE90",
-            listOf("7 2.50 3.50 123456789012345680 123456789012345.67 Y", "7 2.50 3.50 123456789012345680 123456789012345.67 Y"),
+            listOf("7 2.50 3.50 123456789012345678 123456789012345.67 Y", "7 2.50 3.50 123456789012345678 123456789012345.67 Y"),
         )
 
     /** %XFOOT of decimal arrays changed between the sums, in assignments, expressions and conditions. */
@@ -2229,8 +2229,8 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * %CHAR of the value of a call of a native procedure: the value its RETURN computed, with the decimals the
-     * old runtime gives it (not those of the procedure). A procedure returning %ABS, whose decimals depend on
-     * the value, stays on the old runtime there.
+     * old runtime gives it (not those of the procedure). A procedure returning %ABS stays on the old runtime
+     * there.
      */
     @Test
     fun charOfCalls() {
@@ -2245,7 +2245,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "5.55 25.18",
                 "5.55 25.18",
                 "-6.66 25.18",
-                "12.3",
+                "12.30",
             ),
         )
         assertEquals(listOf("CallPStmt at line 42", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE217"))
@@ -2254,7 +2254,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * %CHAR of a sum, difference, product, negation or division with calls of native procedures among its operands:
      * computed on the values their RETURN computed, with the decimals the old runtime gives the result. A procedure
-     * returning %ABS, whose decimals depend on the value, stays on the old runtime there.
+     * returning %ABS stays on the old runtime there.
      */
     @Test
     fun charOfExpressionsWithCalls() {
@@ -2271,7 +2271,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "30.73 2.518",
                 "30.73 2.518",
                 "18.52 2.518",
-                "13.3",
+                "13.30",
             ),
         )
         assertEquals(listOf("CallPStmt at line 47", "EvalStmt at line 54"), delegatedStatements("runtime/NATIVE228"))
@@ -2512,7 +2512,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * %ABS inside larger numeric expressions (%CHAR, %LEN, EVAL with a division, EVAL(H), EVAL op= into a whole array),
-     * natively, computed through a double as the old runtime computes it (issue #956), also in a procedure reading
+     * natively, computed on the decimal value as the old runtime computes it (issue #956), also in a procedure reading
      * variables of the program from callers with locals of the same names.
      */
     @Test
@@ -2520,10 +2520,10 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE259",
             listOf(
-                "1.25 7.0 10.09 -8.750 8 1.585 -3.22",
-                "1.25 7.0 9.09 -8.750 8 1.335 -3.55",
-                "1.25 7.0 8.09 -8.750 8 1.085 -3.89",
-                "123456789012345681",
+                "1.25 7 10.09 -8.75 8 1.585 -3.22",
+                "1.25 7 9.09 -8.75 8 1.335 -3.55",
+                "1.25 7 8.09 -8.75 8 1.085 -3.89",
+                "123456789012345679",
                 ".66 .66",
                 "ERR",
                 "1.33 1.335 1.335",
@@ -2839,7 +2839,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * MOVEA in native procedures between arrays and strings of the program (a string into an array, a literal from an
      * element on, an array into a string, a numeric array into another, *BLANKS from an element on, which the old
-     * runtime moves into the whole array), also from a procedure called by a caller with locals of the same names, and
+     * runtime moves from that element, issue #962), also from a procedure called by a caller with locals of the same names, and
      * from a procedure called by one on the old runtime.
      */
     @Test
@@ -2847,8 +2847,8 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE278",
             listOf(
-                "3/ABCxyFGHIJKL[   |   |   |   ] 1.25 2.50 3.75",
-                "nc  1/3/ABCDEFxyIJKL[   |   |   |   ] 1.25 2.50 3.75",
+                "3/ABCxyFGHIJKL[ABC|   |   |   ] 1.25 2.50 3.75",
+                "nc  1/3/ABCDEFxyIJKL[ABC|DEF|   |   ] 1.25 2.50 3.75",
                 "rp  4/ABCDEFGHIJKL[a  |ABC|DEF|GHI] .00 .00 .00",
             ),
         )
@@ -3289,7 +3289,7 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * EVAL of whole data structures: into another (which then shares its storage, issue #978), whatever their lengths,
+     * EVAL of whole data structures: into another (a copy cut or completed with blanks to the target, issue #978),
      * from and into strings (packed bytes and the stored length of a varying subfield copied as they are).
      */
     @Test
@@ -3297,22 +3297,22 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE303",
             listOf(
+                "abc",
+                "abc xyz two 123",
                 "xyz",
-                "two two two 124",
-                "two",
-                "two 124 -1.50 7.25",
-                "two00",
+                "xyz 123 -1.50 7.25",
+                "xyz00",
                 "11 30",
-                "lit 42 0 two 0",
-                "abcd 4",
-                "abcd zz",
+                "lit 42 0 xyz 0",
+                " ".repeat(27) + "26",
+                " ".repeat(27) + "zz",
                 "hi|xyz|2",
             ),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE303"))
     }
 
-    /** MOVE and MOVEL into and out of whole data structures: (P), longer and varying sources, the sharing undone. */
+    /** MOVE and MOVEL into and out of whole data structures: (P), longer and varying sources, a copy kept apart. */
     @Test
     fun wholeStructureMove() {
         assertSameOutput(
@@ -3338,7 +3338,10 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE305"))
     }
 
-    /** MOVEL(P) into a structure sharing a longer storage, of a string longer than the structure: the same error. */
+    /**
+     * MOVEL(P) into a structure holding a longer storage (of a longer string), of a string longer than the structure: the
+     * same error.
+     */
     @Test
     fun wholeStructureMoveFailing() {
         assertSameError("runtime/NATIVE306")
@@ -3346,43 +3349,35 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * A structure that shares the storage of another one (EVAL DS1 = DS2, issue #978) read before a call that writes
-     * the other one: the statement stays on the old runtime, not one on an unrelated structure.
+     * A structure assigned another one (EVAL DS1 = DS2: a copy, issue #978) read before a call that writes the other
+     * one: the two share no storage, so the statement runs natively, as one on an unrelated structure.
      */
     @Test
     fun sharedStructuresAndCalls() {
-        assertSameOutput("runtime/NATIVE307", listOf("21 bbb p 0050pq", "51 31 60", "41 80", "71 90"))
-        assertEquals(
-            listOf(
-                "EvalStmt at line 62",
-                "EvalStmt at line 64",
-                "EvalStmt at line 65",
-                "EvalStmt at line 70",
-                "EvalStmt at line 81",
-                // RDA, whose statement stays on the old runtime, does not run natively
-                "EvalStmt at line 86",
-            ),
-            delegatedStatements("runtime/NATIVE307"),
-        )
+        assertSameOutput("runtime/NATIVE307", listOf("21 bbb p 0020bbbq", "51 31 50", "41 40", "61 60"))
+        // Only %TRIMR(DA) + PS('q'): a whole structure read with a call stays on the old runtime (of DC too), not because
+        // of DA
+        assertEquals(listOf("EvalStmt at line 65"), delegatedStatements("runtime/NATIVE307"))
     }
 
-    /** A structure assigned what a procedure returns, another structure: the two share storage, as in NATIVE307. */
+    /** A structure assigned what a procedure returns, another structure: a copy, as in NATIVE307 (issue #978). */
     @Test
     fun sharedByReturn() {
-        assertSameOutput("runtime/NATIVE308", listOf("21 50"))
-        assertEquals(listOf("EvalStmt at line 27", "EvalStmt at line 28"), delegatedStatements("runtime/NATIVE308"))
+        assertSameOutput("runtime/NATIVE308", listOf("21 20"))
+        // Only EVAL DZ = GET(), a call returning a structure
+        assertEquals(listOf("EvalStmt at line 27"), delegatedStatements("runtime/NATIVE308"))
     }
 
     /**
-     * Data structures local to native procedures: new at every call with their INZ, LIKEDS, sharing the storage of a
-     * global structure moved into them or from them (issue #978), moved from and to strings, and kept apart by a
-     * procedure that calls itself.
+     * Data structures local to native procedures: new at every call with their INZ, LIKEDS, a copy of a global
+     * structure moved into them or from them (issue #978), moved from and to strings, and kept apart by a procedure
+     * that calls itself.
      */
     @Test
     fun localStructures() {
         assertSameOutput(
             "runtime/NATIVE309",
-            listOf("8 8", "99 99 lk", "13 13 str 1.50 00013str       0000150", "6", "     tx                0"),
+            listOf("8 8", "99 5 gds", "13 13 str .00 00013str       0000000", "6", "     tx                0"),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE309"))
     }
@@ -3410,7 +3405,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * CLEAR of whole data structures through the image of the cleared storage: overlays cleared in the old order,
-     * a VARYING field of length 0, new storage at every CLEAR (issue #978), the current occurrence only, in procedures
+     * a VARYING field of length 0, new storage at every CLEAR, the current occurrence only, in procedures
      * of a structure of the program and of a local one (with RESET); no CLEAR is handed to the old runtime.
      */
     @Test
@@ -3449,14 +3444,14 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * The storage of a structure kept by the native runtime (Frame.structureOf) while the symbol table holding it does
-     * not change: read and written again after CLEAR, MOVEL, EVAL DS = string, EVAL DS1 = DS2 (shared storage),
+     * not change: read and written again after CLEAR, MOVEL, EVAL DS = string, EVAL DS1 = DS2 (a new copy),
      * EVAL DS = *BLANK, procedures giving structures of the program new storage, recursion, OCCUR.
      */
     @Test
     fun structureStorageKept() {
         assertSameOutput(
             "runtime/NATIVE314",
-            listOf("12 0 [w    ]", "77 mmmmm 42 ppppp", "5 9 bbb", "[ ] [  ] 0", "0 0 0 55 66 put", "3 3 3", "1 2 3 0 2"),
+            listOf("12 0 [w    ]", "77 mmmmm 42 ppppp", "5 5 bbb", "[ ] [  ] 0", "0 0 0 55 66 put", "3 3 3", "1 2 3 0 2"),
         )
         // A read of the structure as a string, and the recursive procedure, which runs on the old runtime: its CLEARs
         // and MOVELs give DS1 and Q new storage that the native statements after it must read
@@ -3496,7 +3491,7 @@ open class NativeRuntimeTest : AbstractTest() {
      * New storage of a structure after CLEAR created without calling the configuration's default builder callback, with
      * the builder it would choose (ARR: an IndexedStringBuilder of chunks of 1 character); a callback set by the client
      * is called as many times as on the old runtime (which copies a local structure at every call without it); a
-     * structure that shared its storage keeps it after CLEAR (#978).
+     * copy made by EVAL Q2 = Q (#978) keeps its values after CLEAR Q.
      */
     @Test
     fun structureClearBuilder() {

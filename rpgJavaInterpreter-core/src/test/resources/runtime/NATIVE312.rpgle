@@ -3,8 +3,8 @@
       * computed once: blanks, then the fields in their order (zero for
       * a number, length 0 for a VARYING string, blanks again for a
       * string after the first number), so that of fields over each other
-      * the one cleared last wins; new storage at every CLEAR (a copy
-      * EVAL Q2 = Q made, which shared the storage, keeps its values);
+      * the one cleared last wins; new storage at every CLEAR (the copy
+      * EVAL Q2 = Q made, issue #978, keeps its values);
       * of a structure with OCCURS the current occurrence only; in a
       * procedure, of a structure of the program and of a local one.
       * Run by NativeRuntimeTest.structureClear, which expects the same
@@ -72,7 +72,7 @@
      C                   ENDIF
      C                   EVAL      R = R + ' [' + %SUBST(BUF:28:1) + ']'
      C     R             DSPLY
-      * Q2 = Q shares the storage of Q; CLEAR Q gives Q new storage,
+      * Q2 = Q copies Q (issue #978); CLEAR Q gives Q new storage,
       * so Q2.N keeps 5 when Q.N becomes 7; CLEAR of Q2 (LIKEDS).
       * Expected: 7 5 [    ] 0 7
      C                   EVAL      Q.N = 5

@@ -175,7 +175,7 @@ all the calls (`Y = P(X) + X` sees the `X` that P wrote in both runtimes); read 
 by storage: the fields of a data structure overlay each other and the data structure itself, so a call writing any of
 them (or the whole data structure, `CLEAR`) reaches all of them (`Y = F1 + P(1)` with P writing `F2` over the positions
 of `F1`, an `OVERLAY`, an array field over them: on the old runtime), and so are the data structures that may share
-their storage (`EVAL DS1 = DS2`, issue #978: see Data structures below). A string the
+their storage (a structure passed to a parameter that is a structure: see Data structures below). A string the
 procedure reaches stays there too: the old runtime passes a variable as the value it holds, the same instance, which
 the procedure could change in place. Nor may anything that can fail come before a call in the old runtime, which evaluates from left to right, an
 operation when its operands are done: a division by a variable, an element at a variable index, most built-in
@@ -274,10 +274,11 @@ The native runtime reproduces what the old runtime does, including behaviours th
   Java longs when the operands, the scaled dividend and divisor and the results fit one: a quotient rounded to 34
   digits is truncated (or rounded by `(H)`) as the exact one, since a long has fewer than 34 digits; otherwise it
   divides on `BigDecimal` as the old runtime does (NATIVE324 compares a grid of operands and targets).
-- `%ABS` is computed through a `double`, as `BigDecimal.valueOf(abs(x))`: an 18-digit value can lose its last digits,
-  and the decimals of the result depend on the value (`5.0` for 5), so `DSPLY` of it stays on the old runtime.
-  Inside an expression computed on the old values (`%CHAR(%ABS(X))`, `%CHAR(%ABS(A(K)) + X)`, `%LEN(%ABS(A) + B)`,
-  `EVAL N = %ABS(A) / 4 + X`, `EVAL ARR -= %ABS(A)`) the native runtime computes it the same way (issue #956).
+- `%ABS` is computed on the decimal value, as the old runtime computes it since issue #956 (fixed there; before, through
+  a `double`): exact, with the scale of the old value of its operand (a negative scale, of a quotient such as `2E+2`,
+  set to 0). `DSPLY` of it stays on the old runtime, whose value of the operand may have another scale. Inside an
+  expression computed on the old values (`%CHAR(%ABS(X))`, `%CHAR(%ABS(A(K)) + X)`, `%LEN(%ABS(A) + B)`,
+  `EVAL N = %ABS(A) / 4 + X`, `EVAL ARR -= %ABS(A)`) the native runtime computes it the same way.
 - `%LOOKUP` (other than the string search of a fixed-length array) and `%LOOKUPxx` call the old runtime's own search
   (`lookupIndex`): on an `ASCEND` or `DESCEND` array it follows their order and gives the first equal element
   (issue #894, fixed in the old runtime), also on array fields of data structures (issue #925).
@@ -296,7 +297,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
   own `clearFields` over blank storage (so the field cleared last wins where fields overlay each other, as in the old
   runtime), and at every `CLEAR` gives the structure new storage holding them (the builder the configuration creates,
   as `DataStructValue.blank`: a builder callback set by the client is called at every `CLEAR` as
-  in the old runtime, the default one is not, its choice of builder being made once at compile time; a structure that shared the storage, issue #978, keeps the old one), or copies them over
+  in the old runtime, the default one is not, its choice of builder being made once at compile time; a copy made by
+  `EVAL DS2 = DS`, issue #978, keeps its values), or copies them over
   the current occurrence of a structure with occurrences. A structure with an unlimited string field (held outside the
   storage) is cleared as the old runtime clears it. An indicator subfield (`N`) is left blank, as in the old runtime
   (on IBM i `CLEAR` sets it to `'0'`).
@@ -318,7 +320,9 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `EVAL(R)` and `EVAL(M)` of a division without `H` stay on the old runtime.
 - `MOVEA` calls the old runtime's own `movea` on the values it keeps (arrays, data structures and indicators live
   there): the native variables it names are written there first, its target read back after. Into `*IN(nn)` a
-  character value sets one indicator per character (issue #919, fixed in the old runtime). In a procedure it runs the same
+  character value sets one indicator per character (issue #919, fixed in the old runtime); a figurative constant into an
+  element (`MOVEA *BLANKS AR(3)`) fills from that element on, into an array field of a data structure in place, and a
+  start past the end is an error (issue #962, fixed in the old runtime). In a procedure it runs the same
   way on the program's data: into a whole array, string or data structure of the program, a field of a data structure
   of the program or an element of an array of the program.
   A figurative constant moved into an element fills the whole array, as in the old runtime (IBM i fills it from
@@ -743,13 +747,14 @@ main ones:
   and only what is not blank is blanked (one `replace` of the whole field when that is more than 64 characters):
   `StringBuilder.replace` moves all the characters after the range at every call, so a long structure (DSPERF01: 1 MB,
   fields of 100 000) paid that at every write. Fields over each other (`OVERLAY`) see the write. Storage shorter than
-  the field (a structure sharing a shorter one's, #978) and `VARYING` fields go the old runtime's way (NATIVE313).
+  the field (`EVAL DS = string` keeps a longer string, a parameter given back) and `VARYING` fields go the old runtime's
+  way (NATIVE313).
   The storage of a structure of the program (or of the procedure run by the old runtime) is looked up in the symbol
   table once and kept by the frame (`Frame.structureOf`): the table's lookup hashes and compares the
   `DataDefinition`, a data class, at every statement. It is looked up again only after the table holding it changed:
   `SymbolTable.version` grows at every value stored, removed or cleared there (a field written in the storage is
   not such a change), which is how anything gives a structure new storage, natively or not: `CLEAR`, `MOVE`/`MOVEL`,
-  `EVAL DS = ...`, `EVAL DS1 = DS2` (shared storage, #978), a procedure doing so, a statement handed to the old
+  `EVAL DS = ...`, `EVAL DS1 = DS2` (a new copy, #978), a procedure doing so, a statement handed to the old
   runtime. `OCCUR` changes the occurrence inside the value kept (NATIVE314).
   Fixed-length string fields of a structure (not `VARYING`; `A` fields too), plain, `DS.FIELD` (`QUALIFIED`, `LIKEDS`,
   local to a procedure) or of the current occurrence, and the fixed-length string elements of array fields (`QD.DES(J)`,
@@ -762,8 +767,9 @@ main ones:
   runtime's way, with its errors; `VARYING` and unlimited string fields too (NATIVE315, NATIVE316).
   Whole structures of the program (without occurrences, not arrays), in the main program and in procedures, are moved
   by `EVAL` (`=`) and `MOVE`/`MOVEL` (`(P)` included) natively (NATIVE303 to NATIVE306). `EVAL DS1 = DS2` assigns as
-  the old runtime does: the target then holds the storage of the source itself, so that a later change of either is
-  seen in the other, whatever their lengths (issue #978; IBM i copies). A structure read as a string (`EVAL STRING =
+  the old runtime does since issue #978 (`copyDataStructure`, as IBM i): the target gets a new copy of the source
+  (`DataStructValue.copyAs`), cut or completed with blanks to the size of the target, so that a later change of either
+  is not seen in the other. A structure read as a string (`EVAL STRING =
   DS`, `MOVE`/`MOVEL DS` into a string, a field, a number or another structure) gives all the characters of its
   storage, copied in bulk: packed bytes and the length a varying subfield keeps before its data (issue #971) as they
   are. `EVAL DS = string` goes through the old runtime's assign: new storage of the characters, completed with blanks
@@ -771,12 +777,12 @@ main ones:
   structure, into a structure writes its characters over the right or the left of the storage (with `(P)` over blanks
   of the size of the structure; a longer source is cut; a varying string moves its data, not its length, #971) into new
   storage, as the old runtime's `moveString` makes it, with its errors (a source longer than the structure but shorter
-  than a longer storage it shares fails with `(P)`). The checks of the order of procedure calls see as one storage
-  all the structures that may share it in the old runtime: the target and the source of an `EVAL DS1 = DS2`, a
-  structure assigned what a procedure returns and the structures that procedure returns (`EVAL DS1 = P()`, `RETURN
-  DS2`), a structure passed to a parameter that is a structure and that parameter, wherever the program or one of its
-  procedures does it, whether it runs or not: `Y = F1 + P(1)`, with `F1` a field of `DS1` and P writing a field of
-  `DS2`, stays on the old runtime (NATIVE307, NATIVE308).
+  than a longer storage, which `EVAL DS = string` of a longer string leaves, fails with `(P)`). The checks of the order
+  of procedure calls see as one storage all the structures that may share it in the old runtime: a structure passed to
+  a parameter that is a structure and that parameter, wherever the program or one of its procedures does it, whether it
+  runs or not. `EVAL DS1 = DS2` and `EVAL DS1 = P()` of a procedure returning a structure (`RETURN DS2`) give a copy
+  (issue #978) and share nothing: `Y = F1 + P(1)`, with `F1` a field of `DS1` and P writing a field of `DS2`, runs
+  natively (NATIVE307, NATIVE308).
   Structures local to a native procedure (`QUALIFIED`, `LIKEDS` of a structure of the program, `INZ`; not `STATIC`,
   not with occurrences or declared as arrays, no unlimited string field) live in a slot of the frame that holds their
   storage, new at every call with their initial value (a copy without the configuration's builder callback, as the old
@@ -785,13 +791,13 @@ main ones:
   on a `LIKEDS` structure, which stays blank, and so does the native one), and kept apart while the procedure calls
   itself. Their `DS.FIELD` are read, compared, given to `%CHAR` and assigned by `EVAL` as those of a structure of the
   program (in place for zoned and packed fields), and the whole structure is moved by `EVAL` to and from strings and
-  structures of the program, with the old runtime's sharing (`EVAL LOC = DS` and `EVAL DS = LOC` share the storage,
-  #978, until the call ends; a string gives new storage). A structure local to a procedure that may hold the storage
-  of one of the program counts as that one in the checks of the order of calls (NATIVE309).
+  structures of the program, as the old runtime moves them (`EVAL LOC = DS` and `EVAL DS = LOC` copy, #978; a string
+  gives new storage). A structure local to a procedure that may hold the storage of one of the program (a parameter
+  that is a structure) counts as that one in the checks of the order of calls (NATIVE309).
   A structure of the program passed by reference to a fixed-length string parameter of a procedure called in an
   expression of the main program (DSPERF07) is passed as its characters, cut or completed with blanks to the
   parameter, and gets the value of the parameter back at the end of every call, as `FunctionWrapper` gives it: the
-  string coerced to the structure, new storage (a structure that shared its storage no longer does; a shorter one
+  string coerced to the structure, new storage (a shorter one
   keeps the longer string, as in the old runtime), also when the procedure does not change or name the parameter (a
   string never equals the structure passed). The checks of the order of calls count the structure as data the call
   reaches: a field read before such a call stays on the old runtime (NATIVE310).

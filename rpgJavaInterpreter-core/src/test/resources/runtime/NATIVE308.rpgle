@@ -1,11 +1,11 @@
       * NATIVE308: a data structure assigned the result of a procedure
       * that returns another data structure of the program. The old
-      * runtime returns the value the structure holds, so that after
-      * EVAL DZ = GET() DZ holds the storage of DQ itself (as after
-      * EVAL DZ = DQ, issue #978): a procedure that writes a field of
-      * DQ changes DZ too. A statement that reads DZ and calls such a
-      * procedure on its right must read DZ before the call, as the
-      * old runtime does. Run by NativeRuntimeTest.sharedByReturn,
+      * runtime returns the value the structure holds, and EVAL
+      * DZ = GET() gives DZ a copy of it (as EVAL DZ = DQ, issue
+      * #978): a procedure that writes a field of DQ does not change
+      * DZ. A statement that reads DZ and calls such a procedure on
+      * its right can read DZ after the call: it runs natively. Run
+      * by NativeRuntimeTest.sharedByReturn,
       * which expects the same output on both runtimes and checks
       * which statements of the main program run on the old runtime.
       *
@@ -20,9 +20,9 @@
      DGET              PR                  LIKEDS(DQ)
      DPQ               PR             4  0
      D  V                             4  0 VALUE
-      * DZ = GET() (which returns DQ): DZ then holds the storage of
-      * DQ (ZN 20). ZN read before PQ writes QN: 20 + 1.
-      * Expected: 21 50
+      * DZ = GET() (which returns DQ): DZ then holds a copy of DQ
+      * (ZN 20). ZN read, PQ writes QN only: 20 + 1.
+      * Expected: 21 20
      C                   EVAL      QN = 20
      C                   EVAL      DZ = GET()
      C                   EVAL      N = ZN + PQ(50)

@@ -1,6 +1,6 @@
       * NATIVE303: EVAL of whole data structures. A structure into
-      * another (they then share their storage: issue #978, a later
-      * change of one is seen in the other), whatever their lengths;
+      * another (a copy, issue #978: a later change of one is not seen
+      * in the other; cut or completed with blanks to the target);
       * a string into a structure (new storage of the characters,
       * completed with blanks: a longer string keeps its length); a
       * structure into a fixed, a shorter and a varying string (all
@@ -37,13 +37,13 @@
      DSHORT            S              5
      DVAR              S             40    VARYING
      DR                S             60    VARYING
-      * DS7 = DS1 makes DS7 hold the storage of DS1: CF = 'xyz' is
-      * seen in DS7.CF. Expected: xyz
+      * DS7 = DS1 gives DS7 a copy of DS1: CF = 'xyz' is not seen in
+      * DS7.CF. Expected: abc
      C                   EVAL      DS7 = DS1
      C                   EVAL      CF = 'xyz'
      C     DS7.CF        DSPLY
-      * DS8 = DS7 shares the same storage: all three show 'two' and
-      * the number 124. Expected: two two two 124
+      * DS8 = DS7 copies DS7 ('abc'): changes of DS7 are seen in
+      * neither DS8 nor DS1. Expected: abc xyz two 123
      C                   EVAL      DS8.CF = 'new'
      C                   EVAL      DS8 = DS7
      C                   EVAL      DS7.CF = 'two'
@@ -51,19 +51,19 @@
      C                   EVAL      R = DS8.CF + ' ' + CF + ' ' + DS7.CF
      C                   EVAL      R = R + ' ' + %CHAR(CN)
      C     R             DSPLY
-      * A structure itself: nothing changes. Expected: two
+      * A structure itself: nothing changes. Expected: xyz
      C                   EVAL      DS1 = DS1
      C     CF            DSPLY
-      * DS1 into a string and back into DS8 (new storage, no longer
-      * shared: CP = 7.25 does not change it): the packed bytes are
-      * copied as they are. Expected: two 124 -1.50 7.25
+      * DS1 into a string and back into DS8 (new storage: CP = 7.25
+      * does not change it): the packed bytes are copied as they are.
+      * Expected: xyz 123 -1.50 7.25
      C                   EVAL      STR = DS1
      C                   EVAL      DS8 = STR
      C                   EVAL      CP = 7.25
      C                   EVAL      R = DS8.CF + ' ' + %CHAR(DS8.CN) + ' '
      C                   EVAL      R = R + %CHAR(DS8.CP) + ' ' + %CHAR(CP)
      C     R             DSPLY
-      * Into a shorter string, cut: Expected: two00
+      * Into a shorter string, cut: Expected: xyz00
      C                   EVAL      SHORT = DS1
      C     SHORT         DSPLY
       * Into a varying string: the length of the storage of DS1 (11),
@@ -74,24 +74,25 @@
      C                   EVAL      VAR = DS8
      C                   EVAL      R = R + %CHAR(%LEN(VAR))
      C     R             DSPLY
-      * A literal into DS7 (new storage: DS1 keeps 'two'), its packed
+      * A literal into DS7 (new storage: DS1 keeps 'xyz'), its packed
       * field blank (read as 0), then a blank string into it.
-      * Expected: lit 42 0 two 0
+      * Expected: lit 42 0 xyz 0
      C                   EVAL      DS7 = 'lit00042'
      C                   EVAL      R = DS7.CF + ' ' + %CHAR(DS7.CN) + ' '
      C                   EVAL      R = R + %CHAR(DS7.CP) + ' ' + CF
      C                   EVAL      DS7 = ' '
      C                   EVAL      R = R + ' ' + %CHAR(DS7.CN)
      C     R             DSPLY
-      * A shorter structure into a longer one: LNG holds the 4
-      * characters of SHT, which S1 then changes. Expected: abcd 4
+      * A shorter structure into a longer one: LNG gets the 4 blanks of
+      * SHT and 22 more; S1 changed after is not seen. Expected: 27
+      * blanks, then 26
      C                   EVAL      LNG = SHT
      C                   EVAL      S1 = 'abcd'
      C                   EVAL      VAR = LNG
      C                   EVAL      R = VAR + ' ' + %CHAR(%LEN(VAR))
      C     R             DSPLY
-      * A string into SHT gives it new storage: LNG keeps 'abcd'.
-      * Expected: abcd zz
+      * A string into SHT: LNG keeps its blanks. Expected: 27 blanks,
+      * then zz
      C                   EVAL      SHT = 'zz'
      C                   EVAL      VAR = LNG
      C                   EVAL      R = VAR + ' ' + S1

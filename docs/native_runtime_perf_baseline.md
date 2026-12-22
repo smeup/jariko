@@ -221,8 +221,9 @@ DSPERF04 natively is mostly the string elements (`ADES(J) = QD.DES(J)`), still r
 
 Commit after `2256d5b79` (2026-12-22): `EVAL DS1 = DS2`, `EVAL STRING = DS`, `EVAL DS = string` and `MOVE`/`MOVEL`
 of a string or a structure into a structure (and of a structure into a string, a field or a number) run natively,
-with the old runtime's results (see [native_runtime.md](native_runtime.md): `EVAL DS1 = DS2` shares the storage as
-the old runtime does, issue #978; the characters of a structure are copied in bulk). No statement of DSPERF05 is
+with the old runtime's results (see [native_runtime.md](native_runtime.md): `EVAL DS1 = DS2` shared the storage as
+the old runtime did then; since issue #978 was fixed on develop and merged, 2026-12-22, it gives the target a new copy,
+as the old runtime's `copyDataStructure`; the characters of a structure are copied in bulk). No statement of DSPERF05 is
 handed to the old runtime any more. `testPerformance` on `DSPerformanceTest`, native runtime on, 3 runs before and 3
 after, alternated; medians (s):
 
@@ -428,6 +429,12 @@ native runtime than with the old one (before the phase, the native runtime was 5
 DSPERF06). **The data-structure phase is done.** What is left on structures is small: an index per structure given at
 compile time instead of the identity map of `Frame.structureOf` (about 9% of DSPERF03, item 7), `oldValueOf` of a
 varying string field (hashes the container), `EVAL DS = *BLANK` as a fill (the old runtime gives new storage, #978).
+
+After the develop merge of 2026-12-22 (`EVAL DS1 = DS2` now gives the target a new copy, #978; `%ABS` on the decimal
+value, #956): `testPerformance` on `DSPerformanceTest`, native runtime on, 3 runs, medians of the test times (s):
+DSPERF01 1.12, DSPERF03 0.28, DSPERF04 0.32, DSPERF05 0.19, DSPERF06 0.08, DSPERF07 0.13, as before within the noise
+(DSPERF05, 300 000 `EVAL SAV = REC` among its statements, 0.17 to 0.20 s before). The copy (`DataStructValue.copyAs`)
+costs about what the shared assignment did there: the structure of DSPERF05 is short.
 Item 10 (fields of a structure with `OCCURS`) needs nothing more for the programs measured: the scalar fields of the
 current occurrence are read and written in place since items 1, 6 and 8 (DSPERF06 3.8 times faster than the old
 runtime); only an array field of such a structure named without the structure (`ARR(I)`, `oldArrayOf`) still goes

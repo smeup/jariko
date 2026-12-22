@@ -1,9 +1,9 @@
       * NATIVE259: %ABS inside larger numeric expressions, run by
       * NativeRuntimeTest.absoluteValuesInExpressions, which expects
       * the same output on both runtimes. The old runtime computes
-      * %ABS through a double (issue #956): the result has the
-      * decimals of the double (ABS of -7 is 7.0), and a number of
-      * more than 15 digits loses its last ones. %CHAR shows those
+      * %ABS on the decimal value (issue #956): the result has the
+      * decimals of its operand (ABS of -7 is 7), and a number of
+      * more than 15 digits keeps all of them. %CHAR shows those
       * decimals; a division divides with 34 digits; %LEN gives the
       * digits of the expression (issue #926); EVAL(H) rounds.
       * An element out of the array inside %ABS fails (MONITOR shows
@@ -55,7 +55,7 @@
      C                   EVAL      R = R + ' ' + %CHAR(Y)
      C     R             DSPLY
      C                   ENDDO
-      * 18 digits through a double: the last ones change (#956)
+      * 18 digits: exact (#956)
      C                   EVAL      R = %CHAR(%ABS(DB) + 1)
      C     R             DSPLY
       * Each element of AR minus 9.34 (the absolute value of PA(3))

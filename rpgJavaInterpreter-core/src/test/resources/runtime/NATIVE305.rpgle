@@ -17,8 +17,8 @@
      DR                S             60    VARYING
      DCPY              PR
      DLOC              PR
-      * CPY: SAV = REC shares the storage of REC, BUF = REC copies it,
-      * MOVEL gives REC new storage (zzcd), so SAV.RN = 34 changes
+      * CPY: SAV = REC and BUF = REC copy REC (issue #978), MOVEL
+      * gives REC new storage (zzcd), so SAV.RN = 34 changes
       * SAV only. Expected: abcd 34 abcd012 zzcd 12
      C                   EVAL      RK = 'abcd'
      C                   EVAL      RN = 12
