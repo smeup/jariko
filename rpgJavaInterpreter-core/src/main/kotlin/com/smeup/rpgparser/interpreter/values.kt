@@ -1484,16 +1484,14 @@ data class DataStructValue(
         }
 
     /**
-     * Overwrites the first [length] characters with the content of [source], cut or padded with blanks.
+     * A new data structure of the given [type] with this content, cut or padded with blanks to its size.
      */
-    internal fun copyFrom(
-        source: DataStructValue,
-        length: Int,
-    ) {
-        setSubstring(0, length, StringValue(source.value.toString().take(length)))
-        source.unlimitedStringField.forEach { entry ->
-            unlimitedStringField[entry.key] = entry.value.copy()
+    internal fun copyAs(type: DataStructureType): DataStructValue {
+        val copy = DataStructValue(value.toString().take(type.size).padEnd(type.size), type)
+        unlimitedStringField.forEach { entry ->
+            copy.unlimitedStringField[entry.key] = entry.value.copy()
         }
+        return copy
     }
 
     /**
@@ -1882,6 +1880,13 @@ data class OccurableDataStructValue(
      * @return the current value
      * */
     fun value() = get(occurrence)
+
+    /**
+     * Replaces the current occurrence
+     * */
+    internal fun replaceCurrent(value: DataStructValue) {
+        values[occurrence] = value
+    }
 
     /**
      * Move the pointer to the index

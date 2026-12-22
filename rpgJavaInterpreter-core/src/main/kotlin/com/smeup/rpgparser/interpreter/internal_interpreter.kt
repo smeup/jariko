@@ -1281,11 +1281,18 @@ open class InternalInterpreter(
                 is OccurableDataStructureType -> targetType.dataStructureType
                 else -> return null
             }
+        // a new instance: the former one may be shared (a parameter, an element of a data structure array), so it
+        // must not be written into
+        val copy = source.copyAs(type)
         val targetValue = globalSymbolTable[dataDefinition]
-        val storage = if (targetValue is OccurableDataStructValue) targetValue.value() else targetValue as DataStructValue
-        storage.copyFrom(source, type.size)
-        set(dataDefinition, targetValue)
-        return targetValue
+        val newValue =
+            if (targetValue is OccurableDataStructValue) {
+                targetValue.apply { replaceCurrent(copy) }
+            } else {
+                copy
+            }
+        set(dataDefinition, newValue)
+        return newValue
     }
 
     /**
