@@ -103,7 +103,7 @@
      C                   EVAL      Y = PSUM(X) + X
      C                   EVAL      R = %CHAR(Y) + ' ' + %CHAR(X)
      C     R             DSPLY
-      * PCALLER (on the old runtime: a DSPLY in it) calls PINC on X = 7:
+      * PCALLER calls PINC on X = 7 of the program, which gets 8 back:
       * 8 + 8 = 16, then shows it
      C                   EVAL      X = 7
      C                   CALLP     PCALLER()

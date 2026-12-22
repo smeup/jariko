@@ -543,6 +543,15 @@ where they did not before (a parameter whose instance differs from the one of th
 serialized program: it is now found by name too). PROCEDURE_G and PROCEDURE_H now run with nothing on the old
 runtime; P_RxATV of UNLIMIT_DS compiles natively, its call is still delegated (not investigated); in its
 serialized form £MUGTP stays on the old runtime (`EVAL` of its `STATIC` `LIKE` string, not investigated).
+Parameters passed by reference given back by calls in expressions inside procedures (to locals, parameters and
+variables of the program, recursion included), arrays passed and returned in calls inside procedures (`EVAL L = P()`
+into an array of the procedure) and `%CHAR` of a call whose `RETURN` adds a call are native (NATIVE368-371):
+re-counted on the whole unit-test suite against the previous commit (new tests left out), 9 places in 4 programs
+left the old runtime (5 `EVAL`, 3 `RETURN`, 1 `CALLP`: MUDRNRAPU001129 and NATIVE357 3 each, NATIVE366 2, NATIVE16 1)
+and none came; the procedures that do not run natively went from 88 to 85 (PR2 of MUDRNRAPU001129, PCALLER of
+NATIVE357, PWRAP of NATIVE366), and MUDRNRAPU001129, which ran all on the old runtime, now runs natively. Natively, a
+data structure of the program passed from a procedure to a string parameter by reference got nothing back (a latent
+bug since e57372b9e, fixed: it gets the value back as in the old runtime).
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -616,7 +625,8 @@ main ones:
   procedure, alone or as an operand of such sums, differences, products, divisions and negations (`%CHAR(P(x))` and
   `%CHAR(P(x) + 1)` use the value its `RETURN` computed, not coerced to the type of the procedure: a
   string, or a number whose `RETURN` statements all give the scale the old runtime gives them, as a sum of variables
-  does and `%ABS` or a division does not); `DSPLY` of a call (in fixed format, the parser reads factor 1 as an array element and fails);
+  does, and a call of a procedure that does too, itself included (`RETURN D + P(N - 1)`), and `%ABS`, a division or
+  an array element do not); `DSPLY` of a call (in fixed format, the parser reads factor 1 as an array element and fails);
 - `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
 - `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
   expression the old runtime gives no type (a procedure call), or with an edit word that is
@@ -641,13 +651,14 @@ main ones:
   passed by reference (fixed or varying) gets the value back as the old runtime gives it: when the copy differs from
   the value passed (by content), converted to the variable, so a varying variable passed to a fixed-length parameter
   gets the copy back padded to the parameter (or cut to its own length), even when the procedure did not change it.
-  The same parameters passed by reference are native in calls in expressions of the main program (in a procedure
-  only those that give nothing back: an argument that is not a variable, or an indicator the procedure only reads):
-  the value goes back right after the call, before the rest of the expression, as in the old runtime, so `X = P(X) +
-  X` reads the X that P gave back; a variable read before a call that gives it a value back (`X + P(X)`) keeps the
-  statement on the old runtime, as for the data the procedure reaches (see Fallback). A structure of the program
-  passed by reference to a fixed-length string parameter from the main program gets its value back too (see Data
-  structures below);
+  The same parameters passed by reference are native in calls in expressions of the main program and of procedures
+  (to a local, a parameter or a variable of the program, which the old runtime finds by name in the symbol table of
+  the procedure; not to a `CONST` parameter; in a recursive call the value goes to the variable of the running call
+  after its locals are put back): the value goes back right after the call, before the rest of the expression, as
+  in the old runtime, so `X = P(X) + X` reads the X that P gave back; a variable read before a call that gives it a value back (`X + P(X)`) keeps the
+  statement on the old runtime, as for the data the procedure reaches (see Fallback); so does a local of the
+  procedure read before such a call. A structure of the program passed by reference to a fixed-length string
+  parameter, from the main program or from a procedure, gets its value back too (see Data structures below);
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
@@ -690,12 +701,13 @@ main ones:
   being `*ON` and any other `*OFF`), and at the end of a call that did not fail the copy goes back only to an argument
   that is a variable, when it differs from the value passed: `*INxx` passed by reference never gets the value back
   (on IBM i it would), and a procedure writing the variable of the program it is passed does not see it in its copy.
-  An indicator variable gets the value back by `CALLP` and in expressions of the main program; an indicator `CONST`
+  An indicator variable gets the value back by `CALLP` and in expressions of the main program and of procedures; an indicator `CONST`
   parameter stays on the old runtime. A procedure returning an indicator is native: its `RETURN` gives the condition
   as it is (the old runtime returns the `BooleanValue` whatever the type of the procedure), read natively as a
   condition (`EVAL` into an indicator, `IF`, recursion); a call of it in a string or a number (`'A' + P()`) stays on
   the old runtime. An array of numbers or strings passed by reference is native, by `CALLP` and in expressions of
-  the main program (an array of the program or an array field of a data structure, by name): as the old runtime does,
+  the main program and of procedures (an array of the program or an array field of a data structure, by name, or in
+  a procedure one of its array parameters or of the arrays it declares): as the old runtime does,
   the procedure gets a copy of the array converted to the parameter (each element coerced, cut or filled up to the
   `DIM` of the parameter), reads and writes its elements, and at the end of the call (after a `RETURN` too, not after
   an error) the copy is converted back and given to the array passed when it differs from the array as it is then;
@@ -709,10 +721,11 @@ main ones:
   `STATIC`) is native: a new array at every call (its blank value coerced to its type, as `FunctionInterpreter`
   gives it), whose elements it reads and writes. A procedure returning an array (`RETURN L` of such a local array or
   of an array parameter) is native: the old `RETURN` gives the array itself, which `EVAL ARR = P(...)` and
-  `EVAL ARR += P(...)` of an array of the main program assign as the old assignment does (each element converted to
+  `EVAL ARR += P(...)` of an array of the main program, and `EVAL ARR = P(...)` of an array parameter or a declared
+  array of a procedure, assign as the old assignment does (each element converted to
   `ARR`, the elements of `ARR` past the end of a shorter result kept, the ones past its end dropped, an element too
-  long an error); any other use of the result (in a procedure, `%XFOOT`, `%ELEM`, an element of it) stays on the old
-  runtime. A `RETURN` without a value ends a procedure without a value natively. A `RETURN` with a value may be
+  long an error); any other use of the result (`%XFOOT`, `%ELEM`, an element of it, `+=` in a procedure) stays on
+  the old runtime. A `RETURN` without a value ends a procedure without a value natively. A `RETURN` with a value may be
   anywhere (in an `IF`, a `SELECT`, loops, a subroutine): it ends the procedure there, the loops and subroutines it
   is in included; the procedure is native when it cannot end without one: its last statement is a `RETURN` that no
   indicator conditions, or an `IF` with an `ELSE` or a `SELECT` with an `OTHER` whose blocks all end so (only the

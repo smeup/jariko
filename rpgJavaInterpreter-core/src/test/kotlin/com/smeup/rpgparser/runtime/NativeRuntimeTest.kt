@@ -3927,7 +3927,7 @@ open class NativeRuntimeTest : AbstractTest() {
      * Strings and numbers passed by reference, by CALLP and in expressions: a copy of the argument, given back right
      * after the call (before the rest of the expression) only to a variable and only when it changed, coerced to it (a
      * varying variable passed to a fixed-length parameter gets it padded back); a variable read before a call that
-     * gives it back stays on the old runtime, as a procedure on the old runtime does.
+     * gives it back stays on the old runtime; a procedure (PCALLER) gets values back natively too.
      */
     @Test
     fun referenceParameters() {
@@ -3944,7 +3944,7 @@ open class NativeRuntimeTest : AbstractTest() {
             ),
         )
         assertEquals(
-            listOf("EvalStmt at line 59", "EvalStmt at line 96", "CallPStmt at line 109"),
+            listOf("EvalStmt at line 59", "EvalStmt at line 96"),
             delegatedStatements("runtime/NATIVE357"),
         )
     }
@@ -4192,8 +4192,8 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * Procedures returning an array (a local array, new at every call, or an array parameter), assigned by EVAL to an
-     * array of the program of the same or another type and DIM, or added to one by +=: natively; assigned in a
-     * procedure (PWRAP) on the old runtime.
+     * array of the program of the same or another type and DIM, or added to one by +=, or to a local array of a
+     * procedure (PWRAP): natively.
      */
     @Test
     fun arrayReturns() {
@@ -4212,7 +4212,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "1.00 2.00 3.00",
             ),
         )
-        assertEquals(listOf("EvalStmt at line 78"), delegatedStatements("runtime/NATIVE366"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE366"))
     }
 
     /** An array returned whose elements do not fit the array assigned: the same error on both runtimes, natively. */
@@ -4228,6 +4228,60 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("PROCEDURE_H"))
         // DSPLY of an indicator, twice
         assertEquals(listOf("DisplayStmt at line 118", "DisplayStmt at line 170"), delegatedStatements("PROCEDURE_K"))
+    }
+
+    /**
+     * Parameters passed by reference given back by calls in expressions inside procedures: to locals, parameters and
+     * variables of the program, in recursion, strings and indicators; a local read before the call that gives it back,
+     * a numeric local of another type stay on the old runtime. A data structure of the program passed from a procedure
+     * to a string parameter by reference gets its value back.
+     */
+    @Test
+    fun referenceParametersInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE368",
+            listOf("6 11", "30 3", "8 4", "101 102", "|abx|abx 10 cd        |", "0 0", "3", "4", "XYZ UVW", "2 maaz"),
+        )
+        assertEquals(listOf("EvalStmt at line 82", "EvalStmt at line 89"), delegatedStatements("runtime/NATIVE368"))
+    }
+
+    /**
+     * Arrays passed and returned in calls inside procedures: arrays of the procedure (locals, parameters, recursion) and
+     * of the program, EVAL of an array returned into an array of the procedure; an element read after the call that
+     * gives its array back stays on the old runtime.
+     */
+    @Test
+    fun arraysInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE369",
+            listOf(
+                "2.00 4.00 6.00 12.00|5.00 6.00|5.00 6.00 7.00 9.00",
+                "12.00 2.00 4.00 6.00",
+                "24.00 4.00 8.00 12.00",
+                "6.00",
+                "2.00 31.00 8.00 12.00",
+                "4.00",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 63"), delegatedStatements("runtime/NATIVE369"))
+    }
+
+    /** An array returned whose elements do not fit the array of a procedure: the same error on both runtimes, natively. */
+    @Test
+    fun arrayReturnedTooLongInProcedure() {
+        assertSameError("runtime/NATIVE370")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE370", failing = true))
+    }
+
+    /**
+     * %CHAR of calls of procedures whose RETURN adds a call: native when the call gives the scale the old runtime gives
+     * it (recursion included); a call of a procedure returning a division, or a product with a call whose value has
+     * another scale on the old runtime (a blank element), stays on the old runtime.
+     */
+    @Test
+    fun charOfCallsInReturns() {
+        assertSameOutput("runtime/NATIVE371", listOf("7.50 3.75 2", "2.50", "1.3333333333333333333333333333333333", ".00"))
+        assertEquals(listOf("EvalStmt at line 43", "EvalStmt at line 49"), delegatedStatements("runtime/NATIVE371"))
     }
 
     /**

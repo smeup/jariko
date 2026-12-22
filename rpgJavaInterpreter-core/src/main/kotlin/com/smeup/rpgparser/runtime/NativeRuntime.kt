@@ -1543,12 +1543,16 @@ private class Compilation(
             ordered.map { call ->
                 val reached = reachedData(call.function.name)?.mapTo(HashSet()) { storageOf(it) } ?: return null
                 for (ds in passedByReference(call)) reached += storageOf(ds)
-                reached.filterTo(HashSet()) { it in globals }
+                // In a procedure, its own arrays passed too (see localArrayOf)
+                reached.filterTo(HashSet()) { it in globals || scope?.canonical(it) != null }
             }
-        // The variables of the program each call gives a value back to, which it does not reach otherwise
+        // The variables each call gives a value back to, which it does not reach otherwise: of the program, and in a
+        // procedure its own locals and parameters too
         val givenBy =
             ordered.map { call ->
-                givenBackTo(call).mapTo(HashSet()) { storageOf(it) }.filterTo(HashSet()) { it in globals }
+                givenBackTo(call).mapTo(HashSet()) { storageOf(it) }.filterTo(HashSet()) {
+                    it in globals || scope?.canonical(it) != null
+                }
             }
         val named = reachedBy.flatMapTo(HashSet()) { it }
         val given = givenBy.flatMapTo(HashSet()) { it }
@@ -1557,11 +1561,24 @@ private class Compilation(
         val passedArrays = Collections.newSetFromMap(IdentityHashMap<Expression, Boolean>())
         for (call in ordered) passedArrays += arraysPassed(call)
         // A local of the procedure being compiled is its own: the procedures it calls cannot reach it, unless it is a
-        // data structure that may hold the storage of one of the program (see storageOf)
+        // data structure that may hold the storage of one of the program (see storageOf), or a call gets it by reference
+        // (an array, or a variable it gives a value back to). By the instance the procedure declares: data definitions
+        // equal by name, and a variable of the program a call reaches may have the name of a local
+        val passedLocals = Collections.newSetFromMap(IdentityHashMap<AbstractDataDefinition, Boolean>())
+        if (scope != null) {
+            for (call in ordered) {
+                for (data in givenBackTo(call) + passedByReference(call)) scope?.canonical(data)?.let { passedLocals += it }
+            }
+        }
         val read =
             expressions.flatMap { it.collectByType(DataRefExpr::class.java) }.filter { ref ->
                 val data = ref.variable.referred
-                ref !in passedArrays && (data == null || scope?.canonical(data) == null || storageGroups.containsKey(data))
+                ref !in passedArrays &&
+                    (
+                        data == null ||
+                            storageGroups.containsKey(data) ||
+                            scope?.canonical(data).let { local -> local == null || local in passedLocals }
+                    )
             }
         if (read.any { ref ->
                 val storage = ref.variable.referred?.let { storageOf(it) }
@@ -1734,7 +1751,7 @@ private class Compilation(
                 // the expression, as FunctionWrapper does (the expression reading it is left to the old runtime, see
                 // passedByReference and readInOldOrder)
                 if (parameter.type is ArrayType) {
-                    if (scope != null || callerArrayOf(arg) == null) return null
+                    if (callerArrayOf(arg) == null && localArrayOf(arg) == null) return null
                     return@mapIndexed Nop to -1
                 }
                 if (parameter.type is BooleanType) {
@@ -1779,20 +1796,32 @@ private class Compilation(
             result,
             reachedData(call.function.name).orEmpty(),
             copyOut,
+            inProcedure = scope != null,
             Array(
                 call.args.size,
             ) { k -> if (procedure.parameters[k].type is ArrayType) callerArrayOf(call.args[k]) else oldArgumentData(call.args[k]) },
             structuresOut,
+            Array(call.args.size) { k -> if (procedure.parameters[k].type is ArrayType) localArrayOf(call.args[k]) else null }
+                .takeIf { arrays -> arrays.any { it != null } },
         )
     }
 
     /**
-     * The array of the main program [arg] names, passed to an array parameter: an array of the program or an array
-     * field of a data structure without occurrences (see [oldArrayOf]), which the old runtime passes as the value its
-     * symbol table holds; null for any other argument.
+     * The array of the procedure being compiled [arg] names, passed to an array parameter: one of its array parameters
+     * or an array it declares (see [arrayParameterOf]), held in a slot of the frame; null for any other argument.
+     */
+    private fun localArrayOf(arg: Expression): OldArray? {
+        if (oldArrayOf(arg) != null) return null
+        return arrayParameterOf(arg)
+    }
+
+    /**
+     * The array of the program [arg] names, passed to an array parameter: an array of the program or an array field of
+     * a data structure without occurrences (see [oldArrayOf]; in a procedure one it does not hide), which the old
+     * runtime passes as the value its symbol table holds; null for any other argument.
      */
     private fun callerArrayOf(arg: Expression): AbstractDataDefinition? {
-        if (scope != null || arg !is DataRefExpr) return null
+        if (arg !is DataRefExpr) return null
         return oldArrayOf(arg)
     }
 
@@ -1812,8 +1841,7 @@ private class Compilation(
         call: FunctionCall,
         procedure: NativeProcedure,
     ): Array<DataDefinition?>? {
-        // A structure of the main program only (see copyOutOf)
-        if (scope != null) return null
+        // A structure of the program, from the main program or from a procedure (which does not hide it)
         val out =
             Array(procedure.parameters.size) { k ->
                 val parameter = procedure.parameters[k]
@@ -1851,8 +1879,10 @@ private class Compilation(
             if (parameter.type is BooleanType && parametersOnlyRead(procedure.function.compilationUnit, listOf(parameter))) {
                 return@IntArray -1
             }
-            // To a variable of the main program only, which the call does not put back as it puts back its locals
-            if (scope != null) return null
+            // In a procedure, to one of its locals or parameters (not a CONST one, which the old runtime would assign
+            // anyway) or to a variable of the program, as the old symbol table of the procedure finds it by name (see
+            // CallStep.copyOut: after the call has put back the locals of a running call of the same procedure)
+            if (arg.variable.referred?.const == true) return null
             when (val type = parameter.type) {
                 // An indicator variable, as a number (coerce changes no BooleanValue)
                 is BooleanType -> booleanSlotOf(arg) ?: return null
@@ -1860,8 +1890,13 @@ private class Compilation(
                 is StringType -> anyStringSlotOf(arg) ?: return null
                 is NumberType -> {
                     // *ZEROS kept as a ZeroValue (issue #884) differs from the value the procedure leaves, which the
-                    // old runtime then gives back even when the procedure did not change it
-                    if (call.ancestor(CompilationUnit::class.java) == null || arg.variable.referred in zeroAssigned(call)) return null
+                    // old runtime then gives back even when the procedure did not change it: by the statements where the
+                    // call is and where the variable is declared (the program, for one of its variables passed from a
+                    // procedure)
+                    val data = arg.variable.referred!!
+                    if (call.ancestor(CompilationUnit::class.java) == null || data in zeroAssigned(call) || data in zeroAssigned(data)) {
+                        return null
+                    }
                     val target = slotOf(arg) ?: return null
                     val argType = arg.variable.referred!!.type as NumberType
                     if (isBigSlot(target) || argType.numberOfDigits != type.numberOfDigits || argType.decimalDigits != type.decimalDigits) {
@@ -1940,23 +1975,26 @@ private class Compilation(
         }
     }
 
-    private var zeroAssignedData: Set<AbstractDataDefinition>? = null
+    /** By compilation unit (the program, or a procedure), the data its statements may assign *ZEROS to. */
+    private val zeroAssignedData = IdentityHashMap<CompilationUnit, Set<AbstractDataDefinition>>()
 
-    /** The data that a statement with *ZEROS, or an INZ(*ZEROS), of the program of [node] may assign *ZEROS to. */
-    private fun zeroAssigned(node: Node): Set<AbstractDataDefinition> =
-        zeroAssignedData ?: run {
-            val cu = node.ancestor(CompilationUnit::class.java)
+    /**
+     * The data that a statement with *ZEROS, or an INZ(*ZEROS), of the compilation unit of [node] (the program, or the
+     * procedure it is in) may assign *ZEROS to.
+     */
+    private fun zeroAssigned(node: Node): Set<AbstractDataDefinition> {
+        val cu = node.ancestor(CompilationUnit::class.java) ?: return emptySet()
+        return zeroAssignedData.getOrPut(cu) {
             val data = HashSet<AbstractDataDefinition>()
-            if (cu != null) {
-                for (s in statementsOf(cu)) {
-                    if (s.collectByType(ZeroExpr::class.java).isNotEmpty()) {
-                        s.collectByType(DataRefExpr::class.java).mapNotNullTo(data) { it.variable.referred }
-                    }
+            for (s in statementsOf(cu)) {
+                if (s.collectByType(ZeroExpr::class.java).isNotEmpty()) {
+                    s.collectByType(DataRefExpr::class.java).mapNotNullTo(data) { it.variable.referred }
                 }
-                cu.allDataDefinitions.filterTo(data) { (it as? DataDefinition)?.initializationValue is ZeroExpr }
             }
-            data.also { zeroAssignedData = it }
+            cu.allDataDefinitions.filterTo(data) { (it as? DataDefinition)?.initializationValue is ZeroExpr }
+            data
         }
+    }
 
     /**
      * The variable of the main program [arg] names, which the old runtime passes from its symbol table when it makes
@@ -2431,7 +2469,7 @@ private class Compilation(
         if (procedure.returnsString) return null
         if (procedure.returnScale >= 0 && procedure.returnScale != value.scale) return null
         procedure.returnScale = value.scale
-        if (procedure.returnsOldScaled && withBig { compileOldScaled(expression) }?.scale != value.scale) {
+        if (procedure.returnsOldScaled && withBig { compileOldScaled(expression, calls = true) }?.scale != value.scale) {
             procedure.returnsOldScaled = false
         }
         if (procedure.returnSlot < 0) {
@@ -2879,6 +2917,10 @@ private class Compilation(
         val operand = compileArrayOperand(stmt.expression) ?: return null
         return when (target) {
             is DataRefExpr -> {
+                // An array of the procedure (a parameter or a local) with `=` of the array a call returned
+                if (operand is StructureSlotValue && !plus && !eachElement) {
+                    arrayParameterOf(target)?.let { return LocalArrayAssign(it, operand) }
+                }
                 val data = oldArrayOf(target) ?: return null
                 val value = if (plus) ArraySum(OldArrayValue(data), operand, target.position) else operand
                 WholeArrayAssign(target, data, value, eachElement)
@@ -5808,18 +5850,40 @@ private class Compilation(
      * negations of numeric variables (data structure fields included), literals that are not written with an exponent
      * and built-in functions the old runtime computes as an IntValue. Not an array element, whose old value may have
      * another scale (a blank zoned element gives 0: see [compileOldValue]), a division (%CHAR writes it with 10 decimals) nor a procedure call.
+     * With [calls] (for the RETURN of a procedure, see [compileReturn]), a call of a native procedure too, whose RETURN
+     * statements give the scale the old runtime gives them (see [oldScaledCall]).
      */
-    private fun compileOldScaled(expr: Expression): LongExpr? =
+    private fun compileOldScaled(
+        expr: Expression,
+        calls: Boolean = false,
+    ): LongExpr? =
         when (expr) {
-            is PlusExpr -> compileOldScaled(expr.left)?.let { l -> compileOldScaled(expr.right)?.let { r -> AddExpr(l, r) } }
-            is MinusExpr -> compileOldScaled(expr.left)?.let { l -> compileOldScaled(expr.right)?.let { r -> SubExpr(l, r) } }
-            is MultExpr -> compileOldScaled(expr.left)?.let { l -> compileOldScaled(expr.right)?.let { r -> MulExpr.of(l, r) } }
-            is NegationExpr -> compileOldScaled(expr.value1)?.let { NegExpr(it) }
+            is PlusExpr -> compileOldScaled(expr.left, calls)?.let { l -> compileOldScaled(expr.right, calls)?.let { r -> AddExpr(l, r) } }
+            is MinusExpr -> compileOldScaled(expr.left, calls)?.let { l -> compileOldScaled(expr.right, calls)?.let { r -> SubExpr(l, r) } }
+            is MultExpr ->
+                compileOldScaled(expr.left, calls)?.let { l ->
+                    compileOldScaled(expr.right, calls)?.let { r -> MulExpr.of(l, r) }
+                }
+            is NegationExpr -> compileOldScaled(expr.value1, calls)?.let { NegExpr(it) }
             is IntLiteral, is DataRefExpr -> compileLong(expr)
             is QualifiedAccessExpr -> compileQualifiedNumber(expr)
             is RealLiteral -> if (expr.value.scale() >= 0) compileLong(expr) else null
+            is FunctionCall -> if (calls && oldScaledCall(expr)) compileLong(expr) else null
             else -> if (isIntegerFunction(expr)) compileLong(expr)?.takeIf { it.scale == 0 } else null
         }
+
+    /**
+     * Whether [call], whose steps run before the statement (see [compileCall]), gives a number of the scale the old
+     * runtime gives it: its procedure is complete and all its numeric RETURN statements give that scale (see
+     * [NativeProcedure.returnsOldScaled]), or it is the procedure being compiled (a recursive call), whose RETURN
+     * statements compiled so far do: if a later one does not, the procedure does not either.
+     */
+    private fun oldScaledCall(call: FunctionCall): Boolean {
+        val slot = callResults[call] ?: return false
+        if (slotScale(slot) < 0) return false
+        val procedure = procedureFor(call.function.name) ?: return false
+        return procedure.returnsOldScaled && (procedure.complete || procedure === scope?.procedure)
+    }
 
     /**
      * A sum, difference, product or negation with array elements among its operands, computed on the values of the old
@@ -7221,6 +7285,32 @@ private class WholeArrayAssign(
     override fun exec(f: Frame): Int {
         val v = value.value(f)
         if (eachElement) f.interpreter.assignEachElement(target, v) else f.interpreter.assign(data, v)
+        return NORMAL
+    }
+}
+
+/**
+ * EVAL of an array a call returned into an array of a native procedure (see Compilation.arrayParameterOf), as
+ * InternalInterpreter.assign does it: the value coerced to the array (a new array, each element coerced, cut or filled
+ * up to its DIM), the elements of the target past the end of a shorter value kept, and the check of set.
+ */
+private class LocalArrayAssign(
+    val target: OldArray,
+    val value: ValueExpr,
+) : NativeStmt() {
+    private val type = target.type
+
+    override fun exec(f: Frame): Int {
+        val v = value.value(f)
+        val coerced =
+            com.smeup.rpgparser.interpreter
+                .coerce(v, type)
+        if (v is ArrayValue && coerced is ArrayValue && v.arrayLength() < type.numberOfElements()) {
+            val current = f.structures[target.slot] as ArrayValue
+            for (i in (v.arrayLength() + 1)..current.arrayLength()) coerced.setElement(i, current.getElement(i))
+        }
+        if (!target.data.canBeAssigned(coerced)) throw notAssignable(target.data.name, type, coerced)
+        f.structures[target.slot] = coerced
         return NORMAL
     }
 }
@@ -11873,8 +11963,13 @@ private class CallStep(
     val result: Int,
     /** The data of the program the procedure names, synchronized when the old runtime makes the call. */
     val named: Set<AbstractDataDefinition>,
-    /** For each parameter, the slot its value goes back to when it changed, -1 for none (see compileCallP). */
+    /** For each parameter, the slot its value goes back to when it changed, -1 for none (see Compilation.copyOutOf). */
     val copyOut: IntArray,
+    /**
+     * Whether a procedure makes the call: the variables of [copyOut] may be its locals and parameters, which the old
+     * runtime finds in the symbol table of the procedure, not in the one of the program (see runOnOldRuntime).
+     */
+    val inProcedure: Boolean,
     /** For each argument, the variable of the program it is, passed from the symbol table on the old runtime. */
     val oldArguments: Array<AbstractDataDefinition?>,
     /**
@@ -11882,6 +11977,11 @@ private class CallStep(
      * the end of the call (see Compilation.structuresGivenBack); null when there is none.
      */
     val structuresOut: Array<DataDefinition?>? = null,
+    /**
+     * For each array parameter, the array of the calling procedure passed to it (one of its parameters or locals, in a
+     * slot of the frame); null for the others, and when there is none.
+     */
+    val localArrays: Array<OldArray?>? = null,
 ) {
     private val name = call.function.name
 
@@ -11912,7 +12012,11 @@ private class CallStep(
             ) {
                 null
             } else {
-                Array(arrayTypes.size) { k -> oldArguments.getOrNull(k)?.takeIf { arrayTypes[k] != null }?.let { oldValueOf(f, it) } }
+                Array(arrayTypes.size) { k ->
+                    if (arrayTypes[k] == null) return@Array null
+                    val local = localArrays?.getOrNull(k)
+                    if (local != null) f.structures[local.slot] else oldArguments.getOrNull(k)?.let { oldValueOf(f, it) }
+                }
             }
         val copies = if (passed == null) null else arrayCopies(passed)
         if (!isQuiet(interpreter.getConfiguration().jarikoCallback) ||
@@ -11940,6 +12044,7 @@ private class CallStep(
         val big: BigDecimal?
         // The values of the parameters given back to structures, taken before the locals are put back
         var givenBack: Array<String?>? = null
+        var takenOut: TakenOut? = null
         try {
             procedure.initialize(f)
             val parms = procedure.parmsSlot
@@ -11964,7 +12069,9 @@ private class CallStep(
                 if (type == null) copyNumber(f, argumentSlots[k], slot) else copyStringArgument(f, argumentSlots[k], slot, type)
             }
             procedure.run(f)
-            if (copyOut.isNotEmpty()) copyOut(f, parameterSlots)
+            // The values given back, taken before the locals of a running call of the same procedure are put back: its
+            // parameters are among them, and so may be the variables that get the values (see copyOut)
+            if (saved != null && copyOut.isNotEmpty()) takenOut = takeOut(f, parameterSlots)
             // The arrays the parameters hold at the end, taken before the locals are put back (the copy itself for a
             // parameter the procedure never names)
             if (copies != null) {
@@ -11991,6 +12098,7 @@ private class CallStep(
         }
         if (first) procedure.persistStatics()
         afterCall(f)
+        if (copyOut.isNotEmpty()) copyOut(f, procedure.parameterSlots, takenOut)
         if (givenBack != null) giveBack(f, givenBack)
         if (copies != null) giveArraysBack(f, passed!!, copies)
         if (procedure.void) return
@@ -12013,13 +12121,16 @@ private class CallStep(
     }
 
     /**
-     * The parameters passed by reference give their values back to the variables passed, as FunctionWrapper does: when
-     * the value differs from the one passed (an IntValue and a DecimalValue differ), coerced to the variable, of the
-     * same type. Only from the main program, whose variables are not locals the call puts back.
+     * The parameters passed by reference give their values back to the variables passed, as FunctionWrapper does once
+     * the call has ended: when the value differs from the one passed (an IntValue and a DecimalValue differ), coerced
+     * to the variable, of the same type. The values are the ones the parameters hold, or, for a call made while the
+     * procedure runs (recursion), the ones [taken] before its locals were put back: the variables may be locals of the
+     * running call, which get the value after they are put back, and the arguments passed are among them too.
      */
     private fun copyOut(
         f: Frame,
         parameterSlots: IntArray,
+        taken: TakenOut?,
     ) {
         for (k in copyOut.indices) {
             val target = copyOut[k]
@@ -12027,23 +12138,46 @@ private class CallStep(
             val slot = parameterSlots[k]
             val string = stringTypes[k]
             if (string != null) {
-                giveStringBack(f, k, slot, target, string)
+                giveStringBack(f, k, slot, target, string, taken?.chars?.get(k))
                 continue
             }
             if (slot < 0) continue
             val passed = argumentSlots[k]
-            if (f.longs[slot] == f.longs[passed] && f.decimal[slot] == f.decimal[passed]) continue
-            f.longs[target] = f.longs[slot]
-            f.decimal[target] = f.decimal[slot]
+            val value = if (taken == null) f.longs[slot] else taken.longs[k]
+            val decimal = if (taken == null) f.decimal[slot] else taken.decimal[k]
+            if (value == f.longs[passed] && decimal == f.decimal[passed]) continue
+            f.longs[target] = value
+            f.decimal[target] = decimal
             f.dirty[target] = true
         }
+    }
+
+    /** The values the parameters of [copyOut] hold at the end of a call made while the procedure runs (see copyOut). */
+    private fun takeOut(
+        f: Frame,
+        parameterSlots: IntArray,
+    ): TakenOut {
+        val taken = TakenOut(copyOut.size)
+        for (k in copyOut.indices) {
+            val slot = parameterSlots[k]
+            if (copyOut[k] < 0 || slot < 0) continue
+            val string = stringTypes[k]
+            if (string != null) {
+                taken.chars[k] = f.chars[slot]!!.copyOf(if (string.varying) f.lens[slot] else string.length)
+            } else {
+                taken.longs[k] = f.longs[slot]
+                taken.decimal[k] = f.decimal[slot]
+            }
+        }
+        return taken
     }
 
     /**
      * A string parameter [k] passed by reference gives its value back to the string variable of slot [target], as
      * FunctionWrapper does: when its value at the end of the call (in [slot]; for a parameter the procedure never
      * names, the argument coerced to it: cut, a fixed-length one padded) differs from the value passed (StringValue
-     * equals by content), coerced to the variable (callerTypes).
+     * equals by content), coerced to the variable (callerTypes); [taken]: its value at the end of the call, taken before
+     * the locals were put back (see copyOut).
      */
     private fun giveStringBack(
         f: Frame,
@@ -12051,12 +12185,16 @@ private class CallStep(
         slot: Int,
         target: Int,
         type: StringType,
+        taken: CharArray?,
     ) {
         val passed = argumentSlots[k]
         val n = f.lens[passed]
         val chars: CharArray
         val length: Int
-        if (slot >= 0) {
+        if (taken != null) {
+            chars = taken
+            length = taken.size
+        } else if (slot >= 0) {
             chars = f.chars[slot]!!
             length = if (type.varying) f.lens[slot] else type.length
         } else {
@@ -12163,7 +12301,8 @@ private class CallStep(
     /**
      * The arrays passed get back what their parameters hold at the end of the call ([held]), as FunctionWrapper gives
      * it: only when it differs from the array [passed] (the instance read before the call, which the procedure may have
-     * changed in place), coerced to the variable the caller finds by its name.
+     * changed in place), coerced to the variable the caller finds by its name: an array of the calling procedure (see
+     * [localArrays]) or of the program.
      */
     private fun giveArraysBack(
         f: Frame,
@@ -12174,6 +12313,13 @@ private class CallStep(
         for (k in held.indices) {
             val value = held[k] ?: continue
             if (value == passed[k]) continue
+            val local = localArrays?.getOrNull(k)
+            if (local != null) {
+                f.structures[local.slot] =
+                    com.smeup.rpgparser.interpreter
+                        .coerce(value, local.type)
+                continue
+            }
             val target = table.dataDefinitionByName((call.args[k] as DataRefExpr).variable.name)!!
             table[target] =
                 com.smeup.rpgparser.interpreter
@@ -12203,6 +12349,43 @@ private class CallStep(
         return true
     }
 
+    /**
+     * After the old runtime made a call of a procedure: the parameters passed by reference give their values back to
+     * the arrays of [localArrays] and the variables of [copyOut] as FunctionWrapper does (when the value differs from the one [passed], coerced to the
+     * variable), which the old runtime would find in the symbol table of the procedure.
+     */
+    private fun giveBackFromOldRuntime(
+        f: Frame,
+        values: List<FunctionValue>,
+        passed: List<Value>,
+    ) {
+        val arrays = localArrays
+        if (arrays != null) {
+            for (k in arrays.indices) {
+                val local = arrays[k] ?: continue
+                val value = values[k].value
+                if (value == passed[k]) continue
+                f.structures[local.slot] =
+                    com.smeup.rpgparser.interpreter
+                        .coerce(value, local.type)
+            }
+        }
+        for (k in copyOut.indices) {
+            val target = copyOut[k]
+            if (target < 0 || k >= values.size) continue
+            val value = values[k].value
+            if (value == passed[k]) continue
+            val type = (call.args[k] as DataRefExpr).variable.referred!!.type
+            f.sync.loadValue(
+                f,
+                target,
+                com.smeup.rpgparser.interpreter
+                    .coerce(value, type),
+            )
+            f.dirty[target] = true
+        }
+    }
+
     /** The call as ExpressionEvaluation makes it, with the arguments already evaluated. */
     private fun runOnOldRuntime(f: Frame) {
         // All the data when the function is not the procedure compiled, whose data is known
@@ -12213,9 +12396,12 @@ private class CallStep(
                 // A variable as the old runtime holds it (*ZEROS stays a ZeroValue, issue #884): the slots were written
                 // to the symbol table above, which keeps what they did not change
                 val old = oldArguments[k]
+                val local = localArrays?.getOrNull(k)
                 val value =
                     if (old != null) {
                         oldValueOf(f, old)
+                    } else if (local != null) {
+                        f.structures[local.slot]!!
                     } else if (booleans[k]) {
                         // A string literal as it is: FunctionWrapper coerces it
                         (arg as? StringLiteral)?.let { StringValue(it.value) }
@@ -12225,8 +12411,15 @@ private class CallStep(
                     } else {
                         numberValue(f, slot)
                     }
-                if (arg is DataRefExpr) FunctionValue(variableName = arg.variable.name, value = value) else FunctionValue(value = value)
+                // A variable of a procedure gets its value back below: FunctionWrapper would look its name up in the
+                // symbol table of the program
+                if (arg is DataRefExpr && !(inProcedure && copyOut.getOrElse(k) { -1 } >= 0) && local == null) {
+                    FunctionValue(variableName = arg.variable.name, value = value)
+                } else {
+                    FunctionValue(value = value)
+                }
             }
+        val passed = if ((inProcedure && copyOut.isNotEmpty()) || localArrays != null) values.map { it.value } else null
         val interpreter = f.interpreter
         val system = interpreter.getSystemInterface()
         val value =
@@ -12241,6 +12434,7 @@ private class CallStep(
                 ).execute(system, values, interpreter.getStatus())
             }
         f.sync.load(f)
+        if (passed != null) giveBackFromOldRuntime(f, values, passed)
         if (procedure.void) return
         if (procedure.returnsString) {
             val string = value as? StringValue ?: value.asString()
@@ -12250,6 +12444,17 @@ private class CallStep(
             f.sync.loadValue(f, result, value)
         }
     }
+}
+
+/** The values of the parameters given back by a call made while its procedure runs (see CallStep.copyOut). */
+private class TakenOut(
+    size: Int,
+) {
+    val longs = LongArray(size)
+    val decimal = BooleanArray(size)
+
+    /** For a string parameter, its characters: as long as its value. */
+    val chars = arrayOfNulls<CharArray>(size)
 }
 
 /**

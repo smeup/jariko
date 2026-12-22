@@ -7,7 +7,8 @@
       * the type of ARR, the elements past the end of a shorter result
       * left as they were in ARR, the ones past the end of ARR dropped. A
       * local array is a new array (zeros or blanks) at every call. An
-      * array returned assigned in a procedure stays on the old runtime.
+      * array returned assigned in a procedure runs natively too (see
+      * NATIVE369).
       *
       * RPG notes: see NATIVE347 (DIM, PR/PI, by reference, VALUE, EVAL,
       * RETURN; DIM on the PR/PI line = the procedure returns an array);
@@ -72,9 +73,8 @@
       * 4.50 1.00 1.50
      C                   EVAL      NA += PSQ(2)
      C                   EXSR      SHOWNA
-      * PWRAP assigns PSQ(4) to its local array, which only the old
-      * runtime does in a procedure: PWRAP and this EVAL stay on the old
-      * runtime: 1.00 2.00 3.00
+      * PWRAP assigns PSQ(4) to its local array and returns it:
+      * 1.00 2.00 3.00
      C                   EVAL      NA = PWRAP(4)
      C                   EXSR      SHOWNA
      C                   SETON                                        LR
