@@ -67,6 +67,7 @@ import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.ParamOption
 import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.ProjectedArrayValue
+import com.smeup.rpgparser.interpreter.ReturnException
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringBuilderWrapper
 import com.smeup.rpgparser.interpreter.StringType
@@ -281,6 +282,9 @@ import com.smeup.rpgparser.parsing.ast.toIndicatorKey
 import com.smeup.rpgparser.parsing.ast.unwrap
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
+import com.smeup.rpgparser.parsing.parsetreetoast.isDecimal
+import com.smeup.rpgparser.parsing.parsetreetoast.isInt
+import com.smeup.rpgparser.parsing.parsetreetoast.toDecimal
 import com.smeup.rpgparser.utils.ComparisonOperator
 import com.smeup.rpgparser.utils.asBigDecimal
 import com.smeup.rpgparser.utils.asLong
@@ -2530,6 +2534,32 @@ private class Compilation(
     }
 
     /**
+     * RETURN outside a native procedure: in the main program, or in a procedure the old runtime runs (compiled alone,
+     * see [rootLocals]), whose FunctionInterpreter takes the value of the ReturnException. As ReturnStmt.execute: RT on,
+     * then the value, thrown. Without a value, or of a variable, read as the old eval reads it (see [heldValueOf]).
+     */
+    private fun compileOldReturn(expression: Expression?): NativeStmt? {
+        if (expression == null) return OldReturn(null)
+        return heldValueOf(expression)?.let { OldReturn(it) }
+    }
+
+    /**
+     * A variable (not a field of a data structure) of the symbol table of the interpreter that runs the program, read
+     * as the old eval reads it (getVar): the value the symbol table holds, the same instance, once its slot, when the
+     * native runtime holds it, is written there (see [FlushedValue]). Null for a local of a native procedure, which has
+     * no symbol table.
+     */
+    private fun heldValueOf(expression: Expression): ValueExpr? {
+        if (scope != null) return null
+        val data = (expression as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        // STATIC data lives in the static symbol table of its procedure
+        if (data.static || data !in interpreter.getGlobalSymbolTable()) return null
+        val slot = slotIfAny(data)
+        if (slot >= 0 && slotScale(slot) == STRUCTURE_SCALE) return null
+        return FlushedValue(data, slot)
+    }
+
+    /**
      * Whether a RETURN of a value of [type] held as it is (an array, a data structure) fits the RETURN statements of
      * [procedure] compiled so far, which then gives such values in its return slot.
      */
@@ -2632,12 +2662,18 @@ private class Compilation(
                     },
                     stmt.target,
                 ) { compileEval(stmt) }
-            is ReturnStmt ->
-                scope?.let { scope ->
-                    val e = stmt.expression
+            is ReturnStmt -> {
+                val scope = scope
+                val e = stmt.expression
+                if (scope == null) {
+                    compileOldReturn(e)
+                } else if (e == null) {
                     // RETURN without a value ends a procedure without a value, as ReturnException does
-                    if (e == null) VoidReturn.takeIf { scope.procedure.void } else compileCalls(listOf(e), null) { compileReturn(scope, e) }
+                    VoidReturn.takeIf { scope.procedure.void }
+                } else {
+                    compileCalls(listOf(e), null) { compileReturn(scope, e) }
                 }
+            }
             is MoveLStmt ->
                 if (stmt.dataAttributes ==
                     null
@@ -2875,7 +2911,9 @@ private class Compilation(
                             null
                         }
                     else -> null
-                } ?: oldDisplayValue(operand) ?: return null
+                    // An indicator variable, or another variable of the symbol table: the value it holds, as the old
+                    // eval reads it
+                } ?: oldDisplayValue(operand) ?: heldValueOf(operand) ?: return null
         }
         @Suppress("UNCHECKED_CAST")
         return NativeDisplay(stmt, values as Array<ValueExpr>)
@@ -5774,6 +5812,8 @@ private class Compilation(
         if (value is FigurativeConstantRef) {
             return figurativeValueOf(value)?.let { compileFigurativeMove(stmt, target, value is ZeroExpr, it) }
         }
+        if (target is DataRefExpr && target.variable.referred?.type is ArrayType) return compileArrayMove(target, value, extender, left)
+        if (target is IndicatorExpr) return compileIndicatorMove(target, value, extender, left)
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         if (target is QualifiedAccessExpr) return compileQualifiedMove(target, value, extender, left)
         (target as? DataRefExpr)
@@ -5790,6 +5830,54 @@ private class Compilation(
             (compileStr(value) ?: structureStr(value, null))?.let { return MoveString(it, slot, left, extender != null) }
         }
         return (target as? DataRefExpr)?.let { compileSlotMove(stmt, it, value, extender, left) }
+    }
+
+    /**
+     * MOVE or MOVEL into a whole array of numbers or strings of the program (see [oldArrayOf]), as movel.kt does it on
+     * the array the old runtime holds: of an array, element by element up to the shorter of the two
+     * (movelFactorAsArray); of a string or number variable or literal (see [moveSourceOf]), into every element of an
+     * array that is not a field of a data structure (move and movelFactorAsScalar, which read it as a
+     * ConcreteArrayValue). Each element gets what a MOVE or MOVEL of its value into a scalar gives (moveString), and
+     * the array is assigned again as InternalInterpreter.assign assigns it.
+     */
+    private fun compileArrayMove(
+        target: DataRefExpr,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        val array = oldArrayOf(target) ?: return null
+        val element = (array.type as ArrayType).element
+        if (element !is NumberType && element !is StringType) return null
+        val sourceType = typeOrNull(value) ?: return null
+        if (sourceType is ArrayType) {
+            val source = oldArrayOf(value) ?: return null
+            if (sourceType.element !is NumberType && sourceType.element !is StringType) return null
+            return ArrayIntoArrayMove(source, sourceType.element, array, element, left, extender != null)
+        }
+        if (array !is DataDefinition) return null
+        val (source, type) = moveSourceOf(value) ?: return null
+        if (type !is NumberType && type !is StringType) return null
+        return ScalarIntoArrayMove(source, type, array, element, left, extender != null)
+    }
+
+    /**
+     * MOVE or MOVEL of a variable (see [heldValueOf]) into `*INxx`, as movel.kt does it into an indicator: the value as
+     * a string must be 0, 1 (as an integer, `01` too), a decimal from 0 to 1 (which gives 0) or blank (0), else the
+     * statement fails; moveString of those characters over the indicator, then assigned as InternalInterpreter.assign
+     * assigns an indicator (`1` turns it on, anything else off).
+     */
+    private fun compileIndicatorMove(
+        target: IndicatorExpr,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        if (target.indexExpression != null) return null
+        val type = typeOrNull(value)
+        if (type !is StringType && type !is NumberType) return null
+        val source = heldValueOf(value) ?: return null
+        return IndicatorMove(source, target.index, left, extender != null)
     }
 
     /**
@@ -11316,6 +11404,90 @@ private class FieldMove(
 }
 
 /**
+ * MOVE or MOVEL of a string or a number into every element of [array], as movel.kt does it (move and
+ * movelFactorAsScalar): the source as a string (by its type), then, element by element, moveString over the element of
+ * the array the old runtime holds (read as a ConcreteArrayValue, as there), set in place, and the array assigned again.
+ */
+private class ScalarIntoArrayMove(
+    val source: ValueExpr,
+    val sourceType: com.smeup.rpgparser.interpreter.Type,
+    val array: AbstractDataDefinition,
+    val element: com.smeup.rpgparser.interpreter.Type,
+    val left: Boolean,
+    val clear: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val value = source.value(f)
+        val valueToMove = valueToString(value, sourceType)
+        val negative = value is NumberValue && value.isNegative()
+        val target = oldValueOf(f, array) as ConcreteArrayValue
+        target.elements.forEachIndexed { index, el ->
+            target.setElement(index + 1, moveString(valueToMove, el, element, left, clear, negative))
+        }
+        f.interpreter.assign(array, target)
+        return NORMAL
+    }
+}
+
+/**
+ * MOVE or MOVEL of an array into an array, as movel.kt does it (movelFactorAsArray): element by element, up to the
+ * shorter of the two, each element of the source as a string (by its type) moved over the element of the target
+ * (moveString), set in place in the array the old runtime holds, which is then assigned again.
+ */
+private class ArrayIntoArrayMove(
+    val source: AbstractDataDefinition,
+    val sourceElement: com.smeup.rpgparser.interpreter.Type,
+    val array: AbstractDataDefinition,
+    val element: com.smeup.rpgparser.interpreter.Type,
+    val left: Boolean,
+    val clear: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val from = oldValueOf(f, source) as ArrayValue
+        val target = oldValueOf(f, array) as ArrayValue
+        val size = minOf(from.arrayLength(), target.arrayLength())
+        for (i in 1..size) {
+            val value = from.getElement(i)
+            val negative = value is NumberValue && value.isNegative()
+            target.setElement(i, moveString(valueToString(value, sourceElement), target.getElement(i), element, left, clear, negative))
+        }
+        f.interpreter.assign(array, target)
+        return NORMAL
+    }
+}
+
+/**
+ * MOVE or MOVEL into `*INxx`, as movel.kt does it (getStringOfValueBaseOfTarget of an indicator, then moveString): the
+ * source as a string, 0 or 1 as an integer kept as it is, a decimal from 0 to 1 or blank giving 0, else an error; the
+ * result coerced to an indicator (`1` on, anything else off).
+ */
+private class IndicatorMove(
+    val source: ValueExpr,
+    val key: Int,
+    val left: Boolean,
+    val clear: Boolean,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val interpreted = source.value(f).asString().value
+        val valueToMove =
+            when {
+                interpreted.isInt() && interpreted.toInt() in 0..1 -> interpreted
+                interpreted.isDecimal() && interpreted.toDecimal() in 0.0..1.0 -> "0"
+                interpreted.isBlank() -> "0"
+                else -> throw UnsupportedOperationException("MOVE/MOVEL for $BooleanType have to be 0, 1 or blank")
+            }
+        val indicators = f.interpreter.getIndicators()
+        val current = indicators[key] ?: BooleanValue.FALSE
+        val moved = moveString(valueToMove, current, BooleanType, left, clear)
+        indicators[key] =
+            com.smeup.rpgparser.interpreter
+                .coerce(moved, BooleanType)
+                .asBoolean()
+        return NORMAL
+    }
+}
+
+/**
  * MOVE or MOVEL into `DS.FIELD`, as the old runtime does it on a scalar (movel.kt, move and movelFactorAsScalar): the
  * source as a string (by its type), moveString over the current value of the field read from the data structure named
  * (eval of the QualifiedAccessExpr), then the result assigned as InternalInterpreter.assign assigns a qualified field:
@@ -13750,6 +13922,37 @@ private class NativeReturn(
 
 private val RT_INDICATOR = IndicatorType.RT.name.toIndicatorKey()
 private val LR_INDICATOR = IndicatorType.LR.name.toIndicatorKey()
+
+/**
+ * RETURN outside a native procedure, as ReturnStmt.execute: RT on, then [value] (none without one) read, and the
+ * ReturnException thrown, which ends the main program (InternalInterpreter.execute keeps its value as the return value
+ * of the program) or the procedure the old runtime runs (its FunctionInterpreter gives the value to the caller).
+ */
+private class OldReturn(
+    val value: ValueExpr?,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
+        throw ReturnException(value?.value(f))
+    }
+}
+
+/**
+ * A variable of the symbol table read as the old eval reads it (InterpreterStatus.getVar): its slot, when the native
+ * runtime holds one, written to the symbol table first (as before a statement handed to the old runtime), then the
+ * value the symbol table holds, the same instance; a variable without a value fails as there.
+ */
+private class FlushedValue(
+    val data: AbstractDataDefinition,
+    slot: Int,
+) : ValueExpr() {
+    private val only = if (slot >= 0) intArrayOf(slot) else IntArray(0)
+
+    override fun value(f: Frame): Value {
+        f.sync.flush(f, only)
+        return oldValueOf(f, data)
+    }
+}
 
 /**
  * RETURN without a value, in a procedure without a value: it sets RT on and ends the procedure, as ReturnStmt.execute

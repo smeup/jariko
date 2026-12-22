@@ -235,7 +235,11 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** Indicator variables: MOVE of *ON and *OFF, EVAL of a condition, IF and NOT, INZ(*ON) in a procedure. */
     @Test
-    fun indicatorVariables() = assertSameOutput("runtime/NATIVE25", listOf("398", "ON OFF ON", "1"))
+    fun indicatorVariables() {
+        assertSameOutput("runtime/NATIVE25", listOf("398", "ON OFF ON", "1"))
+        // DSPLY of the indicator variable the native runtime holds too (since NATIVE403)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE25"))
+    }
 
     /** STATIC data of a native procedure: kept between calls, set to its INZ once, shared with the old runtime. */
     @Test
@@ -4329,8 +4333,8 @@ open class NativeRuntimeTest : AbstractTest() {
                 count
             }
         assertEquals(calls[0], calls[1], "builder callback calls")
-        // The RETURN of the main program only, not the CLEARs
-        assertEquals(listOf("ReturnStmt at line 75"), delegatedStatements("runtime/NATIVE317"))
+        // Nothing: neither the CLEARs nor the RETURN of the main program (native since NATIVE403)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE317"))
     }
 
     /**
@@ -4359,7 +4363,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792",
             ),
         )
-        assertEquals(listOf("ReturnStmt at line 191"), delegatedStatements("runtime/NATIVE318"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE318"))
         // What the numbers hold at the end, written back to the symbol table: the kind of value (an IntValue or a
         // DecimalValue) and the value, as the old runtime stores them
         val names = listOf("Z5", "Z7", "P5", "P9", "B4", "B9", "Z21", "I3", "I5", "I10", "I20", "U3", "U5", "U10", "U20")
@@ -4813,8 +4817,8 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun indicatorParameterError() {
         assertSameError("runtime/NATIVE356")
-        // DSPLY of an indicator, never reached, stays on the old runtime
-        assertEquals(listOf("DisplayStmt at line 15"), delegatedStatements("runtime/NATIVE356", failing = true))
+        // DSPLY of an indicator variable, never reached, native too (since NATIVE403)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE356", failing = true))
     }
 
     /**
@@ -5122,8 +5126,8 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun arrayReturnsInSuitePrograms() {
         assertEquals(listOf(), delegatedStatements("PROCEDURE_H"))
-        // DSPLY of an indicator, twice
-        assertEquals(listOf("DisplayStmt at line 118", "DisplayStmt at line 170"), delegatedStatements("PROCEDURE_K"))
+        // DSPLY of an indicator variable, twice, native too (since NATIVE403)
+        assertEquals(listOf(), delegatedStatements("PROCEDURE_K"))
     }
 
     /**
@@ -5482,6 +5486,73 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE401"))
         assertSameOutput("runtime/NATIVE402", listOf("616.26"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE402"))
+    }
+
+    /**
+     * DSPLY of indicator variables, and RETURN in the main program of a called program (NATIVE404): RT on, the program
+     * ended at once from a subroutine in a loop, its variables kept for the next call. Nothing on the old runtime.
+     */
+    @Test
+    fun returnInTheMainProgram() {
+        assertSameOutput("runtime/NATIVE403", listOf("1", "1", "0", "STOP AT 3 CALL 1", "STOP AT 3 CALL 2"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE403"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE404"))
+    }
+
+    /**
+     * RETURN of a number and of a string variable in procedures the old runtime runs (their calls kept there), which
+     * the native runtime compiles alone: natively, the value the symbol table of the procedure holds.
+     */
+    @Test
+    fun returnInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE405", "KEPT") {
+            assertSameOutput("runtime/NATIVE405", listOf("10 [ababab    ]"))
+            assertEquals(mapOf("P" to listOf(), "Q" to listOf<String>()), delegatedInProcedures("runtime/NATIVE405"))
+        }
+
+    /** MOVE and MOVEL of numbers, strings and literals into whole arrays, and of arrays into arrays, natively. */
+    @Test
+    fun movesIntoArrays() {
+        assertSameOutput(
+            "runtime/NATIVE406",
+            listOf(
+                "NA -12045 -12045 -12045 NB 4545 4545 4545 NC 0 0",
+                "SA [XY   ] [XY   ] [XY   ] SB [wXY ] [wXY ] [wXY ] [wXY ]",
+                "PA 1.23 1.23 DS [......]",
+                "NA -745 -8945 -12045 NB 54500 54500 4545 NC 545 545",
+                "SA [XY   ] [XY   ] [XY   ] SB [w00P] [w089] [wXY ] [wXY ]",
+                "PA 1.23 1.23 DS [XYXYXY]",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE406"))
+    }
+
+    /** MOVE and MOVEL of variables into *INxx, and the error of a value that is not 0, 1 or blank, natively. */
+    @Test
+    fun movesIntoIndicators() {
+        assertSameOutput("runtime/NATIVE407", listOf("10001100"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE407"))
+        assertSameError("runtime/NATIVE408")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE408", failing = true))
+    }
+
+    /**
+     * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
+     * runs), the statements it hands whole to the old runtime.
+     */
+    private fun delegatedInProcedures(programName: String): Map<String, List<String>?> {
+        val delegated = HashMap<String, List<String>?>()
+        NativeRuntime.compiled = { cu, statements ->
+            cu.procedureName?.let { name ->
+                delegated[name] = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
+            }
+        }
+        try {
+            outputWithNativeRuntime(programName, on = true)
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        return delegated
     }
 
     /**
