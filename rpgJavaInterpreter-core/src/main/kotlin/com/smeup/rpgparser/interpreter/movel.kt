@@ -2,10 +2,12 @@ package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.parsing.ast.*
 import com.smeup.rpgparser.parsing.parsetreetoast.DateFormat
+import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.parsing.parsetreetoast.isDecimal
 import com.smeup.rpgparser.parsing.parsetreetoast.isInt
 import com.smeup.rpgparser.parsing.parsetreetoast.toDecimal
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Date
@@ -471,7 +473,13 @@ internal fun valueToString(
                     val zeros = "0".repeat(type.numberOfDigits - s.length)
                     zeros + s
                 } else {
-                    s = s.replace(".", "")
+                    s =
+                        if (type.rpgType == RpgType.BINARY.rpgType && type.decimal) {
+                            // exactly the digits of the field: all the decimals, no leading 0 when there are no integer digits
+                            BigDecimal(s).setScale(type.decimalDigits, RoundingMode.DOWN).unscaledValue().toString()
+                        } else {
+                            s.replace(".", "")
+                        }
                     val zeros = "0".repeat(type.numberOfDigits - s.length)
                     zeros + s
                 }

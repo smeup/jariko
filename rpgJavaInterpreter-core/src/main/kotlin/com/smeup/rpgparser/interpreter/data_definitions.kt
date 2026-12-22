@@ -250,6 +250,8 @@ data class DataDefinition(
     override var basedOn: Expression? = null,
     override val static: Boolean = false,
     val fromFile: Boolean = false,
+    /** True for `LIKEDS(...) INZ`: subfields start from the default of their type, not from the INZ values of the model */
+    val ignoreFieldValues: Boolean = false,
 ) : AbstractDataDefinition(
         name = name,
         type = type,
@@ -384,12 +386,13 @@ fun Type.toDataStructureValue(value: Value): StringValue {
             if (this.rpgType == RpgType.BINARY.rpgType) {
                 // Transform the numeric to an encoded string
                 val len =
-                    when (this.entireDigits) {
+                    when (this.numberOfDigits) {
                         in 1..4 -> 2
                         in 5..9 -> 4
                         else -> 8
                     }
-                val encoded = encodeBinary(value.asDecimal().value, len)
+                // the binary holds the value without the decimal point
+                val encoded = encodeBinary(value.asDecimal().value.movePointRight(this.decimalDigits), len)
                 // adjust the size to fit the target field
                 val fitted = encoded.padEnd(this.size)
                 return StringValue(fitted)

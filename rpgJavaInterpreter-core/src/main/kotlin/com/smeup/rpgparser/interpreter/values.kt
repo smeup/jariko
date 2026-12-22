@@ -1208,7 +1208,8 @@ class ProjectedArrayValue(
                     // A zoned or packed element must be stored encoded (zoned: leading zeros, sign in the last digit;
                     // packed: BCD, size/2+1 bytes): the plain digits would not be readable back (XFOOT, reading the whole
                     // array...) and could be longer than the element (packed 20,6 is 11 bytes, its digits 20).
-                    elementType is NumberType && elementType.isZonedOrPacked() ->
+                    elementType is NumberType &&
+                        (elementType.isZonedOrPacked() || elementType.rpgType == RpgType.BINARY.rpgType) ->
                         elementType.toDataStructureValue(it)
                     it is DecimalValue -> it.asStringWithoutComma()
                     else -> it.asString()
@@ -1377,15 +1378,39 @@ fun String.asIsoDate(): Date {
     return SimpleDateFormat(FORMAT_DATE_ISO).parse(dateString)
 }
 
-fun createBlankFor(dataDefinition: DataDefinition): Value {
-    require(dataDefinition.type is DataStructureType) { "DataDefinition should be a DataStructureType" }
-    val ds = DataStructValue.blank(type = dataDefinition.type as DataStructureType)
-    dataDefinition.fields.forEach {
-        if (it.type is NumberType && (dataDefinition.inz || it.initializationValue != null)) ds.set(it, it.type.toRPGValue())
-        // A varying subfield of an INZ data structure is empty, as on IBM i: the blanks would be a length
-        if (dataDefinition.inz) it.type.emptyVaryingOrNull()?.let { empty -> ds.set(it, empty) }
+/** The initial value of a data structure, or of each of its occurrences. */
+fun createBlankFor(dataDefinition: DataDefinition): Value =
+    when (val type = dataDefinition.type) {
+        is OccurableDataStructureType ->
+            OccurableDataStructValue.blank(occurs = type.occurs, type = type.dataStructureType).apply {
+                // the occurrences start equal: initialise the first one and copy it
+                value().initialise(dataDefinition)
+                val first = value()
+                for (occurrence in 2..occurs) {
+                    pos(occurrence)
+                    replaceCurrent(first.copyAs(type.dataStructureType))
+                }
+                pos(1)
+            }
+        is DataStructureType -> DataStructValue.blank(type).apply { initialise(dataDefinition) }
+        else -> error("DataDefinition should be a DataStructureType")
     }
-    return ds
+
+private fun DataStructValue.initialise(definition: DataDefinition) {
+    definition.fields.forEach {
+        if (it.type is NumberType && (definition.inz || it.initializationValue != null)) set(it, it.type.toRPGValue())
+        // The blanks of a binary, integer or unsigned array are not zeros, unlike the ones of a zoned or packed array
+        val type = it.type
+        if (type is ArrayType &&
+            type.element is NumberType &&
+            !type.element.isZonedOrPacked() &&
+            (definition.inz || it.initializationValue != null)
+        ) {
+            set(it, createArrayValue(type.element, type.nElements) { type.element.toRPGValue() })
+        }
+        // A varying subfield of an INZ data structure is empty, as on IBM i: the blanks would be a length
+        if (definition.inz) it.type.emptyVaryingOrNull()?.let { empty -> set(it, empty) }
+    }
 }
 
 /** An empty value for a varying field, or an array of them; null for any other type. */
@@ -1400,7 +1425,8 @@ internal fun Type.emptyVaryingOrNull(): Value? =
 private fun NumberType.toRPGValue(): Value =
     when (rpgType) {
         RpgType.ZONED.rpgType, RpgType.PACKED.rpgType -> DecimalValue.ZERO
-        RpgType.BINARY.rpgType, RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType -> IntValue.ZERO
+        RpgType.BINARY.rpgType -> if (integer) IntValue.ZERO else DecimalValue.ZERO
+        RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType -> IntValue.ZERO
         else -> TODO("Please handle RpgType $rpgType")
     }
 
