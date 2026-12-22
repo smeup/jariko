@@ -1380,7 +1380,10 @@ open class InternalInterpreter(
         initialValues: Map<String, Value>,
         load: Boolean = true,
     ) {
-        globalSymbolTable.restoreFromMemorySlice(getMemorySliceId(), getMemorySliceMgr(), initialValues, load)
+        val slice = globalSymbolTable.restoreFromMemorySlice(getMemorySliceId(), getMemorySliceMgr(), initialValues, load)
+        if (slice?.inzsrExecuted == true) {
+            status.inzsrExecuted.set(true)
+        }
     }
 
     private fun isExitingInRTMode(): Boolean {
@@ -1411,7 +1414,12 @@ open class InternalInterpreter(
     open fun doSomethingAfterExecution() {
         val exitingRT = isExitingInRTMode()
         MainExecutionContext.getAttributes()[getMemorySliceId()?.getAttributeKey()]?.let {
-            (it as MemorySlice).persist = exitingRT
+            val slice = it as MemorySlice
+            slice.persist = exitingRT
+            slice.inzsrExecuted = status.inzsrExecuted.get()
+            if (!exitingRT) {
+                getMemorySliceMgr()?.discardState(slice.memorySliceId)
+            }
         }
         if (!exitingRT) {
             globalSymbolTable.clear()

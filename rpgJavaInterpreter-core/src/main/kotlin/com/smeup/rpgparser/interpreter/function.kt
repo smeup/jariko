@@ -97,7 +97,6 @@ open class RpgFunction(
                 getStatus().klists = interpreterStatus.klists
                 getStatus().dbFileMap = interpreterStatus.dbFileMap
                 getStatus().lastDBFile = interpreterStatus.lastDBFile
-                getStatus().inzsrExecuted = interpreterStatus.inzsrExecuted
                 getStatus().displayFiles = interpreterStatus.displayFiles
                 getStatus().lastFound = interpreterStatus.lastFound
 

@@ -98,7 +98,16 @@ data class MemorySlice(
      * that something has been wrong, and it needs insights.
      * */
     var persist: Boolean? = null
+
+    /**
+     * Whether `*INZSR` of the program has already been executed: it is part of the state, so a program restored from
+     * this slice does not run it again.
+     */
+    var inzsrExecuted: Boolean = false
 }
+
+/** Entry of a stored state which is not a variable ('*' cannot start a variable name), see [MemorySlice.inzsrExecuted]. */
+private const val INZSR_EXECUTED_ENTRY = "*INZSR"
 
 /**
  * Create a memory slice manager
@@ -114,6 +123,9 @@ class MemorySliceMgr(
     // storage each time.
     private val loadedValues = mutableMapOf<MemorySliceId, Map<String, Value>>()
 
+    // Slices whose program ended without keeping its state: what the storage holds for them must be dropped
+    private val discardedStates = mutableSetOf<MemorySliceId>()
+
     init {
         storage.open()
     }
@@ -121,6 +133,18 @@ class MemorySliceMgr(
     fun getSize() = memorySlices.size
 
     fun remove(memorySliceId: MemorySliceId) = memorySlices.remove(memorySliceId)
+
+    /**
+     * To be called when the program ends without keeping its state (LR): a later call in this request starts from
+     * scratch and, at the end of the request, a state saved by an earlier one is dropped from the storage.
+     */
+    fun discardState(memorySliceId: MemorySliceId) {
+        // Nothing to drop if the storage is known to hold nothing: do not write it for every program ending with LR
+        if (loadedValues[memorySliceId]?.isEmpty() != true) {
+            discardedStates.add(memorySliceId)
+        }
+        loadedValues[memorySliceId] = emptyMap()
+    }
 
     private fun getDataDefinition(
         name: String,
@@ -163,7 +187,9 @@ class MemorySliceMgr(
         memorySlices[memorySliceId] = memorySlice
         if (load) {
             val values = loadedValues.getOrPut(memorySliceId) { storage.load(memorySliceId) }
+            memorySlice.inzsrExecuted = INZSR_EXECUTED_ENTRY in values
             values.forEach { nameToValue ->
+                if (nameToValue.key == INZSR_EXECUTED_ENTRY) return@forEach
                 getDataDefinition(nameToValue.key, symbolTable).let { dataDef ->
                     initSymbolTableEntry.invoke(dataDef!!, nameToValue.value)
                 }
@@ -197,6 +223,7 @@ class MemorySliceMgr(
                                 .map {
                                     encodeDataDefinition(it.key) to it.value
                                 }.toMap()
+                                .let { if (slice.inzsrExecuted) it + (INZSR_EXECUTED_ENTRY to BooleanValue.TRUE) else it }
                         val elapsed =
                             measureNanoTime {
                                 storage.store(memorySliceId = slice.memorySliceId, values = values)
@@ -210,6 +237,8 @@ class MemorySliceMgr(
                                 elapsed,
                             ),
                         )
+                    } else if (slice.memorySliceId in discardedStates) {
+                        storage.store(memorySliceId = slice.memorySliceId, values = emptyMap())
                     }
                 }
             if (result.isFailure) {
