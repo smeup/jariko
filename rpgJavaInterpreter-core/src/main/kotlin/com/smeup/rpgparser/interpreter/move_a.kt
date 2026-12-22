@@ -1,6 +1,7 @@
 package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.parsing.ast.*
+import com.smeup.rpgparser.utils.repeatWithMaxSize
 import kotlin.math.pow
 
 fun movea(
@@ -82,7 +83,11 @@ private fun moveaFullArray(
         "Result must be an Array, String or a DS"
     }
     return if (value is FigurativeConstantRef) {
-        interpreterCore.assign(target, interpreterCore.eval(value))
+        if (targetType is ArrayType) {
+            moveaFigurativeIntoArray(target, targetType, interpreterCore.eval(value), startIndex, interpreterCore)
+        } else {
+            interpreterCore.assign(target, interpreterCore.eval(value))
+        }
     } else {
         val type =
             if (targetType is ArrayType) {
@@ -99,6 +104,35 @@ private fun moveaFullArray(
             }
         interpreterCore.assign(target, computedValue)
     }
+}
+
+/**
+ * A figurative constant fills the array from the element [startIndex] to the last one and leaves the previous ones
+ * unchanged. The characters of *ALL'..' go on from one element to the next, *ON and *OFF set every character
+ * (verified on IBM i, jariko issue 962).
+ */
+private fun moveaFigurativeIntoArray(
+    target: DataRefExpr,
+    targetType: ArrayType,
+    value: Value,
+    startIndex: Int,
+    interpreterCore: InterpreterCore,
+): Value {
+    val array = interpreterCore.eval(target).asArray().copy()
+    val element = targetType.element
+    val indexes = startIndex..array.arrayLength()
+    if (element is StringType && (value is AllValue || value is BooleanValue)) {
+        val pattern = if (value is AllValue) value.charsToRepeat else value.asString().value
+        val characters = pattern.repeatWithMaxSize(element.length * indexes.count())
+        indexes.forEach {
+            val start = (it - startIndex) * element.length
+            array.setElement(it, StringValue(characters.substring(start, start + element.length)))
+        }
+    } else {
+        val elementValue = coerce(value, element)
+        indexes.forEach { array.setElement(it, elementValue) }
+    }
+    return interpreterCore.assign(target, array)
 }
 
 private fun moveaNumber(
