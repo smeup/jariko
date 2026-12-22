@@ -1484,6 +1484,19 @@ data class DataStructValue(
         }
 
     /**
+     * Overwrites the first [length] characters with the content of [source], cut or padded with blanks.
+     */
+    internal fun copyFrom(
+        source: DataStructValue,
+        length: Int,
+    ) {
+        setSubstring(0, length, StringValue(source.value.toString().take(length)))
+        source.unlimitedStringField.forEach { entry ->
+            unlimitedStringField[entry.key] = entry.value.copy()
+        }
+    }
+
+    /**
      * A DataStructure could also be an array of data structures. In that case the field is seen as
      * an array itself, so setting the field value requires an array value. In cases in which we
      * want to set a field of a single instance of the data structure we can use this method.

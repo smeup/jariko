@@ -1240,7 +1240,8 @@ open class InternalInterpreter(
                     val amount = (value.right as IntLiteral).value
                     increment(target.variable.referred!!, amount)
                 } else {
-                    assign(target, eval(value).halfAdjusted(target, halfAdjust))
+                    val newValue = eval(value).halfAdjusted(target, halfAdjust)
+                    copyDataStructure(target, newValue) ?: assign(target, newValue)
                 }
             }
             PLUS_ASSIGNMENT ->
@@ -1255,6 +1256,37 @@ open class InternalInterpreter(
             DIVIDE_ASSIGNMENT -> assign(target, eval(DivExpr(target, value, target.position)))
             EXP_ASSIGNMENT -> assign(target, eval(ExpExpr(target, value, target.position)))
         }
+
+    /**
+     * EVAL of a data structure to another one copies its content into the storage of the target, as a character string
+     * cut or padded with blanks to the length of the target. Of a multiple occurrence data structure only the current
+     * occurrence is read or written (verified on IBM i, jariko issue 978).
+     *
+     * @return null if [value] and [target] are not data structures, so the assignment is done in the usual way
+     */
+    private fun copyDataStructure(
+        target: AssignableExpression,
+        value: Value,
+    ): Value? {
+        val source =
+            when (value) {
+                is DataStructValue -> value
+                is OccurableDataStructValue -> value.value()
+                else -> return null
+            }
+        val dataDefinition = (target as? DataRefExpr)?.variable?.referred ?: return null
+        val type =
+            when (val targetType = dataDefinition.type) {
+                is DataStructureType -> targetType
+                is OccurableDataStructureType -> targetType.dataStructureType
+                else -> return null
+            }
+        val targetValue = globalSymbolTable[dataDefinition]
+        val storage = if (targetValue is OccurableDataStructValue) targetValue.value() else targetValue as DataStructValue
+        storage.copyFrom(source, type.size)
+        set(dataDefinition, targetValue)
+        return targetValue
+    }
 
     /**
      * EVAL(H): a decimal result is rounded half up (away from zero) to the decimals of a numeric target, whatever the
