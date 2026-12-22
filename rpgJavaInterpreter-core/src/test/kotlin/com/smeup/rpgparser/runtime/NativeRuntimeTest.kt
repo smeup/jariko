@@ -3342,12 +3342,11 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * MOVE and MOVEL of *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' into whole arrays and array elements (string,
      * numeric, varying, array fields of a data structure), from the main program and from procedures (one with
-     * same-named locals called by CALLP from the old runtime, one called natively in an expression).
+     * same-named locals called by CALLP, natively and from the old runtime, one called natively in an expression).
      */
     @Test
     fun figurativeConstantsMovedIntoArrays() {
-        assertSameOutput(
-            "runtime/NATIVE275",
+        val expected =
             listOf(
                 "[a|abc|][    |    |    ] .00 .00 .00/[a|abc|][xyxy|    |xyxy] 999.99 999.99 999.99/" +
                     "[kkkkkk|000|][xyxy|    |xyxy] 999.99 999.99 -999.99",
@@ -3355,9 +3354,14 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[000|   |000] 77.7 99.9 -99.9",
                 "rp 3/[a|000|][    |    |    ] 1.00 999.99 3.00",
                 "nc 1/7/[a|000|][abcd|nnnn|ijkl] 1.00 2.00 3.00",
-            ),
-        )
-        assertEquals(listOf("CallPStmt at line 106"), delegatedStatements("runtime/NATIVE275"))
+            )
+        assertSameOutput("runtime/NATIVE275", expected)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE275"))
+        // RP (its array with INZ) kept on the old runtime by its CALLP of NOP: PA called from there
+        keepingOnTheOldRuntime("runtime/NATIVE275", "CALLP     NOP()") {
+            assertSameOutput("runtime/NATIVE275", expected)
+            assertEquals(listOf("CallPStmt at line 106"), delegatedStatements("runtime/NATIVE275"))
+        }
     }
 
     /** MOVE *ZEROS into a varying element and MOVEL *BLANKS into a numeric element out of the array: the same errors. */
@@ -3370,21 +3374,25 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * EVAL of figurative constants into elements of arrays of the program and of array fields of a data structure
      * (*ZEROS into a varying element coerced as any value, unlike MOVE), also from a native procedure called by a caller
-     * with locals of the same names and from a procedure called by one on the old runtime.
+     * with locals of the same names, natively and from the old runtime.
      */
     @Test
     fun figurativeConstantsEvaluatedIntoElements() {
-        assertSameOutput(
-            "runtime/NATIVE280",
+        val expected =
             listOf(
                 "[kkkkkk|000000|\u0000\u0000\u0000\u0000\u0000\u0000]6 6 6[    |\u0000\u0000\u0000\u0000|xyxy] .00 999.99 .00",
                 "H -999.99 555.55 6",
                 "[000|   |aba] 99.9 .0 -99.9",
                 "rp 3/[a|000000|]1 6 0[    |efgh|ijkl] 1.00 999.99 3.00",
                 "nc 1/7/[a|000000|]1 6 0[abcd|nnnn|ijkl] 1.00 2.00 3.00 -99.9",
-            ),
-        )
-        assertEquals(listOf("CallPStmt at line 97"), delegatedStatements("runtime/NATIVE280"))
+            )
+        assertSameOutput("runtime/NATIVE280", expected)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE280"))
+        // RP (its array with INZ) kept on the old runtime by its CALLP of NOP: PA called from there
+        keepingOnTheOldRuntime("runtime/NATIVE280", "CALLP     NOP()") {
+            assertSameOutput("runtime/NATIVE280", expected)
+            assertEquals(listOf("CallPStmt at line 97"), delegatedStatements("runtime/NATIVE280"))
+        }
     }
 
     /** EVAL *ZEROS into a varying element and *HIVAL into a numeric element of a data structure out of the array: the same errors. */
@@ -5177,6 +5185,50 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("6.00 8.00 10.00|2.00 4.00|3.00 5.00 7.00 9.00", "11.00 13.00 15.00", "3.00 6.00 9.00"),
         )
         assertEquals(listOf("EvalStmt at line 36"), delegatedStatements("runtime/NATIVE375"))
+    }
+
+    /**
+     * Named constants of the program (numeric, decimal, negative, big, string, hex) in EVAL, DO, IF and RETURN, in the
+     * main program and in procedures (one hiding a constant with its own data); arrays of procedures with INZ (number,
+     * decimal, string, INZ without a value) new at every call; strings assigned to numbers (%CHAR of a number and of an
+     * indicator, a string of digits) in the main program and in a procedure. A STATIC array keeps its procedure on the
+     * old runtime.
+     */
+    @Test
+    fun constantsInzArraysAndStringsIntoNumbers() {
+        assertSameOutput(
+            "runtime/NATIVE377",
+            listOf(
+                "14.25 922337203670005 ABC1C2 5 1.25 2.50",
+                "72.50 ABC1C2ABC1 18",
+                "7 7 1.50 [ab ||0]",
+                "7 7 1.50 [ab ||0]",
+                "5 6",
+                "[]",
+                "15.25 1 0 42 49",
+            ),
+        )
+        assertEquals(
+            listOf("EvalStmt at line 80", "EvalStmt at line 81", "EvalStmt at line 90"),
+            delegatedStatements("runtime/NATIVE377"),
+        )
+    }
+
+    /**
+     * A varying array of a procedure with INZ('xy'): the old runtime refuses the elements it makes, the procedure stays
+     * there (the same error).
+     */
+    @Test
+    fun varyingArrayWithInzError() {
+        assertSameError("runtime/NATIVE379")
+        assertEquals(listOf("EvalStmt at line 9"), delegatedStatements("runtime/NATIVE379", failing = true))
+    }
+
+    /** A string that is not an integer assigned to an integer in a procedure: the same error, natively. */
+    @Test
+    fun stringIntoNumberError() {
+        assertSameError("runtime/NATIVE378")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE378", failing = true))
     }
 
     /**

@@ -3,8 +3,8 @@
       * array elements, run by
       * NativeRuntimeTest.figurativeConstantsMovedIntoArrays, which
       * expects the same output on both runtimes and checks that no
-      * statement of the main program runs on the old runtime but the
-      * CALLP of RP.
+      * statement of the main program runs on the old runtime (the
+      * CALLP of RP does when the test keeps RP's CALLP of NOP there).
       * The old runtime assigns the constant to a whole array as it
       * is (every element gets it) and to an element as EVAL does, but
       * *ZEROS into a VARYING element gives as many zeros as the
@@ -95,9 +95,9 @@
      C                   MOVE      *LOVAL        DN(3)
      C                   EXSR      SHOWDF
      C     R             DSPLY
-      * RP, which has its own SA and I, calls PA (from the old
-      * runtime, RP has a CALLP): PA writes the arrays of the program
-      * (*BLANKS into SA, *ZEROS into VA(I) of the program, I = 2,
+      * RP, which has its own SA and I, calls PA (natively, or from
+      * the old runtime in the test that keeps RP there): PA writes in
+      * arrays of the program (*BLANKS into SA, *ZEROS into VA(I), I = 2,
       * 'abc': '000', *HIVAL into NA(I)). R gets RP's own SA(1) and I
       * first. Expected:
       * rp 3/[a|000|][    |    |    ] 1.00 999.99 3.00
@@ -155,8 +155,8 @@
      C                   MOVEL     *ZEROS        VA(I)
      C                   MOVE      *HIVAL        NA(I)
      PPA               E
-      * RP: its own SA and I, then PA; R gets RP's SA(1) and I. RP runs on the
-      * old runtime: its array SA has an INZ
+      * RP: its own SA and I, then PA; R gets RP's SA(1) and I. RP runs
+      * natively (an array with INZ), on the old runtime if NOP is kept
      PRP               B
      DRP               PI
      DSA               S              2    DIM(3) INZ('rp')

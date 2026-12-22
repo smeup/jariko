@@ -2294,14 +2294,24 @@ private class Compilation(
 
     /**
      * Whether [local], data a procedure declares that is not one of its parameters, is an array of numbers or strings
-     * without INZ, compile-time data or STATIC: FunctionInterpreter gives it at every call a new array, the blank value
-     * of its type coerced to it (see NativeProcedure.initialize), which the procedure changes in place.
+     * without compile-time data or STATIC, and without INZ or with the INZ of a literal: FunctionInterpreter gives it at
+     * every call a new array, the literal (or the blank value of its type) coerced to it, every element getting the
+     * value (see NativeProcedure.initialize), which the procedure changes in place. Not a varying array with INZ: the
+     * old runtime coerces the literal to elements that are not varying, which its assignment may refuse.
      */
     private fun isLocalArray(local: DataDefinition): Boolean {
         val type = local.type as? ArrayType ?: return false
-        return (type.element is NumberType || type.element is StringType) &&
+        val initialization = local.initializationValue
+        val element = type.element
+        return (element is NumberType || element is StringType) &&
             !local.static &&
-            local.initializationValue == null &&
+            (
+                initialization == null ||
+                    (
+                        (initialization is IntLiteral || initialization is RealLiteral || initialization is StringLiteral) &&
+                            (element as? StringType)?.varying != true
+                    )
+            ) &&
             !local.isCompileTimeArray() &&
             local.fields.isEmpty()
     }
@@ -2341,7 +2351,11 @@ private class Compilation(
         }
     }
 
-    /** The value [data], a local of a procedure, has at every call: its INZ, or the blank value of its type. */
+    /**
+     * The value [data], a local of a procedure, has at every call: its INZ, or the blank value of its type. For an
+     * array, the value not yet coerced to it: a call coerces it to the array, which gives a new array (see
+     * NativeProcedure.initialize).
+     */
     private fun initialValue(data: AbstractDataDefinition): Value {
         if (data.type is DataStructureType) return structureInitialValue(data as? DataDefinition ?: throw NotNative)
         val initialization = (data as? DataDefinition)?.initializationValue
@@ -2352,6 +2366,7 @@ private class Compilation(
                 // Any other INZ is evaluated at every call by the old runtime
                 else -> throw NotNative
             }
+        if (data.type is ArrayType) return value
         return com.smeup.rpgparser.interpreter
             .coerce(value, data.type)
     }
@@ -3616,11 +3631,40 @@ private class Compilation(
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
 
-    /** EVAL of a numeric variable, big ones included (see [BigAssign]). */
+    /**
+     * EVAL of a string expression into a number (`N = %CHAR(X)`, `N = S`): the characters computed natively, then
+     * assigned as the old assign assigns a StringValue to a number (coerce: the digits decoded as a zoned or packed
+     * value, with its errors), into a numeric local of the procedure being compiled (see [storeInLocal]) or a numeric
+     * variable of the program (in a procedure, one it does not hide; in the main program through the old runtime, see
+     * [OldAssign]).
+     */
+    private fun compileStringIntoNumberEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        // %CHAR has no type() of its own
+        if (stmt.expression !is CharExpr && typeOrNull(stmt.expression) !is StringType) return null
+        val str = compileStr(stmt.expression)?.takeIf { !it.mayFallback } ?: return null
+        val value = StrValueExpr(str)
+        val local = targetRef.variable.referred?.let { scope?.canonical(it) }
+        if (local != null) {
+            if (local.const || local.type !is NumberType) return null
+            return LocalAssign(local, withBig { slotOf(targetRef) } ?: return null, value)
+        }
+        val data = programVariable(targetRef) ?: return null
+        if (data.const || data.type !is NumberType) return null
+        val slot = withBig { slotOf(targetRef) } ?: -1
+        if (slot >= 0 && scope != null) return ProgramSlotAssign(data, slot, value)
+        return OldAssign(stmt, data, slot, value)
+    }
+
+    /** EVAL of a numeric variable, big ones included (see [BigAssign]); of a string expression see [compileStringIntoNumberEval]. */
     private fun compileNumericEval(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
     ): NativeStmt? {
+        compileStringIntoNumberEval(stmt, targetRef)?.let { return it }
         val target = slotOf(targetRef) ?: return compileOldNumericEval(stmt, targetRef)
         val targetScale = slotScale(target)
         val expression = stmt.expression
@@ -4384,6 +4428,19 @@ private class Compilation(
     }
 
     /**
+     * A numeric named constant of the program (a `C` line), in the main program or in a procedure that does not hide
+     * it (see [programVariable]): the value the old runtime holds for it in its symbol table, read as it reads it
+     * (IntValue or DecimalValue, see [FieldNumber]); null for one with more than 18 decimals.
+     */
+    private fun programConstantNumber(ref: DataRefExpr): LongExpr? {
+        val data = programVariable(ref) ?: return null
+        if (!data.const) return null
+        val type = data.type as? NumberType ?: return null
+        if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
+        return FieldNumber(data, type.decimalDigits)
+    }
+
+    /**
      * A numeric field, read from the data structure as the old runtime reads it (see [FieldNumber]); one of more than
      * 18 digits only where [allowBig] is set, as for variables.
      */
@@ -4461,6 +4518,7 @@ private class Compilation(
             is DataRefExpr ->
                 slotOf(expr)?.let { if (isBigSlot(it)) BigVarExpr(it, slotScale(it)) else VarExpr(it, slotScale(it)) }
                     ?: compileFieldNumber(expr)
+                    ?: programConstantNumber(expr)
             is PlusExpr -> binary(expr.left, expr.right) { l, r -> AddExpr(l, r) }
             is MinusExpr -> binary(expr.left, expr.right) { l, r -> SubExpr(l, r) }
             is MultExpr -> binary(expr.left, expr.right) { l, r -> MulExpr.of(l, r) }
@@ -11883,12 +11941,13 @@ private class NativeProcedure(
                 f.structures[initialSlots[i]] = DataStructValue(initialStorage[i]!!)
                 continue
             }
-            // An array gets a new one, as InternalInterpreter.initialize gives it: its blank value coerced to its type
+            // An array gets a new one, as InternalInterpreter.initialize gives it: its INZ, or its blank value,
+            // coerced to its type (see Compilation.initialValue)
             val array = initialArrays[i]
             if (array != null) {
                 f.structures[initialSlots[i]] =
                     com.smeup.rpgparser.interpreter
-                        .coerce(array.blank(), array)
+                        .coerce(initial[i], array)
             } else {
                 f.sync.loadValue(f, initialSlots[i], initial[i])
             }

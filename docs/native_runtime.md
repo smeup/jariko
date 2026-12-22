@@ -562,24 +562,29 @@ native run too. P_RxATV of UNLIMIT_DS stays on the old runtime because its argum
 with an unlimited string type (`EVAL` of unlimited strings, see the table above).
 A `CONST` parameter a program compiled to its serialized AST declares with another instance among its data is found
 by name too: £MUGTP of T02_A70_P01 (`EVAL OSZ = XCA`, XCA a `CONST` parameter, OSZ a `STATIC` string) runs natively
-in that form as well. Re-ranked on the whole unit-test suite (tests that keep `CALLP` inside procedures on the old
-runtime run without that hook), 45 procedures of 31 programs do not run natively, by what holds them:
+in that form as well.
+Named constants of the program (`C` lines) read in expressions, arrays a procedure declares with the `INZ` of a
+literal and strings assigned to numbers (`%CHAR` of a number or of an indicator into a number) are native
+(NATIVE377-379): MUDRNRAPU001130 and MUDRNRAPU001131 (PR0, PR1, PR2 each: `RETURN PR_VAR*MAIN_CONST` and the callers),
+PR0 of MUDRNRAPU001137 (`RES = %CHAR(*IN35)`), CALL1 of PROCEDURE_B (`procVarRes = %CHAR(procVarNum1+procVarNum2)`) and
+RP of NATIVE275 and NATIVE280 (its array with `INZ`) now run natively. Re-ranked on the whole unit-test suite (tests
+that keep `CALLP` inside procedures on the old runtime run without that hook; counting build on 3642 tests), 41
+procedures of 32 programs do not run natively, by what holds them:
 
 | # | Reason | Procedures | Where |
 |---|---|---|---|
 | 1 | data structures of the procedure (fields in `EVAL`, the whole structure in `RETURN`, `MOVEL`, `MOVEA`) | 10 | MU108006, DTAREAPROC, NATIVE07, NATIVE261 (2), NATIVE308, NATIVE311 (2), NATIVE314, NATIVE361 |
-| 2 | a call of a procedure that does not run natively (held by another reason of this table) | 7 | MUDRNRAPU001130/1131 (2 each, the named constant), NATIVE371 PUSE, NATIVE372 PCALLS, MUTE15_09 P_RxATV (unlimited string) |
-| 3 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
-| 4 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
-| 5 | a named constant of the program (`C` line) in an expression | 2 (+4 callers) | MUDRNRAPU001130, MUDRNRAPU001131 |
-| 6 | an array of the procedure with `INZ` | 2 (+2 called) | NATIVE275, NATIVE280 (their PA names the caller's data, compiled alone) |
-| 7 | `%CHAR` into a number, `%CHAR` of an indicator | 2 | PROCEDURE_B, MUDRNRAPU001137 |
-| 8 | an `EVAL` of P_RxSOC (£JAX_PC1, not investigated) | 2 | MUTE15_07, MUTE15_09 |
-| 9 | a value procedure that can end without `RETURN` (on purpose) | 2 | NATIVE362, NATIVE363 |
+| 2 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
+| 3 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
+| 4 | a call of a procedure that does not run natively (held by another reason of this table) | 3 | NATIVE371 PUSE, NATIVE372 PCALLS, MUTE15_09 P_RxATV (unlimited string) |
+| 5 | a subfield of a data structure of the program passed by reference (issue #957, on purpose) | 2 | IBMI957 PL, NATIVE376 PIN |
+| 6 | PA names data its caller RP hides (compiled alone), and RP in the test leg that keeps it on the old runtime | 2 + 2 | NATIVE275, NATIVE280 |
+| 7 | an `EVAL` of P_RxSOC (£JAX_PC1, not investigated) | 2 | MUTE15_07, MUTE15_09 |
+| 8 | a value procedure that can end without `RETURN` (on purpose) | 2 | NATIVE362, NATIVE363 |
+| 9 | a `STATIC` array, a varying array with an `INZ` value (on purpose) | 2 | NATIVE377 PST, NATIVE379 |
 | - | one each: `CLEAR` of an array, `%XFOOT`, `TIME`, a division `RETURN` scale, `DSPLY` kept by a test, PROCEDURE_D CALL1 (not found) | 6 | MUTE15_01, NATIVE132, NATIVE142, NATIVE371, NATIVE372, PROCEDURE_D |
 
-The previous count (41) left out the tests of that iteration (NATIVE372-375: 4 procedures here); reason 1 is several statements of its own (local
-data structures in procedures) and was not ported in this iteration.
+Reason 1 is several statements of its own (local data structures in procedures) and was not ported yet.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -632,6 +637,12 @@ main ones:
   fails with the same error); not with `(M)` or `(R)`, nor when something that may fail comes before a call of the
   value (see [Procedures](#procedures)). A division that is the whole
   expression of `=` is computed to the decimals of the target and rounded by `(H)`, as the old runtime computes it.
+  A string into a number (`N = %CHAR(X)`, `%CHAR` of an indicator, `N = S`) is native into a numeric variable of the
+  program or a numeric local of a procedure: the characters computed natively, then coerced as the old assignment
+  coerces a string (decoded as a zoned or packed number, with its errors: NATIVE377, NATIVE378). A named constant of
+  the program (a `C` line) is read natively as the old runtime holds it (in the main program and in a procedure that
+  does not hide it with data of its own): a number as its value, as a variable the old runtime holds is read, a
+  string as before.
   Into a number the old runtime
   holds, a numeric field or element: a number the old runtime holds read elsewhere than as an operand of a sum,
   difference, product, division or negation (inside a built-in function, for example); into an element of a numeric
@@ -758,9 +769,11 @@ main ones:
   field of a data structure gets the copy back into its structure, when it differs from the field as it was at the
   call (issue #957): a change the procedure made to the field directly, by another name of its storage, is kept
   when the copy did not change (always changed for a parameter of another type: the elements get its decimals);
-  `DS.FIELD` and array fields of structures with occurrences stay on the old runtime. An array a procedure declares (numbers or strings, without `INZ`, compile-time data or
-  `STATIC`) is native: a new array at every call (its blank value coerced to its type, as `FunctionInterpreter`
-  gives it), whose elements it reads and writes. A procedure returning an array (`RETURN L` of such a local array or
+  `DS.FIELD` and array fields of structures with occurrences stay on the old runtime. An array a procedure declares (numbers or strings, without compile-time data or
+  `STATIC`, without `INZ` or with the `INZ` of a literal) is native: a new array at every call (the literal, or its
+  blank value, coerced to its type, every element getting it, as `FunctionInterpreter` gives it), whose elements it
+  reads and writes; a varying array with the `INZ` of a value stays on the old runtime (which refuses the elements it
+  makes from the literal, not varying, NATIVE379). A procedure returning an array (`RETURN L` of such a local array or
   of an array parameter) is native: the old `RETURN` gives the array itself, which `EVAL ARR = P(...)` and
   `EVAL ARR += P(...)` of an array of the main program, of an array parameter or of a declared array of a
   procedure (the sum as long as `ARR`: its elements past the end of the result stay as they are), assign as the old

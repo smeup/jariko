@@ -2,8 +2,8 @@
       * *HIVAL, *LOVAL, *ALL'x') into array elements, run by
       * NativeRuntimeTest.figurativeConstantsEvaluatedIntoElements,
       * which expects the same output on both runtimes and checks that
-      * no statement of the main program runs on the old runtime but
-      * the CALLP of RP.
+      * no statement of the main program runs on the old runtime (the
+      * CALLP of RP does when the test keeps RP's CALLP of NOP there).
       * The old runtime coerces the constant to the element: unlike
       * MOVE, *ZEROS into a VARYING element does not keep the current
       * length of the element. *LOVAL into a string gives x'00' in
@@ -88,9 +88,9 @@
      C                   EVAL      DN(I) = *LOVAL
      C                   EXSR      SHOWDF
      C     R             DSPLY
-      * RP, which has its own SA and I, calls PA (from the old
-      * runtime, RP has a CALLP): PA writes the arrays of the program
-      * (*BLANKS into SA(1), *ZEROS into VA(I) of the program, I = 2,
+      * RP, which has its own SA and I, calls PA (natively, or from
+      * the old runtime in the test that keeps RP there): PA writes in
+      * arrays of the program (*BLANKS into SA(1), *ZEROS into VA(I), I = 2,
       * *HIVAL into NA(I)). R gets RP's own SA(1) and I first.
      C                   EXSR      SET
      C                   EVAL      I = 2
@@ -150,8 +150,8 @@
      C                   EVAL      VA(I) = *ZEROS
      C                   EVAL      NA(I) = *HIVAL
      PPA               E
-      * RP: its own SA and I, then PA; R gets RP's SA(1) and I. RP runs on the
-      * old runtime: its array SA has an INZ
+      * RP: its own SA and I, then PA; R gets RP's SA(1) and I. RP runs
+      * natively (an array with INZ), on the old runtime if NOP is kept
      PRP               B
      DRP               PI
      DSA               S              2    DIM(3) INZ('rp')
