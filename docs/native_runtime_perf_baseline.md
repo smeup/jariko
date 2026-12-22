@@ -453,7 +453,7 @@ a data-structure cost.
 |---|---|---|---|
 | 1 (done) | Figurative constants into numbers natively (`Z-ADD *ALL'9'`, `EVAL N = *LOVAL`, `*HIVAL`), so that the numbers they name are no longer held by the old runtime and the 25 `CLEAR`s of MUTE10_07 become native | MUTE10_07 | about a quarter of its 1.37 s (the delegated statements' share of the profile): to about 1.0 s, its `TIMEOUT` |
 | 2 (done) | Faster native divisions (`NativeDiv`, `DIV` through the old `OldDivValue`) | MUTE10_07, MUTE10_83 | done: warm MUTE10_07 from about 700 to 143 ms, MUTE10_83 from about 700 to 126 ms |
-| 3 | The start of a native procedure or program call (frame, slots, initial values, `CALL` of a program) made cheaper, and less code to warm up on the first call | PERFPROC01, MUTE10_05 | uncertain: both are dominated by the first, cold run; a profile of the call path first |
+| 3 (done, small) | The start of a native procedure or program call (frame, slots, initial values, `CALL` of a program) made cheaper, and less code to warm up on the first call | PERFPROC01, MUTE10_05 | done: both are bound by one-time costs (see item 3 below); `EXSR` cheaper: warm MUTE10_07 126 to 113 ms, MUTE10_83 111 to 103 ms |
 | 4 | The statement loop itself (dispatch per statement, about 3 ns) | MUTE10_57 | small per statement; only a different execution model (fused statements, generated code) would halve it |
 | 5 | Remaining structure costs: compile-time index per structure instead of the identity map | DSPERF03, DSPERF05 | about 9% of DSPERF03 warm (about 10 ms) |
 
@@ -528,6 +528,60 @@ Whole `testPerformance`, native on, once after: 221 tests, 201 passed, 20 failed
 this time, MUTE10_05 failed once of its two runs, both bound by the order of the tests and JIT warm-up), sum of the
 test times 74.3 s (79.9 s after item 1). MUTE10_07 and MUTE10_83 were already under their `TIMEOUT`; none of the
 remaining failures is a division.
+
+### Perf-suite item 3 done: where the start of a call goes
+
+Profile first (Java Flight Recorder, 1 ms, native runtime on; the program run once in a new JVM, as the test does,
+and 12 to 150 times in one JVM; plus clocks around the compile and the run of each program). In the cold run, the
+time the `TIMEOUT` measures (the main body, `execute(MainBody)`) is almost all one-time cost:
+
+| | PERFPROC01 (`TIMEOUT` 20 ms) | MUTE10_05 (`TIMEOUT` 100 ms) |
+|---|---|---|
+| Measured, cold, alone in the JVM | 119 to 125 ms | 365 to 385 ms |
+| Measured, warm (the program parsed again at each run) | 14 ms | 26 ms |
+| Native compile, cold / warm | 62 to 75 ms / 2.6 to 3.3 ms | MUTE10_05A: 7 ms / 0.4 ms |
+| Run, cold / warm | 50 to 55 ms / 11 ms | MUTE10_05A: 48 ms / 7 ms |
+| Where the cold time goes | the compile: about 250 classes of the native runtime loaded; the procedures resolved when the compiler first looks them up (they are resolved lazily, so in the measured time on both runtimes), and Kotlin reflection run for the first time on the 23 kinds of nodes only the procedures have (kolasu `containmentProperties`, about 1.3 ms each: 31 ms); the run: code not yet compiled by the JIT | parsing MUTE10_05A, which the `CALL` finds and parses inside the measured time: 77% of the samples (ANTLR), about 310 ms cold and 20 ms warm |
+
+The cost per call is small: in PERFPROC01 warm (38 700 calls in 11 ms) the time goes to the arithmetic of the
+procedures (`Power.exact`, `rescale`, `BigDecimal`), not to the calls (`CallStep.run` 9% of the samples, the test
+system interface's `findFunction` 6%, which the old runtime also calls at every call); MUTE10_05 makes one `CALL`.
+Neither test can meet its `TIMEOUT` by making native calls cheaper: what is left is the JIT warm-up, class loading,
+the lazy resolution of procedures and the parser, all outside the native runtime.
+
+Changed (see [native_runtime.md](native_runtime.md)):
+
+- the data each procedure reaches (`procedureData`, a walk of the whole procedure and of those it calls) is found once
+  for each procedure name, for all the call sites and all the passes of a compile, instead of once per call site;
+  `storageGroups` walks the expressions for calls only when some procedure has a structure parameter, and keys its
+  maps by identity (a `CompilationUnit` is a data class, whose hash code walks its tree): warm compile of PERFPROC01
+  from 3.2 to 2.6 ms (median of the last 10 of 20 runs, 2 JVMs each), the second to fifth runs from about 8 to 6 ms;
+- `EXSR`: the subroutine stack and the analytics context read once per run of the program instead of three
+  `ThreadLocal` reads per `EXSR`; the run counted in place in what the analytics context records for the subroutine
+  (`SubroutineUsage`, kept by the `EXSR` as long as the context is the same) instead of a lookup, a new
+  `UsageMeasurement` and a store in its map; `traceBlock` written out (no lambda allocated per `EXSR`). The old
+  runtime's `recordSubroutine` counts in place too.
+
+Native on, 4 runs before and 4 after, alternated (2 before-first, 2 after-first). Test: the JUnit time of the test run
+alone in a new JVM, parsing included, and the time against the `TIMEOUT` when it fails. Warm: the time against the
+`TIMEOUT` (the main body), the program run 12 times in one JVM (PERFPROC01, MUTE10_05, MUTE10_07, MUTE10_83 in that
+order), median of the last 8.
+
+| | Before | After |
+|---|---|---|
+| PERFPROC01 test (s), measured (ms) | 1.37, 1.42, 1.39, 1.39; 122, 119, 125, 119 | 1.39, 1.39, 1.37, 1.38; 118, 111, 121, 116 |
+| MUTE10_05 test (s), measured (ms) | 1.04, 1.06, 1.07, 1.05; 370, 382, 385, 365 | 1.01, 1.03, 1.04, 1.05; 359, 362, 365, 369 |
+| MUTE10_07 test (s) | 1.11, 1.08, 1.11, 1.12 | 1.08, 1.10, 1.07, 1.08 |
+| MUTE10_83 test (s) | 1.10, 1.12, 1.11, 1.07 | 1.08, 1.08, 1.06, 1.09 |
+| PERFPROC01 warm (ms) | 14, 14.5, 14.5, 14.5 | 14, 14, 14, 14 |
+| MUTE10_05 warm (ms) | 26.5, 26.5, 26, 26 | 26, 25.5, 26, 26.5 |
+| MUTE10_07 warm (ms) | 125, 127, 126.5, 125.5 | 115, 112, 113, 113.5 |
+| MUTE10_83 warm (ms) | 109, 111, 111, 111.5 | 105, 100.5, 103, 104 |
+
+`EXSR` is about a tenth faster where the programs run subroutines in their loops (MUTE10_07, MUTE10_83); PERFPROC01
+and MUTE10_05 stay where their one-time costs put them, as the profile said. Whole `testPerformance`, native on, once
+after: 221 tests, 203 passed, 18 failed (19 at the last checkpoint: MUTE10_78 passed this time, a cold-JIT test),
+sum of the test times 72.9 s (78.1 s at the last checkpoint). Next: the statement loop of MUTE10_57.
 
 ### After item 5: where the structures stand
 

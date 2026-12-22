@@ -105,6 +105,19 @@ statements, `LongExpr` for numeric expressions, `StrExpr` for string expressions
 one already knows where its data is, so running it involves no lookup and no `Value` object. The compiled program is
 kept with its `CompilationUnit` (compiled again if `ZAddLegacyFlag` changes, since `Z-ADD` depends on it).
 
+What the compiler finds out about a procedure, the data of the program it and the procedures it calls reach, is
+found once for each procedure name and kept for every call of it and for every pass of the compile (a program is
+compiled again, up to three times, when the variables that statements left to the old runtime in a loop name have to
+stay on the old runtime); the walk of the statements of the program for the structures
+passed to structure parameters is made only when some procedure has one.
+
+An `EXSR` that runs natively does what `ExecuteSubroutine.execute` does around the subroutine: the trace callbacks
+(`acceptJarikoTrace`, `startJarikoTrace`, `finishJarikoTrace`, called as `traceBlock` calls them), the subroutine
+pushed on the subroutine stack of the execution context, and its run and its time added to the analytics context
+(`AnalyticsLoggingContext.recordSubroutine`). The stack and the analytics context are read once per run of the
+program, and each `EXSR` keeps what the analytics context records for its subroutine, as long as the context is the
+same (a program compiled once can run in several contexts, and threads, one after the other or at once).
+
 ### Slots and frame
 
 Every variable the native runtime holds gets a **slot**, an index in the arrays of a `Frame`:

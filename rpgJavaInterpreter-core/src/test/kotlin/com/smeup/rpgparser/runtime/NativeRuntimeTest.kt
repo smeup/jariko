@@ -20,11 +20,15 @@ import com.smeup.rpgparser.AbstractTest
 import com.smeup.rpgparser.ExtendedCollectorSystemInterface
 import com.smeup.rpgparser.execute
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.DataStructValue
 import com.smeup.rpgparser.interpreter.FeatureFlag
 import com.smeup.rpgparser.interpreter.IndexedStringBuilder
 import com.smeup.rpgparser.interpreter.IntValue
+import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.jvminterop.JavaSystemInterface
+import com.smeup.rpgparser.jvminterop.JvmMockProgram
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -3682,6 +3686,111 @@ open class NativeRuntimeTest : AbstractTest() {
             assertSameError("runtime/$program")
             assertEquals(emptyList(), delegatedStatements("runtime/$program", failing = true), program)
         }
+    }
+
+    /**
+     * Calls of procedures in expressions: the data of the program each procedure changes, found once for each
+     * procedure (a recursive one included), decides whether the statement reads its other data before the calls, as the
+     * old runtime does.
+     */
+    @Test
+    fun procedureDataFoundOnce() {
+        assertSameOutput("runtime/NATIVE334", listOf("101", "113", "15", "16", "109", "16", "106"))
+        // The statements that read G or H, which the procedure they call changes, before the call: the old runtime runs them
+        assertEquals(
+            listOf("EvalStmt at line 31", "EvalStmt at line 34", "EvalStmt at line 38"),
+            delegatedStatements("runtime/NATIVE334"),
+        )
+    }
+
+    /**
+     * A Java program called from a subroutine, NATSPY, which records what it sees of the execution context: the
+     * subroutines running and the runs of each subroutine the analytics context counts (subroutine|microseconds|runs,
+     * without the time).
+     */
+    private fun subroutineSpy(seen: MutableList<String>) =
+        JvmMockProgram("NATSPY") { _, _ ->
+            val running = MainExecutionContext.getSubroutineStack().map { it.name }
+            val runs =
+                MainExecutionContext
+                    .getAnalyticsLoggingContext()!!
+                    .generateCompleteReport()
+                    .filter { it.entry.action == "EXSR CALL" }
+                    .map { it.renderContent("|").split('|').let { (name, _, hits) -> "$name=$hits" } }
+                    .sorted()
+            seen += "running $running, runs $runs"
+            emptyList()
+        }
+
+    /** The output of [programName], followed by what [subroutineSpy] saw and by the traces of subroutines, when [traced]. */
+    private fun spiedRun(
+        programName: String,
+        on: Boolean,
+        traced: Boolean = false,
+    ): List<String> {
+        val seen = mutableListOf<String>()
+        val configuration = Configuration()
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+        }
+        if (traced) {
+            configuration.jarikoCallback.acceptJarikoTrace = { it.kind == JarikoTraceKind.ExecuteSubroutine }
+            configuration.jarikoCallback.startJarikoTrace = { seen += "start ${it.description}" }
+            configuration.jarikoCallback.finishJarikoTrace = { seen += "finish" }
+        }
+        val si = ExtendedCollectorSystemInterface(jvmMockPrograms = listOf(subroutineSpy(seen)))
+        return outputOf(programName, si = si, configuration = configuration) + seen
+    }
+
+    /**
+     * Subroutines of the main program and of a procedure run natively, as a Java program called from one sees them: the
+     * subroutine stack and the runs the analytics context counts; the traces of the subroutines when the configuration
+     * accepts them; and the same again when the program, compiled once, runs a second time (its own counts, not added
+     * to those of the first run).
+     */
+    @Test
+    fun subroutinesSeenFromOutside() {
+        val expected = listOf("3", "20", "running [SPYSR], runs [ADD1=3, INC=2]")
+        assertEquals(expected, spiedRun("runtime/NATIVE333", on = false), "old runtime")
+        assertEquals(expected, spiedRun("runtime/NATIVE333", on = true), "native runtime")
+        val traced =
+            listOf("3", "20") + List(3) { listOf("start ADD1", "finish") }.flatten() + List(2) { listOf("start INC", "finish") }.flatten() +
+                listOf("start SPYSR", expected.last(), "finish")
+        assertEquals(traced, spiedRun("runtime/NATIVE333", on = false, traced = true), "old runtime, traced")
+        assertEquals(traced, spiedRun("runtime/NATIVE333", on = true, traced = true), "native runtime, traced")
+        var delegated: List<String>? = null
+        NativeRuntime.compiled = { cu, statements ->
+            if (cu.procedureName == null) delegated = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
+        }
+        try {
+            spiedRun("runtime/NATIVE333", on = true)
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        assertEquals(listOf("CallStmt at line 41"), delegated)
+        // Twice in the same system interface, which keeps the program: compiled once, each run counts its own runs
+        val seen = mutableListOf<String>()
+        val spy = subroutineSpy(seen)
+        val si =
+            object : JavaSystemInterface() {
+                override fun findProgram(name: String) = if (name == "NATSPY") spy else super.findProgram(name)
+            }
+        val configuration = Configuration()
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) true else defaultFlags(flag)
+        }
+        var compiles = 0
+        NativeRuntime.compiled = { cu, _ -> if (cu.procedureName == null) compiles++ }
+        try {
+            repeat(2) { executePgm("runtime/NATIVE333", configuration = configuration, systemInterface = si) }
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        assertEquals(1, compiles, "NATIVE333 compiled once")
+        assertEquals(List(2) { expected.last() }, seen)
+        assertEquals(List(2) { expected.dropLast(1) }.flatten(), si.consoleOutput.map { it.trim() })
     }
 
     /**

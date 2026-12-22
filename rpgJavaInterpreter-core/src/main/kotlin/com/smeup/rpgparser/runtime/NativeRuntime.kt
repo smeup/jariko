@@ -119,6 +119,8 @@ import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
 import com.smeup.rpgparser.interpreter.zerosOfLength
+import com.smeup.rpgparser.logging.AnalyticsLoggingContext
+import com.smeup.rpgparser.logging.SubroutineUsage
 import com.smeup.rpgparser.parsing.ast.AbsExpr
 import com.smeup.rpgparser.parsing.ast.AbstractReadEqualStmt
 import com.smeup.rpgparser.parsing.ast.AbstractReadStmt
@@ -290,12 +292,12 @@ import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
 import java.util.IdentityHashMap
+import java.util.Stack
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
-import kotlin.time.Duration.Companion.nanoseconds
 import com.smeup.rpgparser.parsing.parsetreetoast.error as nodeError
 
 /*
@@ -396,6 +398,27 @@ internal class Frame(
 
     /** How many calls of each native procedure are running: a call of a running one saves its locals first. */
     val depths = IntArray(procedureCount)
+
+    private var subroutines: Stack<ReferenceByName<com.smeup.rpgparser.parsing.ast.Subroutine>>? = null
+    private var analyticsRead = false
+    private var analyticsContext: AnalyticsLoggingContext? = null
+
+    /**
+     * The stack of the subroutines running, MainExecutionContext.getSubroutineStack(), read once: the execution context
+     * of the thread stays the same while the program runs.
+     */
+    val subroutineStack: Stack<ReferenceByName<com.smeup.rpgparser.parsing.ast.Subroutine>>
+        get() = subroutines ?: MainExecutionContext.getSubroutineStack().also { subroutines = it }
+
+    /** MainExecutionContext.getAnalyticsLoggingContext(), read once as [subroutineStack]. */
+    val analytics: AnalyticsLoggingContext?
+        get() {
+            if (!analyticsRead) {
+                analyticsContext = MainExecutionContext.getAnalyticsLoggingContext()
+                analyticsRead = true
+            }
+            return analyticsContext
+        }
 
     /** Whether the STATIC data of each native procedure has been prepared and read (see NativeProcedure.prepareStatics). */
     val staticsReady = BooleanArray(procedureCount)
@@ -878,17 +901,19 @@ internal object NativeCompiler {
         // `%LEN(X) = n` changes the type of X while the program runs: X stays on the old runtime
         val resized = resizedStrings(cu)
         val groups = storageGroups(cu)
-        var compilation = Compilation(interpreter, resized, resized, zaddLegacy, groups)
+        // The data each procedure reaches, found once for all the passes (see Compilation.reachedData)
+        val reached = HashMap<String, Set<AbstractDataDefinition>>()
+        var compilation = Compilation(interpreter, resized, resized, zaddLegacy, groups, reached)
         compilation.compileProgram(cu)
         val excluded = resized + compilation.namedByDelegated()
         if (excluded.size > resized.size) {
-            compilation = Compilation(interpreter, excluded, resized, zaddLegacy, groups)
+            compilation = Compilation(interpreter, excluded, resized, zaddLegacy, groups, reached)
             compilation.compileProgram(cu)
             // A long string still named by a delegated statement in a loop would be copied out and back at every run
             // of that statement, which costs more than leaving its native statements to the old runtime
             val costly = compilation.namedByDelegated().filter { isCostlyToSync(it) }
             if (costly.isNotEmpty()) {
-                compilation = Compilation(interpreter, excluded + costly, resized, zaddLegacy, groups)
+                compilation = Compilation(interpreter, excluded + costly, resized, zaddLegacy, groups, reached)
                 compilation.compileProgram(cu)
             }
         }
@@ -941,10 +966,11 @@ internal object NativeCompiler {
         // or else data of the program. Its declared data only: allDataDefinitions, read before the resolution, would
         // keep the data its statements declare out of it
         val ofProgram = program.dataDefinitions.associateBy { it.name.uppercase() }
-        val own =
-            units.drop(1).associateWith { unit ->
-                (unit.dataDefinitions + unit.proceduresParamsDataDefinitions.orEmpty()).associateBy { it.name.uppercase() }
-            }
+        // By identity: a compilation unit is a data class, whose hash code walks its whole tree
+        val own = java.util.IdentityHashMap<CompilationUnit, Map<String, AbstractDataDefinition>>()
+        for (unit in units.drop(1)) {
+            own[unit] = (unit.dataDefinitions + unit.proceduresParamsDataDefinitions.orEmpty()).associateBy { it.name.uppercase() }
+        }
 
         fun structure(
             expr: Expression?,
@@ -957,6 +983,10 @@ internal object NativeCompiler {
         }
 
         val procedures = units.drop(1).associateBy { it.procedureName?.uppercase() }
+        // Only a parameter that is a data structure joins a group: without one, the calls need not be looked for (a walk
+        // of every expression of the program)
+        val structureParameters =
+            units.drop(1).any { unit -> unit.proceduresParamsDataDefinitions.orEmpty().any { it.type is DataStructureType } }
 
         fun returned(name: String): List<AbstractDataDefinition> =
             procedures[name.uppercase()]
@@ -972,6 +1002,7 @@ internal object NativeCompiler {
                         (stmt.expression as? FunctionCall)?.let { call -> for (r in returned(call.function.name)) union(target, r) }
                     }
                 }
+                if (!structureParameters) continue
                 for (call in stmt.collectByType(FunctionCall::class.java)) {
                     val parameters = procedures[call.function.name.uppercase()]?.proceduresParamsDataDefinitions ?: continue
                     for (k in call.args.indices) {
@@ -1008,6 +1039,11 @@ private class Compilation(
     private val zaddLegacy: Boolean,
     /** The data structures that may share their storage, each with the one that stands for its group (see [storageOf]). */
     private val storageGroups: Map<AbstractDataDefinition, AbstractDataDefinition>,
+    /**
+     * The data each procedure called reaches (see [reachedData]), by the name of the call, [NOT_REACHABLE] for none
+     * known: the same for every call of that name, and for every pass of a compile of the program.
+     */
+    private val reached: MutableMap<String, Set<AbstractDataDefinition>> = HashMap(),
 ) {
     var program: NativeProgram? = null
         private set
@@ -1340,6 +1376,18 @@ private class Compilation(
     private fun isTransparent(stmt: Statement) = stmt::class in TRANSPARENT && (stmt !is ClearStmt || clearsOnlyItself(stmt))
 
     /**
+     * [procedureData] of a call of [name] alone (with no procedure being analysed), found once for each name: every call
+     * of a program reaches the same data, and finding it walks the whole procedure and those it calls.
+     */
+    private fun reachedData(name: String): Set<AbstractDataDefinition>? {
+        val known = reached[name]
+        if (known != null) return known.takeIf { it !== NOT_REACHABLE }
+        val data = procedureData(name, HashMap())
+        reached[name] = data ?: NOT_REACHABLE
+        return data
+    }
+
+    /**
      * The data the RPG procedure called [name], and the procedures it calls, name; null when it is not an RPG
      * procedure or when one of its statements may reach data it does not name. The procedure is found as the call
      * finds it, and added to [calls] (a procedure already there is being analysed: its data is collected once).
@@ -1480,7 +1528,7 @@ private class Compilation(
         // already in the map), by storage: the fields of a data structure share it (they may overlap)
         val reachedBy =
             ordered.map { call ->
-                val reached = procedureData(call.function.name, HashMap())?.mapTo(HashSet()) { storageOf(it) } ?: return null
+                val reached = reachedData(call.function.name)?.mapTo(HashSet()) { storageOf(it) } ?: return null
                 for (ds in passedByReference(call)) reached += storageOf(ds)
                 reached.filterTo(HashSet()) { it in globals }
             }
@@ -1669,7 +1717,7 @@ private class Compilation(
             arguments.map { it.first }.toTypedArray(),
             arguments.map { it.second }.toIntArray(),
             result,
-            procedureData(call.function.name, HashMap()).orEmpty(),
+            reachedData(call.function.name).orEmpty(),
             copyOut,
             Array(call.args.size) { k -> oldArgumentData(call.args[k]) },
             structuresOut,
@@ -1760,7 +1808,7 @@ private class Compilation(
         if (call.args.any { it.collectByType(FunctionCall::class.java).isNotEmpty() }) return null
         val globals = interpreter.getGlobalSymbolTable()
         val named =
-            procedureData(call.function.name, HashMap())?.mapTo(HashSet()) { storageOf(it) }?.filterTo(HashSet()) { it in globals }
+            reachedData(call.function.name)?.mapTo(HashSet()) { storageOf(it) }?.filterTo(HashSet()) { it in globals }
                 ?: return null
         val parameters = procedureFor(call.function.name)?.parameters ?: return null
         if (call.args.size != parameters.size) return null
@@ -10910,19 +10958,23 @@ private class Exsr(
     /** The trace of an EXSR statement; null for the subroutine of a CASxx, which the old runtime runs without it. */
     val trace: JarikoTrace?,
 ) : NativeStmt() {
-    override fun exec(f: Frame): Int =
-        if (trace == null) {
-            run(f)
-        } else {
-            f.interpreter
-                .getConfiguration()
-                .jarikoCallback
-                .traceBlock(trace) { run(f) }
+    override fun exec(f: Frame): Int {
+        if (trace == null) return run(f)
+        // JarikoCallback.traceBlock written out, without a lambda to allocate at every run
+        val callback = f.interpreter.getConfiguration().jarikoCallback
+        val accepted = callback.acceptJarikoTrace(trace)
+        if (accepted) callback.startJarikoTrace(trace)
+        try {
+            return run(f)
+        } finally {
+            if (accepted) callback.finishJarikoTrace()
         }
+    }
 
     private fun run(f: Frame): Int {
         val start = System.nanoTime()
-        MainExecutionContext.getSubroutineStack().push(subroutine)
+        val stack = f.subroutineStack
+        stack.push(subroutine)
         try {
             val jumps = body.jumps ?: return execBlock(body.stmts, f)
             return runWithJumps(f, jumps)
@@ -10930,12 +10982,26 @@ private class Exsr(
             // LEAVESR ends the subroutine
             return NORMAL
         } finally {
-            MainExecutionContext.getSubroutineStack().pop()
-            MainExecutionContext.getAnalyticsLoggingContext()?.recordSubroutine(
-                subroutine.name,
-                (System.nanoTime() - start).nanoseconds,
-            )
+            stack.pop()
+            // As AnalyticsLoggingContext.recordSubroutine, without looking the subroutine up in its map at every run
+            f.analytics?.let { usage(it).add(System.nanoTime() - start) }
         }
+    }
+
+    /** The analytics context and what it records for the subroutine, as last used: one pair, read and written whole. */
+    private class Usage(
+        val analytics: AnalyticsLoggingContext,
+        val usage: SubroutineUsage,
+    )
+
+    // The program, and so this statement, may run in several threads at once, each with its own analytics context
+    @Volatile
+    private var lastUsage: Usage? = null
+
+    private fun usage(analytics: AnalyticsLoggingContext): SubroutineUsage {
+        val last = lastUsage
+        if (last != null && last.analytics === analytics) return last.usage
+        return analytics.subroutineUsage(subroutine.name).also { lastUsage = Usage(analytics, it) }
     }
 
     /**
@@ -11238,6 +11304,9 @@ private class SavedSlots(
 }
 
 private val NO_CALL_STEPS = emptyArray<CallStep>()
+
+/** In Compilation.reached: the procedure reaches data that is not known (procedureData gave null). */
+private val NOT_REACHABLE: Set<AbstractDataDefinition> = java.util.Collections.unmodifiableSet(HashSet())
 
 /** The position NativeScan and NativeCheck give when the statement goes to the old runtime. */
 private const val FALL_BACK = -1
