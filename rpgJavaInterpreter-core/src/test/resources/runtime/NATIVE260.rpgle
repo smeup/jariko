@@ -12,8 +12,9 @@
       * RD returns its parameter plus X; CH adds 1 to X and returns its
       * parameter * 2; CY changes Y (the target) and returns its
       * parameter + 1; RC is recursive and returns X plus its parameter.
-      * BR takes its parameter by reference, CO as CONST, SR a string:
-      * their calls stay on the old runtime. PQ has a local X and calls
+      * BR takes its parameter by reference, SR a string: their calls
+      * stay on the old runtime; CO takes it as CONST (native, read
+      * before the call as VALUE is). PQ has a local X and calls
       * RD with it (RD reads the X of the program); RP also, but runs
       * on the old runtime (it has a CALLP).
       *
@@ -112,8 +113,8 @@
       * On the old runtime: X read before CH changes it (5 + 10 = 15,
       * X = 6), X read before CH inside the arguments of RD (6 + 2 +
       * 7 = 15, X = 7), by reference (BR: (7 + 1) + 7, then X = 8),
-      * CONST (8 + 8), X += CH(0) (8 + 0: the X CH wrote is lost), a
-      * string (S + 'AB')
+      * X += CH(0) (8 + 0: the X CH wrote is lost), a string (S + 'AB');
+      * natively: CONST (8 + 8)
      C                   EVAL      Y = X + CH(X)
      C                   EVAL      A = Y
      C                   EVAL      Y = RD(X + CH(1))

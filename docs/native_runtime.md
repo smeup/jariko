@@ -490,6 +490,11 @@ Since then: indicators as the right operand of a string concatenation are native
 JAJAX0-2, JD_001-003, SQLEMB10, MUDRNRAPU00104), no `DO` is left with a `*HIVAL` limit; 3 places of `DO` remain
 (an index declared in the `DO` that the old runtime holds, in JCODFISD and MUDRNRAPU00172, and one NATIVE209 keeps
 there). MUTE10_02 and MUTE10_03 now run their 5.1 million loop statements natively (1 statement left there).
+`CONST` parameters are native (NATIVE344-346): re-counted on the programs with the 13 procedures that had one
+(NATIVE260 included), 4 now run natively (NATIVE260 CO, PROCEDURE3, T18_A10_P02, MUTE15_14 P_RxLATE); 2 assign their
+`CONST` parameter and fail on the old runtime (PROCEDURE_Q, PROCEDURE4); APIPGM5 shows it with `DSPLY`; the other 6
+are held by something else (an indicator passed by reference in MUDRNRAPU00268/269, `CLEAR` of an array in MUTE15_01,
+an `EVAL` in MUTE15_07/09, a `RETURN` not last in T02_A70_P01).
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -583,7 +588,7 @@ main ones:
   parameter passed by reference comes back only when it changed, over what the procedure wrote to the variable), with
   a parameter passed by reference of a type other than the variable's or to a variable that may hold `*ZEROS` (issue #884), or of a
   procedure that does not run natively (strings by reference, data structures…); calls in expressions still need
-  `VALUE` parameters and a value, but for a structure of the program passed by reference to a fixed-length string
+  `VALUE` or `CONST` parameters and a value, but for a structure of the program passed by reference to a fixed-length string
   parameter from the main program (see Data structures below);
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
@@ -622,8 +627,12 @@ main ones:
   with profiling annotations; `DO` with a `*LOVAL` limit (the old runtime fails) or whose index, declared in
   the `DO`, the old runtime holds; a `DO` with a `*HIVAL` limit is native: the old runtime reads it as the largest
   long whatever the index type, so only LEAVE, GOTO, RETURN or the index too long for its type ends it;
-- procedures with a `CONST` parameter, an array, an indicator or a varying string passed by reference, or a `RETURN`
-  without a value: they run on the old runtime, and so do their calls (`CALLP`, `EVAL X = P(...)`);
+- procedures with an array, an indicator or a varying string passed by reference, or a `RETURN` without a value: they
+  run on the old runtime, and so do their calls (`CALLP`, `EVAL X = P(...)`). A `CONST` parameter is native, passed
+  as a `VALUE` one (the old runtime passes both the same way: a copy converted to the type of the parameter, never
+  given back), when the procedure only reads it in the expressions of `EVAL`, `RETURN`, `IF`, `WHEN`, `DOW`, `DOU`,
+  the limits of `DO`, and the factors of `COMP`, `Z-ADD`, `ADD`, `SUB`, `MOVE` and `MOVEL`: the old runtime refuses
+  an assignment to it (`is a const and cannot be assigned`), so a procedure naming it anywhere else stays there;
 - `EVAL` of a date into a date, of a number into a string, of an indicator into a string;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;

@@ -291,6 +291,7 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
+import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.Stack
 import java.util.concurrent.atomic.AtomicLong
@@ -1886,7 +1887,9 @@ private class Compilation(
         val supported =
             cu.procedureName != null &&
                 parameters.all {
-                    (it.paramPassedBy == ParamPassedBy.Value && (it.type is NumberType || it.type is StringType)) ||
+                    // CONST as VALUE: the old runtime passes both the same way (a copy coerced to the parameter, never
+                    // given back), and refuses an assignment to a CONST one (see constParametersOnlyRead)
+                    (it.paramPassedBy != ParamPassedBy.Reference && (it.type is NumberType || it.type is StringType)) ||
                         (it.paramPassedBy == ParamPassedBy.Reference && it.type is NumberType) ||
                         // only a data structure of the program passed in an expression (see structuresGivenBack)
                         (it.paramPassedBy == ParamPassedBy.Reference && it.type.let { t -> t is StringType && !t.varying })
@@ -1897,7 +1900,8 @@ private class Compilation(
                 } &&
                 // A value given by a RETURN that ends it, or no RETURN at all (a procedure without a value)
                 (returns.isEmpty() || (endsWithReturn(cu) && returns.all { it.expression != null })) &&
-                !namesRootLocal(cu)
+                !namesRootLocal(cu) &&
+                constParametersOnlyRead(cu, parameters)
         if (!supported) {
             procedures[cu] = null
             return null
@@ -1949,6 +1953,54 @@ private class Compilation(
             callResults.putAll(outerResults)
         }
         return procedure
+    }
+
+    /**
+     * Whether the statements of [cu] only read its CONST [parameters], in the expressions [readExpressions] lists:
+     * natively a CONST parameter is held as a VALUE one (see [isConstParameter]), which nothing must assign, as the old
+     * runtime refuses it (InternalInterpreter.assign); a procedure naming one anywhere else stays on the old runtime.
+     */
+    private fun constParametersOnlyRead(
+        cu: CompilationUnit,
+        parameters: List<DataDefinition>,
+    ): Boolean {
+        val constants = parameters.filterTo(HashSet()) { it.paramPassedBy == ParamPassedBy.Const }
+        if (constants.isEmpty()) return true
+        val statements = statementsOf(cu)
+        val read = Collections.newSetFromMap(IdentityHashMap<DataRefExpr, Boolean>())
+        for (stmt in statements) for (e in readExpressions(stmt)) read += e.collectByType(DataRefExpr::class.java)
+        // Names: a reference of the procedure to a name of one of its parameters is that parameter
+        return statements.all { stmt ->
+            stmt.collectByType(DataRefExpr::class.java).all { ref -> ref.variable.referred !in constants || ref in read }
+        }
+    }
+
+    /** The expressions [stmt] only reads (see [constParametersOnlyRead]), not those of the statements it holds. */
+    private fun readExpressions(stmt: Statement): List<Expression> =
+        when (stmt) {
+            is EvalStmt -> listOf(stmt.expression)
+            is ReturnStmt -> listOfNotNull(stmt.expression)
+            is IfStmt -> listOf(stmt.condition) + stmt.elseIfClauses.map { it.condition }
+            is SelectStmt -> stmt.cases.map { it.condition }
+            is DowStmt -> listOf(stmt.endExpression)
+            is DouStmt -> listOf(stmt.endExpression)
+            is DoStmt -> listOf(stmt.startLimit, stmt.endLimit)
+            is CompStmt -> listOf(stmt.left, stmt.right)
+            is ZAddStmt -> listOf(stmt.expression)
+            is AddStmt -> listOfNotNull(stmt.left, stmt.right)
+            is SubStmt -> listOfNotNull(stmt.left, stmt.right)
+            is MoveStmt -> listOf(stmt.expression)
+            is MoveLStmt -> listOf(stmt.value)
+            else -> emptyList()
+        }
+
+    /**
+     * Whether [data] is a CONST parameter of the procedure being compiled, which it only reads (see
+     * [constParametersOnlyRead]): it has a slot as a VALUE one.
+     */
+    private fun isConstParameter(data: AbstractDataDefinition): Boolean {
+        val local = scope?.canonical(data) as? DataDefinition ?: return false
+        return local.paramPassedBy == ParamPassedBy.Const && scope!!.procedure.parameters.any { it === local }
     }
 
     /** Whether the last statement of [cu] is a RETURN with a value. */
@@ -4458,7 +4510,7 @@ private class Compilation(
         val data = ref.variable.referred ?: return null
         val type = data.type as? NumberType ?: return null
         // A constant stays on the old runtime, which refuses assignments to it
-        if (isExcluded(data) || data is FieldDefinition || data.const) return null
+        if (isExcluded(data) || data is FieldDefinition || (data.const && !isConstParameter(data))) return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
         return slotFor(data)
     }
@@ -4511,14 +4563,16 @@ private class Compilation(
     private fun stringSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
         val type = data.type as? StringType ?: return null
-        if (type.varying || isExcluded(data) || data is FieldDefinition || data.const) return null
+        if (type.varying || isExcluded(data) || data is FieldDefinition || (data.const && !isConstParameter(data))) return null
         return slotFor(data)
     }
 
     /** The slot of a string variable, fixed-length or varying, the native runtime can hold. */
     private fun anyStringSlotOf(ref: DataRefExpr): Int? {
         val data = ref.variable.referred ?: return null
-        if (data.type !is StringType || isExcluded(data) || data is FieldDefinition || data.const) return null
+        if (data.type !is StringType || isExcluded(data) || data is FieldDefinition || (data.const && !isConstParameter(data))) {
+            return null
+        }
         return slotFor(data)
     }
 

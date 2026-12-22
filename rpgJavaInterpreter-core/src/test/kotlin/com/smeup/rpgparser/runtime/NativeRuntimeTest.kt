@@ -2538,8 +2538,8 @@ open class NativeRuntimeTest : AbstractTest() {
      * runtime reads X at the same point of the calls as the old one (as an argument, or after the calls: CH(X) + X),
      * also nested, in IF and DOW conditions, recursive, from a procedure with a local of the same name and with callbacks
      * (calls made by the old runtime). X read
-     * before a call that changes it (X + CH(X), RD(X + CH(1))), X += of a call, by reference, CONST and string
-     * parameters stay on the old runtime.
+     * before a call that changes it (X + CH(X), RD(X + CH(1))), X += of a call, by reference and string parameters
+     * stay on the old runtime; a CONST one is native.
      */
     @Test
     fun callsReachingTheirArguments() {
@@ -2557,13 +2557,12 @@ open class NativeRuntimeTest : AbstractTest() {
         )
         assertEquals(
             listOf(
-                "EvalStmt at line 117",
-                "EvalStmt at line 119",
-                "EvalStmt at line 121",
-                "EvalStmt at line 123",
-                "EvalStmt at line 125",
+                "EvalStmt at line 118",
+                "EvalStmt at line 120",
+                "EvalStmt at line 122",
                 "EvalStmt at line 126",
-                "CallPStmt at line 132",
+                "EvalStmt at line 127",
+                "CallPStmt at line 133",
             ),
             delegatedStatements("runtime/NATIVE260"),
         )
@@ -3798,6 +3797,43 @@ open class NativeRuntimeTest : AbstractTest() {
             "runtime/NATIVE343",
             listOf("D: 1.50 2.50 3.50 4.50", "D=4.50"),
         )
+
+    /**
+     * CONST parameters, passed as VALUE ones: numbers converted to the type of the parameter (zoned, integer, more
+     * decimals, into an integer), strings cut or padded (fixed and varying), fields, elements, expressions, literals
+     * and calls as arguments, recursion, CALLP of a procedure without a value, mixed with a VALUE parameter, and a call
+     * from a procedure the old runtime runs. A CONST parameter read by a statement the native runtime does not take as a
+     * read (CAT) leaves its procedure to the old runtime.
+     */
+    @Test
+    fun constParameters() {
+        assertSameOutput(
+            "runtime/NATIVE344",
+            listOf(
+                "246.00 24.68 -84.00 14.00 2.46 10.00 154.00 162.00 12.00",
+                "3 -4 124",
+                "|HELLO||ABCDE||AB   ||XYZ  ||AB   ||HELLO|",
+                "|AB|2|HELLO     |10|AB|2|ABCDEFGHIJ|10",
+                "10 126QW  369 123",
+                "|HELLOX||Q    |",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 112", "EvalStmt at line 113"), delegatedStatements("runtime/NATIVE344"))
+    }
+
+    /** A procedure assigning its CONST parameter: the error of the old runtime, which runs it. */
+    @Test
+    fun constParameterAssigned() {
+        assertSameError("runtime/NATIVE345")
+        assertEquals(listOf("EvalStmt at line 12"), delegatedStatements("runtime/NATIVE345", failing = true))
+    }
+
+    /** An argument with more digits than its CONST parameter: the same error on both runtimes, natively. */
+    @Test
+    fun constArgumentTooLong() {
+        assertSameError("runtime/NATIVE346")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE346", failing = true))
+    }
 
     /**
      * A Java program called from a subroutine, NATSPY, which records what it sees of the execution context: the
