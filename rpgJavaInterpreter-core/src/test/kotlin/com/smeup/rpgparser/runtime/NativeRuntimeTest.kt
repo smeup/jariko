@@ -5559,6 +5559,52 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * MOVE and MOVEL of dates and timestamps, natively: a date into strings and numbers (in the format of factor 1 or
+     * of the date), numbers and strings into dates, dates into dates and timestamps, a timestamp into a date; a date
+     * into data the statement defines. NATIVE412: the error of a string that is no *ISO date.
+     */
+    @Test
+    fun movesOfDates() {
+        assertSameOutput(
+            "runtime/NATIVE411",
+            listOf(
+                "2024-12-31|      24/060|24/366",
+                "2024-02-29  |..2024-12-31|2024-12-31",
+                "20241231 240600 1234240.60",
+                "-24060111 2024022.90",
+                "2023-06-15",
+                "2005-01-01",
+                "2024-02-29",
+                "1999-01-31",
+                "2024-04-09",
+                "202424/366|2024-03-05",
+                "202424/366|2024-12-31",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE411"))
+        assertSameError("runtime/NATIVE412")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE412", failing = true))
+    }
+
+    /** MOVE and MOVEL into numbers and strings a statement defines (by itself or an earlier one), natively. */
+    @Test
+    fun movesIntoDataAStatementDefines() {
+        assertSameOutput("runtime/NATIVE413", listOf("-40078 -78 [xy  ] [ 4007Q]"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE413"))
+    }
+
+    /**
+     * RETURN of string concatenations in procedures the old runtime runs (the calls kept there with KEPT): natively, the
+     * new StringValue the old concatenation gives, handed to the caller as it is.
+     */
+    @Test
+    fun returnOfConcatenationsInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE414", "KEPT") {
+            assertSameOutput("runtime/NATIVE414", listOf("[a[xy  ]b    ] [<x> T z|] 8"))
+            assertEquals(listOf("PF", "PV").associateWith { listOf<String>() }, delegatedInProcedures("runtime/NATIVE414"))
+        }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */

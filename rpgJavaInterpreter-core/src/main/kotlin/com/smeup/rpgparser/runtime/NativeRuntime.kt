@@ -92,6 +92,8 @@ import com.smeup.rpgparser.interpreter.compareCharsPadded
 import com.smeup.rpgparser.interpreter.containsOnlyArrays
 import com.smeup.rpgparser.interpreter.createArrayValue
 import com.smeup.rpgparser.interpreter.createBlankFor
+import com.smeup.rpgparser.interpreter.dateCharsToMove
+import com.smeup.rpgparser.interpreter.dateMovedInto
 import com.smeup.rpgparser.interpreter.divideValues
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.editedType
@@ -116,6 +118,7 @@ import com.smeup.rpgparser.interpreter.replaceString
 import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.sumArrays
+import com.smeup.rpgparser.interpreter.timeStampWithDateOf
 import com.smeup.rpgparser.interpreter.toDecimalIn
 import com.smeup.rpgparser.interpreter.totalFields
 import com.smeup.rpgparser.interpreter.traceBlock
@@ -280,6 +283,7 @@ import com.smeup.rpgparser.parsing.ast.pos
 import com.smeup.rpgparser.parsing.ast.timeValue
 import com.smeup.rpgparser.parsing.ast.toIndicatorKey
 import com.smeup.rpgparser.parsing.ast.unwrap
+import com.smeup.rpgparser.parsing.parsetreetoast.DateFormat
 import com.smeup.rpgparser.parsing.parsetreetoast.LogicalCondition
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.parsing.parsetreetoast.isDecimal
@@ -2524,6 +2528,9 @@ private class Compilation(
         val value =
             when {
                 expression is StringLiteral -> compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                // a concatenation (type() has no case for one of strings): plusValues gives a new StringValue, not varying
+                expression is PlusExpr && typeOrNull(expression) !is NumberType ->
+                    compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it, varying = false) }
                 isCondition(expression) -> compileBool(expression)?.let { BooleanValueOf(it) }
                 typeOrNull(expression) is NumberType -> withBig { compileOldValue(expression) }?.takeIf { !it.mayFallback }
                 else -> null
@@ -2676,15 +2683,8 @@ private class Compilation(
                     compileCalls(listOf(e), null) { compileReturn(scope, e) }
                 }
             }
-            is MoveLStmt ->
-                if (stmt.dataAttributes ==
-                    null
-                ) {
-                    compileMove(stmt, stmt.target, stmt.value, stmt.operationExtender, true)
-                } else {
-                    null
-                }
-            is MoveStmt -> compileMove(stmt, stmt.target, stmt.expression, stmt.operationExtender, false)
+            is MoveLStmt -> compileMove(stmt, stmt.target, stmt.value, stmt.operationExtender, true, stmt.dataAttributes)
+            is MoveStmt -> compileMove(stmt, stmt.target, stmt.expression, stmt.operationExtender, false, stmt.dataAttributes)
             is IfStmt -> compileIf(stmt)
             is SelectStmt -> compileSelect(stmt)
             is DoStmt -> compileDo(stmt)
@@ -2852,7 +2852,7 @@ private class Compilation(
         return NativeSubDur(stmt, minuend, subtrahend, target, slotIfAny(target))
     }
 
-    private fun isDateLike(type: com.smeup.rpgparser.interpreter.Type) = type is TimeStampType || type is DateType
+    private fun isDateLike(type: com.smeup.rpgparser.interpreter.Type?) = type is TimeStampType || type is DateType
 
     /**
      * EVAL of %TIMESTAMP into a timestamp variable of the main program, which the old runtime holds: the value
@@ -5793,13 +5793,17 @@ private class Compilation(
         )
     }
 
-    /** MOVE ([left] false) or MOVEL of a string variable or literal into a fixed-length string variable. */
+    /**
+     * MOVE ([left] false) or MOVEL of a string variable or literal into a fixed-length string variable. Factor 1
+     * ([attributes], `*ISO` or `*JUL`) is read by the old runtime only when a date is moved (see [compileDateMove]).
+     */
     private fun compileMove(
         stmt: Statement,
         target: AssignableExpression,
         value: Expression,
         extender: String?,
         left: Boolean,
+        attributes: Expression? = null,
     ): NativeStmt? {
         // *ON or *OFF to an indicator variable: the old runtime assigns the figurative constant
         if ((value is OnRefExpr || value is OffRefExpr) && (target as? DataRefExpr)?.variable?.referred?.type is BooleanType) {
@@ -5816,6 +5820,11 @@ private class Compilation(
         }
         if (target is DataRefExpr && target.variable.referred?.type is ArrayType) return compileArrayMove(target, value, extender, left)
         if (target is IndicatorExpr) return compileIndicatorMove(target, value, extender, left)
+        if (isDateLike(typeOrNull(value)) ||
+            isDateLike(typeOrNull(target))
+        ) {
+            return compileDateMove(stmt, target, value, extender, left, attributes)
+        }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         if (target is QualifiedAccessExpr) return compileQualifiedMove(target, value, extender, left)
         (target as? DataRefExpr)
@@ -5896,17 +5905,80 @@ private class Compilation(
         value: Expression,
         extender: String?,
         left: Boolean,
+        attributes: Expression? = null,
     ): NativeStmt? {
         val local = target.variable.referred
         if (local != null && scope?.canonical(local) != null) {
             if (local.const || (local.type !is NumberType && !isCharacters(local.type))) return null
             val slot = slotIfAny(local).takeIf { it >= 0 } ?: return null
-            return compileFieldMove(stmt, local, value, extender, left, slot, intoLocal = true)
+            return compileFieldMove(stmt, local, value, extender, left, slot, intoLocal = true, attributes = attributes)
         }
-        val data = programVariable(target) ?: return null
+        val data = programVariable(target) ?: definedInMain(target) ?: return null
         if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
         val slot = slotIfAny(data).takeIf { it >= 0 } ?: return null
-        return compileFieldMove(stmt, data, value, extender, left, slot)
+        return compileFieldMove(stmt, data, value, extender, left, slot, attributes = attributes)
+    }
+
+    /**
+     * A variable a statement of the main program defines (`Z-ADD *ZEROS C 2 0`, `MOVEL X Y 8`), which the old runtime
+     * keeps in the symbol table of the program as the others.
+     */
+    private fun definedInMain(ref: DataRefExpr): InStatementDataDefinition? =
+        (ref.variable.referred as? InStatementDataDefinition)?.takeIf { scope == null && it in interpreter.getGlobalSymbolTable() }
+
+    /**
+     * MOVE or MOVEL where the source or the target is a date or a timestamp of the program, as movel.kt does it (see
+     * moveIntoDateOrTimestamp and getStringOfValueBaseOfTarget): into a date, of a date or a timestamp, or, for MOVE
+     * only, of a number or a string (dateMovedInto: its digits in the format of Factor 1, [attributes], or of the
+     * target); a date into a timestamp (its time kept, timeStampWithDateOf); a date into a string or a number of the
+     * program, a field of a data structure or `DS.FIELD`, as a string is moved (see [moveSourceOf]: the characters of
+     * the date in the format of Factor 1 or of the date, only its digits into a number, dateCharsToMove). Factor 1
+     * other than `*ISO` and `*JUL`, a timestamp into a string or a number (the old runtime fails), MOVEL of a number
+     * or a string into a date, whole arrays and structures stay on the old runtime.
+     */
+    private fun compileDateMove(
+        stmt: Statement,
+        target: AssignableExpression,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+        attributes: Expression?,
+    ): NativeStmt? {
+        if (attributes != null && attributes !is IsoFormatExpr && attributes !is JulFormatExpr) return null
+        val sourceType = typeOrNull(value)
+        if (target is QualifiedAccessExpr) {
+            return if (sourceType is DateType) {
+                compileQualifiedMove(
+                    target,
+                    value,
+                    extender,
+                    left,
+                    attributes,
+                )
+            } else {
+                null
+            }
+        }
+        val ref = target as? DataRefExpr ?: return null
+        val targetType = typeOrNull(ref)
+        val data = if (isDateLike(targetType)) programVariable(ref) ?: definedInMain(ref) ?: return null else null
+        val temporal = (value as? DataRefExpr)?.let { programVariable(it) }?.takeIf { isDateLike(it.type) }?.let { OldValue(it) }
+        return when {
+            data != null && targetType is DateType -> {
+                val source =
+                    when {
+                        isDateLike(sourceType) -> temporal
+                        left -> null
+                        else -> moveSourceOf(value)?.first
+                    } ?: return null
+                DateIntoDateMove(data, slotIfAny(data), source, attributes, targetType.format)
+            }
+            data != null -> if (sourceType is DateType) temporal?.let { DateIntoTimeStampMove(data, slotIfAny(data), it) } else null
+            sourceType !is DateType -> null
+            else ->
+                (fieldOf(ref) ?: oldScalarOf(ref))?.let { compileFieldMove(stmt, it, value, extender, left, attributes = attributes) }
+                    ?: compileSlotMove(stmt, ref, value, extender, left, attributes)
+        }
     }
 
     /**
@@ -5914,8 +5986,8 @@ private class Compilation(
      * or in a procedure that does not hide it (see [programVariable]): MOVE and MOVEL write and read it as they write
      * and read a field of a data structure (see [compileFieldMove]).
      */
-    private fun oldScalarOf(ref: DataRefExpr): DataDefinition? {
-        val data = programVariable(ref) ?: return null
+    private fun oldScalarOf(ref: DataRefExpr): AbstractDataDefinition? {
+        val data = programVariable(ref) ?: definedInMain(ref) ?: return null
         if (data.const || (data.type !is NumberType && !isCharacters(data.type))) return null
         return data.takeIf { slotIfAny(it) < 0 }
     }
@@ -5933,17 +6005,23 @@ private class Compilation(
         left: Boolean,
         slot: Int = -1,
         intoLocal: Boolean = false,
+        attributes: Expression? = null,
     ): NativeStmt? {
-        val (source, sourceType) = moveSourceOf(value) ?: return null
+        val (source, sourceType) = moveSourceOf(value, field.type, attributes) ?: return null
         return FieldMove(stmt, field, source, sourceType, left, extender != null, slot, intoLocal)
     }
 
     /**
      * The source of a MOVE or MOVEL that [compileFieldMove] and [compileQualifiedMove] read, with its type: a string or
      * number variable or literal. A number source the old runtime holds is read as it reads it, its value as it is
-     * (whose scale the digits moved follow).
+     * (whose scale the digits moved follow). A date of the program moved [into] a string or a number gives its
+     * characters (see [DateChars]), in the format of Factor 1 ([attributes]) or of the date.
      */
-    private fun moveSourceOf(value: Expression): Pair<ValueExpr, com.smeup.rpgparser.interpreter.Type>? {
+    private fun moveSourceOf(
+        value: Expression,
+        into: com.smeup.rpgparser.interpreter.Type? = null,
+        attributes: Expression? = null,
+    ): Pair<ValueExpr, com.smeup.rpgparser.interpreter.Type>? {
         if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
         val sourceType = typeOrNull(value) ?: return null
         val source: ValueExpr =
@@ -5957,9 +6035,16 @@ private class Compilation(
                         ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
                 // A whole data structure: valueToString gives its characters, as of a string
                 is DataStructureType -> structureStr(value, null)?.let { StrValueExpr(it) }
+                is DateType ->
+                    if (into is NumberType || into is StringType || into is CharacterType) {
+                        (value as? DataRefExpr)?.let { programVariable(it) }?.let { DateChars(OldValue(it), attributes, into) }
+                    } else {
+                        null
+                    }
                 else -> null
             } ?: return null
-        return source to sourceType
+        // the characters of a date are moved as they are (valueToString of a CharacterType)
+        return source to if (sourceType is DateType) CharacterType(1) else sourceType
     }
 
     /**
@@ -5972,9 +6057,10 @@ private class Compilation(
         value: Expression,
         extender: String?,
         left: Boolean,
+        attributes: Expression? = null,
     ): NativeStmt? {
         val (ds, field) = qualifiedOf(target) ?: return null
-        val (source, sourceType) = moveSourceOf(value) ?: return null
+        val (source, sourceType) = moveSourceOf(value, field.type, attributes) ?: return null
         return QualifiedFieldMove(ds, field, source, sourceType, left, extender != null)
     }
 
@@ -8139,10 +8225,12 @@ private class LocalStructureReset(
 /** A string expression as the old runtime would give it: a StringValue of its characters. */
 private class StrValueExpr(
     val e: StrExpr,
+    /** Whether the value is varying, when not as the view says (a concatenation the old runtime makes is not). */
+    val varying: Boolean? = null,
 ) : ValueExpr() {
     override fun value(f: Frame): Value {
         e.eval(f)
-        return StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), f.viewVarying)
+        return StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), varying ?: f.viewVarying)
     }
 }
 
@@ -11401,6 +11489,57 @@ private class FieldMove(
         val current = if (slot >= 0) f.sync.valueOf(f, slot) else oldValueOf(f, field)
         val moved = moveString(valueToMove, current, field.type, left, clear, negative)
         if (intoLocal) storeInLocal(f, field, slot, moved) else assignThroughOld(f, field, slot, moved)
+        return NORMAL
+    }
+}
+
+/**
+ * The characters a MOVE or MOVEL of the date [date] reads moves into a target of [targetType], as
+ * getStringOfValueBaseOfTarget gives them (dateCharsToMove: in the format of Factor 1, [attributes], or of the date,
+ * only the digits into a number); a value that is no date fails as there (valueToString of a date).
+ */
+private class DateChars(
+    val date: ValueExpr,
+    val attributes: Expression?,
+    val targetType: com.smeup.rpgparser.interpreter.Type,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val value = date.value(f)
+        return StringValue(
+            if (value is DateValue) dateCharsToMove(value, attributes, targetType) else valueToString(value, DateType(DateFormat.ISO)),
+        )
+    }
+}
+
+/**
+ * MOVE (or MOVEL of a date or a timestamp) into the date [data], as movel.kt does it (moveIntoDateOrTimestamp): the
+ * date [dateMovedInto] gives of the source, in the format of the target, assigned as the old runtime assigns it.
+ */
+private class DateIntoDateMove(
+    val data: AbstractDataDefinition,
+    val slot: Int,
+    val source: ValueExpr,
+    val attributes: Expression?,
+    val format: DateFormat,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        assignThroughOld(f, data, slot, dateMovedInto(source.value(f), attributes, format))
+        return NORMAL
+    }
+}
+
+/**
+ * MOVE or MOVEL of a date into the timestamp [data], as movel.kt does it (moveIntoDateOrTimestamp): the source read
+ * first, then the timestamp, whose date it replaces keeping its time (timeStampWithDateOf).
+ */
+private class DateIntoTimeStampMove(
+    val data: AbstractDataDefinition,
+    val slot: Int,
+    val source: ValueExpr,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val date = source.value(f) as DateValue
+        assignThroughOld(f, data, slot, timeStampWithDateOf(date, oldValueOf(f, data) as TimeStampValue))
         return NORMAL
     }
 }

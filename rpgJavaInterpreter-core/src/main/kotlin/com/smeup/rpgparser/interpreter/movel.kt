@@ -360,7 +360,7 @@ private fun getStringOfValueBaseOfTarget(
  * The characters of a date moved by MOVE/MOVEL: in the format given by factor 1 (*ISO, *JUL) or in the one of the
  * date, and, into a number, only its digits: 2024-12-31 gives 20241231 and 24/366 gives 24366.
  */
-private fun dateCharsToMove(
+internal fun dateCharsToMove(
     date: DateValue,
     dataAttributes: Expression?,
     targetType: Type,
@@ -604,22 +604,39 @@ private fun moveIntoDateOrTimestamp(
     val sourceIsTemporal = sourceType is DateType || sourceType is TimeStampType
     val targetType = target.type()
     if (targetType is DateType && (sourceIsTemporal || !temporalSourceOnly)) {
-        val source = interpreterCore.eval(value)
-        val date =
-            when (source) {
-                is DateValue -> source.localDate()
-                is TimeStampValue -> source.localDate
-                else -> dateOfDigits(source, dataAttributes, targetType.format)
-            }
-        return interpreterCore.assign(target, DateValue(date.asMillisOfDateType(), targetType.format))
+        return interpreterCore.assign(target, dateMovedInto(interpreterCore.eval(value), dataAttributes, targetType.format))
     }
     if (targetType is TimeStampType && sourceType is DateType) {
         val source = interpreterCore.eval(value) as DateValue
-        val current = interpreterCore.eval(target) as TimeStampValue
-        return interpreterCore.assign(target, TimeStampValue(LocalDateTime.of(source.localDate(), current.value.toLocalTime())))
+        return interpreterCore.assign(target, timeStampWithDateOf(source, interpreterCore.eval(target) as TimeStampValue))
     }
     return null
 }
+
+/**
+ * The date that MOVE (and MOVEL of a date or a timestamp) gives a date of [targetFormat]: the date of a date or a
+ * timestamp, or the one the digits of a number or a string give in the format of Factor 1 ([dataAttributes]) or else
+ * of the target.
+ */
+internal fun dateMovedInto(
+    source: Value,
+    dataAttributes: Expression?,
+    targetFormat: DateFormat,
+): DateValue {
+    val date =
+        when (source) {
+            is DateValue -> source.localDate()
+            is TimeStampValue -> source.localDate
+            else -> dateOfDigits(source, dataAttributes, targetFormat)
+        }
+    return DateValue(date.asMillisOfDateType(), targetFormat)
+}
+
+/** MOVE or MOVEL of the date [source] into a timestamp that holds [current]: its date replaced, its time kept. */
+internal fun timeStampWithDateOf(
+    source: DateValue,
+    current: TimeStampValue,
+): TimeStampValue = TimeStampValue(LocalDateTime.of(source.localDate(), current.value.toLocalTime()))
 
 private fun DateValue.localDate(): LocalDate {
     val date = Date(value)
