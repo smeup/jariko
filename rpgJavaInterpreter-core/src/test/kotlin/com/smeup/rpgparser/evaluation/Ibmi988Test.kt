@@ -104,6 +104,8 @@ open class Ibmi988Test : AbstractTest() {
                 "N8A -45.60",
                 "N8B 1.23",
                 "N9 7.50",
+                "N10 1.23",
+                "N11 -45.60",
             )
         assertEquals(expected, "IBMI988B".outputOf())
     }

@@ -12,6 +12,8 @@
      D SIA                            9B 0 DIM(3)
      DDS2              DS                  INZ
      D SBB                            9B 2 DIM(3)
+     DDS3              DS                  INZ
+     D SBD                            9B 2 DIM(3) DESCEND
       * MOVE copies the digits, without the point, right aligned; MOVEL left aligned.
       * A negative number marks its last digit: 2 with the minus sign is the letter K.
      C                   EVAL      CH = *BLANKS
@@ -83,5 +85,12 @@
      C     R             DSPLY
      C                   EVAL      SBA = 7.5
      C                   EVAL      R = 'N9 ' + %CHAR(SBA(3))
+     C     R             DSPLY
+     C                   EVAL      SBD(1) = -45.6
+     C                   EVAL      SBD(3) = 1.23
+     C                   SORTA     SBD
+     C                   EVAL      R = 'N10 ' + %CHAR(SBD(1))
+     C     R             DSPLY
+     C                   EVAL      R = 'N11 ' + %CHAR(SBD(3))
      C     R             DSPLY
      C                   SETON                                        LR
