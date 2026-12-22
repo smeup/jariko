@@ -5665,6 +5665,57 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * DSPLY of an unlimited string field and of a whole array field (with or without the structure, of a structure
+     * with occurrences too), of an indicator and a string a statement defines, and of a concatenation whose type is not
+     * known: natively, each read as the old eval reads it.
+     */
+    @Test
+    fun displayOfFieldsAndDefinedData() {
+        assertSameOutput(
+            "runtime/NATIVE418",
+            listOf("unl", "[1, 2, 3]", "und", "r:unl", "[ab, cd]", "[1.50, 1.50]", "1", "0", "xy", "n=20"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE418"))
+    }
+
+    /**
+     * MOVE and MOVEL into a whole data structure of *BLANKS, *HIVAL and *LOVAL, of zoned numbers and of an unlimited
+     * string: natively, the constant assigned as the old runtime assigns it, the characters of the source moved as
+     * movel.kt moves them into a structure.
+     */
+    @Test
+    fun movesIntoWholeStructures() {
+        assertSameOutput(
+            "runtime/NATIVE419",
+            listOf("LHB", "0001Kxyz", "-12 xyz", "0001K045", "-12 045", "[unlimit]", "[unlimite]"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE419"))
+    }
+
+    /**
+     * RETURN of elements of arrays of the program (an array, `DS.FIELD`, a field named without its structure) in
+     * procedures the old runtime runs (the calls kept there with KEPT): natively, read in the table of the program and
+     * computed as the old runtime computes them. A RETURN reading NUM(3) before a call of PW, which writes it, stays on
+     * the old runtime.
+     */
+    @Test
+    fun returnOfProgramElementsInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE420", "KEPT") {
+            assertSameOutput("runtime/NATIVE420", listOf("50 3.75 -1.25 31 130 100"))
+            assertEquals(
+                mapOf(
+                    "PN" to listOf(),
+                    "PQ" to listOf(),
+                    "PE" to listOf(),
+                    "PC" to listOf(),
+                    "PB" to listOf("ReturnStmt at line 100"),
+                    "PW" to null,
+                ),
+                delegatedInProcedures("runtime/NATIVE420"),
+            )
+        }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */

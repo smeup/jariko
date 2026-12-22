@@ -119,6 +119,7 @@ import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.sumArrays
 import com.smeup.rpgparser.interpreter.timeStampWithDateOf
+import com.smeup.rpgparser.interpreter.toDataStructureValue
 import com.smeup.rpgparser.interpreter.toDecimalIn
 import com.smeup.rpgparser.interpreter.totalFields
 import com.smeup.rpgparser.interpreter.traceBlock
@@ -2936,10 +2937,16 @@ private class Compilation(
                         } else {
                             null
                         }
+                    // A concatenation whose type() is not known (a %CHAR of a product: FREE_HELLO)
+                    null ->
+                        (operand as? PlusExpr)
+                            ?.let { compileStr(it) }
+                            ?.takeIf { !it.mayFallback }
+                            ?.let { StrValueExpr(it) }
                     else -> null
                     // An indicator variable, or another variable of the symbol table: the value it holds, as the old
                     // eval reads it
-                } ?: oldDisplayValue(operand) ?: heldValueOf(operand) ?: return null
+                } ?: oldDisplayValue(operand) ?: heldValueOf(operand) ?: definedValueOf(operand) ?: return null
         }
         @Suppress("UNCHECKED_CAST")
         return NativeDisplay(stmt, values as Array<ValueExpr>)
@@ -2969,10 +2976,37 @@ private class Compilation(
      */
     private fun oldDisplayValue(operand: Expression): ValueExpr? {
         if (operand is IndicatorExpr) return compileIndicator(operand)?.let { BooleanValueOf(it) }
+        if (operand is QualifiedAccessExpr) return displayedQualifiedValue(operand)
         val ref = operand as? DataRefExpr ?: return null
         fieldOf(ref)?.let { return OldValue(it) }
+        // a field of any type (an unlimited string, an array): getVar reads it in its structure as it reads the others
+        (ref.variable.referred as? FieldDefinition)?.takeIf { isProgramField(it) }?.let { return OldValue(it) }
         val data = programVariable(ref) ?: return null
         return if (slotIfAny(data) < 0) OldValue(data) else null
+    }
+
+    /**
+     * `DS.FIELD` of any field (an unlimited string, an array) shown by DSPLY, read as the old eval reads it: the field
+     * of the data structure named, of its current occurrence (see [QualifiedFieldValue]), for a structure of the program
+     * or one local to the procedure (see [localStructureOf]).
+     */
+    private fun displayedQualifiedValue(expr: QualifiedAccessExpr): ValueExpr? {
+        val named = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val ds = programVariable(named) ?: localStructureOf(named) ?: return null
+        if ((ds.type !is DataStructureType && ds.type !is OccurableDataStructureType) || ds.isArray()) return null
+        val field = expr.field.referred ?: return null
+        return QualifiedFieldValue(ds, field, structureSlot(ds))
+    }
+
+    /**
+     * A variable a statement of the main program defines (`*LIKE DEFINE`, a result field with a length), read as the
+     * old eval reads it (see [FlushedValue]): the old runtime keeps it in the symbol table of the program.
+     */
+    private fun definedValueOf(operand: Expression): ValueExpr? {
+        val data = (operand as? DataRefExpr)?.let { definedInMain(it) } ?: return null
+        val slot = slotIfAny(data)
+        if (slot >= 0 && slotScale(slot) == STRUCTURE_SCALE) return null
+        return FlushedValue(data, slot)
     }
 
     /**
@@ -4748,6 +4782,14 @@ private class Compilation(
     private fun isPlainField(field: FieldDefinition): Boolean {
         if (field.declaredArrayInLine != null || field.type is ArrayType || field.type is UnlimitedStringType) return false
         if (field.type !is NumberType && !isCharacters(field.type)) return false
+        return isProgramField(field)
+    }
+
+    /**
+     * Whether [field], of any type, belongs to a data structure of the program's symbol table, which the procedure being
+     * compiled, if any, hides neither by the field nor by the structure: the old runtime reads it there (getVar).
+     */
+    private fun isProgramField(field: FieldDefinition): Boolean {
         val container = field.parent as? DataDefinition ?: return false
         if (scope?.canonical(field) != null || scope?.canonical(container) != null) return false
         return container in interpreter.getGlobalSymbolTable()
@@ -5720,6 +5762,15 @@ private class Compilation(
             if (constant !is BlanksValue && constant !is HiValValue && constant !is LowValValue) return null
             return oldArrayOf(target)?.let { WholeArrayAssign(target, it, figurative, false) }
         }
+        // A whole data structure of the program: the old assignment of *BLANKS, *HIVAL or *LOVAL itself, which coerce
+        // makes new storage of (MOVE and MOVEL of a figurative constant assign it as EVAL does). *ZEROS and *ALL'x' are
+        // left there, as a structure local to a procedure, which its slot holds
+        if (target is DataRefExpr && typeOrNull(target) is DataStructureType) {
+            val constant = (figurative as? ConstantValue)?.constant
+            if (constant !is BlanksValue && constant !is HiValValue && constant !is LowValValue) return null
+            val ds = structureOf(target) ?: return null
+            return OldAssign(stmt, ds, -1, figurative)
+        }
         val ref = target as? DataRefExpr ?: return null
         (fieldOf(ref) ?: oldScalarOf(ref))?.let { data ->
             return OldAssign(stmt, data, -1, valueFor(data.type) { OldValue(data) })
@@ -5805,6 +5856,9 @@ private class Compilation(
     /**
      * MOVE or MOVEL into a whole data structure of the program or of the procedure (see [structureOf]) of a string
      * variable or literal, or of another data structure: as the old runtime moves into a scalar (see [StructureMove]).
+     * Of a number variable or literal, or of an unlimited string variable or field: the characters the old runtime moves
+     * into a structure (getStringOfValueBaseOfTarget: toDataStructureValue of the type of the source, the zoned or
+     * packed encoding of a number, its sign in the last digit, see [StorageChars]).
      */
     private fun compileStructureMove(
         stmt: Statement,
@@ -5814,10 +5868,18 @@ private class Compilation(
         left: Boolean,
     ): NativeStmt? {
         val source =
-            when (typeOrNull(value)) {
+            when (val type = typeOrNull(value)) {
                 is StringType ->
                     if (value is StringLiteral || value is DataRefExpr) compileStr(value)?.takeIf { !it.mayFallback } else null
                 is DataStructureType -> structureStr(value, null)
+                is NumberType ->
+                    moveSourceOf(value)?.first?.let { StorageChars(it, type, bufferCount++) }
+                is UnlimitedStringType ->
+                    (value as? DataRefExpr)
+                        ?.let { ref ->
+                            (ref.variable.referred as? FieldDefinition)?.takeIf { isProgramField(it) }?.let { OldValue(it) }
+                                ?: heldValueOf(ref)
+                        }?.let { StorageChars(it, type, bufferCount++) }
                 else -> null
             } ?: return null
         // A local structure always holds a DataStructValue: only one of the program is checked
@@ -6445,6 +6507,35 @@ private class Compilation(
     }
 
     /**
+     * An array of the program read in a procedure the old runtime runs (compiled alone, see [isProgramDataOfAlone]): an
+     * array, an array field of a structure without occurrences, or the array field `DS.FIELD` names. Its
+     * FunctionInterpreter reads it in the table of the program, by the visibility of the data (of the structure for a
+     * field), as [OldArray] reads it there.
+     */
+    private fun aloneArrayOf(expr: Expression): OldArray? {
+        if (rootProcedure == null) return null
+        if (expr is QualifiedAccessExpr) {
+            val ds = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+            if (!isProgramDataOfAlone(ds)) return null
+            if ((ds.type !is DataStructureType && ds.type !is OccurableDataStructureType) || ds.isArray()) return null
+            val field = expr.field.referred ?: return null
+            if (field.declaredArrayInLine == null || field.type !is ArrayType) return null
+            return OldArray(field, ds)
+        }
+        val data = (expr as? DataRefExpr)?.variable?.referred ?: return null
+        if (data.type !is ArrayType) return null
+        return when (data) {
+            is DataDefinition -> if (isProgramDataOfAlone(data)) OldArray(data, null) else null
+            is FieldDefinition -> {
+                val container = data.parent as? DataDefinition ?: return null
+                if (data.declaredArrayInLine == null || container.type is OccurableDataStructureType || container.isArray()) return null
+                if (isProgramDataOfAlone(container)) OldArray(data, null) else null
+            }
+            else -> null
+        }
+    }
+
+    /**
      * The data structure and the array field `DS.FIELD` names (`QD.COD` of `QD.COD(J)`), in the main program or in a
      * procedure: a global data structure that is not an array (in a procedure, one it does not hide by data of its own
      * of that name), with or without occurrences, and a field declared with DIM. The old runtime reads the array from
@@ -6641,7 +6732,7 @@ private class Compilation(
             is AbsExpr -> compileOldValue(expr.value)?.let { OldAbs(it) }
             is DecNumericExpr -> compileOldDec(expr)?.let { NumberValueExpr(it) }
             is ArrayAccessExpr -> {
-                val data = elementArrayOf(expr.array)
+                val data = elementArrayOf(expr.array) ?: aloneArrayOf(expr.array)
                 if (data != null && data.type.element is NumberType) {
                     compileIndex(expr.index)?.let { ArrayElementExpr(data, it, expr) }
                 } else {
@@ -11435,6 +11526,23 @@ private class StrToLocalStructure(
         value.eval(f)
         assignLocalStructure(f, slot, ds, StringValue(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), false))
         return NORMAL
+    }
+}
+
+/**
+ * The characters a value of [type] has in the storage of a data structure (toDataStructureValue), as the old MOVE and
+ * MOVEL move a number or an unlimited string into a whole structure (getStringOfValueBaseOfTarget).
+ */
+private class StorageChars(
+    val value: ValueExpr,
+    val type: com.smeup.rpgparser.interpreter.Type,
+    val buffer: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val text = type.toDataStructureValue(value.value(f)).value
+        val out = f.buffer(buffer, text.length, 0)
+        text.toCharArray(out, 0, 0, text.length)
+        f.view(out, 0, text.length, text.length, false)
     }
 }
 

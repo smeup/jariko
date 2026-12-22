@@ -664,19 +664,22 @@ included):
 | # | Statement | Programs | Places | Runs | Main cases |
 |---|---|---|---|---|---|
 | 1 | `CALL` | 130 | 222 (229) | 382 | all, by design (see the reasons below) |
-| 2 | `EVAL` | 127 (127 before NATIVE417, 128 before NATIVE411-414, 133 before NATIVE403-410, 145 before NATIVE401-402, 174 before NATIVE397-400) | 318 (327, 322, 325, 329, 359, 761; 2 of the 318 in NATIVE417, on purpose) | 1110 (2131) | see the reasons below |
+| 2 | `EVAL` | 128 (127 before NATIVE418-420, 127 before NATIVE417, 128 before NATIVE411-414, 133 before NATIVE403-410, 145 before NATIVE401-402, 174 before NATIVE397-400) | 317 (318, 327, 322, 325, 329, 359, 761; 2 in NATIVE417 and 1 in NATIVE420, on purpose) | 1110 (2131) | see the reasons below |
 | 3 | `CHAIN` | 25 | 40 | 77 | files |
 | 4 | `READ` | 24 | 79 | 155 | files |
 | 5 | `CALLP` | 21 (28 before NATIVE409-410) | 59 (68) | 200 248 | procedures that do not run natively (PERF_PROC_2: 200 000 runs), data structure fields passed |
 | 6 | `SETLL` | 19 | 78 | 100 | files |
-| 7 | `RETURN` | 13 (14 before NATIVE417, 14 before NATIVE415-416, 19 before NATIVE411-414, 33 before NATIVE409-410, 66 before NATIVE403-408) | 16 (18, 18, 23, 45, 99) | 75 | procedures that do not run natively, recursive calls, arrays and structures (1 of the 16 in NATIVE415, on purpose) |
-| 8 | `DSPLY` | 7 (12 before NATIVE415-416, 18) | 15 (20, 29) | 70 | unlimited strings, array fields |
-| 9 | `MOVEL` | 7 (10 before NATIVE415-416, 16 before NATIVE411-414, 31 before NATIVE403-408) | 10 (16, 37, 58) | 147 | whole structures, elements |
+| 7 | `RETURN` | 12 (13 before NATIVE418-420, 14 before NATIVE417, 14 before NATIVE415-416, 19 before NATIVE411-414, 33 before NATIVE409-410, 66 before NATIVE403-408) | 14 (16, 18, 18, 23, 45, 99) | 75 | procedures that do not run natively, recursive calls (2 of the 14 in NATIVE415 and NATIVE420, on purpose) |
+| 8 | `DSPLY` | 1 (7 before NATIVE418-420, 12 before NATIVE415-416, 18) | 1 (15, 20, 29) | 70 | an unresolved name (ERROR15, on purpose) |
+| 9 | `MOVEL` | 4 (7 before NATIVE418-420, 10 before NATIVE415-416, 16 before NATIVE411-414, 31 before NATIVE403-408) | 4 (10, 16, 37, 58) | 147 | elements, unlimited strings, a procedure not native |
 | 10 | `MOVE` | 3 (6 before NATIVE411-414, 14 before NATIVE403-408) | 7 (26, 43) | 80 | elements (JCODFISD, PROOF), a procedure not native (NATIVE275) |
 
 Then `Z-ADD` (13 programs), `SETGT` (13), `CLEAR` (13), `ADD` (9, arrays), `OPEN` (9), `READP` (9), `DOWxx` (9,
 unlimited strings). The places and programs are those of the count after NATIVE411-414 (the runs of the count
-before NATIVE401-402).
+before NATIVE401-402). After NATIVE418-420, by programs: `CLEAR` (13 programs, 47 places), `SETGT` (13, 48) and
+`Z-ADD` (13, 27) come before `RETURN` (12, 14), then `DOWxx` (9, 15), `READP` (9, 20), `OPEN` (9, 10), `ADD` (9,
+14), `READE` (8, 11), `CLOSE` (7, 8), `RESET` (5, 11), `WRITE` (4, 6), `MOVEL` (4, 4), `FOR` (4, 5), `MOVE` (3, 7),
+`DSPLY` (1, 1).
 
 The `EVAL` statements left to the old runtime, by the reason the native runtime refuses them (counted on 2026-12-22
 at b81a0e051 with the counting build on the whole unit-test suite, 3678 tests, the tests that keep `CALLP` inside
@@ -769,7 +772,7 @@ MUTE15_15, and MUTE15_07 in a procedure that does not run natively).
 | `MOVEL` | into `*INxx`, of a variable (MOVEL07, MU101017, MU101019) | 3, 7 | 0 |
 | `MOVEL` | dates and timestamps (IBMIDATE3, IBMIDATE6, MU022501) | 3, 17 | 3, 17; 0 since NATIVE411-412 |
 | `MOVEL` | into data a statement defines (`MOVEL x Y 8 0`: T10_A60_P09B, MUDRNRAPU00161, MUDRNRAPU00241, JCODFISD, MOVEL02) | 5, 8 | 5, 8; 2, 2 since NATIVE413 (`*OFF` into a string MUDRNRAPU00241, a decimal literal MOVEL02); 0 since NATIVE416 |
-| `MOVEL` | into a whole structure (`*LOVAL`, `*HIVAL` IBMI959, a number MUDRNRAPU00110, an unlimited field MUDRNRAPU01102) | 3, 6 | 3, 6 |
+| `MOVEL` | into a whole structure (`*LOVAL`, `*HIVAL` IBMI959, a number MUDRNRAPU00110, an unlimited field MUDRNRAPU01102) | 3, 6 | 3, 6; 0 since NATIVE419 |
 | `MOVEL` | one each: `*ON`/`*OFF` into a string (MUDRNRAPU00113), an element target (MUDRNRAPU00267) or source (IBMI978C), unlimited strings (MUDRNRAPU01101), in a procedure not native (NATIVE275) | 5, 6 | 5, 6; 4, 4 since NATIVE416 (MUDRNRAPU00113 native) |
 | `MOVE` | a whole array: of an array (IBMI880C), of a variable or a literal (IBMI880A, MOVE, MOVEP, MUDRNRAPU00126) | 5, 9 | 0 |
 | `MOVE` | into `*INxx`, of a variable (MOVE01, MU101016, MU101018) | 3, 7 | 0 |
@@ -779,7 +782,7 @@ MUTE15_15, and MUTE15_07 in a procedure that does not run natively).
 | `CALLP` | the call refused, by sub-reason (NATIVE409-410 count): a number that got `*ZEROS` passed by reference (APIPGM3, PROCEDURE1/3/5/6/C/T: 7, 9); a field of a data structure passed by reference or reached, `DS.FIELD`, an array or a structure the procedure reaches (IBMI957, NATIVE347, NATIVE350, NATIVE376: issue #957, on purpose); a string the procedure reaches (NATIVE262, NATIVE376); a number passed to a string parameter by reference (DOPED_PROC2, doped); a procedure with `DEFINE *DTAARA` (DTAREAINPROC) | 14, 41 | 14, 41; at the next count 7, 32 (the `*ZEROS` ones native) |
 | `CALLP` | in a procedure that does not run natively | 5, 7 | 5, 7 |
 | `DSPLY` | an indicator variable the native runtime holds (BOOLSTRING, COLDFILEFN, MUDRNRAPU00280, PROCEDURE_K, NATIVE25, NATIVE356) | 6, 9 | 0 |
-| `DSPLY` | unlimited strings (UNLIMIT_DS, MUDRNRAPU01101), array fields of structures (MUDRNRAPU00249/250), a string of a procedure the old runtime runs (MUDRNRAPU001135/1136), data a statement defines (MUDRNRAPU00273), an expression (FREE_HELLO), an unresolved name (ERROR15) | 9, 17 | 9, 17 |
+| `DSPLY` | unlimited strings (UNLIMIT_DS, MUDRNRAPU01101), array fields of structures (MUDRNRAPU00249/250), a string of a procedure the old runtime runs (MUDRNRAPU001135/1136), data a statement defines (MUDRNRAPU00273), an expression (FREE_HELLO), an unresolved name (ERROR15) | 9, 17 | 9, 17; 1, 1 since NATIVE418 (ERROR15, on purpose: the old runtime fails there) |
 | `DSPLY` | in a procedure that does not run natively | 3, 3 | 3, 3; 0 since NATIVE415 (with the strings of MUDRNRAPU001135/1136: a variable of the program read in a procedure the old runtime runs) |
 
 Ported in NATIVE403-408 (re-counted at 8691b5642 plus these changes, the same way, 3696 tests): `RETURN` outside a
@@ -856,6 +859,29 @@ NATIVE245 BUMP, NATIVE247 CNT, NATIVE260 CH, NATIVE334 PG and RS, NATIVE415 PA, 
 COUNT, NATIVE260 SR), 2 new in NATIVE417 on purpose. `EVAL` 128 programs (327 places) -> 127 (318), `RETURN` 14 (18)
 -> 13 (16). What is left of `RETURN` outside the procedures that do not run natively: arrays and structures
 (IBMI927, NATIVE299, NATIVE371 PEL), NATIVE415 PO on purpose.
+
+Ported in NATIVE418-420 (re-counted at 93f3f5913 plus these changes, the same way, 3718 tests): `DSPLY` of data only
+the old runtime holds, read as its eval reads it (the old DSPLY joins factor 1 and the response field, each by
+rawRender): `DS.FIELD` and fields named without their structure of any type (unlimited strings, whole array fields,
+which it shows as a list, `[0, 0]`, of a structure with occurrences too), variables a statement of the main program
+defines (`*LIKE DEFINE`), and a concatenation whose type() is not known (`'n=' + %CHAR(N1 * N2)` in free format).
+`MOVE` and `MOVEL` into a whole data structure of the program of a number or of an unlimited string (the characters
+getStringOfValueBaseOfTarget gives: toDataStructureValue of the type of the source, a zoned number with its sign in
+the last digit, `-12` of 5 digits is `0001K`), and of `*BLANKS`, `*HIVAL` and `*LOVAL` (assigned to the structure as
+`EVAL` assigns them). In a procedure the old runtime runs (compiled alone), elements of arrays of the program read in
+a numeric expression (`RETURN NUM(I) * 2 + NUM(1)`, `RETURN QD.COD(I) * 2`, `RETURN DAE(1)`): read in the table of
+the program, as its FunctionInterpreter reads them by the visibility of the data (of the structure for a field). Places
+left to the old runtime without a native form: 1154 (379 programs) -> 1124 (374): 23 gone (14 `DSPLY`: UNLIMIT_DS 6,
+MUDRNRAPU01101 2, MUDRNRAPU00273 2, FREE_HELLO 2, MUDRNRAPU00249, MUDRNRAPU00250; 6 `MOVEL`: IBMI959 3, MUDRNRAPU00110
+2, MUDRNRAPU01102; 3 `RETURN`: IBMI927 GETNUM, NATIVE299 PQ, NATIVE371 PEL), 2 new in NATIVE420 on purpose (the
+`RETURN` of PB reading `NUM(3)` before a call that writes it, and `EVAL NUM(3) = 100` of PW, an element of the program
+written in a procedure the old runtime runs), and 9 places of the last count not reached in this run, nothing to do
+with these changes (4 `CALL` and 2 `EVAL` of a program the counting build does not name, 3 `CALL` of JD_001B and
+JD_002). `DSPLY` 7
+programs (15 places) -> 1 (1: ERROR15), `MOVEL` 7 (10) -> 4 (4: MUDRNRAPU00267 and IBMI978C elements, MUDRNRAPU01101
+an unlimited field into an unlimited field, NATIVE275 in a procedure not native), `RETURN` 13 (16) -> 12 (14). What is
+left of `RETURN` outside the procedures that do not run natively: NATIVE371 PMUL (`D * PEL()`, a call of a procedure
+the old runtime runs), NATIVE415 PO and NATIVE420 PB on purpose.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -1013,8 +1039,11 @@ main ones:
 - `MOVE` and `MOVEL` into a whole array (NATIVE406): native into an array of numbers or strings of the program (not of
   a procedure), of an array of numbers or strings of the program or of a string or number variable or literal (into an
   array field of a data structure, of an array only); into `*INxx` (NATIVE407), of a variable of the main program (not
-  of a literal or an element, not into `*IN(i)`); not into a whole data structure; into numbers and strings a statement
-  of the main program defines (NATIVE413), as into the other variables of the program;
+  of a literal or an element, not into `*IN(i)`); into a whole data structure of a string, of another structure, of a
+  number or of an unlimited string (NATIVE419: the characters toDataStructureValue gives them, the zoned sign in the
+  last digit) and of `*BLANKS`, `*HIVAL` and `*LOVAL` (assigned as `EVAL` assigns them), not of `*ZEROS` or `*ALL'x'`;
+  into numbers and strings a statement of the main program defines (NATIVE413), as into the other variables of the
+  program;
 - `MOVE` and `MOVEL` of dates and timestamps (NATIVE411-412), variables of the program: a date into a string or a
   number of the program, a field of a data structure or `DS.FIELD` (its characters in the format of factor 1 or of the
   date, only its digits into a number, then moved as a string is), into a date (`MOVE` also of a number or a string,
@@ -1028,7 +1057,9 @@ main ones:
   procedures, run before the value as in an `EVAL`, and with numbers and strings of the program read in a procedure
   the old runtime runs (NATIVE415: its FunctionInterpreter reads them in the table of the program, by their
   visibility; strings in a concatenation too, NATIVE417); not of a recursive call of the procedure the old runtime
-  runs (the native procedure would share its data), another string expression, an array or a structure;
+  runs (the native procedure would share its data), another string expression, an array or a structure; elements of
+  arrays of the program in a numeric expression of a procedure the old runtime runs are native (NATIVE420: an array,
+  `DS.FIELD`, a field named without its structure, read in the table of the program);
 - `EVAL` into a number of the program in a procedure the old runtime runs, and in a native procedure it calls
   (NATIVE417: written in the table of the program, as its FunctionInterpreter writes it): not when the statement
   reads that number before a call that writes it (`G = G + PG(2)`, `G += PG(1)`), which the old runtime reads first;
