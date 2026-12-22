@@ -3900,6 +3900,41 @@ open class NativeRuntimeTest : AbstractTest() {
     fun procedureCallInRtProgram() = assertSameOutput("runtime/NATIVE353", listOf("INZ", "INZ"))
 
     /**
+     * Indicators and varying strings passed to procedures: by reference a copy of the argument, given back at the end
+     * of the call only to a variable and only when it changed (not to *INxx, literals or expressions); a call in an
+     * expression that gives nothing back runs natively, *NOPASS with every argument passed too.
+     */
+    @Test
+    fun indicatorParameters() {
+        assertSameOutput(
+            "runtime/NATIVE355",
+            listOf("|010", "|10", "3 11", "|00", "AB 0CD 1EF 1", "GH 11", "|abc||abcdefghij|abx", "21 10", "|0"),
+        )
+        assertEquals(
+            listOf("EvalStmt at line 87", "CallPStmt at line 94", "EvalStmt at line 101", "CallPStmt at line 107"),
+            delegatedStatements("runtime/NATIVE355"),
+        )
+    }
+
+    /** An error in a procedure after it wrote its indicator parameter: the same error on both runtimes, natively. */
+    @Test
+    fun indicatorParameterError() {
+        assertSameError("runtime/NATIVE356")
+        // DSPLY of an indicator, never reached, stays on the old runtime
+        assertEquals(listOf("DisplayStmt at line 15"), delegatedStatements("runtime/NATIVE356", failing = true))
+    }
+
+    /**
+     * MUDRNRAPU00268: P_Test, with a CONST string and two *NOPASS parameters by reference (an indicator and a string)
+     * passed literals, in the condition of an IF: nothing is given back, the call runs natively.
+     */
+    @Test
+    fun noPassLiteralArguments() {
+        assertSameOutput("smeup/MUDRNRAPU00268", listOf("ok"))
+        assertEquals(listOf("CallStmt at line 26"), delegatedStatements("smeup/MUDRNRAPU00268"))
+    }
+
+    /**
      * A Java program called from a subroutine, NATSPY, which records what it sees of the execution context: the
      * subroutines running and the runs of each subroutine the analytics context counts (subroutine|microseconds|runs,
      * without the time).

@@ -1684,12 +1684,12 @@ private class Compilation(
         if (call.args.size != procedure.parameters.size) return null
         // In an expression, a procedure without a value, or one that gives values back through parameters passed by
         // reference, stays on the old runtime: only CALLP runs it (see compileCallP), but for the data structures of
-        // the program passed to strings by reference (see structuresGivenBack)
+        // the program passed to strings by reference and the parameters that give nothing back (see
+        // structuresGivenBack)
         val structuresOut =
-            if (copyOut === NO_COPY_OUT &&
-                procedure.byReference
-            ) {
-                structuresGivenBack(call, procedure) ?: return null
+            if (copyOut === NO_COPY_OUT && procedure.byReference) {
+                val out = structuresGivenBack(call, procedure) ?: return null
+                out.takeIf { it.any { ds -> ds != null } }
             } else {
                 null
             }
@@ -1704,6 +1704,15 @@ private class Compilation(
                 if (parameter.type is ArrayType) {
                     if (scope != null || copyOut === NO_COPY_OUT || callerArrayOf(arg) == null) return null
                     return@mapIndexed Nop to -1
+                }
+                if (parameter.type is BooleanType) {
+                    // An indicator, as coerce gives it: a condition, or a string literal ('1' is *ON, any other *OFF)
+                    val value =
+                        compileBool(arg)
+                            ?: (arg as? StringLiteral)?.let { BooleanConst(it.value.trim() == "1") }
+                            ?: return null
+                    val slot = frameSlot("*ARG${slots.size}", BooleanType)
+                    return@mapIndexed BooleanAssign(slot, value) to slot
                 }
                 if (parameter.type is StringType) {
                     // The value of the argument as it is: the call coerces it to the parameter (see CallStep); a whole
@@ -1759,19 +1768,40 @@ private class Compilation(
      * fixed-length string and its argument a whole data structure of the program (see [structureOf]); null for any
      * other call, left to the old runtime. As FunctionWrapper does, the structure gets the value of the parameter at the
      * end of the call, always (a string never equals the structure passed), as new storage (see CallStep).
+     *
+     * A parameter gives nothing back when its argument is not a variable (FunctionWrapper gives values back only to
+     * a DataRefExpr: a literal, an expression, *INxx), nor when it is an indicator that the procedure only reads (see
+     * [parametersOnlyRead]): it keeps the value passed, which coerce does not change, and FunctionWrapper gives back
+     * only a value that differs. The array is null when no parameter gives anything back.
      */
     private fun structuresGivenBack(
         call: FunctionCall,
         procedure: NativeProcedure,
     ): Array<DataDefinition?>? {
-        if (scope != null) return null
-        return Array(procedure.parameters.size) { k ->
-            val parameter = procedure.parameters[k]
-            if (parameter.paramPassedBy != ParamPassedBy.Reference) return@Array null
-            val type = parameter.type as? StringType ?: return null
-            if (type.varying) return null
-            structureOf(call.args[k]) ?: return null
-        }
+        val out =
+            Array(procedure.parameters.size) { k ->
+                val parameter = procedure.parameters[k]
+                if (parameter.paramPassedBy != ParamPassedBy.Reference) return@Array null
+                val arg = call.args[k]
+                if (arg !is DataRefExpr && parameter.type !is ArrayType) return@Array null
+                if (parameter.type is BooleanType && parametersOnlyRead(procedure.function.compilationUnit, listOf(parameter))) {
+                    return@Array null
+                }
+                // A structure of the main program only
+                if (scope != null) return null
+                structureGivenBack(arg, parameter) ?: return null
+            }
+        return out
+    }
+
+    /** The data structure of the program [arg] is, given back by [parameter], a fixed-length string (see [structuresGivenBack]). */
+    private fun structureGivenBack(
+        arg: Expression,
+        parameter: DataDefinition,
+    ): DataDefinition? {
+        val type = parameter.type as? StringType ?: return null
+        if (type.varying) return null
+        return structureOf(arg)
     }
 
     /**
@@ -1849,7 +1879,8 @@ private class Compilation(
                 for (ref in call.args[k].collectByType(DataRefExpr::class.java)) {
                     val data = ref.variable.referred ?: return null
                     if (storageOf(data) !in named) continue
-                    if (data.type !is NumberType) return null
+                    // An indicator, as a number, is never changed in place
+                    if (data.type !is NumberType && data.type !is BooleanType) return null
                     // Caution: slotOf gives no slot to a field today
                     if (parameters[k].paramPassedBy == ParamPassedBy.Reference && data is FieldDefinition) return null
                 }
@@ -1862,12 +1893,15 @@ private class Compilation(
                 if (parameter.paramPassedBy != ParamPassedBy.Reference || arg !is DataRefExpr) return@IntArray -1
                 // An array: given back by the call itself (see CallStep.giveArraysBack)
                 if (parameter.type is ArrayType) return@IntArray -1
+                // An indicator variable, as a number (coerce changes no BooleanValue)
+                if (parameter.type is BooleanType) return@IntArray booleanSlotOf(arg) ?: return null
                 // *ZEROS kept as a ZeroValue (issue #884) differs from the value the procedure leaves, which the old
                 // runtime then gives back even when the procedure did not change it
                 if (arg.variable.referred in zeroAssigned(stmt)) return null
                 val target = slotOf(arg) ?: return null
                 val argType = arg.variable.referred!!.type as NumberType
-                val type = parameter.type as NumberType
+                // A number passed to a string parameter: on the old runtime
+                val type = parameter.type as? NumberType ?: return null
                 if (isBigSlot(target) || argType.numberOfDigits != type.numberOfDigits || argType.decimalDigits != type.decimalDigits) {
                     return null
                 }
@@ -1903,8 +1937,12 @@ private class Compilation(
                         (it.paramPassedBy == ParamPassedBy.Reference && it.type is NumberType) ||
                         // a copy of the array passed, given back at the end of the call (see CallStep.giveArraysBack)
                         isArrayParameter(it) ||
-                        // only a data structure of the program passed in an expression (see structuresGivenBack)
-                        (it.paramPassedBy == ParamPassedBy.Reference && it.type.let { t -> t is StringType && !t.varying })
+                        // an indicator: the argument coerced to it, given back by reference as a number is (see
+                        // compileCallP), and nothing given back to an argument that is not a variable
+                        (it.paramPassedBy != ParamPassedBy.Const && it.type is BooleanType) ||
+                        // a string: by CALLP only when the argument is not a variable (nothing given back); in an
+                        // expression, a data structure of the program passed to a fixed-length one (see structuresGivenBack)
+                        (it.paramPassedBy == ParamPassedBy.Reference && it.type is StringType)
                 } &&
                 cu.allDataDefinitions.filter { it.static }.all {
                     it is DataDefinition &&
@@ -1976,15 +2014,38 @@ private class Compilation(
     private fun constParametersOnlyRead(
         cu: CompilationUnit,
         parameters: List<DataDefinition>,
+    ): Boolean = parametersOnlyRead(cu, parameters.filter { it.paramPassedBy == ParamPassedBy.Const }, inCalls = true)
+
+    /**
+     * Whether the statements of [cu] only read [parameters], in the expressions [readExpressions] lists; in the
+     * arguments of a call only when [inCalls] (a call may give a value back to a parameter passed by reference), or
+     * when the call is of [cu] itself and passes the parameter to itself (a recursive call, which only reads it too).
+     */
+    private fun parametersOnlyRead(
+        cu: CompilationUnit,
+        parameters: List<DataDefinition>,
+        inCalls: Boolean = false,
     ): Boolean {
-        val constants = parameters.filterTo(HashSet()) { it.paramPassedBy == ParamPassedBy.Const }
-        if (constants.isEmpty()) return true
+        if (parameters.isEmpty()) return true
+        val names = parameters.toHashSet()
         val statements = statementsOf(cu)
         val read = Collections.newSetFromMap(IdentityHashMap<DataRefExpr, Boolean>())
         for (stmt in statements) for (e in readExpressions(stmt)) read += e.collectByType(DataRefExpr::class.java)
+        if (!inCalls) {
+            val own = cu.proceduresParamsDataDefinitions.orEmpty()
+            for (stmt in statements) {
+                for (call in stmt.collectByType(FunctionCall::class.java)) {
+                    val itself = call.function.name.equals(cu.procedureName, ignoreCase = true)
+                    call.args.forEachIndexed { k, arg ->
+                        val passedToItself = itself && arg is DataRefExpr && own.getOrNull(k)?.let { arg.variable.referred == it } == true
+                        if (!passedToItself) read -= arg.collectByType(DataRefExpr::class.java).toSet()
+                    }
+                }
+            }
+        }
         // Names: a reference of the procedure to a name of one of its parameters is that parameter
         return statements.all { stmt ->
-            stmt.collectByType(DataRefExpr::class.java).all { ref -> ref.variable.referred !in constants || ref in read }
+            stmt.collectByType(DataRefExpr::class.java).all { ref -> ref.variable.referred !in names || ref in read }
         }
     }
 
@@ -11591,6 +11652,9 @@ private class CallStep(
     /** The type of each string parameter, null for a numeric one. */
     private val stringTypes = Array(procedure.parameters.size) { procedure.parameters[it].type as? StringType }
 
+    /** Whether each parameter is an indicator, held as 1 or 0 as its argument (see Compilation.compileCall). */
+    private val booleans = BooleanArray(procedure.parameters.size) { procedure.parameters[it].type is BooleanType }
+
     /** The type of each array parameter (null for the others); null when it has none. */
     private val arrayTypes =
         Array(procedure.parameters.size) { procedure.parameters[it].type as? ArrayType }.takeIf { types -> types.any { it != null } }
@@ -11823,6 +11887,11 @@ private class CallStep(
         val parameters = procedure.parameters
         for (k in argumentSlots.indices) {
             if (argumentSlots[k] < 0) continue
+            if (booleans[k]) {
+                // With these checks on the old runtime refuses the value passed, a string, before coercing it
+                if (InterpreterConfiguration.enableRuntimeChecksOnAssignement && call.args[k] is StringLiteral) return false
+                continue
+            }
             val string = stringTypes[k]
             if (string != null) {
                 // The old runtime checks the value passed, before coercing it, only with these checks on
@@ -11848,6 +11917,10 @@ private class CallStep(
                 val value =
                     if (old != null) {
                         oldValueOf(f, old)
+                    } else if (booleans[k]) {
+                        // A string literal as it is: FunctionWrapper coerces it
+                        (arg as? StringLiteral)?.let { StringValue(it.value) }
+                            ?: if (f.longs[slot] != 0L) BooleanValue.TRUE else BooleanValue.FALSE
                     } else if (stringTypes[k] != null) {
                         StringValue(String(f.chars[slot]!!, 0, f.lens[slot]), f.varyingValue[slot])
                     } else {
