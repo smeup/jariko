@@ -8,13 +8,13 @@ import com.smeup.rpgparser.execution.SimpleReloadConfig
 import com.smeup.rpgparser.logging.LogChannel
 import com.smeup.rpgparser.logging.consoleLoggingConfiguration
 import com.smeup.rpgparser.rpginterop.DirRpgProgramFinder
+import com.smeup.rpgparser.timeNumbers
 import com.smeup.rpgparser.utils.Format
 import com.smeup.rpgparser.utils.compile
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import kotlin.test.*
 
 open class SmeupInterpreterTest : AbstractTest() {
@@ -94,17 +94,17 @@ open class SmeupInterpreterTest : AbstractTest() {
         assertEquals(expected, "smeup/T04_A40".outputOf())
     }
 
+    /**
+     * TIME into numbers of 6, 12 and 14 digits, shown by %CHAR, which drops the leading zeros (00:05:03 is 503).
+     * The clock is read before and after the program: the program may read it in either second.
+     */
     @Test
     fun executeT04_A80() {
+        val before = LocalDateTime.now()
         val actual = "smeup/T04_A80".outputOf()
-        val t = LocalDateTime.now()
-        val expected =
-            listOf(
-                DateTimeFormatter.ofPattern("Hmmss").format(t),
-                DateTimeFormatter.ofPattern("HmmssddMMyy").format(t),
-                DateTimeFormatter.ofPattern("HmmssddMMyyyy").format(t),
-            )
-        assertEquals(expected, actual)
+        val after = LocalDateTime.now()
+        val expected = { t: LocalDateTime -> timeNumbers(t).map { it.toString() } }
+        assertContains(listOf(expected(before), expected(after)), actual)
     }
 
     @Test

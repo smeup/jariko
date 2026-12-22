@@ -896,3 +896,16 @@ fun getAllSubclasses(
 fun main(args: Array<String>) {
     CompileAllMutes().main(args)
 }
+
+/**
+ * The numbers that TIME gives at [t] for a result of 6, 12 and 14 digits: hhmmss, hhmmssddmmyy and hhmmssddmmyyyy.
+ */
+fun timeNumbers(t: java.time.LocalDateTime): List<Long> {
+    val time = t.hour * 10000L + t.minute * 100L + t.second
+    val date = t.dayOfMonth * 100L + t.monthValue
+    return listOf(
+        time,
+        time * 1_000_000L + date * 100L + t.year % 100,
+        time * 100_000_000L + date * 10_000L + t.year,
+    )
+}
