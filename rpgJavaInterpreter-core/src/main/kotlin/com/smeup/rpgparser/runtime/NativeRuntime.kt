@@ -66,10 +66,12 @@ import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
+import com.smeup.rpgparser.interpreter.SymbolTable
 import com.smeup.rpgparser.interpreter.TimeStampType
 import com.smeup.rpgparser.interpreter.TimeStampValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
+import com.smeup.rpgparser.interpreter.Visibility
 import com.smeup.rpgparser.interpreter.ZeroValue
 import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.asValue
@@ -323,6 +325,12 @@ private const val ITER = 2
 /** RETURN in a native procedure: the procedure ends, its value is in its return slot. */
 private const val RETURN = 3
 
+/** A data structure as [Frame.structureOf] last read it: the [version] of the table holding it then, the [value]. */
+internal class StructureEntry {
+    var version = -1L
+    var value: Value? = null
+}
+
 /** The native values of a program activation while its main body runs, with the interpreter running it. */
 internal class Frame(
     size: Int,
@@ -341,6 +349,45 @@ internal class Frame(
      * that have such slots.
      */
     val structures: Array<Value?> = if (hasStructureSlots) arrayOfNulls(size) else NO_STRUCTURES
+
+    /** The data structures read from a symbol table by [structureOf], each with the version of its table then. */
+    private val structureEntries = IdentityHashMap<AbstractDataDefinition, StructureEntry>()
+
+    /**
+     * The value the symbol table of the interpreter holds for data structure [ds], as `getGlobalSymbolTable()[ds]`
+     * gives it, without its lookup by the DataDefinition (a data class: its hashCode and equals go through all its
+     * properties) while the table holding it has not changed since the last read: anything that gives the structure
+     * a new value (CLEAR, MOVE, EVAL DS = ..., EVAL DS1 = DS2, natively or not, a new call of a procedure, RESET)
+     * stores it in the table, which bumps [SymbolTable.version]. The current occurrence of a structure with OCCURS
+     * is chosen inside the value kept, which is the same object after OCCUR.
+     */
+    fun structureOf(ds: AbstractDataDefinition): Value {
+        val table =
+            when (ds.scope.visibility) {
+                Visibility.Program -> programTable
+                Visibility.Local -> localTable
+                else -> null
+            } ?: return interpreter.getGlobalSymbolTable()[ds]
+        var entry = structureEntries[ds]
+        if (entry == null) {
+            entry = StructureEntry()
+            structureEntries[ds] = entry
+        } else if (entry.version == table.version) {
+            return entry.value!!
+        }
+        val value = interpreter.getGlobalSymbolTable()[ds]
+        entry.version = table.version
+        entry.value = value
+        return value
+    }
+
+    /**
+     * The tables [structureOf] reads: the interpreter's own (its local data) and the program's (the root of its
+     * parents), as SymbolTable.get chooses them by the visibility of the data. Both are fixed while the frame lives:
+     * the interpreter keeps its table, and a procedure's table gets its parent when its interpreter is created.
+     */
+    private val localTable = interpreter.getGlobalSymbolTable() as? SymbolTable
+    private val programTable = interpreter.getGlobalSymbolTable().programSymbolTable as? SymbolTable
 
     /** How many calls of each native procedure are running: a call of a running one saves its locals first. */
     val depths = IntArray(procedureCount)
@@ -8654,7 +8701,7 @@ private class OldArray(
 
     fun value(f: Frame): Value? {
         val ds = qualified ?: return f.interpreter.getGlobalSymbolTable()[data]
-        return when (val value = f.interpreter.getGlobalSymbolTable()[ds]) {
+        return when (val value = f.structureOf(ds)) {
             is DataStructValue -> value[data as FieldDefinition]
             is OccurableDataStructValue -> value.value()[data as FieldDefinition]
             else -> throw ClassCastException(value::class.java.name)
@@ -9154,7 +9201,7 @@ private fun dataStructureOf(
     f: Frame,
     ds: DataDefinition,
 ): DataStructValue? =
-    when (val value = f.interpreter.getGlobalSymbolTable()[ds]) {
+    when (val value = f.structureOf(ds)) {
         is DataStructValue -> value
         is OccurableDataStructValue -> value.value()
         else -> null
@@ -9896,7 +9943,7 @@ private class OccurrenceClear(
     val image: String,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val current = (f.interpreter.getGlobalSymbolTable()[ds] as OccurableDataStructValue).value()
+        val current = (f.structureOf(ds) as OccurableDataStructValue).value()
         val storage = current.value
         if (storage.length == image.length) {
             storage.replace(0, image.length, image)
@@ -9916,7 +9963,7 @@ private fun structureValue(
     f: Frame,
     ds: DataDefinition,
     slot: Int,
-): Value = if (slot < 0) f.interpreter.getGlobalSymbolTable()[ds] else f.structures[slot]!!
+): Value = if (slot < 0) f.structureOf(ds) else f.structures[slot]!!
 
 /** The data structure [ds] (local in [slot], see [structureValue]), as the old runtime evaluates the container of `DS.FIELD`. */
 private fun qualifiedContainer(
@@ -10002,7 +10049,7 @@ private class NativeOccur(
 ) : NativeStmt(),
     ReportsOwnErrors {
     override fun exec(f: Frame): Int {
-        val ds = f.interpreter.getGlobalSymbolTable()[data] as? OccurableDataStructValue ?: return fallback.exec(f)
+        val ds = f.structureOf(data) as? OccurableDataStructValue ?: return fallback.exec(f)
         try {
             val v = occurrence.eval(f)
             if (v < Int.MIN_VALUE || v > Int.MAX_VALUE) return fallback.exec(f)

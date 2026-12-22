@@ -331,6 +331,32 @@ DSPERF07 (a 10-character `LOC.COD` written 100 000 times, now one character at a
 `replace` of a string (an allocation) instead gave the same times, so it was not kept. Native off, DSPERF03 0.55,
 DSPERF04 0.46, DSPERF05 0.52, DSPERF06 0.19, DSPERF07 0.39: unchanged.
 
+### Item 7 done: the storage of a structure kept by the frame
+
+Commit after `c480753c0` (2026-12-22): the native runtime keeps the storage of each structure it reads from the
+symbol table (`Frame.structureOf`, an identity map per frame) and reads the table again only when its new
+`SymbolTable.version` changed (any value stored, removed or cleared in it). See [native_runtime.md](native_runtime.md).
+The gain is small. `testPerformance` on `DSPerformanceTest`, native on, 3 runs before and 3 after, alternated: the
+single test times are within the noise (DSPERF03 0.30 before, 0.32 after; DSPERF05 0.19 and 0.21; parsing and JIT
+warm-up dominate). The same programs run 12 times in one JVM, median of the last 8, 4 runs before and 4 after,
+alternated, medians (ms):
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF03 | 130 | 122 |
+| DSPERF04 | 158 | 153 |
+| DSPERF05 | 120 | 119 |
+| DSPERF06 | 59 | 57 |
+| DSPERF07 | 51 | 51 |
+
+Why not the 28% expected: in a warm JVM the symbol table lookups were 16% of the native samples (425 of 2679 in a
+1 ms JFR profile of the warm loop), not 28% (the cold profile); the identity map and the version check that replace
+them still cost about 9% (`IdentityHashMap.get`, the entry); DSPERF05 gives `REC` new storage at every iteration
+(`CLEAR`, `EVAL SAV = REC`, `MOVEL`), so it misses every time. What is left of item 7: an index per structure given
+at compile time (as the work buffers have) instead of the identity map; string fields read through
+`getGlobalSymbolTable()[field]` (`oldValueOf`, 4%) still hash the container (with item 8). Native off: DSPERF03 0.53,
+DSPERF05 0.50 s, unchanged.
+
 ### After item 5: where the structures stand
 
 Measured on 2026-12-22 at the commit of item 5: `testPerformance` on `DSPerformanceTest` and on the MUTE performance
@@ -366,7 +392,7 @@ native statements on the old runtime's storage.
 | 4 (done) | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
 | 5 (done) | `CLEAR` of a whole structure through the image of its cleared storage, computed once; in procedures too | DSPERF05 | 0.34 to 0.19 s |
 | 6 (done) | String fields of a structure written in place: the characters of the value and the blanks after them written into the storage of the structure (a bulk copy and fill on the `DataStructValueBuilder`), instead of building the field as a `StringValue` of its whole length (`toDataStructureValue`) and replacing it (`EVAL DS = *BLANK` as a fill not done: the old runtime gives the structure new storage, #978) | DSPERF01, and DSPERF03, DSPERF05 (string fields) | done: the loop of DSPERF01 from 1.73 to 0.28 s (the test 2.55 to 1.11 s); DSPERF03 and DSPERF05 0.02 s each |
-| 7 | The storage of a structure found without the symbol table's hash lookup at every statement (`SymbolTable.getLocal` hashes and compares the `DataDefinition`, a data class): for instance a cached hash code, or an identity lookup | DSPERF03, DSPERF05, every statement on a structure | about 28% of the native time of DSPERF03 and DSPERF05: an estimated 0.03 to 0.05 s each |
+| 7 (done, small) | The storage of a structure found without the symbol table's hash lookup at every statement (`SymbolTable.getLocal` hashes and compares the `DataDefinition`, a data class): for instance a cached hash code, or an identity lookup | DSPERF03, DSPERF05, every statement on a structure | about 28% of the native time of DSPERF03 and DSPERF05: an estimated 0.03 to 0.05 s each |
 | 8 | String fields and string elements of array fields read from the storage into the native string view, without `DataStructValue.get`/`ProjectedArrayValue.getElement` and `coerce`; the element size and step of an array field computed once | DSPERF04, DSPERF03 | about 25% of DSPERF04 and 18% of DSPERF03: an estimated 0.03 to 0.05 s each |
 | 9 | `CLEAR` without the configuration's builder callback when it is the default one (it counts the fields of the type at every `CLEAR`) | DSPERF05 | about 7% of its native time, a few ms |
 | 10 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap; MUTE10_78 stays bound by the cold JIT |

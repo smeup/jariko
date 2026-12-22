@@ -3439,6 +3439,22 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * The storage of a structure kept by the native runtime (Frame.structureOf) while the symbol table holding it does
+     * not change: read and written again after CLEAR, MOVEL, EVAL DS = string, EVAL DS1 = DS2 (shared storage),
+     * EVAL DS = *BLANK, procedures giving structures of the program new storage, recursion, OCCUR.
+     */
+    @Test
+    fun structureStorageKept() {
+        assertSameOutput(
+            "runtime/NATIVE314",
+            listOf("12 0 [w    ]", "77 mmmmm 42 ppppp", "5 9 bbb", "[ ] [  ] 0", "0 0 0 55 66 put", "3 3 3", "1 2 3 0 2"),
+        )
+        // A read of the structure as a string, and the recursive procedure, which runs on the old runtime: its CLEARs
+        // and MOVELs give DS1 and Q new storage that the native statements after it must read
+        assertEquals(listOf("EvalStmt at line 68", "EvalStmt at line 88"), delegatedStatements("runtime/NATIVE314"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

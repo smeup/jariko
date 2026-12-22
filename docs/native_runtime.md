@@ -629,6 +629,13 @@ main ones:
   `StringBuilder.replace` moves all the characters after the range at every call, so a long structure (DSPERF01: 1 MB,
   fields of 100 000) paid that at every write. Fields over each other (`OVERLAY`) see the write. Storage shorter than
   the field (a structure sharing a shorter one's, #978) and `VARYING` fields go the old runtime's way (NATIVE313).
+  The storage of a structure of the program (or of the procedure run by the old runtime) is looked up in the symbol
+  table once and kept by the frame (`Frame.structureOf`): the table's lookup hashes and compares the
+  `DataDefinition`, a data class, at every statement. It is looked up again only after the table holding it changed:
+  `SymbolTable.version` grows at every value stored, removed or cleared there (a field written in the storage is
+  not such a change), which is how anything gives a structure new storage, natively or not: `CLEAR`, `MOVE`/`MOVEL`,
+  `EVAL DS = ...`, `EVAL DS1 = DS2` (shared storage, #978), a procedure doing so, a statement handed to the old
+  runtime. `OCCUR` changes the occurrence inside the value kept (NATIVE314).
   Whole structures of the program (without occurrences, not arrays), in the main program and in procedures, are moved
   by `EVAL` (`=`) and `MOVE`/`MOVEL` (`(P)` included) natively (NATIVE303 to NATIVE306). `EVAL DS1 = DS2` assigns as
   the old runtime does: the target then holds the storage of the source itself, so that a later change of either is

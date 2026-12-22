@@ -28,6 +28,15 @@ class SymbolTable : ISymbolTable {
     private val values = LinkedHashMap<AbstractDataDefinition, Value>(INITIAL_CAPACITY)
     private val names = LinkedHashMap<String, AbstractDataDefinition>(INITIAL_CAPACITY)
 
+    /**
+     * Bumped at every change of the values of this table (a value stored, removed or cleared; not a field written in
+     * the storage of its data structure): while it is unchanged, a value read before is still the one the table holds.
+     * The native runtime keeps the data structures it reads this way, without looking them up again (see
+     * Frame.structureOf in NativeRuntime.kt).
+     */
+    internal var version = 0L
+        private set
+
     override operator fun contains(dataName: String): Boolean = dataDefinitionByName(dataName) != null
 
     override operator fun contains(data: AbstractDataDefinition): Boolean = data in values
@@ -144,6 +153,7 @@ class SymbolTable : ISymbolTable {
             // An update finds the value already there: the name conflict check and the name registration are only
             // needed on the first assignment, so the common case does a single lookup
             val previous = values.put(data, value.forType(data.type))
+            version++
             if (previous == null) {
                 if (data.name in names) {
                     values.remove(data)
@@ -165,6 +175,7 @@ class SymbolTable : ISymbolTable {
     ) {
         val table = if (data.scope.visibility == Visibility.Program) programSymbolTable as SymbolTable else this
         val previous = table.values.put(data, value)
+        table.version++
         if (previous == null) {
             if (data.name in table.names) {
                 table.values.remove(data)
@@ -186,6 +197,7 @@ class SymbolTable : ISymbolTable {
     override fun clear() {
         values.clear()
         names.clear()
+        version++
     }
 
     /**
