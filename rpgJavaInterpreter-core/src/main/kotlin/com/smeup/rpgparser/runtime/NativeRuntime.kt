@@ -1175,6 +1175,7 @@ private class Compilation(
 
     fun compileProgram(cu: CompilationUnit) {
         if (cu.procedureName != null) {
+            rootProcedure = cu.procedureName
             rootLocals = (cu.allDataDefinitions + cu.proceduresParamsDataDefinitions.orEmpty()).mapTo(HashSet()) { it.name.uppercase() }
         }
         program = compile(cu)
@@ -1185,6 +1186,13 @@ private class Compilation(
      * does not run natively, compiled alone by its FunctionInterpreter): empty for a program.
      */
     private var rootLocals: Set<String> = emptySet()
+
+    /**
+     * The name of the procedure compiled as a program (see [rootLocals]), null for a program. A recursive call of it
+     * stays on the old runtime: the native procedure would hold the very data of the procedure compiled as a program,
+     * which the old runtime keeps in the symbol table of that call (NATIVE415 RF gave 1 for 120).
+     */
+    private var rootProcedure: String? = null
 
     /**
      * Whether [procedure], compiled inside the procedure compiled as a program (see [rootLocals]), names data of the
@@ -2098,6 +2106,7 @@ private class Compilation(
                 // statements only end it)
                 (returns.all { it.expression == null } || (endsWithReturn(cu) && returns.all { it.expression != null })) &&
                 !namesRootLocal(cu) &&
+                !cu.procedureName.equals(rootProcedure, ignoreCase = true) &&
                 constParametersOnlyRead(cu, parameters)
         if (!supported) {
             procedures[cu] = null
@@ -2529,8 +2538,10 @@ private class Compilation(
             when {
                 expression is StringLiteral -> compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
                 // a concatenation (type() has no case for one of strings): plusValues gives a new StringValue, not varying
+                // A sum with a call has no type() either: the number of compileOldValue
                 expression is PlusExpr && typeOrNull(expression) !is NumberType ->
                     compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it, varying = false) }
+                        ?: withBig { compileOldValue(expression) }?.takeIf { !it.mayFallback }
                 isCondition(expression) -> compileBool(expression)?.let { BooleanValueOf(it) }
                 typeOrNull(expression) is NumberType -> withBig { compileOldValue(expression) }?.takeIf { !it.mayFallback }
                 else -> null
@@ -2562,10 +2573,22 @@ private class Compilation(
         if (scope != null) return null
         val data = (expression as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
         // STATIC data lives in the static symbol table of its procedure
-        if (data.static || data !in interpreter.getGlobalSymbolTable()) return null
+        if (data.static || (data !in interpreter.getGlobalSymbolTable() && !isProgramDataOfAlone(data))) return null
         val slot = slotIfAny(data)
         if (slot >= 0 && slotScale(slot) == STRUCTURE_SCALE) return null
         return FlushedValue(data, slot)
+    }
+
+    /**
+     * Whether [data] is a variable of the program read in a procedure the old runtime runs (compiled alone, see
+     * [rootLocals]): its FunctionInterpreter keeps only the data of the procedure in its symbol table, and reads the
+     * program's in the table of the program (SymbolTable.get chooses it by the visibility of the data), where the
+     * native runtime gives it no slot (see [slotFor]): read there, as the old eval reads it (see [oldValueOf]).
+     */
+    private fun isProgramDataOfAlone(data: AbstractDataDefinition): Boolean {
+        if (rootLocals.isEmpty() || data.scope.visibility != Visibility.Program) return false
+        val table = interpreter.getGlobalSymbolTable()
+        return data !in table && data in table.programSymbolTable
     }
 
     /**
@@ -2675,7 +2698,8 @@ private class Compilation(
                 val scope = scope
                 val e = stmt.expression
                 if (scope == null) {
-                    compileOldReturn(e)
+                    // Calls in the value run first, as the old eval of the value makes them (see compileCalls)
+                    if (e == null) compileOldReturn(null) else compileCalls(listOf(e), null) { compileOldReturn(e) }
                 } else if (e == null) {
                     // RETURN without a value ends a procedure without a value, as ReturnException does
                     VoidReturn.takeIf { scope.procedure.void }
@@ -5814,6 +5838,13 @@ private class Compilation(
             val index = target.indexExpression?.let { compileInt(it) ?: return null }
             return IndicatorAssign(target.index, index, BooleanConst(value is OnRefExpr))
         }
+        // *ON or *OFF to a string: the old MOVE and MOVEL assign the BooleanValue as EVAL does (figurativeConstantFor),
+        // whose coerce gives "1" or "0" and blanks, not moved over the target (see compileFigurativeMove). Into a number
+        // the old runtime fails (coerce of a BooleanValue): left there
+        if ((value is OnRefExpr || value is OffRefExpr) && typeOrNull(target) is StringType) {
+            val figurative = ConstantValue(if (value is OnRefExpr) BooleanValue.TRUE else BooleanValue.FALSE)
+            return compileFigurativeMove(stmt, target, false, figurative)
+        }
         // *BLANKS, *ZEROS, *HIVAL, *LOVAL, *ALL'x': assigned as the old runtime assigns them (see compileFigurativeMove)
         if (value is FigurativeConstantRef) {
             return figurativeValueOf(value)?.let { compileFigurativeMove(stmt, target, value is ZeroExpr, it) }
@@ -6013,7 +6044,7 @@ private class Compilation(
 
     /**
      * The source of a MOVE or MOVEL that [compileFieldMove] and [compileQualifiedMove] read, with its type: a string or
-     * number variable or literal. A number source the old runtime holds is read as it reads it, its value as it is
+     * number variable or literal, or, [into] a string or a number, a decimal literal. A number source the old runtime holds is read as it reads it, its value as it is
      * (whose scale the digits moved follow). A date of the program moved [into] a string or a number gives its
      * characters (see [DateChars]), in the format of Factor 1 ([attributes]) or of the date.
      */
@@ -6022,6 +6053,12 @@ private class Compilation(
         into: com.smeup.rpgparser.interpreter.Type? = null,
         attributes: Expression? = null,
     ): Pair<ValueExpr, com.smeup.rpgparser.interpreter.Type>? {
+        // A decimal literal into a string or a number: the DecimalValue the old eval gives, moved by the type of the
+        // literal (valueToString: its digits); into an indicator the old runtime reads it otherwise
+        if (value is RealLiteral) {
+            if (into !is StringType && into !is CharacterType && into !is NumberType) return null
+            return ConstantValue(DecimalValue(value.value)) to (typeOrNull(value) ?: return null)
+        }
         if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
         val sourceType = typeOrNull(value) ?: return null
         val source: ValueExpr =
@@ -6601,11 +6638,15 @@ private class Compilation(
 
     /**
      * A numeric variable of the program that only the old runtime holds (no slot), in the main program or in a
-     * procedure that does not hide it (see [programVariable]): its value as the old runtime reads it, whose scale the
-     * value of an expression computed on it follows (see [compileOldValue]).
+     * procedure that does not hide it (see [programVariable]), or in a procedure the old runtime runs (see
+     * [isProgramDataOfAlone]): its value as the old runtime reads it, whose scale the value of an expression computed
+     * on it follows (see [compileOldValue]).
      */
     private fun oldNumberValue(ref: DataRefExpr): ValueExpr? {
-        val data = programVariable(ref) ?: return null
+        val data =
+            programVariable(ref)
+                ?: (ref.variable.referred as? DataDefinition)?.takeIf { scope?.canonical(it) == null && isProgramDataOfAlone(it) }
+                ?: return null
         if (data.type !is NumberType || data.const || slotIfAny(data) >= 0) return null
         return OldValue(data)
     }

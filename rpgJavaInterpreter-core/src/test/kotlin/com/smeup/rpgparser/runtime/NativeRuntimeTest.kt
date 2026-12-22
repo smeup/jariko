@@ -5605,6 +5605,40 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * RETURN with calls and with numbers of the program in procedures the old runtime runs (the calls kept there with
+     * KEPT): natively, the calls before the value, the numbers of the program read in the table of the program, as the
+     * old runtime reads them. A recursive call of the procedure compiled alone stays on the old runtime, as do the
+     * EVALs into variables of the program there and a call of PG, which writes one (not native there).
+     */
+    @Test
+    fun returnOfCallsAndProgramNumbersInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE415", "KEPT") {
+            assertSameOutput("runtime/NATIVE415", listOf("120 25 21 [3.75] 33 22 [hello     ]"))
+            assertEquals(
+                mapOf(
+                    "RF" to listOf("ReturnStmt at line 76"),
+                    "PA" to listOf("EvalStmt at line 91"),
+                    "PC" to listOf("EvalStmt at line 100"),
+                    "PD" to listOf(),
+                    "PO" to listOf("ReturnStmt at line 119"),
+                    "PG" to null,
+                    "PS" to listOf(),
+                ),
+                delegatedInProcedures("runtime/NATIVE415"),
+            )
+        }
+
+    /**
+     * MOVE and MOVEL of *ON, *OFF and decimal literals into strings, numbers, a field of a data structure and a string a
+     * MOVEL defines: natively, the value the old eval gives moved by its type, as movel.kt moves it.
+     */
+    @Test
+    fun movesOfIndicatorsAndDecimalLiterals() {
+        assertSameOutput("runtime/NATIVE416", listOf("1    0     1 [0  ]", "78425  6 [78425.11] 425 78425"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE416"))
+    }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */
