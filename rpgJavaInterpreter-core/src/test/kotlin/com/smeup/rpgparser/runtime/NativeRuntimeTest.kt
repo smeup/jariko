@@ -5460,6 +5460,31 @@ open class NativeRuntimeTest : AbstractTest() {
         }
 
     /**
+     * EVAL into `A` fields and fields of structures with occurrences named `DS.FIELD`, integers and %ELEM into string
+     * fields and variables, strings into numeric fields (characters decoded as the field's bytes), concatenations into
+     * whole structures, whole structures into string elements and *ZEROS into strings, natively.
+     */
+    @Test
+    fun structureTargets() {
+        assertSameOutput(
+            "runtime/NATIVE401",
+            listOf(
+                "[BBBBB][D  ]",
+                "one       11two       22",
+                "tt 0 two",
+                "300.000000 12.50 [12    ][3]",
+                "[ABCDEFGHIJKLMNOP] EF",
+                "[N:42        ]",
+                "[N:42        ][abcde][abc] 12",
+                "[2     ][3] [000000][0000000000]",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE401"))
+        assertSameOutput("runtime/NATIVE402", listOf("616.26"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE402"))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

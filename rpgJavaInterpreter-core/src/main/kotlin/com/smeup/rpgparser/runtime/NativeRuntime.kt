@@ -3650,7 +3650,13 @@ private class Compilation(
         if (stmt.expression is ZeroExpr &&
             (stmt.target !is QualifiedAccessExpr || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT)
         ) {
-            return null
+            // Into a string variable with `=`: the old runtime coerces ZeroValue to the zeros of the whole length of
+            // the string, a varying one included (coerce, no zerosOfLength as for MOVE), then assigns them
+            val ref = stmt.target as? DataRefExpr
+            val type = ref?.variable?.referred?.type as? StringType
+            if (ref == null || type == null || ref.variable.referred !is DataDefinition) return null
+            if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+            return compileStringEval(stmt, ref, StrLiteral(CharArray(type.length) { '0' }))
         }
         // *BLANKS: assigned as CLEAR assigns it, but to an array element by element (see compileBlanking)
         if (stmt.expression is BlanksRefExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
@@ -3658,7 +3664,10 @@ private class Compilation(
             if (ref != null && typeOrNull(ref) !is ArrayType) compileBlanking(ref, stmt.position, clear = false)?.let { return it }
         }
         (stmt.target as? ArrayAccessExpr)?.let {
-            return compileStringElementEval(stmt, it) ?: compileNumericElementEval(stmt, it) ?: compileDivisionEval(stmt)
+            return compileStringElementEval(stmt, it)
+                ?: compileStructureIntoElement(stmt, it)
+                ?: compileNumericElementEval(stmt, it)
+                ?: compileDivisionEval(stmt)
         }
         (stmt.target as? IndicatorExpr)?.let { return compileIndicatorEval(stmt, it) }
         (stmt.target as? QualifiedAccessExpr)?.let { return compileQualifiedEval(stmt, it) ?: compileDivisionEval(stmt) }
@@ -4232,6 +4241,37 @@ private class Compilation(
     }
 
     /**
+     * The integer of [expr] as the old runtime evaluates it to an IntValue known when compiling: an integer literal, or
+     * %ELEM of an array (ExpressionEvaluator.eval of NumberOfElementsExpr: the elements of its type); null otherwise.
+     */
+    private fun integerConstantOf(expr: Expression): Long? =
+        when (expr) {
+            is IntLiteral -> expr.value
+            is NumberOfElementsExpr -> (typeOrNull(expr.value) as? ArrayType)?.numberOfElements()?.toLong()
+            else -> null
+        }
+
+    /**
+     * The value of `EVAL F = value` with `=` into a field of type [type] of another kind than the value, as the old
+     * runtime evaluates it, for its own assignment to coerce it to the field: an integer (see [integerConstantOf]) into
+     * a string field (coerce of an IntValue: the string of its digits, cut or completed with blanks to the field), a
+     * string expression into a numeric field (coerce of a StringValue: the characters decoded as the digits of the
+     * field, with its errors, see [compileStringIntoNumberEval]). Null for anything else.
+     */
+    private fun crossTypedValueOf(
+        stmt: EvalStmt,
+        type: com.smeup.rpgparser.interpreter.Type,
+    ): ValueExpr? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val expression = stmt.expression
+        if (isCharacters(type)) return integerConstantOf(expression)?.let { ConstantValue(IntValue(it)) }
+        if (type !is NumberType) return null
+        // %CHAR has no type() of its own
+        if (expression !is CharExpr && typeOrNull(expression) !is StringType) return null
+        return compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+    }
+
+    /**
      * EVAL to a field of a data structure, which stays in the old storage: the value (a number, %EDITC, or for a string
      * field any string expression) is computed natively and assigned as the old runtime assigns it (coerced to the
      * field, then written into the data structure). A division that is the whole expression of `=` is computed to the
@@ -4258,6 +4298,7 @@ private class Compilation(
             }
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT && type !is NumberType) return null
         val ds = field.parent as? DataDefinition ?: return null
+        crossTypedValueOf(stmt, type)?.let { return FieldAssign(field, it) }
         if (expression !is EditcExpr && type is NumberType) {
             // numbers of the program only the old runtime holds read among the operands of sums, differences, products
             // and negations (see compileReadingOldNumbers), as for an EVAL into a number the native runtime holds
@@ -4398,10 +4439,11 @@ private class Compilation(
 
     /**
      * The data structure and the field `DS.FIELD` names, in the main program or in a procedure: a global data structure
-     * without occurrences that is not an array (in a procedure, one it does not hide by data of its own of that name),
-     * and a numeric or string field that is not an array. The old runtime reads and assigns it through the data
-     * structure named (a structure declared LIKEDS has its own storage), in the program's symbol table from a
-     * procedure too.
+     * that is not an array (in a procedure, one it does not hide by data of its own of that name), and a numeric or
+     * string field (an `A` field too, see [isCharacters]) that is not an array. The old runtime reads and assigns it
+     * through the data structure named (a structure declared LIKEDS has its own storage), of a structure with
+     * occurrences in its current occurrence (see [qualifiedContainer]), in the program's symbol table from a procedure
+     * too.
      */
     private fun qualifiedOf(
         expr: QualifiedAccessExpr,
@@ -4409,10 +4451,10 @@ private class Compilation(
     ): Pair<DataDefinition, FieldDefinition>? {
         val named = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
         val ds = programVariable(named) ?: (if (local) localStructureOf(named) else null) ?: return null
-        if (ds.type !is DataStructureType || ds.isArray()) return null
+        if ((ds.type !is DataStructureType && ds.type !is OccurableDataStructureType) || ds.isArray()) return null
         val field = expr.field.referred ?: return null
         if (field.declaredArrayInLine != null || field.type is ArrayType) return null
-        if (field.type !is NumberType && field.type !is StringType) return null
+        if (field.type !is NumberType && !isCharacters(field.type)) return null
         return ds to field
     }
 
@@ -4525,6 +4567,7 @@ private class Compilation(
         // *BLANKS, *ZEROS, *HIVAL and *LOVAL: the old runtime evaluates them to their figurative values and assigns them
         // as any value (coerced to the field, then written into the data structure, so that it reads back as the field)
         figurativeOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it, slot, unqualified) }
+        crossTypedValueOf(stmt, field.type)?.let { return QualifiedFieldAssign(ds, field, it, slot, unqualified) }
         val expression =
             when (stmt.operator) {
                 AssignmentOperator.NORMAL_ASSIGNMENT -> stmt.expression
@@ -5274,11 +5317,11 @@ private class Compilation(
                 val chars = expression.charsToRepeat.value
                 if (type.varying || chars.isEmpty()) return null
                 StrLiteral(chars.repeatWithMaxSize(type.length).toCharArray())
-            } else if (expression is IntLiteral) {
-                // An integer: the old runtime coerces its IntValue to the string of its digits, varying as the
-                // variable (coerce of an IntValue, which does not cut it), then sets it, completed with blanks when
-                // fixed: the same as a literal of the digits when they fit; more digits stay there
-                val digits = expression.value.toString()
+            } else if (integerConstantOf(expression) != null) {
+                // An integer (a literal, %ELEM): the old runtime coerces its IntValue to the string of its digits,
+                // varying as the variable (coerce of an IntValue, which does not cut it), then sets it, completed with
+                // blanks when fixed: the same as a literal of the digits when they fit; more digits stay there
+                val digits = integerConstantOf(expression)!!.toString()
                 if (digits.length > type.length) return null
                 StrLiteral(digits.toCharArray())
             } else {
@@ -5446,9 +5489,9 @@ private class Compilation(
         if (preset != null) return StrToField(stmt, targetRef, preset, DelegatedStmt(stmt, null))
         // *ALL'x': the old runtime's own assign, which repeats the characters to the variable (coerce), varying or not
         if (stmt.expression is AllExpr) return allValueOf(stmt)?.let { OldAssign(stmt, data, -1, it) }
-        // An integer: the old runtime's own assign of its IntValue (coerced to the string of its digits, see
-        // compileStringEval)
-        (stmt.expression as? IntLiteral)?.let { return OldAssign(stmt, data, -1, ConstantValue(IntValue(it.value))) }
+        // An integer (a literal, %ELEM): the old runtime's own assign of its IntValue (coerced to the string of its
+        // digits, see compileStringEval)
+        integerConstantOf(stmt.expression)?.let { return OldAssign(stmt, data, -1, ConstantValue(IntValue(it))) }
         val value = compileStr(stmt.expression) ?: structureStr(stmt.expression, data.type) ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
@@ -5669,7 +5712,9 @@ private class Compilation(
             val result = slots.keys[slot] as? DataDefinition ?: return null
             return if (result.type is DataStructureType) StructureAlias(target, result, targetSlot, slot) else null
         }
-        if (typeOrNull(expression) !is StringType) return null
+        // A concatenation or %CHAR has no type() of its own: the string compileStr gives
+        val type = typeOrNull(expression)
+        if (type != null && type !is StringType) return null
         val value = compileStr(expression) ?: return null
         if (targetSlot >= 0) return if (value.mayFallback) null else StrToLocalStructure(target, targetSlot, value)
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
@@ -5928,6 +5973,26 @@ private class Compilation(
     }
 
     /**
+     * `EVAL ARR(I) = DS`, a whole data structure (see [structureOf]) into a string element: the old runtime evaluates
+     * the structure to its value, does not copy it as for a structure target (copyDataStructure), and assigns it as any
+     * element (InternalInterpreter.assign of an ArrayAccessExpr: the array, the index, then coerce of the structure, a
+     * copy of its characters cut to the element and not completed with blanks, then setElement), as
+     * [NumberElementAssign] does. Not with calls in the statement, which could change the structure before the coerce.
+     */
+    private fun compileStructureIntoElement(
+        stmt: EvalStmt,
+        target: ArrayAccessExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val ds = structureOf(stmt.expression, local = true) ?: return null
+        val data = elementArrayOf(target.array) ?: return null
+        if (data.type.element !is StringType) return null
+        val index = compileIndex(target.index) ?: return null
+        return NumberElementAssign(data, data.type, index, StructureValue(ds, structureSlot(ds)), null)
+    }
+
+    /**
      * EVAL of an element of a numeric array of the old runtime: the value computed natively, then assigned as the old
      * runtime assigns it (its index and value may read the numbers the old runtime holds, see [compileIndex]). A
      * division that is the whole expression is computed to the decimals of the element, rounded by (H), as the old
@@ -6049,7 +6114,7 @@ private class Compilation(
             // before them (issue #971), which QualifiedFieldValue reads as it is
             is QualifiedAccessExpr ->
                 qualifiedOf(expr, local = true)
-                    ?.takeIf { it.second.type is StringType }
+                    ?.takeIf { isCharacters(it.second.type) }
                     ?.let { (ds, field) -> storedField(ds, field, qualified = true, structureSlot(ds)) }
             // The string its procedure returned, as it is; not an indicator (see compileBool)
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) == -1 }?.let { StrVaryingVar(it) }
@@ -10686,14 +10751,14 @@ private class StoredFieldNumber(
     val stored: StoredNumber,
     val integer: Boolean,
     val fallback: LongExpr,
-    /** Whether the structure is that of a `DS.FIELD`, which the old runtime takes only as it is (no occurrence). */
+    /** Whether the structure is that of a `DS.FIELD`, taken as the old runtime takes it (see [qualifiedStructure]). */
     val qualified: Boolean,
     /** The slot of a `DS.FIELD` of a data structure local to a native procedure, -1 for none (see [structureValue]). */
     val slot: Int = -1,
 ) : LongExpr(fallback.scale) {
     private fun storage(f: Frame): DataStructValueBuilder? =
         if (qualified) {
-            (structureValue(f, container, slot) as? DataStructValue)?.value
+            qualifiedStructure(f, container, slot)?.value
         } else {
             dataStructureOf(f, container)?.value
         }
@@ -10731,7 +10796,7 @@ private class StoredFieldAssign(
     val stored: StoredNumber,
     digits: Int,
     val number: LongExpr,
-    /** Whether the target is a `DS.FIELD`, whose structure the old runtime takes only as it is (no occurrence). */
+    /** Whether the target is a `DS.FIELD`, whose structure is taken as the old runtime takes it (see [qualifiedStructure]). */
     val qualified: Boolean,
     /** The slot of a `DS.FIELD` of a data structure local to a native procedure, -1 for none (see [structureValue]). */
     val slot: Int = -1,
@@ -10750,7 +10815,7 @@ private class StoredFieldAssign(
         if (v <= -limit || v >= limit) return assignOld(f, numberValueOf(f, number, v))
         val storage =
             if (qualified) {
-                structureValue(f, ds, slot) as? DataStructValue
+                qualifiedStructure(f, ds, slot)
             } else {
                 dataStructureOf(f, ds)
             }
@@ -10989,7 +11054,7 @@ private fun viewStored(
  * A fixed-length string field of a data structure (see isFixedField), plain or `DS.FIELD` ([qualified], of [ds] in
  * [slot] when local to a procedure), read as [fallback] reads it (the characters of the field, coerced to a type of
  * that very length, so unchanged), copied straight from the storage of the structure: of its current occurrence for a
- * plain field, as the symbol table reads it, of the structure as it is for `DS.FIELD`. A structure that is not there,
+ * plain field, as the symbol table reads it, as [qualifiedStructure] takes it for `DS.FIELD`. A structure that is not there,
  * or storage too short for the field, read by [fallback] with its result or error.
  */
 private class StrStoredField(
@@ -11002,7 +11067,7 @@ private class StrStoredField(
     val fallback: StrExpr,
 ) : StrExpr() {
     override fun eval(f: Frame) {
-        val storage = if (qualified) structureValue(f, ds, slot) as? DataStructValue else dataStructureOf(f, ds)
+        val storage = if (qualified) qualifiedStructure(f, ds, slot) else dataStructureOf(f, ds)
         val b = storage?.value
         if (b == null || start + length > b.length) return fallback.eval(f)
         viewStored(f, b, start, length, buffer)
@@ -11401,7 +11466,11 @@ private fun structureValue(
     slot: Int,
 ): Value = if (slot < 0) f.structureOf(ds) else f.structures[slot]!!
 
-/** The data structure [ds] (local in [slot], see [structureValue]), as the old runtime evaluates the container of `DS.FIELD`. */
+/**
+ * The data structure [ds] (local in [slot], see [structureValue]), as the old runtime evaluates the container of
+ * `DS.FIELD` (ExpressionEvaluator.eval and InternalInterpreter.assign of a QualifiedAccessExpr): the structure, or its
+ * current occurrence.
+ */
 private fun qualifiedContainer(
     f: Frame,
     ds: DataDefinition,
@@ -11409,7 +11478,31 @@ private fun qualifiedContainer(
 ): DataStructValue =
     when (val value = structureValue(f, ds, slot)) {
         is DataStructValue -> value
+        is OccurableDataStructValue -> value.value()
         else -> throw ClassCastException(value::class.java.name)
+    }
+
+/** A whole data structure (local in [slot], see [structureValue]), its value as the old runtime evaluates a DataRefExpr of it. */
+private class StructureValue(
+    val ds: DataDefinition,
+    val slot: Int,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = structureValue(f, ds, slot)
+}
+
+/**
+ * The storage of [ds] as the container of `DS.FIELD` (see [qualifiedContainer]): the structure, or its current
+ * occurrence; null when it holds another value, which the old runtime reads or writes with its own error.
+ */
+private fun qualifiedStructure(
+    f: Frame,
+    ds: DataDefinition,
+    slot: Int,
+): DataStructValue? =
+    when (val value = structureValue(f, ds, slot)) {
+        is DataStructValue -> value
+        is OccurableDataStructValue -> value.value()
+        else -> null
     }
 
 /** `DS.FIELD`, read as ExpressionEvaluator.eval(QualifiedAccessExpr) reads it: the field of the data structure named. */

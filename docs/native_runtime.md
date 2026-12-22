@@ -638,7 +638,7 @@ included):
 
 | # | Statement | Programs | Places | Runs | Main cases |
 |---|---|---|---|---|---|
-| 1 | `EVAL` | 145 (174 before NATIVE397-400) | 359 (761) | 1110 (2131) | see the reasons below |
+| 1 | `EVAL` | 133 (145 before NATIVE401-402, 174 before NATIVE397-400) | 329 (359, 761) | 1110 (2131) | see the reasons below |
 | 2 | `CALL` | 138 | 247 | 382 | all (a later phase) |
 | 3 | `RETURN` | 67 | 100 | 75 | in procedures that do not run natively |
 | 4 | `MOVEL` | 31 | 58 | 147 | arrays (11 programs), whole structures, indicators |
@@ -689,6 +689,30 @@ none came (the same tests fail in the counting build as before, but the new ones
 All kinds of statements: the places left to the old runtime went from 2973 to 2566, those without a native form from
 1820 to 1413. Of reason 16, an indicator value into an indicator the old runtime holds is native in the main program
 only; of reason 7 a structure on the left of a concatenation stays (the old runtime fails there).
+
+Ported in NATIVE401-402 (re-counted at 7f5fc23d7 plus these changes on the whole unit-test suite, 3688 tests, the
+same way): `EVAL` into `DS.FIELD` of an `A` field (CharacterType) and of a structure with occurrences or `LIKEDS` of
+one (its current occurrence, as the old runtime's eval and assign of a QualifiedAccessExpr take it: STRUCT_1C,
+MU500802, SQLEMB11), an integer literal or `%ELEM` into a string field or `DS.FIELD` (coerce of the IntValue:
+FILEDEF1 `W$PERI = 12`), a string into a numeric field or `DS.FIELD` (coerce of the StringValue, the characters
+decoded as the field's bytes: `'abc'` into a `9P 2` field gives 616.26, NATIVE402; MUDRNRAPU001106, MUDRNRAPU00284),
+a concatenation or `%CHAR` into a whole structure (they have no type() of their own; a longer value keeps its length,
+issue #998: MU024014, MUTE11_11C), a whole structure into an element of an array of strings (`ARR(I) = DS`: coerce
+of the structure, its characters cut to the element: MU044013/14, MUDRNRAPU00106/107), `%ELEM` into string
+variables (MUDRNRAPU00252/253) and `*ZEROS` into string variables (zeros over the whole length, varying ones
+included: IBMI884V, IBMIREV2). `EVAL` places left to the old runtime: 359 in 145 programs -> 329 in 133 (one of
+them, NATIVE398 `DS1 = *ZEROS`, was not counted before: its test failed in the counting build); reason 1 went from
+25 programs (39 places) to 13 (21), reason 3 from 20 (35) to 16 (25), reason 2 from 23 (36) to 23 (33); places
+without a native form (all statements) from 1413 to 1376. What is left of reason 1: on purpose in tests (NATIVE261,
+NATIVE262, NATIVE350, NATIVE376 and IBMI957: overlays written by a procedure, issue #957; 13 places), indicator
+fields of structures written or read (NATIVE312 `RF = *ON`, IBMI980B `'E03' + MN`, £MU1PGM `*IN35 = £MU1O_35`), a
+structure into a numeric element or one with occurrences (IBMI978C), an array field into a string (PACKEDARR03),
+`%LEN` into a string (MUDRNRAPU00291), `DS1 = *ZEROS` (NATIVE398, the old runtime fails), `QD.COD(I) += 1` in a
+procedure (NATIVE299). `CLOLR = *OFF` of X1X2110 (reason 16) and the numbers of X1X2110 held by the old runtime
+(reasons 3 and 4) stay there because of the test: InterpreterTest.executeX1X2110 puts its structure £UIBDS in the
+symbol table in `onEnterPgm`, and when the native runtime compiles the program that structure is the only data in the
+symbol table, so none of its variables is a variable of the program for the native runtime (not investigated
+further: a test artifact, not a statement kind).
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -979,7 +1003,8 @@ main ones:
   (in a procedure, one it does not hide by data of its own of that name): numbers, strings (fields declared with `A`
   included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`, `MULT`, `DIV`, `MVR`,
   `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, a whole structure by `CLEAR` (in the main program and in procedures; of a structure with occurrences its current occurrence, in the main program), `EVAL`, `MOVE` and `MOVEL` (see below). Qualified
-  names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
+  names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well, of a structure with occurrences in its current
+  occurrence, as the old runtime evaluates `DS.FIELD`; `A` fields too, NATIVE401) are read, compared, given to `%CHAR` and assigned
   by `EVAL` (`EVAL(H)` and divisions included, as for other fields; `*BLANKS`, `*ZEROS`, `*HIVAL` and `*LOVAL` as
   well, coerced to the field and written into the structure as the old runtime does, which fills a string with x'00'
   for `*LOVAL`, issue #959) through the structure named, for numeric and string fields (a varying field is read as
