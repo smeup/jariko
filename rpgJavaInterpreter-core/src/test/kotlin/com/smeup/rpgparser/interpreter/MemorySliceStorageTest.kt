@@ -265,7 +265,7 @@ open class MemorySliceStorageTest : AbstractTest() {
     // Assertions for each step:
     // Step 0 - X = 1
     // Step 1 - X = 2
-    // Step 2 - X = 2
+    // Step 2 - X = 1: after LR the program starts again, the state of step 0 is dropped (jariko issue 1009)
     // Variable evaluation via JarikoCallback.onExitPgm
     @Test
     fun simulateRTFollowedByLR() {
@@ -287,11 +287,7 @@ open class MemorySliceStorageTest : AbstractTest() {
                             exitInRT = { exitInRT },
                             onExitPgm = { _: String, symbolTable: ISymbolTable, _: Throwable? ->
                                 val x = symbolTable["X"]
-                                if (it == 0) {
-                                    assertEquals(1, x.asInt().value.toInt())
-                                } else {
-                                    assertEquals(2, x.asInt().value.toInt())
-                                }
+                                assertEquals(if (it == 1) 2 else 1, x.asInt().value.toInt())
                             },
                         ),
                 )
