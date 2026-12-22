@@ -1029,7 +1029,9 @@ class ExpressionEvaluation(
     override fun eval(expression: AbsExpr): Value =
         proxyLogging(expression) {
             val value = evalAsDecimal(expression.value)
-            DecimalValue(value.abs())
+            val result = value.abs()
+            // a quotient such as 100 / 0.5 is 2E+2, with a negative scale that a numeric value cannot have
+            DecimalValue(if (result.scale() < 0) result.setScale(0) else result)
         }
 
     override fun eval(expression: EditwExpr): Value =
