@@ -111,6 +111,7 @@ class SymbolTable : ISymbolTable {
         }
 
         if (data is FieldDefinition) {
+            require(!(data !in this && data.name in names)) { conflictMessage(data) }
             val containerValue = get(data.container)
             if (data.container.isArray()) {
                 throw IllegalStateException("We do not yet handle an array container")

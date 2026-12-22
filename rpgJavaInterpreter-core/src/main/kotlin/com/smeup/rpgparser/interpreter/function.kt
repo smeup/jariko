@@ -200,22 +200,24 @@ class FunctionWrapper(
                 functionValue.error("$functionValue is not assignable to parameter: ${expectedParams[index].name}")
             }
         }
-        val previousValues = params.map { it.value }
+        // an array subfield is a view on its data structure: keep what it was, the procedure can change it directly
+        val previousValues = params.map { if (it.value is ProjectedArrayValue) it.value.copy() else it.value }
+        // IBM i passes the address: the value goes back to the occurrence current at the call
+        val occurrences = params.map { it.currentOccurrence(interpreterStatus.symbolTable) }
         return function.execute(systemInterface, params, interpreterStatus).apply {
             params.forEachIndexed { index, functionValue ->
                 functionValue.variableName?.apply {
                     val functionParam = expectedParams[index]
                     if (functionParam.paramPassedBy == ParamPassedBy.Reference && functionValue.value != previousValues[index]) {
-                        val dataStructure = functionValue.dataStructure
-                        if (dataStructure != null) {
-                            // written into the data structure, as EVAL DS.SUBFIELD does
-                            val field = functionValue.definition as FieldDefinition
-                            val container = interpreterStatus.symbolTable[dataStructure]
-                            val occurrence = if (container is OccurableDataStructValue) container.value() else container as DataStructValue
-                            occurrence.set(field, coerce(functionValue.value, field.type))
+                        val field = functionValue.definition as? FieldDefinition
+                        if (field != null) {
+                            // written into the data structure, as EVAL does: the symbol table holds only the structure
+                            val container = interpreterStatus.symbolTable[functionValue.dataStructureOf(field)]
+                            val target =
+                                if (container is OccurableDataStructValue) container[occurrences[index]!!] else container as DataStructValue
+                            target.set(field, coerce(functionValue.value, field.type))
                         } else {
-                            val callerDefinition =
-                                functionValue.definition ?: interpreterStatus.symbolTable.dataDefinitionByName(this)!!
+                            val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
                             // The caller variable and the prototype parameter may have different types
                             // (e.g. an unlimited string passed where the parameter is declared as a fixed
                             // VARYING string). Coerce the value back to the caller variable type so that
@@ -227,6 +229,14 @@ class FunctionWrapper(
             }
         }
     }
+}
+
+private fun FunctionValue.dataStructureOf(field: FieldDefinition): AbstractDataDefinition = dataStructure ?: field.container
+
+// The occurrence of the OCCURS data structure the subfield passed belongs to, if it is one of such a structure
+private fun FunctionValue.currentOccurrence(symbolTable: ISymbolTable): Int? {
+    val field = definition as? FieldDefinition ?: return null
+    return (symbolTable[dataStructureOf(field)] as? OccurableDataStructValue)?.occurrence
 }
 
 fun CompilationUnit.getFunctionParams(): List<FunctionParam> {
