@@ -35,6 +35,13 @@ open class Ibmi957Test : AbstractTest() {
                 "C09 13",
                 "D01 6",
                 "D02 13.00",
+                "E01 5",
+                "E02 6",
+                "E03 77",
+                "F01 0",
+                "F02 10",
+                "G01 11",
+                "G02 0",
             )
         assertEquals(expected, "IBMI957".outputOf())
     }

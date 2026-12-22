@@ -2,6 +2,12 @@
       * gets the value the procedure stores in the parameter (jariko issue 957).
       * Run by Ibmi957Test. Each procedure changes its parameter; the line shows the
       * field after the call.
+      * RPG notes: fixed format, D lines declare data (DS a data structure, PR and PI
+      * the parameters of a procedure), C lines are code, P lines open and close a
+      * procedure. Parameters are passed by reference. CALLP calls, OCCUR selects one
+      * copy of an OCCURS structure, DSPLY prints R, SETON LR ends the program.
+      * The procedures are at the end: each one only changes its parameter N, except
+      * where the block comment of the calls says otherwise.
       * DS1: one subfield of each type; OV covers the same bytes as CH
      DDS1              DS                  INZ
      D ZN                             5S 2 INZ(10.5)
@@ -25,6 +31,7 @@
      DN                S              5P 0 INZ(99)
      DDSO              DS                  INZ OCCURS(2)
      D OC                             5P 0
+     D OA                             3P 0 DIM(3)
      DR                S             60    VARYING
      DPZ               PR
      D X                              5S 2
@@ -50,10 +57,18 @@
      D X                              5I 0 DIM(2)
      DPN               PR
      D X                              5P 0
+     DPX               PR
+     D X                              3P 0 DIM(3)
+     DPY               PR
+     D X                              3P 0 DIM(3)
+     DPW               PR
+     D X                              5P 0
+     DPO               PR
+     D X                              5P 0
      DPQ               PR
      D X                              3
      DPL               PR
-      * A: scalar subfields
+      * A: scalar subfields; expected: the field with the change of the procedure
      C                   CALLP     PZ(ZN)
      C                   EVAL      R = 'A01 ' + %CHAR(ZN)
      C     R             DSPLY
@@ -83,7 +98,7 @@
      C                   CALLP     PV(VC)
      C                   EVAL      R = 'A10 ' + %CHAR(%LEN(VC)) + '[' + VC + ']'
      C     R             DSPLY
-      * B: array subfields, the whole array and one element
+      * B: whole array subfields; expected: the elements set by the procedure
      C                   CALLP     PA(AR)
      C                   EVAL      R = 'B01 ' + %CHAR(AR(1))
      C     R             DSPLY
@@ -94,7 +109,8 @@
      C     R             DSPLY
      C                   EVAL      R = 'B05 ' + %CHAR(AI(2))
      C     R             DSPLY
-      * C: subfields of a qualified structure and of one occurrence
+      * C: subfields of a qualified structure (DSL is LIKEDS of DSQ) and of one
+      * occurrence; expected: only the structure passed changes
      C                   CALLP     PN(DSQ.N)
      C                   EVAL      R = 'C01 ' + %CHAR(DSQ.N)
      C     R             DSPLY
@@ -120,10 +136,39 @@
      C     R             DSPLY
      C                   EVAL      R = 'C09 ' + %CHAR(DSQ.AQ(3))
      C     R             DSPLY
-      * D: a subfield of a data structure local to a procedure; a second call on A01
+      * D: a subfield of a structure local to a procedure, expected 6; then A01 is
+      * called again, expected 13.00
      C                   CALLP     PL()
      C                   CALLP     PZ(ZN)
      C                   EVAL      R = 'D02 ' + %CHAR(ZN)
+     C     R             DSPLY
+      * E: the procedure changes the subfield itself and leaves the parameter alone:
+      * the change stays
+     C                   CALLP     PX(DSQ.AQ)
+     C                   EVAL      R = 'E01 ' + %CHAR(DSQ.AQ(1))
+     C     R             DSPLY
+     C                   CALLP     PY(AR)
+     C                   EVAL      R = 'E02 ' + %CHAR(AR(1))
+     C     R             DSPLY
+     C                   CALLP     PW(DSQ.N)
+     C                   EVAL      R = 'E03 ' + %CHAR(DSQ.N)
+     C     R             DSPLY
+      * F: the procedure selects the other occurrence: the value goes to the one
+      * that was current at the call
+     C     2             OCCUR     DSO
+     C                   CALLP     PO(OC)
+     C                   EVAL      R = 'F01 ' + %CHAR(OC)
+     C     R             DSPLY
+     C     2             OCCUR     DSO
+     C                   EVAL      R = 'F02 ' + %CHAR(OC)
+     C     R             DSPLY
+      * G: an array subfield of the second occurrence
+     C     2             OCCUR     DSO
+     C                   CALLP     PA(OA)
+     C                   EVAL      R = 'G01 ' + %CHAR(OA(1))
+     C     R             DSPLY
+     C     1             OCCUR     DSO
+     C                   EVAL      R = 'G02 ' + %CHAR(OA(1))
      C     R             DSPLY
      C                   SETON                                        LR
      PPZ               B
@@ -188,6 +233,27 @@
      D N                              5P 0
      C                   EVAL      N = N + 5
      PPN               E
+     PPX               B
+     DPX               PI
+     D N                              3P 0 DIM(3)
+     C                   EVAL      DSQ.AQ(1) = 5
+     PPX               E
+     PPY               B
+     DPY               PI
+     D N                              3P 0 DIM(3)
+     C                   EVAL      AR(1) = 6
+     PPY               E
+     PPW               B
+     DPW               PI
+     D N                              5P 0
+     C                   EVAL      DSQ.N = 77
+     PPW               E
+     PPO               B
+     DPO               PI
+     D N                              5P 0
+     C                   EVAL      N = N + 5
+     C     1             OCCUR     DSO
+     PPO               E
      PPQ               B
      DPQ               PI
      D N                              3
