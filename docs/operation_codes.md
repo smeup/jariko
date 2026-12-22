@@ -6,7 +6,7 @@ In this document, we are going to list which **Operation Codes** are so far impl
 
 | Operation Code | Support level | Rationale | Example |
 | ------ | ------ | ------ | ------ |
-| ADD | Full | Delegates to `add()`; Factor 1 optional; an overflowing result is truncated as in fixed-form RPG | - |
+| ADD | Partial | Delegates to `add()` and truncates an overflowing result, but the `(H)` extender is ignored | `D r               S              5  1`<br>`C                   ADD (H)   1.25          r` — gives 1.2 instead of 1.3 |
 | ANDGE | Full | Handled via `continuedIndicators` mechanism on any statement | - |
 | ANDGT | Full | Handled via `continuedIndicators` mechanism on any statement | - |
 | ANDEQ | Full | Handled via `continuedIndicators` mechanism on any statement | - |
@@ -105,7 +105,7 @@ In this document, we are going to list which **Operation Codes** are so far impl
 | SORTA | Partial | Sorts arrays and data structure array subfields, including binary ones, but the qualified keyed-ds-array form is not supported | `D myDS            DS                  QUALIFIED DIM(5)`<br>`D  keyFld                        5A`<br>`C                   SORTA     myDS(*).keyFld` — keyed-ds-array operand not supported |
 | SQL | Partial | Executed through Reload connections (flag `EmbeddedSqlFlag`, otherwise mocked); `WHENEVER`, `DESCRIBE`, multi-row `FETCH` and others are unsupported | `C/EXEC SQL`<br>`C+ FETCH C1 FOR 10 ROWS INTO :arr`<br>`C/END-EXEC` — returns SQLCODE -84 |
 | SQRT | Full | No `SqrtStmt` class found; likely converted to EVAL with `%SQRT` during parse; `%SQRT` BIF is fully implemented | - |
-| SUB | Full | Delegates to `sub()`; Factor 1 optional; an overflowing result is truncated | - |
+| SUB | Partial | Delegates to `sub()` and truncates an overflowing result, but the `(H)` extender is ignored | `D r               S              5  1`<br>`C     2             SUB (H)   1.25          r` — gives 0.7 instead of 0.8 |
 | SUBDUR | Partial | Difference between dates and timestamps works, but subtracting a duration from a date is rejected at parse time | `C                   SUBDUR    5:*DAYS       dateFld` — parse error on `*DAYS` |
 | SUBST | Full | Handles optional length and start; `(P)` extender replaces entire target string | - |
 | TAG | Full | Execute is a no-op; serves as jump target resolved at execution time by GOTO/CAB | - |
@@ -123,5 +123,5 @@ In this document, we are going to list which **Operation Codes** are so far impl
 | WRITE | Full | Builds `Record` from symbol table and delegates to `dbFile.write(record)` | - |
 | XLATE | Full | Handles optional start position; builds full character-substitution map | - |
 | XFOOT | Full | Sums array elements as decimals and assigns the result field; HI/LO/EQ indicators set | - |
-| Z-ADD | Full | Delegates to `zadd()`; sign-forced assignment with truncation on overflow | - |
-| Z-SUB | Full | Negates the value and assigns it, truncating on overflow | - |
+| Z-ADD | Partial | Delegates to `zadd()` and truncates on overflow, but the `(H)` extender is ignored | `D r               S              5  1`<br>`C                   Z-ADD (H) 1.25          r` — gives 1.2 instead of 1.3 |
+| Z-SUB | Partial | Negates the value and truncates on overflow, but the `(H)` extender is ignored | `D r               S              5  1`<br>`C                   Z-SUB (H) 1.25          r` — gives -1.2 instead of -1.3 |
