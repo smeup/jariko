@@ -5537,6 +5537,28 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Numbers that got *ZEROS (Z-ADD, INZ, EVAL) passed by reference, by CALLP and in expressions, from the main
+     * program and from a procedure: they hold the zero of their type (issue #884), natively.
+     */
+    @Test
+    fun zerosPassedByReference() {
+        assertSameOutput("runtime/NATIVE409", listOf("33", "X .00 Y 1.00 V 4.00 Y 2.00", "L .00 M 1.00 N 4.00 M 2.00"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE409"))
+    }
+
+    /**
+     * RETURN of expressions (numbers, a string literal, a condition) in procedures the old runtime runs (their calls kept
+     * there), which the native runtime compiles alone: natively, the Value the old eval gives, as it is.
+     */
+    @Test
+    fun returnOfExpressionsInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE410", "KEPT") {
+            assertSameOutput("runtime/NATIVE410", listOf("9 10.00 7 7.50 1.50 3 [abc       ] 1 .625"))
+            val procedures = listOf("PI", "PD", "PL", "PA", "PR", "PC", "PS", "PB", "PV")
+            assertEquals(procedures.associateWith { listOf<String>() }, delegatedInProcedures("runtime/NATIVE410"))
+        }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */

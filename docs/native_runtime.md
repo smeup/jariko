@@ -758,7 +758,7 @@ MUTE15_15, and MUTE15_07 in a procedure that does not run natively).
 |---|---|---|---|
 | `RETURN` | in the main program, without a value | 13, 14 | 0 |
 | `RETURN` | of a variable, in a procedure the old runtime runs (number 11, 17; string 8, 9) | 19, 26 | 0 |
-| `RETURN` | of an expression in a procedure the old runtime runs (`a+b`, `pN * 2`, literals, `%ABS`, `%SCAN`, a call) | 22, 32 | 22, 32 |
+| `RETURN` | of an expression in a procedure the old runtime runs (`a+b`, `pN * 2`, literals, `%ABS`, `%SCAN`, a call) | 22, 32 | 22, 32; at the next count (NATIVE409-410) 10, 13: string expressions (MUTE15_03, MU181003, NATIVE344/357/375), calls (NATIVE16/334/371), arrays and structures (IBMI927, NATIVE299/371), numbers the old runtime holds (NATIVE16/247/260) |
 | `RETURN` | in a procedure that does not run natively | 21, 27 | 13, 15 (the others were held by a `RETURN` of a variable) |
 | `MOVEL` | a whole array: of an array (IBMI880B, MUDRNRAPU00135-140, into an array field MUDRNRAPU00147), of a variable or a literal (EVALARRAY1, IBMI880A, MOVEL, MUDRNRAPU00127) | 12, 14 | 0 |
 | `MOVEL` | into `*INxx`, of a variable (MOVEL07, MU101017, MU101019) | 3, 7 | 0 |
@@ -771,7 +771,7 @@ MUTE15_15, and MUTE15_07 in a procedure that does not run natively).
 | `MOVE` | dates and timestamps (IBMIDATE2, IBMIDATE4, IBMIDATE7) | 3, 16 | 3, 16 |
 | `MOVE` | JCODFISD (data a statement defines, elements into indicators, an array field), PROOF (an element into an element), NATIVE275 (a procedure not native) | 3, 10 | 3, 10 |
 | `CALLP` | the procedure does not run natively (held by the reasons of the table of procedures: APIPGM5, DOPED_PROC, IBMI957, PERF_PROC_2, PROCEDURE4, PROCEDURE_Q, NATIVE tests on purpose) | 15, 20 | 15, 20 |
-| `CALLP` | the call refused (a procedure compiled but not called natively: PROCEDURE1, PROCEDURE3, PROCEDURE5, PROCEDURE6, PROCEDURE_C, PROCEDURE_T, APIPGM3, DOPED_PROC2, DTAREAINPROC, IBMI957, NATIVE262, NATIVE347, NATIVE350, NATIVE376; not investigated) | 14, 41 | 14, 41 |
+| `CALLP` | the call refused, by sub-reason (NATIVE409-410 count): a number that got `*ZEROS` passed by reference (APIPGM3, PROCEDURE1/3/5/6/C/T: 7, 9); a field of a data structure passed by reference or reached, `DS.FIELD`, an array or a structure the procedure reaches (IBMI957, NATIVE347, NATIVE350, NATIVE376: issue #957, on purpose); a string the procedure reaches (NATIVE262, NATIVE376); a number passed to a string parameter by reference (DOPED_PROC2, doped); a procedure with `DEFINE *DTAARA` (DTAREAINPROC) | 14, 41 | 14, 41; at the next count 7, 32 (the `*ZEROS` ones native) |
 | `CALLP` | in a procedure that does not run natively | 5, 7 | 5, 7 |
 | `DSPLY` | an indicator variable the native runtime holds (BOOLSTRING, COLDFILEFN, MUDRNRAPU00280, PROCEDURE_K, NATIVE25, NATIVE356) | 6, 9 | 0 |
 | `DSPLY` | unlimited strings (UNLIMIT_DS, MUDRNRAPU01101), array fields of structures (MUDRNRAPU00249/250), a string of a procedure the old runtime runs (MUDRNRAPU001135/1136), data a statement defines (MUDRNRAPU00273), an expression (FREE_HELLO), an unresolved name (ERROR15) | 9, 17 | 9, 17 |
@@ -790,6 +790,21 @@ element as `moveString` moves into a scalar, the array assigned again; `MOVE` an
 to 1 giving `0`, `1.00` too, blank giving `0`, anything else an error). Places left to the old runtime without a native
 form: 1356 -> 1257 (101 gone; the 2 new are the `CALL` statements of NATIVE403); `RETURN` 66 programs (99 places) -> 33
 (45), `MOVEL` 31 (58) -> 16 (37), `MOVE` 14 (43) -> 6 (26), `DSPLY` 18 (29) -> 12 (20).
+
+Ported in NATIVE409-410 (re-counted at 626ab0b3f plus these changes, the same way, 3696 tests; the counting build now
+records for each refused `CALLP` the first check of compileCallP it fails): a number that got `*ZEROS` passed by
+reference, by `CALLP` and in expressions. The native runtime kept it on the old runtime because the old one held
+`*ZEROS` as a ZeroValue, which differs from any value the procedure leaves, so it gave the value back even when
+unchanged; since issue #884 was fixed in the old runtime, `*ZEROS` assigned to a number (`Z-ADD`, `EVAL`, `MOVE`, the
+`INZ(*ZEROS)` of a variable) is the zero of its type, given back as any other value. A procedure's scalar local with
+`INZ(*ZEROS)` is native too (the zero of its type at every call, as initialize gives it). `RETURN` of an expression in
+a procedure the old runtime runs (and in the main program): the Value the old eval gives, which FunctionInterpreter
+hands to the caller as it is, not coerced: a numeric expression computed on the old values as the old runtime computes
+it (compileOldValue: IntValue of IntValues, else a DecimalValue with the scale of BigDecimal, a division with
+DECIMAL128), a string literal as a new StringValue, a condition (`*ON`, `*OFF`, comparisons, `NOT`, `AND`, `OR`) as a
+BooleanValue; not a call, another string expression, an array or a structure. Places left to the old runtime without
+a native form: 1257 (392 programs) -> 1221 (382); `CALLP` 28 programs (68 places) -> 21 (59), `RETURN` 33 (45) -> 19
+(23), `EVAL` 132 (330) -> 128 (325) (in the procedures that now run natively).
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -905,8 +920,8 @@ main ones:
 - `CALLP`: with an error indicator, of a procedure that reaches a string passed or a data structure
   field passed by reference (a number or an indicator it reaches is native: both runtimes read the arguments before
   the call, and a parameter passed by reference comes back only when it changed, over what the procedure wrote to the
-  variable), with a numeric parameter passed by reference of a type other than the variable's or to a variable that
-  may hold `*ZEROS` (issue #884), or of a procedure that does not run natively (data structures…). A string variable
+  variable), with a numeric parameter passed by reference of a type other than the variable's (a variable that got
+  `*ZEROS` is native since NATIVE409: it holds the zero of its type, issue #884), or of a procedure that does not run natively (data structures…). A string variable
   passed by reference (fixed or varying) gets the value back as the old runtime gives it: when the copy differs from
   the value passed (by content), converted to the variable, so a varying variable passed to a fixed-length parameter
   gets the copy back padded to the parameter (or cut to its own length), even when the procedure did not change it.
@@ -949,8 +964,9 @@ main ones:
   array field of a data structure, of an array only); into `*INxx` (NATIVE407), of a variable of the main program (not
   of a literal or an element, not into `*IN(i)`); not of dates, into a whole data structure or into data the statement
   defines;
-- `RETURN` outside a native procedure (the main program, a procedure the old runtime runs): without a value or of a
-  variable (NATIVE403-405), not of an expression;
+- `RETURN` outside a native procedure (the main program, a procedure the old runtime runs): without a value, of a
+  variable (NATIVE403-405) or of a numeric expression, a string literal or a condition (NATIVE410); not of a call,
+  another string expression, an array or a structure;
 - `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, into an array a
   procedure declares or an array field of a structure with occurrences or declared as an array, into an element
   whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native);

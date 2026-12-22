@@ -1917,14 +1917,9 @@ private class Compilation(
                 // A string variable: the value coerced to it (see CallStep.giveStringBack)
                 is StringType -> anyStringSlotOf(arg) ?: return null
                 is NumberType -> {
-                    // *ZEROS kept as a ZeroValue (issue #884) differs from the value the procedure leaves, which the
-                    // old runtime then gives back even when the procedure did not change it: by the statements where the
-                    // call is and where the variable is declared (the program, for one of its variables passed from a
-                    // procedure)
-                    val data = arg.variable.referred!!
-                    if (call.ancestor(CompilationUnit::class.java) == null || data in zeroAssigned(call) || data in zeroAssigned(data)) {
-                        return null
-                    }
+                    // A variable that got *ZEROS holds the zero of its type, in both runtimes (issue #884, fixed in the
+                    // old runtime: coerce gives DecimalValue zero), so it is given back as any other
+                    if (call.ancestor(CompilationUnit::class.java) == null) return null
                     val target = slotOf(arg) ?: return null
                     val argType = arg.variable.referred!!.type as NumberType
                     if (isBigSlot(target) || argType.numberOfDigits != type.numberOfDigits || argType.decimalDigits != type.decimalDigits) {
@@ -2000,27 +1995,6 @@ private class Compilation(
             (call.args[k] as? DataRefExpr)?.variable?.referred?.takeIf {
                 !(it is DataDefinition && it.type is DataStructureType) && it.type !is ArrayType
             }
-        }
-    }
-
-    /** By compilation unit (the program, or a procedure), the data its statements may assign *ZEROS to. */
-    private val zeroAssignedData = IdentityHashMap<CompilationUnit, Set<AbstractDataDefinition>>()
-
-    /**
-     * The data that a statement with *ZEROS, or an INZ(*ZEROS), of the compilation unit of [node] (the program, or the
-     * procedure it is in) may assign *ZEROS to.
-     */
-    private fun zeroAssigned(node: Node): Set<AbstractDataDefinition> {
-        val cu = node.ancestor(CompilationUnit::class.java) ?: return emptySet()
-        return zeroAssignedData.getOrPut(cu) {
-            val data = HashSet<AbstractDataDefinition>()
-            for (s in statementsOf(cu)) {
-                if (s.collectByType(ZeroExpr::class.java).isNotEmpty()) {
-                    s.collectByType(DataRefExpr::class.java).mapNotNullTo(data) { it.variable.referred }
-                }
-            }
-            cu.allDataDefinitions.filterTo(data) { (it as? DataDefinition)?.initializationValue is ZeroExpr }
-            data
         }
     }
 
@@ -2368,6 +2342,8 @@ private class Compilation(
             when (initialization) {
                 null -> data.type.blank()
                 is IntLiteral, is RealLiteral, is StringLiteral, is OnRefExpr, is OffRefExpr -> interpreter.eval(initialization)
+                // INZ(*ZEROS) of a scalar: coerced below to the zero of its type, as initialize does (issue #884)
+                is ZeroExpr -> if (data.type is ArrayType) throw NotNative else ZeroValue
                 // Any other INZ is evaluated at every call by the old runtime
                 else -> throw NotNative
             }
@@ -2537,11 +2513,37 @@ private class Compilation(
      * RETURN outside a native procedure: in the main program, or in a procedure the old runtime runs (compiled alone,
      * see [rootLocals]), whose FunctionInterpreter takes the value of the ReturnException. As ReturnStmt.execute: RT on,
      * then the value, thrown. Without a value, or of a variable, read as the old eval reads it (see [heldValueOf]).
+     * Of an expression, the Value the old eval gives, which reaches the caller as it is (FunctionInterpreter does not
+     * coerce it): a numeric one computed as the old runtime computes it (IntValue of IntValues, else a DecimalValue
+     * with the scale BigDecimal gives, see [compileOldValue]), a string literal as a new StringValue, a condition (see
+     * [isCondition]) as a BooleanValue. Not a call, nor another string expression.
      */
     private fun compileOldReturn(expression: Expression?): NativeStmt? {
         if (expression == null) return OldReturn(null)
-        return heldValueOf(expression)?.let { OldReturn(it) }
+        heldValueOf(expression)?.let { return OldReturn(it) }
+        val value =
+            when {
+                expression is StringLiteral -> compileStr(expression)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                isCondition(expression) -> compileBool(expression)?.let { BooleanValueOf(it) }
+                typeOrNull(expression) is NumberType -> withBig { compileOldValue(expression) }?.takeIf { !it.mayFallback }
+                else -> null
+            } ?: return null
+        return OldReturn(value)
     }
+
+    /** Whether the old eval of [expression] gives a BooleanValue: *ON, *OFF, a comparison, NOT, AND, OR. */
+    private fun isCondition(expression: Expression) =
+        expression is OnRefExpr ||
+            expression is OffRefExpr ||
+            expression is EqualityExpr ||
+            expression is DifferentThanExpr ||
+            expression is GreaterThanExpr ||
+            expression is GreaterEqualThanExpr ||
+            expression is LessThanExpr ||
+            expression is LessEqualThanExpr ||
+            expression is NotExpr ||
+            expression is LogicalAndExpr ||
+            expression is LogicalOrExpr
 
     /**
      * A variable (not a field of a data structure) of the symbol table of the interpreter that runs the program, read
