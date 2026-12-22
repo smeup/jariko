@@ -97,7 +97,6 @@ open class RpgFunction(
                 getStatus().klists = interpreterStatus.klists
                 getStatus().dbFileMap = interpreterStatus.dbFileMap
                 getStatus().lastDBFile = interpreterStatus.lastDBFile
-                getStatus().inzsrExecuted = interpreterStatus.inzsrExecuted
                 getStatus().displayFiles = interpreterStatus.displayFiles
                 getStatus().lastFound = interpreterStatus.lastFound
 
@@ -340,6 +339,8 @@ private class FunctionInterpreter(
 
     /** The files belong to the program that called the procedure: they must stay as they are when it returns. */
     override fun releaseFiles() {}
+
+    override fun releaseIndicators() {}
 
     override fun doSomethingAfterExecution() {
         super.doSomethingAfterExecution()
