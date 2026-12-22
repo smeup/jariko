@@ -1484,6 +1484,17 @@ data class DataStructValue(
         }
 
     /**
+     * A new data structure of the given [type] with this content, cut or padded with blanks to its size.
+     */
+    internal fun copyAs(type: DataStructureType): DataStructValue {
+        val copy = DataStructValue(value.toString().take(type.size).padEnd(type.size), type)
+        unlimitedStringField.forEach { entry ->
+            copy.unlimitedStringField[entry.key] = entry.value.copy()
+        }
+        return copy
+    }
+
+    /**
      * A DataStructure could also be an array of data structures. In that case the field is seen as
      * an array itself, so setting the field value requires an array value. In cases in which we
      * want to set a field of a single instance of the data structure we can use this method.
@@ -1869,6 +1880,13 @@ data class OccurableDataStructValue(
      * @return the current value
      * */
     fun value() = get(occurrence)
+
+    /**
+     * Replaces the current occurrence
+     * */
+    internal fun replaceCurrent(value: DataStructValue) {
+        values[occurrence] = value
+    }
 
     /**
      * Move the pointer to the index
