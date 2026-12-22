@@ -17,6 +17,7 @@
 
 package com.smeup.rpgparser.interpreter
 
+import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.EBCDICComparator
 
 /**
@@ -71,7 +72,15 @@ fun sortA(
                     (value.field.overlayingOn as FieldDefinition).descend
                 }
             // sort using EBCDICComparator
-            val comparator = EBCDICComparator(descend)
+            val elementType = (value.field.type as ArrayType).element
+            val comparator: Comparator<String> =
+                if (elementType is NumberType && elementType.rpgType == RpgType.BINARY.rpgType) {
+                    // the bytes of a binary do not sort as its value
+                    val byValue = compareBy<String> { coerce(StringValue(it), elementType).asDecimal().value }
+                    if (descend) byValue.reversed() else byValue
+                } else {
+                    EBCDICComparator(descend)
+                }
             val sortedValues = indexesMap.values.sortedWith(comparator)
             val sortedMap =
                 indexesMap.entries

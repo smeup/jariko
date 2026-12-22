@@ -147,7 +147,11 @@ private fun coerceString(
         }
 
         is NumberType -> {
-            if (type.integer) {
+            if (type.rpgType == RpgType.BINARY.rpgType && type.decimal) {
+                // the bytes can be all whitespace characters: decode them before any check on blanks
+                val unscaled = decodeBinary(value.value.toNumberSize(type.size), type.size)
+                DecimalValue(unscaled.movePointLeft(type.decimalDigits))
+            } else if (type.integer) {
                 when {
                     // TODO commented out see #45
                     // value.isBlank() -> IntValue.ZERO
@@ -502,8 +506,12 @@ fun Value.hiValue(): Value =
     }
 
 private fun computeHiValue(type: NumberType): Value {
-    // Packed and Zone
-    if (type.rpgType == RpgType.PACKED.rpgType || type.rpgType == RpgType.ZONED.rpgType || type.rpgType == "") {
+    // Packed, Zone and Binary with decimals
+    if ((type.rpgType == RpgType.BINARY.rpgType && type.decimal) ||
+        type.rpgType == RpgType.PACKED.rpgType ||
+        type.rpgType == RpgType.ZONED.rpgType ||
+        type.rpgType == ""
+    ) {
         return if (type.decimalDigits == 0) {
             val ed = "9".repeat(type.entireDigits)
             IntValue(ed.toLong())
@@ -543,8 +551,12 @@ private fun computeHiValue(type: NumberType): Value {
 }
 
 private fun computeLowValue(type: NumberType): Value {
-    // Packed and Zone
-    if (type.rpgType == RpgType.PACKED.rpgType || type.rpgType == RpgType.ZONED.rpgType || type.rpgType.isNullOrBlank()) {
+    // Packed, Zone and Binary with decimals
+    if ((type.rpgType == RpgType.BINARY.rpgType && type.decimal) ||
+        type.rpgType == RpgType.PACKED.rpgType ||
+        type.rpgType == RpgType.ZONED.rpgType ||
+        type.rpgType.isNullOrBlank()
+    ) {
         return if (type.decimalDigits == 0) {
             val ed = "9".repeat(type.entireDigits)
             IntValue("-$ed".toLong())

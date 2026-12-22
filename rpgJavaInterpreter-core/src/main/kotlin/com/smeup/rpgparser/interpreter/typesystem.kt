@@ -294,7 +294,7 @@ data class NumberType(
                     }
                 }
                 RpgType.BINARY.rpgType -> {
-                    when (entireDigits) {
+                    when (numberOfDigits) {
                         in 1..4 -> 2
                         in 5..9 -> 4
                         else -> throw IllegalStateException("Only predefined length allowed binary ")
