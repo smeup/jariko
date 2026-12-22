@@ -2674,6 +2674,7 @@ private class Compilation(
                     ?.let { programVariable(it) }
                     ?.let { programReset(stmt, it) }
         if (local.static || local in scope.procedure.parameters) return null
+        if (local is DataDefinition && local.type is DataStructureType) return compileLocalStructureReset(local)
         val initial =
             when (local) {
                 is DataDefinition -> initialValue(local)
@@ -2683,6 +2684,19 @@ private class Compilation(
         val slot = slotIfAny(local)
         if (slot < 0) return null
         return LocalReset(initial, slot)
+    }
+
+    /**
+     * RESET of a data structure local to the procedure (see [localStructureOf]): new storage holding its initial
+     * value, the one it gets at every call (see [structureInitialValue]), as the old runtime assigns a copy of its
+     * default value (issue #955, see [LocalStructureReset]).
+     */
+    private fun compileLocalStructureReset(local: DataDefinition): NativeStmt? {
+        val ds = localStructureOf(local) ?: return null
+        val initial = structureInitialValue(ds) as DataStructValue
+        val chars = CharArray(initial.value.length)
+        initial.value.getChars(0, chars.size, chars, 0)
+        return LocalStructureReset(String(chars), structureSlot(ds))
     }
 
     /**
@@ -4145,7 +4159,8 @@ private class Compilation(
 
     /**
      * CLEAR of a plain field of a data structure, or of a whole data structure without OCCURS, of the main program
-     * (see [StructureClear]); CLEAR ([clear] set) of a whole one zeroes its numeric subfields too (see
+     * (see [StructureClear]); CLEAR ([clear] set) of a whole one zeroes its numeric subfields too: by copying the
+     * image of the cleared structure (see [compileImageClear]), else as the old runtime does it (see
      * [DataStructureClear]).
      */
     private fun compileStructureClear(
@@ -4155,11 +4170,55 @@ private class Compilation(
         empty: (() -> Value)? = null,
     ): NativeStmt? {
         if (fieldOf(ref) != null) return StructureClear(ref, BlanksRefExpr(position), empty)
+        if (clear) compileImageClear(ref)?.let { return it }
         if (scope != null) return null
         val data = ref.variable.referred as? DataDefinition ?: return null
         if (data.type !is DataStructureType || data.type is OccurableDataStructureType || data.const) return null
         if (data !in interpreter.getGlobalSymbolTable()) return null
         return if (clear) DataStructureClear(ref, BlanksRefExpr(position), data.fields) else StructureClear(ref, BlanksRefExpr(position))
+    }
+
+    /**
+     * CLEAR of a whole data structure through the image of its cleared storage (see [clearedImage]): a structure of
+     * the program, or one local to a native procedure (see [structureOf]), gets new storage holding the image (see
+     * [ImageClear]); the current occurrence of a structure with OCCURS of the main program gets the image in its
+     * storage (see [OccurrenceClear]). Null when the image cannot be computed here.
+     */
+    private fun compileImageClear(ref: DataRefExpr): NativeStmt? {
+        structureOf(ref, local = true)?.let { ds ->
+            val type = ds.type as DataStructureType
+            return ImageClear(ds, type, clearedImage(ds, type.size) ?: return null, structureSlot(ds))
+        }
+        if (scope != null) return null
+        val data = ref.variable.referred as? DataDefinition ?: return null
+        val type = data.type as? OccurableDataStructureType ?: return null
+        if (data.const || data !in interpreter.getGlobalSymbolTable()) return null
+        return OccurrenceClear(data, clearedImage(data, type.dataStructureType.size) ?: return null)
+    }
+
+    /**
+     * The characters a CLEAR leaves in the storage of [ds], of [size] characters, as the old ClearStmt leaves them:
+     * blanks over the whole structure, then clearFields over its fields in their order (a varying field gets length
+     * 0, issue #892; a number its zero; a fixed string or a character field after the first number blanks again),
+     * so that of fields overlaying each other the one cleared last wins as in the old runtime. They depend on the
+     * layout only, never on the current value, so they are computed once, by the old runtime's own code. Null for a
+     * structure with an unlimited string field (held outside the storage) or when the old code fails (the old
+     * runtime then raises the error at every CLEAR).
+     */
+    private fun clearedImage(
+        ds: DataDefinition,
+        size: Int,
+    ): String? {
+        if (ds.fields.any { it.type is UnlimitedStringType }) return null
+        return try {
+            val cleared = DataStructValue(" ".repeat(size))
+            cleared.clearFields(ds.fields)
+            val chars = CharArray(cleared.value.length)
+            cleared.value.getChars(0, chars.size, chars, 0)
+            String(chars)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**
@@ -6681,6 +6740,20 @@ private class LocalReset(
     }
 }
 
+/**
+ * RESET of a data structure local to a native procedure, held in [slot]: new storage of the characters of its
+ * [initial] value, as the old runtime assigns a copy of its default value (DataStructValue.copy, issue #955).
+ */
+private class LocalStructureReset(
+    val initial: String,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.structures[slot] = DataStructValue(initial)
+        return NORMAL
+    }
+}
+
 /** A string expression as the old runtime would give it: a StringValue of its characters. */
 private class StrValueExpr(
     val e: StrExpr,
@@ -7415,13 +7488,14 @@ private val TRANSPARENT =
     )
 
 /**
- * Whether [stmt] clears only the variable it names: a string or a number, or an array of them. A record format or a
- * data structure clears its fields, which the statement does not name.
+ * Whether [stmt] clears only the variable it names: a string or a number, or an array of them, or a data structure
+ * (its fields live in its storage, reached through the structure as by EVAL DS = value). A record format clears
+ * fields it names by name, which the statement does not name.
  */
 private fun clearsOnlyItself(stmt: ClearStmt): Boolean {
     val type = (stmt.value as? DataRefExpr)?.variable?.referred?.type ?: return false
     val scalar = (type as? ArrayType)?.element ?: type
-    return scalar is StringType || scalar is NumberType
+    return scalar is StringType || scalar is NumberType || type is DataStructureType || type is OccurableDataStructureType
 }
 
 /** A procedure that [DelegatedStmt.named] assumes a call finds by [name] (see [CallGuard.holds]). */
@@ -9636,6 +9710,53 @@ private class DataStructureClear(
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         (f.interpreter.assign(target, blanks) as? DataStructValue)?.clearFields(fields)
+        return NORMAL
+    }
+}
+
+/**
+ * CLEAR of a whole data structure [ds] through the [image] of its cleared storage (see Compilation.clearedImage): as
+ * the old runtime, the structure gets new storage (the builder the configuration creates for [type], as
+ * DataStructValue.blank gives it), so that it no longer shares its storage with a structure assigned to it before
+ * (issue #978); in the symbol table of the program, or in its [slot] for a structure local to a native procedure.
+ */
+private class ImageClear(
+    val ds: DataDefinition,
+    val type: DataStructureType,
+    val image: String,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val value =
+            DataStructValue(
+                f.interpreter
+                    .getConfiguration()
+                    .jarikoCallback
+                    .createDataStructValueBuilder(image, type),
+            )
+        if (slot >= 0) f.structures[slot] = value else f.interpreter.getGlobalSymbolTable()[ds] = value
+        return NORMAL
+    }
+}
+
+/**
+ * CLEAR of a data structure with OCCURS: as the old runtime, its current occurrence only, cleared in its own storage,
+ * here by copying the [image] of a cleared occurrence (see Compilation.clearedImage) over it; an occurrence of
+ * another length is cleared as the old runtime clears it (blanks, then clearFields).
+ */
+private class OccurrenceClear(
+    val ds: DataDefinition,
+    val image: String,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val current = (f.interpreter.getGlobalSymbolTable()[ds] as OccurableDataStructValue).value()
+        val storage = current.value
+        if (storage.length == image.length) {
+            storage.replace(0, image.length, image)
+        } else {
+            current.setSubstring(0, current.len, StringValue(" ".repeat(current.len)))
+            current.clearFields(ds.fields)
+        }
         return NORMAL
     }
 }

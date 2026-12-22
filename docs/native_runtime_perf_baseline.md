@@ -272,6 +272,58 @@ DSPERF05 0.49, DSPERF06 0.20. The gain is the cost of an old call: a `FunctionIn
 initialization of every variable at each of the 100 000 calls, where the native call sets a few slots and builds
 the local structure's storage. The other changes are noise.
 
+### Item 5 done: CLEAR of a whole structure through its cleared image
+
+Commit after `c89e0d561` (2026-12-22): `CLEAR` of a whole data structure copies the image of its cleared storage,
+computed once at compile time with the old runtime's own `clearFields` over blank storage (the image depends on the
+layout only; the old order of the fields decides which of the fields over each other wins), into new storage for the
+structure (as the old runtime, issue #978), or over the current occurrence of a structure with `OCCURS`; in the main
+program and in procedures (a structure of the program, or one of their own: `CLEAR` and `RESET` of a local structure
+no longer keep the procedure on the old runtime). See [native_runtime.md](native_runtime.md). Before, each `CLEAR`
+built blank storage, then encoded each numeric field as zero through `coerce` and a `BigDecimal`.
+`testPerformance` on `DSPerformanceTest`, native runtime on, 3 runs before and 3 after, alternated; medians (s):
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF05 | 0.34 | 0.19 |
+| DSPERF03 | 0.30 | 0.31 |
+| DSPERF04 | 0.33 | 0.33 |
+| DSPERF06 | 0.09 | 0.09 |
+| DSPERF07 | 0.10 | 0.11 |
+| DSPERF01 | 2.54 | 2.54 |
+
+DSPERF05 has two `CLEAR REC` per iteration (600 000 in all): the gain, 0.15 s, is larger than the 25% of the profile
+before (about 0.1 s of its time outside parsing), probably because the old `CLEAR` also allocated (a `BigDecimal`
+and two strings per numeric field) and paid for garbage collection outside its own samples (not measured). DSPERF07 runs no `CLEAR`: alone
+in its JVM it takes the same time before and after (1.04 and 1.06 s, cold, 3 runs each); the 0.01 s in the suite run
+is the order of the tests (it runs after DSPERF05, which used to warm up the old runtime's code that DSPERF07 runs).
+The others do not change: they have no `CLEAR`.
+
+### After item 5: where the structures stand
+
+Measured on 2026-12-22 at the commit of item 5: `testPerformance` on `DSPerformanceTest` and on the MUTE performance
+tests whose programs declare structures (MUTE10_78 to MUTE10_81, `OCCURS`; MUTE10_58 fails on both runtimes, the
+`performance-ast` programs are parsed only), 3 runs with the native runtime on and 3 off, alternated; medians (s).
+Delegation: the counting build, native runtime on. Profile: Java Flight Recorder (1 ms), native runtime on, one test
+per JVM, samples outside parsing.
+
+| Program | On (s) | Off (s) | Handed to the old runtime | Where the native time goes (profile) |
+|---|---|---|---|---|
+| DSPERF01 | 2.55 | 2.61 | nothing | 96%: `DataStructValue.set` of a 100 000-character string field (`EVAL FLDA01 = 'FLDA01 CONTENT'`), which builds the field value as a `StringValue` of 100 000 characters (`toDataStructureValue`, `StringValue.<init>` 76%); `EVAL DSA = *BLANK` of the 1 MB structure 3.5% |
+| DSPERF02 | 0.07 | 0.06 | the whole program is run by the old runtime (6 `CLEAR` of overlay array fields) | (old runtime) |
+| DSPERF03 | 0.30 | 0.54 | nothing | symbol table lookups of the structures (`SymbolTable.getLocal`, `DataDefinition.hashCode`/`equals`) 28%; string fields read through `DataStructValue.get` and `coerce` 18%; numeric fields in place 25% |
+| DSPERF04 | 0.32 | 0.45 | nothing | string elements of array fields read through `ProjectedArrayValue.getElement` 26%; `FieldDefinition.elementSize`/`declaredArrayInLine` recomputed per element read 17%; numeric elements in place 29% |
+| DSPERF05 | 0.20 | 0.51 | nothing | symbol table lookups of the structures 28%; `CLEAR` 13% (half of it the configuration's builder callback, which counts the fields of the type at every `CLEAR`); string fields written and read through `coerce` 15% to 25% |
+| DSPERF06 | 0.09 | 0.19 | nothing | (too short to profile) |
+| DSPERF07 | 0.12 | 0.39 | nothing | (too short to profile) |
+| MUTE10_78 | 0.06 | 0.08 | the last `EVAL`, out of the loop | timeout on both runtimes (`TIMEOUT` 10 ms, cold JIT) |
+| MUTE10_79 | 0.03 | 0.04 | the last `EVAL`, out of the loop | |
+| MUTE10_80 | 0.02 | 0.02 | the last `EVAL`, out of the loop | |
+| MUTE10_81 | 0.02 | 0.02 | the last `EVAL`, out of the loop | |
+
+No statement on a structure is handed to the old runtime in any loop of these programs: what is left is the cost of
+native statements on the old runtime's storage.
+
 ### Data-structure items to port, ranked
 
 | # | Item | Programs it should speed up | Expected gain |
@@ -280,7 +332,12 @@ the local structure's storage. The other changes are noise.
 | 2 (done) | Array fields of a `QUALIFIED` structure (`QD.COD(J)`) read and written natively, as array fields of a plain structure already are; overlay array fields not at position 1 written natively | DSPERF04 | the delegated statements are about 0.3 s of its 0.49 s; with item 1, an estimated 0.2 s |
 | 3 (done) | Whole structure moves natively: `EVAL DS1 = DS2`, `EVAL STRING = DS`, `MOVEL`/`MOVE STRING DS` (a copy of characters between storages, as `CLEAR DS` already is) | DSPERF05 | about 0.17 s of its 0.52 s |
 | 4 (done) | Whole structures in procedures (`EVAL LOC = O`, a local structure from a parameter and back), which make the whole procedure run on the old runtime | DSPERF07 | the whole loop (0.38 s) becomes native; with items 1 and 3 an estimated 0.15 to 0.2 s |
-| 5 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap |
+| 5 (done) | `CLEAR` of a whole structure through the image of its cleared storage, computed once; in procedures too | DSPERF05 | 0.34 to 0.19 s |
+| 6 | String fields of a structure written in place: the characters of the value and the blanks after them written into the storage of the structure (a bulk copy and fill on the `DataStructValueBuilder`), instead of building the field as a `StringValue` of its whole length (`toDataStructureValue`) and replacing it; `EVAL DS = *BLANK` as a fill | DSPERF01, and DSPERF03, DSPERF05 (string fields) | DSPERF01 is 96% this: from 2.5 s to an estimated 0.3 s; a few ms on the others |
+| 7 | The storage of a structure found without the symbol table's hash lookup at every statement (`SymbolTable.getLocal` hashes and compares the `DataDefinition`, a data class): for instance a cached hash code, or an identity lookup | DSPERF03, DSPERF05, every statement on a structure | about 28% of the native time of DSPERF03 and DSPERF05: an estimated 0.03 to 0.05 s each |
+| 8 | String fields and string elements of array fields read from the storage into the native string view, without `DataStructValue.get`/`ProjectedArrayValue.getElement` and `coerce`; the element size and step of an array field computed once | DSPERF04, DSPERF03 | about 25% of DSPERF04 and 18% of DSPERF03: an estimated 0.03 to 0.05 s each |
+| 9 | `CLEAR` without the configuration's builder callback when it is the default one (it counts the fields of the type at every `CLEAR`) | DSPERF05 | about 7% of its native time, a few ms |
+| 10 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap; MUTE10_78 stays bound by the cold JIT |
 
 Parser support for `ART(I).COD` and for `LIKEDS` parameters is outside the native runtime: they would have to be added
 to the parser (and the old runtime) first.

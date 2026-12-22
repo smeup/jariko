@@ -3390,12 +3390,28 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * Statements on structures local to a procedure that keep the procedure on the old runtime (MOVEL into one, CLEAR,
-     * RESET, a field named without its structure, a STATIC structure): the old results.
+     * Statements on structures local to a procedure that keep the procedure on the old runtime (MOVEL into one, a field
+     * named without its structure, a STATIC structure; CLEAR and RESET of one are native since NATIVE312): the old
+     * results.
      */
     @Test
     fun localStructuresOnOldRuntime() {
         assertSameOutput("runtime/NATIVE311", listOf("42 5", "4 4 1 1"))
+    }
+
+    /**
+     * CLEAR of whole data structures through the image of the cleared storage: overlays cleared in the old order,
+     * a VARYING field of length 0, new storage at every CLEAR (issue #978), the current occurrence only, in procedures
+     * of a structure of the program and of a local one (with RESET); no CLEAR is handed to the old runtime.
+     */
+    @Test
+    fun structureClear() {
+        assertSameOutput(
+            "runtime/NATIVE312",
+            listOf("[00      ] .00 0 0 [   ]", "len0 off [ ]", "7 5 [    ] 0 7", "0[    ] 11aa", "1 0 63"),
+        )
+        // Not the CLEARs: an indicator field written (RF = *ON), %LEN of a VARYING field and an integer field read
+        assertEquals(listOf("EvalStmt at line 51", "EvalStmt at line 55"), delegatedStatements("runtime/NATIVE312"))
     }
 
     /**

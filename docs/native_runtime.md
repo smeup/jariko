@@ -255,7 +255,14 @@ The native runtime reproduces what the old runtime does, including behaviours th
 - `CLEAR` and `EVAL` of `*BLANKS` assign as the old runtime does (`InterpreterCore.assign` of a `BlanksRefExpr`):
   `EVAL` gives a varying string its whole length of blanks, `CLEAR` gives it (or an array of them, a field of a data
   structure too) length 0 (issue #892, fixed in the old runtime). `CLEAR` of a data structure then zeroes its numeric
-  subfields and empties its varying ones (`clearFields`, issues #879 and #971).
+  subfields and empties its varying ones (`clearFields`, issues #879 and #971). The characters this leaves depend on
+  the layout of the structure only: the native runtime computes them once, at compile time, with the old runtime's
+  own `clearFields` over blank storage (so the field cleared last wins where fields overlay each other, as in the old
+  runtime), and at every `CLEAR` gives the structure new storage holding them (the builder the configuration creates,
+  as `DataStructValue.blank`; a structure that shared the storage, issue #978, keeps the old one), or copies them over
+  the current occurrence of a structure with occurrences. A structure with an unlimited string field (held outside the
+  storage) is cleared as the old runtime clears it. An indicator subfield (`N`) is left blank, as in the old runtime
+  (on IBM i `CLEAR` sets it to `'0'`).
 - `EVAL` into a whole array or into `%SUBARR`, and `SORTA` of `%SUBARR`, compute the start and the number of elements
   natively, then use the old runtime's own `take`, `assign`, `assignEachElement` and `sortA` on the arrays it keeps:
   an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
@@ -427,8 +434,8 @@ main ones:
   with status 00121, as in the old runtime);
 - `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of array fields of data structures
   with occurrences or declared as arrays; of a value other than a string or a number;
-- `CLEAR`: data structures with occurrences, array fields of data structures of structures with occurrences or
-  declared as arrays;
+- `CLEAR`: data structures with occurrences in procedures, data structures declared as arrays, array fields of
+  structures with occurrences or declared as arrays;
 - `EVAL` into a whole array or into `%SUBARR`: with `**=`; into a numeric array, with `+=`, `-=`, `*=` or `/=` of
   anything but an array, `%SUBARR`, a number computed natively on the old values or a value with array operands
   computed natively as below (`ND -= NA * 2`: these run element by element by the old runtime's own functions, issue
@@ -578,7 +585,7 @@ main ones:
   in procedures the native statements read and write there the fields of a global structure without occurrences
   (in a procedure, one it does not hide by data of its own of that name): numbers, strings (fields declared with `A`
   included) and array fields, by `EVAL` (`+=`, `-=` and `*=` included), `EVALR`, `ADD`, `SUB`, `Z-ADD`, `Z-SUB`, `MULT`, `DIV`, `MVR`,
-  `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, a whole structure by `CLEAR` (in the main program), `EVAL`, `MOVE` and `MOVEL` (see below). Qualified
+  `MOVE`, `MOVEL`, `XLATE`, `SUBST` and `CLEAR`, a whole structure by `CLEAR` (in the main program and in procedures; of a structure with occurrences its current occurrence, in the main program), `EVAL`, `MOVE` and `MOVEL` (see below). Qualified
   names (`DS.FIELD`, of a `QUALIFIED` or `LIKEDS` structure as well) are read, compared, given to `%CHAR` and assigned
   by `EVAL` (`EVAL(H)` and divisions included, as for other fields; `*BLANKS`, `*ZEROS`, `*HIVAL` and `*LOVAL` as
   well, coerced to the field and written into the structure as the old runtime does, which fills a string with x'00'
@@ -652,7 +659,8 @@ main ones:
   into a string), a number moved into a whole structure, `EVAL` of a whole structure with an operator other than `=`;
   in procedures, the fields of a structure of their own named without the structure (not `QUALIFIED`), a structure
   of their own that is `STATIC`, has occurrences or an `INZ` of its own or a field `INZ` that is not a literal, `MOVE`
-  and `MOVEL` into a structure of their own, and `CLEAR` of a whole structure. In fixed format a qualified
+  and `MOVEL` into a structure of their own (`CLEAR` and `RESET` of one are native: new storage holding the cleared
+  image or the value it gets at every call, NATIVE312). In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`
   and `DIV` without factor 1 (which read their result as factor 1).
