@@ -682,10 +682,21 @@ class ExpressionEvaluation(
                 val functionWrapper = FunctionWrapper(function = function, functionName = functionToCall, functionNode = expression)
                 val paramsValues =
                     expression.args.map {
-                        if (it is DataRefExpr) {
-                            FunctionValue(variableName = it.variable.name, value = it.evalWith(this))
-                        } else {
-                            FunctionValue(value = it.evalWith(this))
+                        when {
+                            it is DataRefExpr ->
+                                FunctionValue(
+                                    variableName = it.variable.name,
+                                    value = it.evalWith(this),
+                                    definition = it.variable.referred as? FieldDefinition,
+                                )
+                            it is QualifiedAccessExpr && it.container is DataRefExpr ->
+                                FunctionValue(
+                                    variableName = it.field.name,
+                                    value = it.evalWith(this),
+                                    definition = it.field.referred,
+                                    dataStructure = (it.container as DataRefExpr).variable.referred,
+                                )
+                            else -> FunctionValue(value = it.evalWith(this))
                         }
                     }
                 functionWrapper.execute(systemInterface, paramsValues, interpreterStatus)
