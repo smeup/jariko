@@ -1029,7 +1029,7 @@ class ExpressionEvaluation(
     override fun eval(expression: AbsExpr): Value =
         proxyLogging(expression) {
             val value = evalAsDecimal(expression.value)
-            DecimalValue(BigDecimal.valueOf(abs(value.toDouble())))
+            DecimalValue(value.abs())
         }
 
     override fun eval(expression: EditwExpr): Value =
