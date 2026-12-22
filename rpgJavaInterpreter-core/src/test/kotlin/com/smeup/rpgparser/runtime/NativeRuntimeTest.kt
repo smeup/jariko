@@ -4666,11 +4666,20 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE349", failing = true))
     }
 
-    /** An array field of a data structure passed by reference: the old runtime fails giving it back, natively too. */
+    /**
+     * An array field of a data structure passed by reference: the procedure's copy given back into the data structure
+     * when it differs from the field at the call, a direct change kept otherwise (issue #957), natively; the calls a
+     * callback on procedure calls hands to the old runtime give it back the same way.
+     */
     @Test
     fun arrayFieldParameter() {
-        assertSameError("runtime/NATIVE350")
-        assertEquals(listOf("EvalStmt at line 22"), delegatedStatements("runtime/NATIVE350", failing = true))
+        val expected = listOf("ABC2 6 XYZ", "50 4 6", "50 4 9", "60 4 9")
+        assertSameOutput("runtime/NATIVE350", expected)
+        assertEquals(
+            expected,
+            outputWithNativeRuntime("runtime/NATIVE350", on = true) { it.jarikoCallback.onEnterFunction = { _, _, _ -> } },
+        )
+        assertEquals(listOf("CallPStmt at line 45", "CallPStmt at line 51"), delegatedStatements("runtime/NATIVE350"))
     }
 
     /** An array given back that does not fit the array passed: the same error on both runtimes, natively. */
@@ -5110,6 +5119,34 @@ open class NativeRuntimeTest : AbstractTest() {
             assertSameOutput("runtime/NATIVE372", expected)
             assertEquals(listOf("EvalStmt at line 102", "EvalStmt at line 106"), delegatedStatements("runtime/NATIVE372"))
         }
+    }
+
+    /**
+     * Data structure subfields passed by reference (fixed, varying, numeric, qualified, of an OCCURS structure), by CALLP
+     * and in expressions, from the main program and from a procedure: the copy goes back into the structure when the
+     * procedure changed it, a direct change through the name of the subfield is kept otherwise (issue #957). The calls
+     * stay on the old runtime, and so does the procedure making them.
+     */
+    @Test
+    fun subfieldArguments() {
+        val expected = listOf("new   |xyz|3|2.50", "new |11", "21 5", "dir   |par", "36 12", "new   |5.00|13")
+        assertSameOutput("runtime/NATIVE376", expected)
+        assertEquals(
+            listOf(
+                "CallPStmt at line 47",
+                "CallPStmt at line 48",
+                "CallPStmt at line 49",
+                "EvalStmt at line 50",
+                "CallPStmt at line 56",
+                "CallPStmt at line 57",
+                "CallPStmt at line 67",
+                "CallPStmt at line 76",
+                "CallPStmt at line 78",
+                "EvalStmt at line 83",
+                "CallPStmt at line 87",
+            ),
+            delegatedStatements("runtime/NATIVE376"),
+        )
     }
 
     /** An error in a procedure called by CALLP from a procedure, after it wrote its parameters: the same error, natively. */

@@ -80,8 +80,8 @@
       * On the old runtime: SS (S + S: ABAB and the 8 blanks of S,
       * which the VARYING R keeps, issue #896), FR (F1 = 114 + 100
       * written by FR; its parameter, unchanged, does not come back.
-      * A changed one fails on the old runtime: it cannot give a
-      * value back to a field)
+      * A changed one would go back into DS1, issue #957: a field
+      * passed by reference stays on the old runtime)
      C                   CALLP     SS(S)
      C                   CALLP     FR(F1)
      C                   EVAL      R = R + ' ' + %CHAR(F1)

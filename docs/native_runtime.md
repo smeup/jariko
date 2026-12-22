@@ -692,7 +692,12 @@ main ones:
   recursion (a `CALLP` of the procedure itself before any of its `RETURN` statements too: its value is not used),
   calls in its arguments made first in the old order; a local read before a call in the arguments that gives it a
   value back (`CALLP P(L: Q(L))`) keeps the procedure on the old runtime, and so does a `CALLP` of a procedure that
-  does not run natively;
+  does not run natively. A subfield of a data structure passed by reference to a string, number or indicator
+  parameter (`P(F)`, `P(DS.F)`, a subfield of a structure with occurrences), by `CALLP` or in an expression, keeps
+  the statement (inside a procedure, the procedure) on the old runtime, which gives the copy back into the data
+  structure, converted to the subfield, at the occurrence current at the call, only when it differs from the value
+  passed: a change the procedure made directly to the subfield is kept otherwise (issue #957). An array subfield
+  passed by its name (of a structure without occurrences) is native, see Procedures;
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
@@ -749,9 +754,11 @@ main ones:
   others (they become zeros or blanks). In an expression the array is given back right after the call, before the
   rest of the expression (`P(A) + P(A)`: the second call gets what the first gave back); an expression that also
   reads the array passed (`P(A) + A(1)`) stays on the old runtime. The procedure must only read and write elements
-  of it, or return it; a `CALLP` of a procedure that also names the array passed stays on the old runtime. Giving an
-  array field of a data structure back fails in the old runtime (`would conflict with an existing data
-  definition`), natively too. An array a procedure declares (numbers or strings, without `INZ`, compile-time data or
+  of it, or return it; a `CALLP` of a procedure that also names the array passed stays on the old runtime. An array
+  field of a data structure gets the copy back into its structure, when it differs from the field as it was at the
+  call (issue #957): a change the procedure made to the field directly, by another name of its storage, is kept
+  when the copy did not change (always changed for a parameter of another type: the elements get its decimals);
+  `DS.FIELD` and array fields of structures with occurrences stay on the old runtime. An array a procedure declares (numbers or strings, without `INZ`, compile-time data or
   `STATIC`) is native: a new array at every call (its blank value coerced to its type, as `FunctionInterpreter`
   gives it), whose elements it reads and writes. A procedure returning an array (`RETURN L` of such a local array or
   of an array parameter) is native: the old `RETURN` gives the array itself, which `EVAL ARR = P(...)` and

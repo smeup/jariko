@@ -66,6 +66,7 @@ import com.smeup.rpgparser.interpreter.OccurableDataStructValue
 import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.ParamOption
 import com.smeup.rpgparser.interpreter.ParamPassedBy
+import com.smeup.rpgparser.interpreter.ProjectedArrayValue
 import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.StringBuilderWrapper
 import com.smeup.rpgparser.interpreter.StringType
@@ -1764,6 +1765,11 @@ private class Compilation(
         val arguments =
             call.args.mapIndexed { index, arg ->
                 val parameter = procedure.parameters[index]
+                // A subfield passed by reference as DS.FIELD gets the value back in its data structure, at the occurrence
+                // current at the call (FunctionWrapper, issue #957): left to the old runtime
+                if (parameter.paramPassedBy == ParamPassedBy.Reference && arg is QualifiedAccessExpr && arg.container is DataRefExpr) {
+                    return null
+                }
                 // An array of the main program passed to an array parameter, by CALLP or in an expression: read by the
                 // call itself (see CallStep.arrayCopies), which gives it back right after the call, before the rest of
                 // the expression, as FunctionWrapper does (the expression reading it is left to the old runtime, see
@@ -12058,7 +12064,13 @@ private class CallStep(
                 Array(arrayTypes.size) { k ->
                     if (arrayTypes[k] == null) return@Array null
                     val local = localArrays?.getOrNull(k)
-                    if (local != null) f.structures[local.slot] else oldArguments.getOrNull(k)?.let { oldValueOf(f, it) }
+                    if (local != null) {
+                        f.structures[local.slot]
+                    } else {
+                        // An array field is a view on its data structure, which the procedure may change directly: what
+                        // it was at the call, as FunctionWrapper keeps it (issue #957)
+                        oldArguments.getOrNull(k)?.let { oldValueOf(f, it) }?.let { if (it is ProjectedArrayValue) it.copy() else it }
+                    }
                 }
             }
         val copies = if (passed == null) null else arrayCopies(passed)
@@ -12363,7 +12375,19 @@ private class CallStep(
                         .coerce(value, local.type)
                 continue
             }
-            val target = table.dataDefinitionByName((call.args[k] as DataRefExpr).variable.name)!!
+            val ref = call.args[k] as DataRefExpr
+            val field = ref.variable.referred as? FieldDefinition
+            if (field != null) {
+                // An array field: written into its data structure (without occurrences, see oldArrayOf), as
+                // FunctionWrapper does (issue #957)
+                (table[field.container] as DataStructValue).set(
+                    field,
+                    com.smeup.rpgparser.interpreter
+                        .coerce(value, field.type),
+                )
+                continue
+            }
+            val target = table.dataDefinitionByName(ref.variable.name)!!
             table[target] =
                 com.smeup.rpgparser.interpreter
                     .coerce(value, target.type)
@@ -12457,7 +12481,8 @@ private class CallStep(
                 // A variable of a procedure gets its value back below: FunctionWrapper would look its name up in the
                 // symbol table of the program
                 if (arg is DataRefExpr && !(inProcedure && copyOut.getOrElse(k) { -1 } >= 0) && local == null) {
-                    FunctionValue(variableName = arg.variable.name, value = value)
+                    // A subfield with its definition, which FunctionWrapper gives the value back to (issue #957)
+                    FunctionValue(variableName = arg.variable.name, value = value, definition = arg.variable.referred as? FieldDefinition)
                 } else {
                     FunctionValue(value = value)
                 }
