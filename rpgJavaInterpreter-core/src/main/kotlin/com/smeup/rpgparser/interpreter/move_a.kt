@@ -1,6 +1,7 @@
 package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.parsing.ast.*
+import com.smeup.rpgparser.utils.repeatWithMaxSize
 import kotlin.math.pow
 
 fun movea(
@@ -82,7 +83,11 @@ private fun moveaFullArray(
         "Result must be an Array, String or a DS"
     }
     return if (value is FigurativeConstantRef) {
-        interpreterCore.assign(target, interpreterCore.eval(value))
+        if (targetType is ArrayType) {
+            moveaFigurativeIntoArray(target, targetType, interpreterCore.eval(value), startIndex, interpreterCore)
+        } else {
+            interpreterCore.assign(target, interpreterCore.eval(value))
+        }
     } else {
         val type =
             if (targetType is ArrayType) {
@@ -99,6 +104,46 @@ private fun moveaFullArray(
             }
         interpreterCore.assign(target, computedValue)
     }
+}
+
+/**
+ * A figurative constant fills the array from the element [startIndex] to the last one and leaves the previous ones
+ * unchanged. The characters of *ALL'..' go on from one element to the next, *ON and *OFF set every character
+ * (verified on IBM i, jariko issue 962).
+ */
+private fun moveaFigurativeIntoArray(
+    target: DataRefExpr,
+    targetType: ArrayType,
+    value: Value,
+    startIndex: Int,
+    interpreterCore: InterpreterCore,
+): Value {
+    val current = interpreterCore.eval(target).asArray()
+    // An array in a data structure is written in place, element by element: the bytes of the elements before the start
+    // must not be decoded and written back. A standalone array may be shared, so a copy of it is filled and assigned
+    val inDataStructure = current is ProjectedArrayValue
+    val array = if (inDataStructure) current else current.copy()
+    // a start past the end still goes through the start element, to raise "array index not valid"
+    val indexes = startIndex..maxOf(startIndex, array.arrayLength())
+    val element = targetType.element
+    if (element is StringType || element is CharacterType) {
+        val length = element.size
+        if (value is AllValue || value is BooleanValue) {
+            val pattern = if (value is AllValue) value.charsToRepeat else value.asString().value
+            val characters = pattern.repeatWithMaxSize(length * indexes.count())
+            indexes.forEach {
+                val start = (it - startIndex) * length
+                array.setElement(it, StringValue(characters.substring(start, start + length)))
+            }
+        } else {
+            val elementValue = coerce(value, StringType(length))
+            indexes.forEach { array.setElement(it, elementValue) }
+        }
+    } else {
+        val elementValue = coerce(value, element)
+        indexes.forEach { array.setElement(it, elementValue) }
+    }
+    return if (inDataStructure) array else interpreterCore.assign(target, array)
 }
 
 private fun moveaNumber(

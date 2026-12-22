@@ -2,10 +2,12 @@ package com.smeup.rpgparser.smeup
 
 import com.smeup.rpgparser.interpreter.TimeStampValue
 import com.smeup.rpgparser.parsing.parsetreetoast.AstResolutionError
+import com.smeup.rpgparser.timeNumbers
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
@@ -26,15 +28,18 @@ open class MULANGT04EssentialsCodopAndBifTest : MULANGTTest() {
      */
     @Test
     fun executeT04_A80_P05() {
-        val isEarly = LocalDateTime.now().hour < 10
-        val suffixLength = if (isEarly) 1 else 2
-        val expected =
-            listOf(
-                "A80_D1(hhmm${"s".repeat(
-                    suffixLength,
-                )}) A80_D2(hhmmssDDMM${"Y".repeat(suffixLength)}) A80_D3(hhmmssDDMMYY${"Y".repeat(suffixLength)})",
-            )
-        assertEquals(expected, "smeup/T04_A80_P05".outputOf())
+        // The program shows each number as %CHAR does (no leading zeros) and replaces its digits, in order, with the
+        // letters of hhmmssDDMMYYYY: the result is as many letters as the number has digits. At 00:05:03 the time is
+        // 503, three digits. The clock is read before and after the program: the program may read it in either second.
+        val template = "hhmmssDDMMYYYY"
+        val expected = { t: LocalDateTime ->
+            val (d1, d2, d3) = timeNumbers(t).map { template.take(it.toString().length) }
+            listOf("A80_D1($d1) A80_D2($d2) A80_D3($d3)")
+        }
+        val before = LocalDateTime.now()
+        val actual = "smeup/T04_A80_P05".outputOf()
+        val after = LocalDateTime.now()
+        assertContains(listOf(expected(before), expected(after)), actual)
     }
 
     /**
