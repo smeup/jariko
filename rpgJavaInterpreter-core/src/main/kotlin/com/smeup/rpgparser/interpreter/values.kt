@@ -1202,7 +1202,8 @@ class ProjectedArrayValue(
                     // A zoned or packed element must be stored encoded (zoned: leading zeros, sign in the last digit;
                     // packed: BCD, size/2+1 bytes): the plain digits would not be readable back (XFOOT, reading the whole
                     // array...) and could be longer than the element (packed 20,6 is 11 bytes, its digits 20).
-                    elementType is NumberType && elementType.isZonedOrPacked() ->
+                    elementType is NumberType &&
+                        (elementType.isZonedOrPacked() || elementType.rpgType == RpgType.BINARY.rpgType) ->
                         elementType.toDataStructureValue(it)
                     it is DecimalValue -> it.asStringWithoutComma()
                     else -> it.asString()
@@ -1376,6 +1377,15 @@ fun createBlankFor(dataDefinition: DataDefinition): Value {
     val ds = DataStructValue.blank(type = dataDefinition.type as DataStructureType)
     dataDefinition.fields.forEach {
         if (it.type is NumberType && (dataDefinition.inz || it.initializationValue != null)) ds.set(it, it.type.toRPGValue())
+        // The blanks of a binary array are not zeros, unlike the ones of a zoned array
+        val type = it.type
+        if (type is ArrayType &&
+            type.element is NumberType &&
+            type.element.rpgType == RpgType.BINARY.rpgType &&
+            (dataDefinition.inz || it.initializationValue != null)
+        ) {
+            ds.set(it, createArrayValue(type.element, type.nElements) { type.element.toRPGValue() })
+        }
         // A varying subfield of an INZ data structure is empty, as on IBM i: the blanks would be a length
         if (dataDefinition.inz) it.type.emptyVaryingOrNull()?.let { empty -> ds.set(it, empty) }
     }
