@@ -64,4 +64,12 @@ open class Ibmi956Test : AbstractTest() {
             "IBMI956".outputOf(),
         )
     }
+
+    /**
+     * The %ABS of a division whose quotient is a round number, such as 100 / 0.5, can be compared with *ZERO.
+     */
+    @Test
+    fun issue956AbsOfADivisionComparedWithZero() {
+        assertEquals(listOf("Q1 not zero", "Q2 greater"), "IBMI956B".outputOf().map { it.trimEnd() })
+    }
 }
