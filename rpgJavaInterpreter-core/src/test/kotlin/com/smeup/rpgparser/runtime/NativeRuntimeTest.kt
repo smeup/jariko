@@ -4134,9 +4134,9 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun sharedStructuresAndCalls() {
         assertSameOutput("runtime/NATIVE307", listOf("21 bbb p 0020bbbq", "51 31 50", "41 40", "61 60"))
-        // Only %TRIMR(DA) + PS('q'): a whole structure read with a call stays on the old runtime (of DC too), not because
-        // of DA
-        assertEquals(listOf("EvalStmt at line 65"), delegatedStatements("runtime/NATIVE307"))
+        // Nothing: %TRIMR(DA) + PS('q'), a whole structure read with a call, is native since NATIVE397 (PS does not
+        // name DA)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE307"))
     }
 
     /**
@@ -4210,8 +4210,9 @@ open class NativeRuntimeTest : AbstractTest() {
             "runtime/NATIVE312",
             listOf("[00      ] .00 0 0 [   ]", "len0 off [ ]", "7 5 [    ] 0 7", "0[    ] 11aa", "1 0 63"),
         )
-        // Not the CLEARs: an indicator field written (RF = *ON), %LEN of a VARYING field and an integer field read
-        assertEquals(listOf("EvalStmt at line 51", "EvalStmt at line 55"), delegatedStatements("runtime/NATIVE312"))
+        // Not the CLEARs: an indicator field written (RF = *ON) (%LEN of a VARYING field and an integer field read are
+        // native since NATIVE399)
+        assertEquals(listOf("EvalStmt at line 51"), delegatedStatements("runtime/NATIVE312"))
     }
 
     /**
@@ -4234,8 +4235,8 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[one  ] [new     ][   ] 1205",
             ),
         )
-        // Only the read of the VARYING field (%LEN of it), not a write
-        assertEquals(listOf("EvalStmt at line 122"), delegatedStatements("runtime/NATIVE313"))
+        // Nothing: the read of the VARYING field (%LEN of it) is native since NATIVE399
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE313"))
     }
 
     /**
@@ -4251,8 +4252,8 @@ open class NativeRuntimeTest : AbstractTest() {
         )
         // A read of the structure as a string; the recursive procedure RCS (its call of itself comes before its RETURN)
         // runs natively since NATIVE392: its CLEARs and MOVELs give DS1 and Q new storage that the statements after it
-        // must read
-        assertEquals(listOf("EvalStmt at line 68"), delegatedStatements("runtime/NATIVE314"))
+        // must read (%SUBST of the structure DS1 is native since NATIVE397)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE314"))
     }
 
     /**
@@ -4274,8 +4275,8 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[lo   ][lo   ]",
             ),
         )
-        // Only the read of the whole structure OV joined to strings
-        assertEquals(listOf("EvalStmt at line 64"), delegatedStatements("runtime/NATIVE315"))
+        // Nothing: the read of the whole structure OV joined to strings is native since NATIVE397
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE315"))
     }
 
     /** A string element of an array field read with an index past the array fails as on the old runtime. */
@@ -5003,9 +5004,9 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * The programs develop checks against the IBM i output for issues #980 and #988 (Ibmi980Test, Ibmi988Test) give
-     * the same output on both runtimes. What stays on the old runtime: %LEN of varying fields and reads of array fields
-     * of a structure with occurrences (IBMI980; elements of varying array fields are native since NATIVE388), RESET of a
-     * field (IBMI980B), %CHAR of %XFOOT (IBMI988B).
+     * the same output on both runtimes. What stays on the old runtime: reads of array fields of a structure with
+     * occurrences (IBMI980; elements of varying array fields are native since NATIVE388, %LEN of varying fields since
+     * NATIVE399), RESET of a field (IBMI980B), %CHAR of %XFOOT (IBMI988B).
      */
     @Test
     fun ibmi980And988Programs() {
@@ -5013,7 +5014,7 @@ open class NativeRuntimeTest : AbstractTest() {
             assertEquals(outputWithNativeRuntime(program, on = false), outputWithNativeRuntime(program, on = true), program)
         }
         val delegated980 = delegatedStatements("IBMI980")!!
-        assertEquals(30, delegated980.size)
+        assertEquals(20, delegated980.size)
         assertTrue(delegated980.all { it.startsWith("EvalStmt") })
         assertEquals(
             listOf("ResetStmt at line 20", "ResetStmt at line 21"),
@@ -5212,7 +5213,6 @@ open class NativeRuntimeTest : AbstractTest() {
                 "CallPStmt at line 47",
                 "CallPStmt at line 48",
                 "CallPStmt at line 49",
-                "EvalStmt at line 50",
                 "CallPStmt at line 56",
                 "CallPStmt at line 57",
                 "CallPStmt at line 67",
@@ -5431,6 +5431,33 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput("runtime/NATIVE396", listOf("0 .00", "99 -999.99 1"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE396"))
     }
+
+    /** Whole data structures in concatenations, %TRIM, %TRIMR, %TRIML and %SUBST, in the main program and in a procedure. */
+    @Test
+    fun structuresInStringExpressions() {
+        assertSameOutput("runtime/NATIVE397", listOf("[abcde ][abcde]", "[xy][xy ]", "bcd|v abcde |", "<abcde ><12 >[2]"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE397"))
+    }
+
+    /** A data structure holding *ZEROS added to a string: the same error on both runtimes. */
+    @Test
+    fun structureHoldingZerosInAConcatenation() = assertSameError("runtime/NATIVE398")
+
+    /** %LEN of strings the old runtime holds and %CHAR of indicator values, natively. */
+    @Test
+    fun lengthsAndIndicatorsAsText() =
+        keepingOnTheOldRuntime("runtime/NATIVE399", "KEEPS") {
+            assertSameOutput("runtime/NATIVE399", listOf("5 4 3 5", "10100", "01"))
+            assertEquals(listOf("EvalStmt at line 34"), delegatedStatements("runtime/NATIVE399"))
+        }
+
+    /** Integer literals into strings and indicator values into an indicator the old runtime holds, natively. */
+    @Test
+    fun integersIntoStringsAndIndicatorsKept() =
+        keepingOnTheOldRuntime("runtime/NATIVE400", "KEEP") {
+            assertSameOutput("runtime/NATIVE400", listOf("[0][12345][123][7  ][42] 3 2", "on off"))
+            assertEquals(listOf("EvalStmt at line 28", "EvalStmt at line 29"), delegatedStatements("runtime/NATIVE400"))
+        }
 
     /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see

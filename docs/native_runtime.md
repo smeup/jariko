@@ -638,9 +638,9 @@ included):
 
 | # | Statement | Programs | Places | Runs | Main cases |
 |---|---|---|---|---|---|
-| 1 | `EVAL` | 174 | 761 | 2131 | calls of procedures that do not run natively, whole data structures and `DS.FIELD`, `%CHAR`/`%LEN` of structure fields, indicators, unlimited strings, `%EOF`/`%FOUND` in strings |
-| 2 | `CALL` | 138 | 247 | 380 | all (a later phase) |
-| 3 | `RETURN` | 68 | 101 | 75 | in procedures that do not run natively |
+| 1 | `EVAL` | 145 (174 before NATIVE397-400) | 359 (761) | 1110 (2131) | see the reasons below |
+| 2 | `CALL` | 138 | 247 | 382 | all (a later phase) |
+| 3 | `RETURN` | 67 | 100 | 75 | in procedures that do not run natively |
 | 4 | `MOVEL` | 31 | 58 | 147 | arrays (11 programs), whole structures, indicators |
 | 5 | `CALLP` | 28 | 68 | 200 248 | procedures that do not run natively (PERF_PROC_2: 200 000 runs), data structure fields passed |
 | 6 | `CHAIN` | 25 | 40 | 77 | files |
@@ -651,6 +651,44 @@ included):
 
 Then `SETGT` (13 programs), `CLEAR` (13), `Z-ADD` (13), `ADD` (10, arrays), `READP` (9), `DOWxx` (9, unlimited
 strings), `OPEN` (9).
+
+The `EVAL` statements left to the old runtime, by the reason the native runtime refuses them (counted on 2026-12-22
+at b81a0e051 with the counting build on the whole unit-test suite, 3678 tests, the tests that keep `CALLP` inside
+procedures on the old runtime run without that hook; the reason is the first check that fails: a call the
+statement makes, else the target, else the smallest part of the value that compiles in no form). Only the statements
+handed whole to the old runtime are counted, once per place: an `EVAL` inside a block delegated for another statement
+is not. The places in procedures that do not run natively (statements the old runtime runs because their procedure
+is held by something else, see the table of procedures above) are given apart; all the others are refused on their
+own. The first column is the count at b81a0e051, the second after NATIVE397-400:
+
+| # | Reason | Programs | Places | Of which in procedures not native | After NATIVE397-400 (programs, places) |
+|---|---|---|---|---|---|
+| 1 | a field of a data structure as the target, `DS.FIELD` of a structure the native runtime does not read, a structure as the target of a string, a structure into an element | 25 | 42 | 1 | 25, 39 |
+| 2 | a call of a procedure that does not run natively (held by the reasons of the table of procedures) | 22 | 35 | 2 | 22, 34 |
+| 3 | a number or an indicator into a string (`%ELEM`, `*ON`, a call), numbers the old runtime holds inside `%SUBST` or `%EDITC`, calls inside `%CHAR` | 20 | 35 | 4 | 20, 35 |
+| 4 | numbers the old runtime holds read inside built-in functions (`$I = %SCAN(...)`), assignments to constants (the old runtime fails), literals beyond 18 digits | 20 | 35 | 3 | 20, 35 |
+| 5 | unlimited strings (read into a string, or the target) | 18 | 41 | 0 | 17, 40 |
+| 6 | a call whose order the native runtime cannot keep (the statement reads data the call reaches, on purpose in NATIVE tests) | 15 | 32 | 1 | 15, 32 |
+| 7 | a whole data structure in a string expression (`'[' + DS + ']'`, `%TRIMR(DS)`, `%SUBST(DS:...)`) | 15 | 27 | 0 | 4, 4 (on the left of `+`, `%LOOKUPGT` of a structure array, `DS.FIELD` of a nested structure, an SQL record) |
+| 8 | `%LEN` of a string the old runtime holds (a field of a structure, varying or with occurrences, a resized variable) | 12 | 62 | 0 | 0 |
+| 9 | data a statement defines (`PARM` of `*ENTRY`, `*LIKE DEFINE`) as the target | 8 | 11 | 0 | 8, 11 |
+| 10 | a call refused (a procedure without a value, doped or logged programs, an unlimited argument) | 7 | 9 | 2 | 8, 10 |
+| 11 | an integer literal into a string (`RES = 0`: the DOWxx tests) | 6 | 84 | 0 | 0 |
+| 12 | structures with occurrences (array fields read, whole structures) | 6 | 29 | 0 | 6, 29 |
+| 13 | dates and timestamps (`D2 = D3`, `%CHAR` of a date) | 6 | 22 | 0 | 6, 22 |
+| 14 | array elements (of structures, an indicator into an element) | 6 | 7 | 3 | 6, 7 |
+| 15 | `%CHAR` of `%FOUND`, `%EOF` or `NOT` (db tests) | 5 | 207 | 0 | 0 |
+| 16 | an indicator value into an indicator the old runtime holds (JAJAX1, JAJAX2) | 4 | 19 | 0 | 1, 2 (X1X2110 CLOLR) |
+| 17 | `*LOVAL` or `*HIVAL` into a string or a structure | 3 | 13 | 1 | 3, 13 |
+| - | others, one or two programs each: `%TRIM` with characters to trim, `%EDITC` of an expression, pointers, `%LEN(X) = n`, `*ALL'x'` into an array, a `%SUBST` target in a procedure | 22 | 37 | 0 | 20, 32 |
+| | total | 174 | 761 | 17 (12 programs) | 145, 359 |
+
+Ported in NATIVE397-400: reasons 7, 8, 11, 15, 16 (and `%CHAR` of indicator values in general, a whole structure in
+`%TRIM`, `%TRIML` and `%SUBST`): 402 places left the old runtime, and 29 programs no longer have an `EVAL` there;
+none came (the same tests fail in the counting build as before, but the new ones, whose programs it does not have).
+All kinds of statements: the places left to the old runtime went from 2973 to 2566, those without a native form from
+1820 to 1413. Of reason 16, an indicator value into an indicator the old runtime holds is native in the main program
+only; of reason 7 a structure on the left of a concatenation stays (the old runtime fails there).
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -731,7 +769,9 @@ main ones:
   a varying element keeps its trailing blanks (#896), then the sum is cut to the element, as in the old runtime; with calls,
   the element is read before them, so an index out of the array fails before any call, as in the old runtime; `-=`
   and the others fail there);
-- `%CHAR`: of a numeric expression other than a variable, an array element, an integer literal, a built-in function
+- `%CHAR`: (of an indicator value, `%FOUND`, `%EOF`, `%EQUAL`, `%ERROR`, `%OPEN`, their `NOT`, `*ON`, `*OFF`
+  or an indicator variable, native since NATIVE399: `"1"` or `"0"`, the representation of the BooleanValue the old
+  runtime evaluates) of a numeric expression other than a variable, an array element, an integer literal, a built-in function
   the old runtime computes as an integer, `%DEC` of a string or of such a sum, variable or literal (the value the old
   runtime gives it: with the decimals asked for, issue #963), or a sum, difference, product, division or
   negation of numeric variables (of the program the old runtime holds too, in the main program and in procedures that
@@ -798,8 +838,9 @@ main ones:
 - `%DEC`: with digits or decimals that are not literals, or more than 18 decimals; of a number that is an array
   element, a division or a procedure call (its error when the integer part does not fit, status 00103, shows the
   value as the old runtime computes it);
-- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable, an element of a string array, a string
-  expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
+- `%SIZE`: of anything but a variable; `%LEN` of anything but a variable (a string the old runtime holds, a field
+  of a data structure, varying or of a structure with occurrences, too since NATIVE399: the length of the characters
+  the old runtime reads), an element of a string array, a string expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
   digits of its result, issue #926): not with a division or a call;
 - `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, into an array a
@@ -880,7 +921,15 @@ main ones:
   given back), when the procedure only reads it in the expressions of `EVAL`, `RETURN`, `IF`, `WHEN`, `DOW`, `DOU`,
   the limits of `DO`, and the factors of `COMP`, `Z-ADD`, `ADD`, `SUB`, `MOVE` and `MOVEL`: the old runtime refuses
   an assignment to it (`is a const and cannot be assigned`), so a procedure naming it anywhere else stays there;
-- `EVAL` of a date into a date, of a number into a string, of an indicator into a string;
+- `EVAL` of a date into a date, of a number into a string (an integer literal is native since NATIVE400: its digits,
+  as the old runtime coerces an IntValue, into a string variable they fit, completed with blanks when fixed, and into
+  any string of the program the old runtime holds by its own assignment), of an indicator into a string; an indicator
+  value (a condition, `*ON`, `*OFF`) into an indicator of the main program the old runtime holds is native since
+  NATIVE400 (assigned by the old runtime's own assignment);
+- a whole data structure in a string expression: native since NATIVE397 on the right of a concatenation (the
+  characters of its storage added, as plusValues adds them; a structure holding a figurative constant fails as there)
+  and as the operand of `%TRIM`, `%TRIMR`, `%TRIML` and `%SUBST` (its asString, as evalAsString reads it); on the
+  left of a concatenation (the old runtime fails) and elsewhere it stays on the old runtime;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or

@@ -5153,13 +5153,22 @@ private class Compilation(
         return slotFor(data)
     }
 
-    /** EVAL of an indicator variable: a condition, *ON, *OFF or another indicator variable. */
+    /**
+     * EVAL of an indicator variable: a condition, *ON, *OFF or another indicator variable. Into one of the main program
+     * that the old runtime holds (a delegated statement in a loop names it): the BooleanValue of the condition, assigned
+     * by the old runtime's own assign (see [OldAssign]).
+     */
     private fun compileBooleanEval(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val slot = booleanSlotOf(targetRef) ?: return null
+        val slot = booleanSlotOf(targetRef)
+        if (slot == null) {
+            if (scope != null) return null
+            val data = programVariable(targetRef)?.takeIf { !it.const } ?: return null
+            return OldAssign(stmt, data, -1, BooleanValueOf(compileBool(stmt.expression) ?: return null))
+        }
         return BooleanAssign(slot, compileBool(stmt.expression) ?: return null)
     }
 
@@ -5234,7 +5243,9 @@ private class Compilation(
         return when (val type = data.type) {
             is NumberType -> ConstExpr(type.numberOfDigits.toLong(), 0, decimal = false)
             is StringType -> {
-                val slot = anyStringSlotOf(ref) ?: return null
+                // One the old runtime holds (a field of a data structure, a variable a delegated statement names):
+                // the length of the StringValue it reads, value.length(varying) being the length of its characters
+                val slot = anyStringSlotOf(ref) ?: return compileStr(ref)?.takeIf { !it.mayFallback }?.let { StrLength(it) }
                 if (type.varying) VaryingLength(slot) else ConstExpr(type.length.toLong(), 0, decimal = false)
             }
             else -> null
@@ -5263,6 +5274,13 @@ private class Compilation(
                 val chars = expression.charsToRepeat.value
                 if (type.varying || chars.isEmpty()) return null
                 StrLiteral(chars.repeatWithMaxSize(type.length).toCharArray())
+            } else if (expression is IntLiteral) {
+                // An integer: the old runtime coerces its IntValue to the string of its digits, varying as the
+                // variable (coerce of an IntValue, which does not cut it), then sets it, completed with blanks when
+                // fixed: the same as a literal of the digits when they fit; more digits stay there
+                val digits = expression.value.toString()
+                if (digits.length > type.length) return null
+                StrLiteral(digits.toCharArray())
             } else {
                 compileStr(expression) ?: structureStr(expression, type) ?: return null
             }
@@ -5428,6 +5446,9 @@ private class Compilation(
         if (preset != null) return StrToField(stmt, targetRef, preset, DelegatedStmt(stmt, null))
         // *ALL'x': the old runtime's own assign, which repeats the characters to the variable (coerce), varying or not
         if (stmt.expression is AllExpr) return allValueOf(stmt)?.let { OldAssign(stmt, data, -1, it) }
+        // An integer: the old runtime's own assign of its IntValue (coerced to the string of its digits, see
+        // compileStringEval)
+        (stmt.expression as? IntLiteral)?.let { return OldAssign(stmt, data, -1, ConstantValue(IntValue(it.value))) }
         val value = compileStr(stmt.expression) ?: structureStr(stmt.expression, data.type) ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
@@ -5979,14 +6000,15 @@ private class Compilation(
                     }
                     ?: oldStringOf(expr)
                     ?: localConstantOf(expr)?.let { compileStr(it) }
-            is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
+            // Of a whole data structure too: the old runtime trims or cuts its asString (see structureOperand)
+            is TrimExpr -> structureOperand(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
                 if (expr.charactersToTrim !=
                     null
                 ) {
                     null
                 } else {
-                    compileStr(expr.value)?.let { StrTrim(it, left = false, right = true) }
+                    structureOperand(expr.value)?.let { StrTrim(it, left = false, right = true) }
                 }
             is TrimlExpr ->
                 if (expr.charactersToTrim !=
@@ -5994,10 +6016,10 @@ private class Compilation(
                 ) {
                     null
                 } else {
-                    compileStr(expr.value)?.let { StrTrim(it, left = true, right = false) }
+                    structureOperand(expr.value)?.let { StrTrim(it, left = true, right = false) }
                 }
             is SubstExpr -> {
-                val string = compileStr(expr.string)
+                val string = structureOperand(expr.string)
                 val start = compileInt(expr.start)
                 val length = expr.length?.let { compileInt(it) ?: return null }
                 if (string == null || start == null) null else StrSubst(string, start, length, bufferCount++)
@@ -6005,7 +6027,17 @@ private class Compilation(
             is PlusExpr -> {
                 val left = compileStr(expr.left)
                 val right = compileStr(expr.right) ?: booleanString(expr.right)
-                if (left == null || right == null) null else StrConcat(left, right, bufferCount++)
+                if (left == null) {
+                    null
+                } else if (right != null) {
+                    StrConcat(left, right, bufferCount++)
+                } else {
+                    // A whole data structure on the right: plusValues adds the characters of its storage to a
+                    // StringValue on the left (on the left the old runtime fails, see StrConcatStructure)
+                    structureOf(expr.right, local = true)?.let { ds ->
+                        StrConcatStructure(left, ds, structureSlot(ds), expr.position, bufferCount++)
+                    }
+                }
             }
             is EditcExpr -> withBig { compileEditc(expr) }?.let { StrOfValue(it, null, bufferCount++) }
             is EditwExpr -> compileEditw(expr)?.let { StrOfValue(it, null, bufferCount++) }
@@ -6023,6 +6055,13 @@ private class Compilation(
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) == -1 }?.let { StrVaryingVar(it) }
             else -> null
         }
+
+    /**
+     * The string operand of %TRIM, %TRIMR, %TRIML and %SUBST: a string expression, or a whole data structure (see
+     * [structureOf]), which the old runtime reads by asString (evalAsString, eval of SubstExpr): all the characters of
+     * its storage, or the asString of another value it holds (see [StrStructure]).
+     */
+    private fun structureOperand(expr: Expression): StrExpr? = compileStr(expr) ?: structureStr(expr, null)
 
     /**
      * An indicator (*INxx, *IN(index), an indicator variable, *ON or *OFF) on the right of a concatenation: plusValues
@@ -6149,6 +6188,15 @@ private class Compilation(
         }
     }
 
+    /** Whether [expr] is an indicator value %CHAR represents: a status, its NOT, *ON, *OFF or an indicator variable. */
+    private fun isIndicatorValue(expr: Expression): Boolean =
+        when (expr) {
+            is NotExpr -> isIndicatorValue(expr.base)
+            is FoundExpr, is EofExpr, is EqualExpr, is ErrorExpr, is OpenExpr, is OnRefExpr, is OffRefExpr -> true
+            is DataRefExpr -> expr.variable.referred?.type is BooleanType
+            else -> false
+        }
+
     /**
      * %CHAR of a numeric variable, array element or integer: the representation the old runtime gives it. Not of other
      * expressions, whose representation follows the scale of the value the old runtime computes.
@@ -6157,6 +6205,9 @@ private class Compilation(
         val operand = expr.value
         // An indicator: its BooleanValue, represented as the old runtime represents it
         if (operand is IndicatorExpr) return compileIndicator(operand)?.let { StrOfValue(BooleanValueOf(it), expr.format, bufferCount++) }
+        // A status (%FOUND, %EOF...), its NOT, *ON, *OFF or an indicator variable: the BooleanValue the old runtime
+        // evaluates, represented as it represents it ("1" or "0")
+        if (isIndicatorValue(operand)) return compileBool(operand)?.let { StrOfValue(BooleanValueOf(it), expr.format, bufferCount++) }
         // A call of a native procedure: the value its RETURN gave, which the old runtime represents as it is
         if (operand is FunctionCall) return callResultValue(operand)?.let { StrOfValue(it, expr.format, bufferCount++) }
         // %XFOOT: the DecimalValue xfoot gives, represented as the old runtime represents it
@@ -9620,6 +9671,43 @@ private class NotVarying(
     override fun eval(f: Frame) {
         value.eval(f)
         f.viewVarying = false
+    }
+}
+
+/**
+ * `a + DS`, a string and a whole data structure ([ds], in [slot] when local to a native procedure), as plusValues adds
+ * them: the left value, then all the characters of the storage of the structure, not varying. A structure that holds
+ * another value (`EVAL DS = *ZEROS` leaves the figurative constant there) goes to plusValues itself, which fails on it
+ * as in the old runtime.
+ */
+private class StrConcatStructure(
+    val left: StrExpr,
+    val ds: DataDefinition,
+    val slot: Int,
+    val position: Position?,
+    val buffer: Int,
+) : StrExpr() {
+    override val mayFallback get() = left.mayFallback
+
+    override fun eval(f: Frame) {
+        left.eval(f)
+        val leftSize = f.viewTo - f.viewFrom
+        val leftVarying = f.viewVarying
+        var out = f.buffer(buffer, leftSize, 0)
+        System.arraycopy(f.viewArray, f.viewFrom, out, 0, leftSize)
+        val value = structureValue(f, ds, slot)
+        if (value !is DataStructValue) {
+            val text = (plusValues(StringValue(String(out, 0, leftSize), leftVarying), value, position) as StringValue).value
+            out = f.buffer(buffer, text.length, 0)
+            text.toCharArray(out, 0, 0, text.length)
+            f.view(out, 0, text.length, text.length, false)
+            return
+        }
+        val chars = value.value
+        val total = leftSize + chars.length
+        out = f.buffer(buffer, total, leftSize)
+        chars.getChars(0, chars.length, out, leftSize)
+        f.view(out, 0, total, total, false)
     }
 }
 
