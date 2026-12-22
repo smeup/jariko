@@ -1150,7 +1150,11 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
             } else {
                 // TODO handle initializations for any other variables type (es. 'Z' for timestamp)
                 when {
-                    arraySizeDeclared != null -> null
+                    // only a varying array needs a value here: blanks would be read as its lengths
+                    arraySizeDeclared != null ->
+                        explicitElementType
+                            ?.takeIf { it is StringType && it.hasLengthPrefix() }
+                            ?.let { StringLiteral("", position = toPosition()) }
                     this.toTypeInfo().decimalPositions != null -> RealLiteral(BigDecimal.ZERO, position = toPosition())
                     else -> StringLiteral("", position = toPosition())
                 }
@@ -1408,12 +1412,17 @@ internal fun RpgParser.Dcl_dsContext.toAst(
                 referredDs.type
             }
 
+        // INZ without a parameter; INZ(*LIKEDS), which takes the values of the model, is not handled here
+        val inzByType =
+            this.keyword().any { it.keyword_inz() != null && it.keyword_inz().simpleExpression() == null }
         val dataDefinition =
             DataDefinition(
                 this.name,
                 type,
                 referredDs.fields,
+                inz = inzByType,
                 position = this.toPosition(true),
+                ignoreFieldValues = inzByType,
             )
         dataDefinition.newFields = dataDefinition.fields.map { it.copy(overriddenContainer = dataDefinition) }
         return dataDefinition

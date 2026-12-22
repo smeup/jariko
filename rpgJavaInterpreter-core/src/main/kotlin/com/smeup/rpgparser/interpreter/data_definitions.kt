@@ -247,6 +247,8 @@ data class DataDefinition(
     override var basedOn: Expression? = null,
     override val static: Boolean = false,
     val fromFile: Boolean = false,
+    /** True for `LIKEDS(...) INZ`: subfields start from the default of their type, not from the INZ values of the model */
+    val ignoreFieldValues: Boolean = false,
 ) : AbstractDataDefinition(
         name = name,
         type = type,

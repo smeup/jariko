@@ -1372,24 +1372,39 @@ fun String.asIsoDate(): Date {
     return SimpleDateFormat(FORMAT_DATE_ISO).parse(dateString)
 }
 
-fun createBlankFor(dataDefinition: DataDefinition): Value {
-    require(dataDefinition.type is DataStructureType) { "DataDefinition should be a DataStructureType" }
-    val ds = DataStructValue.blank(type = dataDefinition.type as DataStructureType)
-    dataDefinition.fields.forEach {
-        if (it.type is NumberType && (dataDefinition.inz || it.initializationValue != null)) ds.set(it, it.type.toRPGValue())
-        // The blanks of a binary array are not zeros, unlike the ones of a zoned array
+/** The initial value of a data structure, or of each of its occurrences. */
+fun createBlankFor(dataDefinition: DataDefinition): Value =
+    when (val type = dataDefinition.type) {
+        is OccurableDataStructureType ->
+            OccurableDataStructValue.blank(occurs = type.occurs, type = type.dataStructureType).apply {
+                // the occurrences start equal: initialise the first one and copy it
+                value().initialise(dataDefinition)
+                val first = value()
+                for (occurrence in 2..occurs) {
+                    pos(occurrence)
+                    replaceCurrent(first.copyAs(type.dataStructureType))
+                }
+                pos(1)
+            }
+        is DataStructureType -> DataStructValue.blank(type).apply { initialise(dataDefinition) }
+        else -> error("DataDefinition should be a DataStructureType")
+    }
+
+private fun DataStructValue.initialise(definition: DataDefinition) {
+    definition.fields.forEach {
+        if (it.type is NumberType && (definition.inz || it.initializationValue != null)) set(it, it.type.toRPGValue())
+        // The blanks of a binary, integer or unsigned array are not zeros, unlike the ones of a zoned or packed array
         val type = it.type
         if (type is ArrayType &&
             type.element is NumberType &&
-            type.element.rpgType == RpgType.BINARY.rpgType &&
-            (dataDefinition.inz || it.initializationValue != null)
+            !type.element.isZonedOrPacked() &&
+            (definition.inz || it.initializationValue != null)
         ) {
-            ds.set(it, createArrayValue(type.element, type.nElements) { type.element.toRPGValue() })
+            set(it, createArrayValue(type.element, type.nElements) { type.element.toRPGValue() })
         }
         // A varying subfield of an INZ data structure is empty, as on IBM i: the blanks would be a length
-        if (dataDefinition.inz) it.type.emptyVaryingOrNull()?.let { empty -> ds.set(it, empty) }
+        if (definition.inz) it.type.emptyVaryingOrNull()?.let { empty -> set(it, empty) }
     }
-    return ds
 }
 
 /** An empty value for a varying field, or an array of them; null for any other type. */
