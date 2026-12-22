@@ -1222,8 +1222,9 @@ private class Compilation(
         // GOTO, TAG and CABxx jump across statements, as in the old runtime: the main body and each subroutine resume
         // at the TAG in their statements flattened (see Jumps)
         val jumps = if (statementsOf(cu).any { it is GotoStmt || it is TagStmt || it is CabStmt }) jumpsOf(cu) else null
-        // Nothing runs natively: the old runtime does it all, without the cost of the synchronizations
-        if (slots.isEmpty()) return null
+        // Nothing runs natively: the old runtime does it all, without the cost of the synchronizations. A procedure the
+        // old runtime runs may hold nothing and still loop natively over data of the program (NATIVE417 PW)
+        if (slots.isEmpty() && (cu.procedureName == null || nativeLoops == 0)) return null
         // A procedure without a native loop runs each statement once per call: the frame and the synchronizations of
         // every call cost more than the native statements save
         if (cu.procedureName != null && nativeLoops == 0) return null
@@ -1571,15 +1572,13 @@ private class Compilation(
                 val reached = reachedData(call.function.name)?.mapTo(HashSet()) { storageOf(it) } ?: return null
                 for (ds in passedByReference(call)) reached += storageOf(ds)
                 // In a procedure, its own arrays passed too (see localArrayOf)
-                reached.filterTo(HashSet()) { it in globals || scope?.canonical(it) != null }
+                reached.filterTo(HashSet()) { seenByCalls(it, globals) }
             }
         // The variables each call gives a value back to, which it does not reach otherwise: of the program, and in a
         // procedure its own locals and parameters too
         val givenBy =
             ordered.map { call ->
-                givenBackTo(call).mapTo(HashSet()) { storageOf(it) }.filterTo(HashSet()) {
-                    it in globals || scope?.canonical(it) != null
-                }
+                givenBackTo(call).mapTo(HashSet()) { storageOf(it) }.filterTo(HashSet()) { seenByCalls(it, globals) }
             }
         val named = reachedBy.flatMapTo(HashSet()) { it }
         val given = givenBy.flatMapTo(HashSet()) { it }
@@ -2043,7 +2042,7 @@ private class Compilation(
         if (call.args.any { it.collectByType(FunctionCall::class.java).isNotEmpty() }) return null
         val globals = interpreter.getGlobalSymbolTable()
         val named =
-            reachedData(call.function.name)?.mapTo(HashSet()) { storageOf(it) }?.filterTo(HashSet()) { it in globals }
+            reachedData(call.function.name)?.mapTo(HashSet()) { storageOf(it) }?.filterTo(HashSet()) { seenByCalls(it, globals) }
                 ?: return null
         val procedure = procedureFor(call.function.name) ?: return null
         val parameters = procedure.parameters
@@ -2581,12 +2580,13 @@ private class Compilation(
 
     /**
      * Whether [data] is a variable of the program read in a procedure the old runtime runs (compiled alone, see
-     * [rootLocals]): its FunctionInterpreter keeps only the data of the procedure in its symbol table, and reads the
+     * [rootProcedure]): its FunctionInterpreter keeps only the data of the procedure in its symbol table, and reads the
      * program's in the table of the program (SymbolTable.get chooses it by the visibility of the data), where the
      * native runtime gives it no slot (see [slotFor]): read there, as the old eval reads it (see [oldValueOf]).
      */
     private fun isProgramDataOfAlone(data: AbstractDataDefinition): Boolean {
-        if (rootLocals.isEmpty() || data.scope.visibility != Visibility.Program) return false
+        // rootProcedure, not rootLocals: a procedure may declare no data at all (NATIVE16 COUNT, NATIVE417 PW)
+        if (rootProcedure == null || data.scope.visibility != Visibility.Program) return false
         val table = interpreter.getGlobalSymbolTable()
         return data !in table && data in table.programSymbolTable
     }
@@ -3019,6 +3019,24 @@ private class Compilation(
         if (scope?.canonical(data) != null) return null
         return data.takeIf { it in interpreter.getGlobalSymbolTable() }
     }
+
+    /**
+     * A variable of the program [ref] names (see [programVariable]), or one read and written in a procedure the old
+     * runtime runs (see [isProgramDataOfAlone]): its FunctionInterpreter reads and writes it in the table of the
+     * program, as the old eval and assign do it there.
+     */
+    private fun programOrAloneVariable(ref: DataRefExpr): DataDefinition? =
+        programVariable(ref)
+            ?: (ref.variable.referred as? DataDefinition)?.takeIf { scope?.canonical(it) == null && isProgramDataOfAlone(it) }
+
+    /**
+     * Whether a call can see [data] (its storage, see [storageOf]): data of the program ([globals], or read in a
+     * procedure the old runtime runs, see [isProgramDataOfAlone]) or a local of the procedure being compiled.
+     */
+    private fun seenByCalls(
+        data: AbstractDataDefinition,
+        globals: ISymbolTable,
+    ): Boolean = data in globals || scope?.canonical(data) != null || isProgramDataOfAlone(data)
 
     /**
      * %XFOOT of a numeric array of the program, in the main program or in a procedure, or, in the main program, of an
@@ -5477,7 +5495,7 @@ private class Compilation(
                 stmt.operator == AssignmentOperator.PLUS_ASSIGNMENT && expression is IntLiteral -> expression.value
                 else -> null
             }
-        val data = programVariable(targetRef) ?: return null
+        val data = programOrAloneVariable(targetRef) ?: return null
         val type = data.type as? NumberType ?: return null
         if (data.const) return null
         if (increment != null) return OldIncrement(data, increment)
@@ -5531,7 +5549,7 @@ private class Compilation(
      * that does not hide it (see [programVariable]), read from its symbol table as it reads a variable (see [FieldNumber]); null for a constant and for one with more than 18 decimals.
      */
     private fun oldNumberOf(ref: DataRefExpr): LongExpr? {
-        val data = programVariable(ref) ?: return null
+        val data = programOrAloneVariable(ref) ?: return null
         val type = data.type as? NumberType ?: return null
         if (data.const || slotIfAny(data) >= 0) return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
@@ -5724,7 +5742,7 @@ private class Compilation(
      * symbol table, as a field of a data structure is (see [StrField]).
      */
     private fun oldStringOf(ref: DataRefExpr): StrExpr? {
-        val data = programVariable(ref) ?: return null
+        val data = programOrAloneVariable(ref) ?: return null
         if (data.type !is StringType) return null
         return StrField(data, bufferCount++)
     }
@@ -6643,10 +6661,7 @@ private class Compilation(
      * on it follows (see [compileOldValue]).
      */
     private fun oldNumberValue(ref: DataRefExpr): ValueExpr? {
-        val data =
-            programVariable(ref)
-                ?: (ref.variable.referred as? DataDefinition)?.takeIf { scope?.canonical(it) == null && isProgramDataOfAlone(it) }
-                ?: return null
+        val data = programOrAloneVariable(ref) ?: return null
         if (data.type !is NumberType || data.const || slotIfAny(data) >= 0) return null
         return OldValue(data)
     }

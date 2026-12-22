@@ -205,7 +205,8 @@ old runtime:
   string whose length `%LEN(X) = n` changes while the program runs. A local of a procedure with the name of a
   variable of the program kept there for the first reason is another variable: it is held natively.
 - **A whole program** runs on the old runtime when:
-  - nothing in it runs natively;
+  - nothing in it runs natively (it holds no data: a procedure compiled alone that loops natively over data of the
+    program only, NATIVE417 PW, runs natively all the same);
   - a variable it holds has no value, such as a parameter that was not passed (the old runtime reports
     "Void value for ..." where the program reads it);
   - it is a procedure without a native loop: the cost of setting up the frame would exceed what it saves.
@@ -663,12 +664,12 @@ included):
 | # | Statement | Programs | Places | Runs | Main cases |
 |---|---|---|---|---|---|
 | 1 | `CALL` | 130 | 222 (229) | 382 | all, by design (see the reasons below) |
-| 2 | `EVAL` | 127 (128 before NATIVE411-414, 133 before NATIVE403-410, 145 before NATIVE401-402, 174 before NATIVE397-400) | 322 (325, 329, 359, 761) | 1110 (2131) | see the reasons below |
+| 2 | `EVAL` | 127 (127 before NATIVE417, 128 before NATIVE411-414, 133 before NATIVE403-410, 145 before NATIVE401-402, 174 before NATIVE397-400) | 318 (327, 322, 325, 329, 359, 761; 2 of the 318 in NATIVE417, on purpose) | 1110 (2131) | see the reasons below |
 | 3 | `CHAIN` | 25 | 40 | 77 | files |
 | 4 | `READ` | 24 | 79 | 155 | files |
 | 5 | `CALLP` | 21 (28 before NATIVE409-410) | 59 (68) | 200 248 | procedures that do not run natively (PERF_PROC_2: 200 000 runs), data structure fields passed |
 | 6 | `SETLL` | 19 | 78 | 100 | files |
-| 7 | `RETURN` | 14 (14 before NATIVE415-416, 19 before NATIVE411-414, 33 before NATIVE409-410, 66 before NATIVE403-408) | 18 (18, 23, 45, 99) | 75 | procedures that do not run natively, recursive calls, arrays and structures (2 of the 18 in NATIVE415, on purpose) |
+| 7 | `RETURN` | 13 (14 before NATIVE417, 14 before NATIVE415-416, 19 before NATIVE411-414, 33 before NATIVE409-410, 66 before NATIVE403-408) | 16 (18, 18, 23, 45, 99) | 75 | procedures that do not run natively, recursive calls, arrays and structures (1 of the 16 in NATIVE415, on purpose) |
 | 8 | `DSPLY` | 7 (12 before NATIVE415-416, 18) | 15 (20, 29) | 70 | unlimited strings, array fields |
 | 9 | `MOVEL` | 7 (10 before NATIVE415-416, 16 before NATIVE411-414, 31 before NATIVE403-408) | 10 (16, 37, 58) | 147 | whole structures, elements |
 | 10 | `MOVE` | 3 (6 before NATIVE411-414, 14 before NATIVE403-408) | 7 (26, 43) | 80 | elements (JCODFISD, PROOF), a procedure not native (NATIVE275) |
@@ -840,6 +841,22 @@ places) -> 14 (18: NATIVE247 and NATIVE260 RD gone, NATIVE415 2 new), `DSPLY` 12
 concatenation (NATIVE260 SR), arrays and structures (IBMI927, NATIVE299, NATIVE371 PEL), NATIVE415 on purpose. The
 recursive `RETURN` of NATIVE16 FACT and NATIVE334 RS count now with the procedures that do not run natively.
 
+Ported in NATIVE417 (re-counted at 90f5760f0 plus these changes, the same way, 3712 tests): in a procedure the old
+runtime runs (compiled alone), `EVAL` into a number of the program (`C = C + 1`, `G += pN`, `G = G * 2 - pN`) is
+written as its FunctionInterpreter writes it, in the table of the program by the visibility of the data (the old
+assign and increment), and a string of the program is read in a concatenation (`RETURN %TRIM(pS) + S`). A native
+procedure called from there (PG) writes such a variable the same way, so the call order counts it now: a statement
+reading it before a call that writes it stays on the old runtime, which reads it first (`G = G + PG(2)`,
+`G += PG(1)`, NATIVE415 `RETURN G + PG(1)`; natively they would give 41, 69 and 34 for 39, 66 and 33), one reading it
+after the call is native (`PG(1) + G`). A procedure compiled alone counted as one of the program before when it
+declared no data at all (NATIVE16 COUNT: nothing of it was native); one that loops natively over data of the program
+only (no slot) runs natively too (NATIVE417 PW). Places left to the old runtime without a native form: 1165 (378
+programs) -> 1154 (379, NATIVE417 new): 13 gone (11 `EVAL`: MU181003 A10_PR03, NATIVE16 COUNT, NATIVE243 and
+NATIVE245 BUMP, NATIVE247 CNT, NATIVE260 CH, NATIVE334 PG and RS, NATIVE415 PA, PC and PG; 2 `RETURN`: NATIVE16
+COUNT, NATIVE260 SR), 2 new in NATIVE417 on purpose. `EVAL` 128 programs (327 places) -> 127 (318), `RETURN` 14 (18)
+-> 13 (16). What is left of `RETURN` outside the procedures that do not run natively: arrays and structures
+(IBMI927, NATIVE299, NATIVE371 PEL), NATIVE415 PO on purpose.
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -1010,8 +1027,11 @@ main ones:
   concatenation of strings (NATIVE414: a new StringValue, not varying, as plusValues gives it); with calls of native
   procedures, run before the value as in an `EVAL`, and with numbers and strings of the program read in a procedure
   the old runtime runs (NATIVE415: its FunctionInterpreter reads them in the table of the program, by their
-  visibility); not of a recursive call of the procedure the old runtime runs (the native procedure would share its
-  data), another string expression, an array or a structure;
+  visibility; strings in a concatenation too, NATIVE417); not of a recursive call of the procedure the old runtime
+  runs (the native procedure would share its data), another string expression, an array or a structure;
+- `EVAL` into a number of the program in a procedure the old runtime runs, and in a native procedure it calls
+  (NATIVE417: written in the table of the program, as its FunctionInterpreter writes it): not when the statement
+  reads that number before a call that writes it (`G = G + PG(2)`, `G += PG(1)`), which the old runtime reads first;
 - `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, into an array a
   procedure declares or an array field of a structure with occurrences or declared as an array, into an element
   whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native; into a string too,

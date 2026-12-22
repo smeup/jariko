@@ -10,11 +10,12 @@
       * alone (PC) and a string of the program (PS), a number with
       * decimals of the program times a parameter (PD): natively, the
       * calls first, the variables of the program read in its symbol
-      * table as the old runtime reads them. Left to the old runtime:
-      * the EVAL into a variable of the program (PA, PC), the RETURN
-      * with a recursive call (RF) and the RETURN calling PG, which
-      * changes G (PO). The test expects the same output on both
-      * runtimes, and those statements only left to the old runtime.
+      * table as the old runtime reads them, the EVAL into a variable
+      * of the program (PA, PC) written there. Left to the old
+      * runtime: the RETURN with a recursive call (RF) and the RETURN
+      * reading G before calling PG, which changes G (PO). The test
+      * expects the same output on both runtimes, and those statements
+      * only left to the old runtime.
       *
       * RPG notes: fixed format; D = declarations (PR = prototype of a
       * procedure, PI = its interface; VALUE = parameter passed by

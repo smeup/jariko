@@ -5607,8 +5607,8 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * RETURN with calls and with numbers of the program in procedures the old runtime runs (the calls kept there with
      * KEPT): natively, the calls before the value, the numbers of the program read in the table of the program, as the
-     * old runtime reads them. A recursive call of the procedure compiled alone stays on the old runtime, as do the
-     * EVALs into variables of the program there and a call of PG, which writes one (not native there).
+     * old runtime reads them, and the EVALs into them (NATIVE417). A recursive call of the procedure compiled alone
+     * stays on the old runtime, as does a RETURN reading G before a call of PG, which writes it.
      */
     @Test
     fun returnOfCallsAndProgramNumbersInProceduresTheOldRuntimeRuns() =
@@ -5616,11 +5616,11 @@ open class NativeRuntimeTest : AbstractTest() {
             assertSameOutput("runtime/NATIVE415", listOf("120 25 21 [3.75] 33 22 [hello     ]"))
             assertEquals(
                 mapOf(
-                    "RF" to listOf("ReturnStmt at line 76"),
-                    "PA" to listOf("EvalStmt at line 91"),
-                    "PC" to listOf("EvalStmt at line 100"),
+                    "RF" to listOf("ReturnStmt at line 77"),
+                    "PA" to listOf(),
+                    "PC" to listOf(),
                     "PD" to listOf(),
-                    "PO" to listOf("ReturnStmt at line 119"),
+                    "PO" to listOf("ReturnStmt at line 120"),
                     "PG" to null,
                     "PS" to listOf(),
                 ),
@@ -5637,6 +5637,32 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput("runtime/NATIVE416", listOf("1    0     1 [0  ]", "78425  6 [78425.11] 425 78425"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE416"))
     }
+
+    /**
+     * EVAL into variables of the program, and a string of the program in a concatenation, in procedures the old runtime
+     * runs (the calls kept there with KEPT): natively, read and written in the table of the program as the old runtime
+     * does it. A call that changes the variable is made in the old order: a statement reading it before the call
+     * (`G = G + PG(2)`, `G += PG(1)`) stays on the old runtime, one reading it after (`PG(1) + G`) is native; PW declares no data of its
+     * own.
+     */
+    @Test
+    fun evalOfProgramDataInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE417", "KEPT") {
+            assertSameOutput("runtime/NATIVE417", listOf("25 38 39 54 66 [abhi        ] 70 70"))
+            assertEquals(
+                mapOf(
+                    "PI" to listOf(),
+                    "PB" to listOf(),
+                    "PE" to listOf("EvalStmt at line 91"),
+                    "PF" to listOf(),
+                    "PK" to listOf("EvalStmt at line 110"),
+                    "PG" to null,
+                    "PT" to listOf(),
+                    "PW" to listOf(),
+                ),
+                delegatedInProcedures("runtime/NATIVE417"),
+            )
+        }
 
     /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
