@@ -573,7 +573,7 @@ procedures of 32 programs do not run natively, by what holds them:
 
 | # | Reason | Procedures | Where |
 |---|---|---|---|
-| 1 | data structures (listed below: array fields of the procedure's; of the program in `MOVEA`, `MOVEL`, overlays) | 5 (10 before NATIVE380, 9 before NATIVE383-387) | DTAREAPROC, NATIVE261 (2), NATIVE314, NATIVE361 |
+| 1 | data structures (listed below: an overlay field of the program written on purpose) | 2 (10 before NATIVE380, 9 before NATIVE383-387, 5 before NATIVE388-392) | NATIVE261 (2) |
 | 2 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
 | 3 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
 | 4 | a call of a procedure that does not run natively (held by another reason of this table) | 3 | NATIVE371 PUSE, NATIVE372 PCALLS, MUTE15_09 P_RxATV (unlimited string) |
@@ -604,6 +604,19 @@ natively (re-counted at 948664b39 on the same three test classes: the procedures
 from 32 to 28, the programs with nothing on the old runtime from 320 of 581 to 331 of 588, the 5 new tests among
 them). Left: 36 procedures; of reason 1, NATIVE361 LOCA (array fields of local structures) is the only one about
 structures of a procedure.
+Array fields of structures local to a procedure (`LA.BB(1)`, `LV.W(2) = 'zz'`, `%LEN(LV.W(1))`; integer elements
+stored as their digits, issue #1008, as in the old runtime), elements of varying array fields of any data structure,
+`MOVEA` of an array of a procedure into a structure of the program and a procedure calling itself before its
+`RETURN` statements (when they all return a numeric variable of the same decimals) are native since NATIVE388-392:
+LOCA of NATIVE361, POPULATE_DA of DTAREAPROC (its `IN` and `OUT` were native already) and RCS of NATIVE314 now run
+natively (re-counted at 62ca335c1 on the same three test classes: the procedures that do not run natively there went
+from 28 to 25, the programs with nothing on the old runtime from 331 of 588 to 337 of 593, the 5 new tests among them;
+the places left to the old runtime from 404 to 354, 16 `EVAL` of IBMI980 among them). Left: 33 procedures. Of
+reason 1 only NATIVE261 is left, on purpose: W2 writes F2, which overlays F1, and the test keeps the statements that
+read F1 before calling W2 on the old runtime (RP, which reads F1 before W2, with them; W2 runs natively when a native
+statement calls it, on the old runtime when RP does). By number of procedures the rest is: reasons 2 and 3 (5 each,
+on purpose in tests or failing on the old runtime), reason 6 (4), reason 4 (3), then reasons 5, 7, 8 and 9 (2 each)
+and the singles.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -727,7 +740,9 @@ main ones:
   parameter, from the main program or from a procedure, gets its value back too (see Data structures below).
   Inside a procedure `CALLP` is native as such a call in an expression is (the old `CALLP` evaluates its call): the
   same values given back to locals, parameters and variables of the program, arrays, indicators, `*NOPASS` left out,
-  recursion (a `CALLP` of the procedure itself before any of its `RETURN` statements too: its value is not used),
+  recursion (a `CALLP` of the procedure itself before any of its `RETURN` statements too: its value is not used; a
+  call of itself in an expression before its `RETURN` statements is native when all of them return a numeric variable
+  of the same decimals, which gives the kind of its value beforehand, NATIVE392),
   calls in its arguments made first in the old order; a local read before a call in the arguments that gives it a
   value back (`CALLP P(L: Q(L))`) keeps the procedure on the old runtime, and so does a `CALLP` of a procedure that
   does not run natively. A subfield of a data structure passed by reference to a string, number or indicator
@@ -754,7 +769,8 @@ main ones:
 - `EVAL` of a figurative constant into an element: of an array a procedure declares or an array field of a structure
   with occurrences or declared as an array, or whose index calls a procedure;
 - `MOVEA`: with a procedure call; in a procedure, into indicators, from indicators, or naming data the procedure
-  declares (its parameters included), or a field of a data structure of the program when the procedure declares data
+  declares (its parameters included; but an array of its own of fixed-length strings moved into a whole data structure
+  of the program is native, as the old moveaDataStructure moves it, NATIVE391), or a field of a data structure of the program when the procedure declares data
   of the name of the field or of its data structure;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
   runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
@@ -993,7 +1009,8 @@ main ones:
 - **Pointers** (`BASED`, `%ADDR`) and memory (`%ALLOC`).
 - **Arrays**, which stay in the old runtime's symbol table: the native runtime reads and writes their elements there
   (numbers and strings, fixed-length or varying, of global arrays, which a procedure writes too; numbers and
-  fixed-length strings of array fields of data structures).
+  strings, fixed-length or varying, of array fields of data structures, of the program or local to a procedure:
+  `LD.ZA(K)`, `%LEN(LV.W(1))`, NATIVE388).
 - **Indicators**, which stay in the old runtime's map (the client API reads it): the native runtime reads them in
   conditions, `%CHAR` and on the right of a concatenation (`'A' + *IN21`: "1" or "0" added to the string, as the
   old runtime's `plusValues` adds them; `*ON`, `*OFF` and indicator variables too; on the left the old runtime fails,

@@ -75,9 +75,8 @@
      C     R             DSPLY
      C                   EVAL      R = LOC(2)
      C     R             DSPLY
-      * LOCA twice (it runs on the old runtime: the native one does not
-      * read the array fields of a structure local to a procedure), the
-      * same for array fields (see LOCA below).
+      * LOCA twice (it runs natively too), the same for array fields
+      * (see LOCA below).
       * Expected (both calls, with 1.50 and 3.00 after the first |):
       * .00 0 2 ab ab|1.50 zz|.00 0 ab
      C                   EVAL      R = LOCA(1)

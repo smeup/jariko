@@ -2155,6 +2155,7 @@ private class Compilation(
             if (statementsOf(cu).any { stmt -> stmt.collectByType(ParmsExpr::class.java).isNotEmpty() }) {
                 procedure.parmsSlot = frameSlot("*PARMS${slots.size}", NumberType(10, 0))
             }
+            presetRecursiveReturnScale(cu, procedure)
             procedure.body = compileBlock(cu.main.stmts)
             // GOTO, TAG and CABxx: as in the main body of a program (see Jumps)
             if (statementsOf(cu).any { it is GotoStmt || it is TagStmt || it is CabStmt }) procedure.jumps = jumpsOf(cu)
@@ -3181,6 +3182,7 @@ private class Compilation(
     private fun compileMoveA(stmt: MoveAStmt): NativeStmt? {
         if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
         if (scope != null) {
+            compileMoveaOwnArray(stmt)?.let { return it }
             if (stmt.target !is DataRefExpr && stmt.target !is ArrayAccessExpr) return null
             if (stmt.expression is IndicatorExpr || stmt.expression is GlobalIndicatorExpr) return null
         }
@@ -3195,6 +3197,49 @@ private class Compilation(
         }
         val target = (stmt.target as? DataRefExpr)?.variable?.referred
         return NativeMoveA(stmt, named, target).also { delegated += it }
+    }
+
+    /**
+     * The decimals of the values [procedure] returns, set before its body is compiled when it calls itself and all its
+     * RETURN statements give a numeric variable (not an array) of the same decimals, so that a call of itself compiled
+     * before any of its RETURN statements knows the kind of its value (see compileCall). Each RETURN compiled then
+     * checks the scale it gives against it (see compileReturn): a different one leaves the procedure to the old runtime.
+     */
+    private fun presetRecursiveReturnScale(
+        cu: CompilationUnit,
+        procedure: NativeProcedure,
+    ) {
+        if (procedure.void || procedure.returnScale >= 0) return
+        val statements = statementsOf(cu)
+        val name = cu.procedureName ?: return
+        val recursive =
+            statements.any { stmt ->
+                stmt.collectByType(FunctionCall::class.java).any { it.function.name.equals(name, ignoreCase = true) }
+            }
+        if (!recursive) return
+        var scale = -1
+        for (stmt in statements) {
+            if (stmt !is ReturnStmt) continue
+            val ref = stmt.expression as? DataRefExpr ?: return
+            val type = ref.variable.referred?.type as? NumberType ?: return
+            if (type.numberOfDigits > LONG_DIGITS || (scale >= 0 && scale != type.decimalDigits)) return
+            scale = type.decimalDigits
+        }
+        if (scale >= 0) procedure.returnScale = scale
+    }
+
+    /**
+     * MOVEA in a procedure of an array of its own (a local or a parameter, see [arrayParameterOf]) of fixed-length
+     * strings into a whole data structure of the program (not one with occurrences): as the old moveaDataStructure
+     * moves it (see [NativeMoveA.moveaOwnArray]), the array read from its slot.
+     */
+    private fun compileMoveaOwnArray(stmt: MoveAStmt): NativeStmt? {
+        val ds = programVariable(stmt.target as? DataRefExpr ?: return null) ?: return null
+        if (ds.type !is DataStructureType) return null
+        val array = arrayParameterOf(stmt.expression as? DataRefExpr ?: return null) ?: return null
+        val element = array.type.element as? StringType ?: return null
+        if (element.varying) return null
+        return NativeMoveA(stmt, setOf(ds), ds, array).also { delegated += it }
     }
 
     /**
@@ -5142,7 +5187,6 @@ private class Compilation(
         if (access != null) {
             val data = elementArrayOf(access.array) ?: return null
             val element = data.type.element as? StringType ?: return null
-            if (element.varying && data.data is FieldDefinition) return null
             val index = compileInt(access.index) ?: return null
             return ElementLength(ArrayElementExpr(data, index, access))
         }
@@ -5757,8 +5801,8 @@ private class Compilation(
     }
 
     /**
-     * EVAL of an element of a global array of strings (see [compileStringElement]): fixed-length, or varying when the
-     * array is not a field of a data structure. Its index may have decimals or read the numbers the old runtime holds
+     * EVAL of an element of a global array of strings (see [compileStringElement]): fixed-length or varying, also of an
+     * array field of a data structure (local to the procedure too, see [qualifiedArrayOf]). Its index may have decimals or read the numbers the old runtime holds
      * (see [compileIndex]): the old runtime reads its integer part.
      *
      * `ARR(I) += v` is, in the old runtime, the assignment of `ARR(I) + v` (InternalInterpreter.assign): the element
@@ -5787,7 +5831,6 @@ private class Compilation(
             }
         val data = elementArrayOf(target.array) ?: return null
         val element = data.type.element as? StringType ?: return null
-        if (element.varying && data.data is FieldDefinition) return null
         val index = compileIndex(target.index) ?: return null
         val value =
             if (preset != null) {
@@ -5957,14 +6000,13 @@ private class Compilation(
     }
 
     /**
-     * An element of a global array of strings: fixed-length, or varying when the array is not a field of a data
-     * structure (then the value keeps the varying flag of the element, which a concatenation reads). Arrays stay in
-     * the old runtime, which alone writes them: the element is read from there.
+     * An element of a global array of strings, or of an array field of a data structure (see [elementArrayOf]):
+     * fixed-length, or varying (then the value keeps the varying flag of the element the old runtime reads, which a
+     * concatenation reads). Arrays stay in the old runtime, which alone writes them: the element is read from there.
      */
     private fun compileStringElement(expr: ArrayAccessExpr): StrExpr? {
         val data = elementArrayOf(expr.array) ?: return null
         val element = data.type.element as? StringType ?: return null
-        if (element.varying && data.data is FieldDefinition) return null
         val index = compileIndex(expr.index) ?: return null
         val old = StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++, keepVarying = element.varying)
         // a fixed-length element of an array field copied from the storage of its structure (see StrStoredElement)
@@ -6016,13 +6058,13 @@ private class Compilation(
 
     /**
      * The array an element access [expr] reads, kept by the old runtime: one [oldArrayOf] gives, or an array field of
-     * a global data structure named by `DS.FIELD` (see [qualifiedArrayOf]).
+     * a data structure named by `DS.FIELD`, global or local to the procedure (see [qualifiedArrayOf]).
      */
     private fun elementArrayOf(expr: Expression): OldArray? {
         arrayParameterOf(expr)?.let { return it }
         oldArrayOf(expr)?.let { return OldArray(it, null) }
         val (ds, field) = (expr as? QualifiedAccessExpr)?.let { qualifiedArrayOf(it) } ?: return null
-        return OldArray(field, ds)
+        return OldArray(field, ds, dsSlot = structureSlot(ds))
     }
 
     /**
@@ -6030,11 +6072,12 @@ private class Compilation(
      * procedure: a global data structure that is not an array (in a procedure, one it does not hide by data of its own
      * of that name), with or without occurrences, and a field declared with DIM. The old runtime reads the array from
      * the data structure named (ExpressionEvaluator.eval(QualifiedAccessExpr), its current occurrence), for an element
-     * read and for an element assigned alike.
+     * read and for an element assigned alike. In a procedure, also a data structure local to it (see
+     * [localStructureOf]), which the old runtime reads from the procedure's symbol table the same way.
      */
     private fun qualifiedArrayOf(expr: QualifiedAccessExpr): Pair<DataDefinition, FieldDefinition>? {
         val named = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
-        val ds = programVariable(named) ?: return null
+        val ds = programVariable(named) ?: localStructureOf(named) ?: return null
         if ((ds.type !is DataStructureType && ds.type !is OccurableDataStructureType) || ds.isArray()) return null
         val field = expr.field.referred ?: return null
         if (field.declaredArrayInLine == null || field.type !is ArrayType) return null
@@ -7658,6 +7701,8 @@ private class NativeMoveA(
     val stmt: MoveAStmt,
     override val named: Set<AbstractDataDefinition>,
     val target: AbstractDataDefinition?,
+    /** An array of a native procedure moved into a data structure of the program (see [moveaOwnArray]); null for none. */
+    val ownArray: OldArray? = null,
 ) : NativeStmt(),
     Delegation {
     private var touched = IntArray(0)
@@ -7674,11 +7719,31 @@ private class NativeMoveA(
     override fun exec(f: Frame): Int {
         f.sync.flush(f, touched)
         try {
-            movea(stmt.operationExtender, stmt.target, stmt.expression, f.interpreter)
+            if (ownArray != null) moveaOwnArray(f, ownArray) else movea(stmt.operationExtender, stmt.target, stmt.expression, f.interpreter)
         } finally {
             f.sync.load(f, targetSlot)
         }
         return NORMAL
+    }
+
+    /**
+     * MOVEA of [array], which only the frame holds, into the data structure of the program the target names, as the
+     * old moveaFullArray and moveaDataStructure run it: the structure, then the array as a string (its elements one
+     * after the other), cut to the length of the structure, written over its first characters, then assigned to it.
+     */
+    private fun moveaOwnArray(
+        f: Frame,
+        array: OldArray,
+    ) {
+        val structure = f.interpreter.eval(stmt.target) as DataStructValue
+        var value = array.value(f)!!.asString()
+        var end = value.length()
+        if (end > structure.len) {
+            end = structure.len
+            value = value.getSubstring(0, end)
+        }
+        structure.setSubstring(0, end, value)
+        f.interpreter.assign(stmt.target, structure)
     }
 }
 
@@ -9786,6 +9851,11 @@ private class OldArray(
     val qualified: DataDefinition?,
     /** The slot of the frame holding the array, an array parameter of a native procedure; -1 for the others. */
     val slot: Int = -1,
+    /**
+     * The slot of the frame holding [qualified] when it is a data structure local to a native procedure (see
+     * [structureValue]); -1 for the others.
+     */
+    val dsSlot: Int = -1,
 ) {
     val type: ArrayType
         get() = data.type as ArrayType
@@ -9793,7 +9863,7 @@ private class OldArray(
     fun value(f: Frame): Value? {
         if (slot >= 0) return f.structures[slot]
         val ds = qualified ?: return f.interpreter.getGlobalSymbolTable()[data]
-        return when (val value = f.structureOf(ds)) {
+        return when (val value = structureValue(f, ds, dsSlot)) {
             is DataStructValue -> value[data as FieldDefinition]
             is OccurableDataStructValue -> value.value()[data as FieldDefinition]
             else -> throw ClassCastException(value::class.java.name)
@@ -9803,7 +9873,7 @@ private class OldArray(
     /** The storage of the data structure the array field [data] is in (of its current occurrence); null when none. */
     fun storage(f: Frame): DataStructValue? =
         if (qualified != null) {
-            dataStructureOf(f, qualified)
+            if (dsSlot >= 0) f.structures[dsSlot] as? DataStructValue else dataStructureOf(f, qualified)
         } else {
             (data as? FieldDefinition)?.let { dataStructureOf(f, it.container) }
         }

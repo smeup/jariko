@@ -4242,9 +4242,10 @@ open class NativeRuntimeTest : AbstractTest() {
             "runtime/NATIVE314",
             listOf("12 0 [w    ]", "77 mmmmm 42 ppppp", "5 5 bbb", "[ ] [  ] 0", "0 0 0 55 66 put", "3 3 3", "1 2 3 0 2"),
         )
-        // A read of the structure as a string, and the recursive procedure, which runs on the old runtime: its CLEARs
-        // and MOVELs give DS1 and Q new storage that the native statements after it must read
-        assertEquals(listOf("EvalStmt at line 68", "EvalStmt at line 88"), delegatedStatements("runtime/NATIVE314"))
+        // A read of the structure as a string; the recursive procedure RCS (its call of itself comes before its RETURN)
+        // runs natively since NATIVE392: its CLEARs and MOVELs give DS1 and Q new storage that the statements after it
+        // must read
+        assertEquals(listOf("EvalStmt at line 68"), delegatedStatements("runtime/NATIVE314"))
     }
 
     /**
@@ -4989,14 +4990,15 @@ open class NativeRuntimeTest : AbstractTest() {
                 ".00 0 2 ab ab|3.00 zz|.00 0 ab",
             ),
         )
-        // Only the calls of LOCA
-        assertEquals(listOf("EvalStmt at line 83", "EvalStmt at line 85"), delegatedStatements("runtime/NATIVE361"))
+        // LOCA too since NATIVE388 (array fields of local structures)
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE361"))
     }
 
     /**
      * The programs develop checks against the IBM i output for issues #980 and #988 (Ibmi980Test, Ibmi988Test) give
-     * the same output on both runtimes. What stays on the old runtime: %LEN of varying fields and elements and reads of
-     * array fields of a structure with occurrences (IBMI980), RESET of a field (IBMI980B), %CHAR of %XFOOT (IBMI988B).
+     * the same output on both runtimes. What stays on the old runtime: %LEN of varying fields and reads of array fields
+     * of a structure with occurrences (IBMI980; elements of varying array fields are native since NATIVE388), RESET of a
+     * field (IBMI980B), %CHAR of %XFOOT (IBMI988B).
      */
     @Test
     fun ibmi980And988Programs() {
@@ -5004,7 +5006,7 @@ open class NativeRuntimeTest : AbstractTest() {
             assertEquals(outputWithNativeRuntime(program, on = false), outputWithNativeRuntime(program, on = true), program)
         }
         val delegated980 = delegatedStatements("IBMI980")!!
-        assertEquals(46, delegated980.size)
+        assertEquals(30, delegated980.size)
         assertTrue(delegated980.all { it.startsWith("EvalStmt") })
         assertEquals(
             listOf("ResetStmt at line 20", "ResetStmt at line 21"),
@@ -5341,6 +5343,54 @@ open class NativeRuntimeTest : AbstractTest() {
     fun structureReturns() {
         assertSameOutput("runtime/NATIVE387", listOf("local5|5|local6|6|loca|local7007   |", "glob|42|43|8"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE387"))
+    }
+
+    /**
+     * Array fields of data structures local to a procedure (`LD.ZA(K)`), natively: zoned (also by `+=`), packed, binary,
+     * integer (stored as its digits, issue #1008), fixed and varying string elements, of a QUALIFIED INZ structure and a
+     * LIKEDS one assigned a structure of the program, %LEN, RESET, new storage at every call; and varying array fields
+     * of structures of the program (`VY(2)`, `GD.GV(1)`), cut to their length.
+     */
+    @Test
+    fun localStructureArrayFields() {
+        assertSameOutput(
+            "runtime/NATIVE388",
+            listOf(
+                "0 .00 0 4gv|2.75 101 1.50 c1  v12 2L1;4.25 201 2.50 c2  abcd4 3L2;9538976311 3|0.",
+                "0 .00 0 4gv|3.75 102 1.50 c1  v12 3L1;5.25 202 2.50 c2  abcd4 4L2;9538976311 3|0.",
+                "4 xyz1 0 [] 1 q",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE388"))
+    }
+
+    /** An element of an array field of a local structure read and written past the array: the same errors, natively. */
+    @Test
+    fun localStructureArrayFieldErrors() {
+        assertSameError("runtime/NATIVE389")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE389", failing = true))
+        assertSameError("runtime/NATIVE390")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE390", failing = true))
+    }
+
+    /**
+     * MOVEA in a procedure of its own array (a local, a parameter) into a data structure of the program (DTAREAPROC),
+     * natively: as long as the structure, longer (cut), shorter (the rest kept).
+     */
+    @Test
+    fun moveaOwnArrays() {
+        assertSameOutput("runtime/NATIVE391", listOf("Foo  Bar  |Foo  B|Foo  Bar  zzzz|Foo |", "gg1gg2ar  zzzz|g2ar  zzzz"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE391"))
+    }
+
+    /**
+     * Procedures calling themselves before any of their RETURN statements: natively when all of them return a numeric
+     * variable of the same decimals (FAC); MIX, whose RETURN statements give 2 and 0 decimals, stays on the old runtime.
+     */
+    @Test
+    fun recursionBeforeReturn() {
+        assertSameOutput("runtime/NATIVE392", listOf("36.00 1.50", "7.50"))
+        assertEquals(listOf("EvalStmt at line 29"), delegatedStatements("runtime/NATIVE392"))
     }
 
     /**
