@@ -17,8 +17,12 @@
 package com.smeup.rpgparser.runtime
 
 import com.smeup.rpgparser.AbstractTest
+import com.smeup.rpgparser.ExtendedCollectorSystemInterface
+import com.smeup.rpgparser.execute
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.interpreter.DataStructValue
 import com.smeup.rpgparser.interpreter.FeatureFlag
+import com.smeup.rpgparser.interpreter.IndexedStringBuilder
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.Value
 import kotlin.test.Test
@@ -3481,6 +3485,54 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun structureStringElementOutOfRange() {
         assertSameError("runtime/NATIVE316")
+    }
+
+    /**
+     * New storage of a structure after CLEAR created without calling the configuration's default builder callback, with
+     * the builder it would choose (ARR: an IndexedStringBuilder of chunks of 1 character); a callback set by the client
+     * is called as many times as on the old runtime (which copies a local structure at every call without it); a
+     * structure that shared its storage keeps it after CLEAR (#978).
+     */
+    @Test
+    fun structureClearBuilder() {
+        val expected = listOf("6 [k3  ] 3", "5 [qq  ] 7 [    ]", "[ ]y 0 8", "12 12 12")
+        for (on in listOf(false, true)) {
+            val configuration = Configuration()
+            val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+            configuration.jarikoCallback.featureFlagIsOn = { flag ->
+                if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+            }
+            val si = ExtendedCollectorSystemInterface()
+            val interpreter =
+                execute(
+                    "runtime/NATIVE317",
+                    mapOf(),
+                    si = si,
+                    compiledProgramsDir = getTestCompileDir(),
+                    configuration = configuration,
+                )
+            assertEquals(expected, si.displayed.map(String::trimEnd), "native runtime $on")
+            val builder = (interpreter.getGlobalSymbolTable()["ARR"] as DataStructValue).value
+            val storage = "${builder::class.simpleName} ${(builder as? IndexedStringBuilder)?.chunksSize}"
+            assertEquals("IndexedStringBuilder 1", storage, "native runtime $on")
+        }
+        val calls =
+            listOf(false, true).map { on ->
+                var count = 0
+                val output =
+                    outputWithNativeRuntime("runtime/NATIVE317", on) { configuration ->
+                        val default = configuration.jarikoCallback.createDataStructValueBuilder
+                        configuration.jarikoCallback.createDataStructValueBuilder = { value, type ->
+                            count++
+                            default(value, type)
+                        }
+                    }
+                assertEquals(expected, output, "native runtime $on, counting callback")
+                count
+            }
+        assertEquals(calls[0], calls[1], "builder callback calls")
+        // The RETURN of the main program only, not the CLEARs
+        assertEquals(listOf("ReturnStmt at line 75"), delegatedStatements("runtime/NATIVE317"))
     }
 
     /**

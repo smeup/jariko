@@ -367,15 +367,23 @@ data class JarikoCallback(
      * @param type The data structure type which defines the fields.
      * @return A `DataStructValueBuilder` instance.
      */
-    var createDataStructValueBuilder: ((value: String, type: DataStructureType) -> DataStructValueBuilder) = { value, type ->
+    var createDataStructValueBuilder: ((value: String, type: DataStructureType) -> DataStructValueBuilder) =
+        defaultCreateDataStructValueBuilder,
+)
+
+/**
+ * The default [JarikoCallback.createDataStructValueBuilder], one instance for every configuration: the native runtime
+ * recognizes it (by identity) and makes the same choice of builder without calling it (see NativeRuntime, newStorage).
+ */
+internal val defaultCreateDataStructValueBuilder: (value: String, type: DataStructureType) -> DataStructValueBuilder =
+    { value, type ->
         val totalFields = type.totalFields()
         if (totalFields >= 100 && type.containsOnlyArrays()) {
             IndexedStringBuilder(value = value, chunksSize = value.length / totalFields)
         } else {
             StringBuilderWrapper(value)
         }
-    },
-)
+    }
 
 /**
  * Through this class, we can customize program calling. Typical scenario is program calling "out of process".

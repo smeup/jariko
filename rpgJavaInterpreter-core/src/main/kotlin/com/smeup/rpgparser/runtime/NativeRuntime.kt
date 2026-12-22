@@ -18,6 +18,7 @@ package com.smeup.rpgparser.runtime
 
 import com.smeup.rpgparser.execution.JarikoCallback
 import com.smeup.rpgparser.execution.MainExecutionContext
+import com.smeup.rpgparser.execution.defaultCreateDataStructValueBuilder
 import com.smeup.rpgparser.interpreter.AbstractDataDefinition
 import com.smeup.rpgparser.interpreter.AllValue
 import com.smeup.rpgparser.interpreter.ArrayType
@@ -45,6 +46,7 @@ import com.smeup.rpgparser.interpreter.GotoTopLevelException
 import com.smeup.rpgparser.interpreter.HiValValue
 import com.smeup.rpgparser.interpreter.ISymbolTable
 import com.smeup.rpgparser.interpreter.InStatementDataDefinition
+import com.smeup.rpgparser.interpreter.IndexedStringBuilder
 import com.smeup.rpgparser.interpreter.IndicatorMap
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InternalInterpreter
@@ -64,6 +66,7 @@ import com.smeup.rpgparser.interpreter.OccurableDataStructValue
 import com.smeup.rpgparser.interpreter.OccurableDataStructureType
 import com.smeup.rpgparser.interpreter.ParamPassedBy
 import com.smeup.rpgparser.interpreter.RpgFunction
+import com.smeup.rpgparser.interpreter.StringBuilderWrapper
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.SymbolTable
@@ -82,6 +85,7 @@ import com.smeup.rpgparser.interpreter.clearFields
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.compareCharsPadded
+import com.smeup.rpgparser.interpreter.containsOnlyArrays
 import com.smeup.rpgparser.interpreter.createArrayValue
 import com.smeup.rpgparser.interpreter.createBlankFor
 import com.smeup.rpgparser.interpreter.divideValues
@@ -108,6 +112,7 @@ import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.sumArrays
 import com.smeup.rpgparser.interpreter.toDecimalIn
+import com.smeup.rpgparser.interpreter.totalFields
 import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.truncatedToIntegerDigitsOf
 import com.smeup.rpgparser.interpreter.type
@@ -4274,7 +4279,8 @@ private class Compilation(
     private fun compileImageClear(ref: DataRefExpr): NativeStmt? {
         structureOf(ref, local = true)?.let { ds ->
             val type = ds.type as DataStructureType
-            return ImageClear(ds, type, clearedImage(ds, type.size) ?: return null, structureSlot(ds))
+            val image = clearedImage(ds, type.size) ?: return null
+            return ImageClear(ds, type, image, defaultBuilderKind(type, image.length), structureSlot(ds))
         }
         if (scope != null) return null
         val data = ref.variable.referred as? DataDefinition ?: return null
@@ -10008,25 +10014,59 @@ private class DataStructureClear(
 /**
  * CLEAR of a whole data structure [ds] through the [image] of its cleared storage (see Compilation.clearedImage): as
  * the old runtime, the structure gets new storage (the builder the configuration creates for [type], as
- * DataStructValue.blank gives it), so that it no longer shares its storage with a structure assigned to it before
- * (issue #978); in the symbol table of the program, or in its [slot] for a structure local to a native procedure.
+ * DataStructValue.blank gives it; see [newStorage], [kind] from [defaultBuilderKind]), so that it no longer shares its
+ * storage with a structure assigned to it before (issue #978); in the symbol table of the program, or in its [slot] for
+ * a structure local to a native procedure.
  */
 private class ImageClear(
     val ds: DataDefinition,
     val type: DataStructureType,
     val image: String,
+    val kind: Int,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val value =
-            DataStructValue(
-                f.interpreter
-                    .getConfiguration()
-                    .jarikoCallback
-                    .createDataStructValueBuilder(image, type),
-            )
+        val value = DataStructValue(newStorage(f, image, type, kind))
         if (slot >= 0) f.structures[slot] = value else f.interpreter.getGlobalSymbolTable()[ds] = value
         return NORMAL
+    }
+}
+
+/**
+ * Which builder the configuration's default builder callback (defaultCreateDataStructValueBuilder) creates for storage
+ * of [length] characters of a structure of [type], decided once when compiling as the callback decides it at every
+ * call: 0 a StringBuilderWrapper; n > 0 an IndexedStringBuilder of chunks of n characters (100 fields or more, all
+ * arrays); -1 the callback itself (chunks of 0 characters, which the IndexedStringBuilder refuses: the same error).
+ */
+private fun defaultBuilderKind(
+    type: DataStructureType,
+    length: Int,
+): Int {
+    val totalFields = type.totalFields()
+    if (totalFields < 100 || !type.containsOnlyArrays()) return 0
+    val chunks = length / totalFields
+    return if (chunks > 0) chunks else -1
+}
+
+/**
+ * New storage holding [image] for a structure of [type], as the configuration's builder callback creates it. A callback
+ * set by the client is called, as the old runtime calls it; the default one is not: the builder it would choose
+ * ([kind], see [defaultBuilderKind]) is created directly, without counting the fields of the type at every call.
+ */
+private fun newStorage(
+    f: Frame,
+    image: String,
+    type: DataStructureType,
+    kind: Int,
+): DataStructValueBuilder {
+    val create =
+        f.interpreter
+            .getConfiguration()
+            .jarikoCallback.createDataStructValueBuilder
+    return when {
+        create !== defaultCreateDataStructValueBuilder || kind < 0 -> create(image, type)
+        kind == 0 -> StringBuilderWrapper(image)
+        else -> IndexedStringBuilder(image, kind)
     }
 }
 
@@ -10851,9 +10891,11 @@ private class NativeProcedure(
     fun initialize(f: Frame) {
         for (i in initialSlots.indices) {
             val type = initialStructures[i]
-            // A data structure gets new storage at every call, as FunctionInterpreter gives it a copy of its initial value
+            // A data structure gets new storage at every call, as FunctionInterpreter gives it a copy of its initial
+            // value (DataStructValue.copy, through the template of initial values: a StringBuilderWrapper, without the
+            // configuration's builder callback)
             if (type != null) {
-                f.structures[initialSlots[i]] = DataStructValue(initialStorage[i]!!, type)
+                f.structures[initialSlots[i]] = DataStructValue(initialStorage[i]!!)
             } else {
                 f.sync.loadValue(f, initialSlots[i], initial[i])
             }

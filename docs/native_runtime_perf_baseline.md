@@ -380,6 +380,83 @@ dominated by parsing and JIT warm-up: DSPERF03 0.31 before, 0.33 after; DSPERF04
 0.21; DSPERF06 0.10 and 0.10; DSPERF07 0.14 and 0.14 (the after runs varied from 0.27 to 0.37 for DSPERF04). Native
 off, once: DSPERF03 0.54, DSPERF04 0.46, DSPERF05 0.52, DSPERF06 0.20, DSPERF07 0.39 s, unchanged.
 
+### Item 9 done: CLEAR without the default builder callback
+
+Commit after `e990125b6` (2026-12-22): the new storage `CLEAR` gives a whole structure is created without calling the
+configuration's builder callback when the callback is the default one (now one shared instance,
+`defaultCreateDataStructValueBuilder`, recognized by identity): the builder it would choose (a `StringBuilderWrapper`,
+or an `IndexedStringBuilder` with its chunk size for 100 fields or more, all arrays) is decided once when compiling,
+instead of counting the fields of the type at every `CLEAR`. A callback set by the client is still called at every
+`CLEAR`, as the old runtime calls it. A structure local to a native procedure now gets its storage at every call as
+the old runtime gives it after the first call (a copy of the template of initial values: a `StringBuilderWrapper`,
+without the callback); before, the native runtime called the callback at every call, which a counting callback showed
+(16 calls against 13 on the old runtime for NATIVE317). See [native_runtime.md](native_runtime.md). Native on, 6 runs
+before and 6 after, alternated (3 before-first, 3 after-first); the programs run 12 times in one JVM, median of the
+last 8, medians (ms):
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF05 | 110 | 104.5 |
+| DSPERF07 | 48.5 | 46 |
+| DSPERF03 | 125.5 | 119.5 |
+| DSPERF04 | 125 | 128.5 |
+| DSPERF06 | 49 | 49.5 |
+
+DSPERF05 (600 000 `CLEAR`) is faster in every run after (102 to 105 ms) than in every run before (106 to 118 ms):
+about 5%, close to the 7% the profile gave the callback. DSPERF07 (a local structure at each of 100 000 calls) gains
+about 2 ms. DSPERF03, DSPERF04 and DSPERF06 run no `CLEAR` and no procedure: their differences are noise (DSPERF03
+varied from 113 to 130 ms before). The single test times are within the noise (DSPERF05 0.17 to 0.26 s both ways).
+
+### After item 9: the data-structure phase is done
+
+Measured on 2026-12-22 at the commit of item 9: the programs run 12 times in one JVM (median of the last 8) and the
+single test times, 3 runs with the native runtime on and 3 off, alternated; medians.
+
+| Program | Warm on (ms) | Warm off (ms) | Off / on | Test on (s) | Test off (s) |
+|---|---|---|---|---|---|
+| DSPERF01 | | | | 0.32 | 1.75 |
+| DSPERF03 | 122 | 399 | 3.3 | 0.21 | 0.46 |
+| DSPERF04 | 127 | 318 | 2.5 | 0.26 | 0.43 |
+| DSPERF05 | 113 | 516 | 4.6 | 0.17 | 0.55 |
+| DSPERF06 | 49 | 186 | 3.8 | 0.06 | 0.20 |
+| DSPERF07 | 47 | 251 | 5.3 | 0.11 | 0.28 |
+
+(DSPERF01 measures its own loops, not run warm; its first-test time depends on the order of the tests in the JVM,
+0.24 to 1.07 s with the native runtime on.) No statement on a structure is handed to the old runtime in any loop of
+these programs or of the MUTE performance tests, and every one of them is now 2.5 to 5 times faster warm with the
+native runtime than with the old one (before the phase, the native runtime was 5 to 20% slower on DSPERF03 and
+DSPERF06). **The data-structure phase is done.** What is left on structures is small: an index per structure given at
+compile time instead of the identity map of `Frame.structureOf` (about 9% of DSPERF03, item 7), `oldValueOf` of a
+varying string field (hashes the container), `EVAL DS = *BLANK` as a fill (the old runtime gives new storage, #978).
+Item 10 (fields of a structure with `OCCURS`) needs nothing more for the programs measured: the scalar fields of the
+current occurrence are read and written in place since items 1, 6 and 8 (DSPERF06 3.8 times faster than the old
+runtime); only an array field of such a structure named without the structure (`ARR(I)`, `oldArrayOf`) still goes
+through the old runtime, which no performance program uses.
+
+The MUTE performance tests that still time out, same runs (`MUTEExamplesTest`, the time the interpreter measures, as
+in its `InterpreterTimeoutException`, 2 runs on and 2 off, ms):
+
+| Test | `TIMEOUT` | On | Off | On / `TIMEOUT` | Structures | Where the time goes |
+|---|---|---|---|---|---|---|
+| PERFPROC01 | 20 | 69 to 86 | 366 to 377 | 3.5 to 4.3 | none | procedure calls; the first run in the JVM, JIT warm-up (the `*Compiled` twin, run second, is under 2) |
+| MUTE10_57 | 260 | 699 to 714 | 13 932 to 15 335 | 2.7 | none | 10 million iterations of 21 integer `EVAL`s, all native (about 3 ns a statement): the cost of the statement loop itself |
+| MUTE10_78 | 10 | 21 to 25 | 51 to 52 | 2.1 to 2.5 | `OCCURS(100000)`, all native | cold JIT (warm about 11 ms, see the baseline) |
+| MUTE10_05 | 100 | 198 to 205 | 289 to 314 | 2.0 | none | one `CALL` of a program that runs natively: the call and the start of the called program |
+| MUTE10_07 | 1000 | 1352 to 1388 | 1851 to 1864 | 1.4 | none (standalone numbers named `S1`...) | `Z-ADD *ALL'9'`, `EVAL N = *LOVAL`/`*HIVAL` into numbers delegated in the loop, which hand the 25 `CLEAR`s of those numbers to the old runtime too; divisions (`NativeDiv`, `DIV`) |
+
+Only MUTE10_78 has a structure, and its loop is native and bound by the cold JIT: none of the remaining time-outs is
+a data-structure cost.
+
+### Next phase: candidates, ranked
+
+| # | Item | Tests | Expected gain |
+|---|---|---|---|
+| 1 | Figurative constants into numbers natively (`Z-ADD *ALL'9'`, `EVAL N = *LOVAL`, `*HIVAL`), so that the numbers they name are no longer held by the old runtime and the 25 `CLEAR`s of MUTE10_07 become native | MUTE10_07 | about a quarter of its 1.37 s (the delegated statements' share of the profile): to about 1.0 s, its `TIMEOUT` |
+| 2 | Faster native divisions (`NativeDiv`, `DIV` through the old `OldDivValue`) | MUTE10_07, MUTE10_83 | about half of MUTE10_07 and most of MUTE10_83 is division: up to 1.5 to 2 times on the division share |
+| 3 | The start of a native procedure or program call (frame, slots, initial values, `CALL` of a program) made cheaper, and less code to warm up on the first call | PERFPROC01, MUTE10_05 | uncertain: both are dominated by the first, cold run; a profile of the call path first |
+| 4 | The statement loop itself (dispatch per statement, about 3 ns) | MUTE10_57 | small per statement; only a different execution model (fused statements, generated code) would halve it |
+| 5 | Remaining structure costs: compile-time index per structure instead of the identity map | DSPERF03, DSPERF05 | about 9% of DSPERF03 warm (about 10 ms) |
+
 ### After item 5: where the structures stand
 
 Measured on 2026-12-22 at the commit of item 5: `testPerformance` on `DSPerformanceTest` and on the MUTE performance
@@ -417,8 +494,8 @@ native statements on the old runtime's storage.
 | 6 (done) | String fields of a structure written in place: the characters of the value and the blanks after them written into the storage of the structure (a bulk copy and fill on the `DataStructValueBuilder`), instead of building the field as a `StringValue` of its whole length (`toDataStructureValue`) and replacing it (`EVAL DS = *BLANK` as a fill not done: the old runtime gives the structure new storage, #978) | DSPERF01, and DSPERF03, DSPERF05 (string fields) | done: the loop of DSPERF01 from 1.73 to 0.28 s (the test 2.55 to 1.11 s); DSPERF03 and DSPERF05 0.02 s each |
 | 7 (done, small) | The storage of a structure found without the symbol table's hash lookup at every statement (`SymbolTable.getLocal` hashes and compares the `DataDefinition`, a data class): for instance a cached hash code, or an identity lookup | DSPERF03, DSPERF05, every statement on a structure | about 28% of the native time of DSPERF03 and DSPERF05: an estimated 0.03 to 0.05 s each |
 | 8 (done) | String fields and string elements of array fields read from the storage into the native string view, without `DataStructValue.get`/`ProjectedArrayValue.getElement` and `coerce`; the element size and step of an array field computed once | DSPERF04, DSPERF03 | done: warm DSPERF04 146 to 122 ms, DSPERF03 131 to 120 ms, DSPERF05 119 to 106 ms |
-| 9 | `CLEAR` without the configuration's builder callback when it is the default one (it counts the fields of the type at every `CLEAR`) | DSPERF05 | about 7% of its native time, a few ms |
-| 10 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap; MUTE10_78 stays bound by the cold JIT |
+| 9 (done) | `CLEAR` without the configuration's builder callback when it is the default one (it counts the fields of the type at every `CLEAR`) | DSPERF05 | done: warm DSPERF05 110 to 104.5 ms, DSPERF07 48.5 to 46 ms |
+| 10 (not needed) | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | scalar fields already done by items 1, 6 and 8 (the current occurrence in place; array fields named alone still old, unused by the programs); MUTE10_78 stays bound by the cold JIT |
 
 Parser support for `ART(I).COD` and for `LIKEDS` parameters is outside the native runtime: they would have to be added
 to the parser (and the old runtime) first.

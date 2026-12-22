@@ -259,7 +259,8 @@ The native runtime reproduces what the old runtime does, including behaviours th
   the layout of the structure only: the native runtime computes them once, at compile time, with the old runtime's
   own `clearFields` over blank storage (so the field cleared last wins where fields overlay each other, as in the old
   runtime), and at every `CLEAR` gives the structure new storage holding them (the builder the configuration creates,
-  as `DataStructValue.blank`; a structure that shared the storage, issue #978, keeps the old one), or copies them over
+  as `DataStructValue.blank`: a builder callback set by the client is called at every `CLEAR` as
+  in the old runtime, the default one is not, its choice of builder being made once at compile time; a structure that shared the storage, issue #978, keeps the old one), or copies them over
   the current occurrence of a structure with occurrences. A structure with an unlimited string field (held outside the
   storage) is cleared as the old runtime clears it. An indicator subfield (`N`) is left blank, as in the old runtime
   (on IBM i `CLEAR` sets it to `'0'`).
@@ -664,7 +665,8 @@ main ones:
   `DS2`, stays on the old runtime (NATIVE307, NATIVE308).
   Structures local to a native procedure (`QUALIFIED`, `LIKEDS` of a structure of the program, `INZ`; not `STATIC`,
   not with occurrences or declared as arrays, no unlimited string field) live in a slot of the frame that holds their
-  storage, new at every call with their initial value, as the old runtime initializes them (blanks; with `INZ`, or a
+  storage, new at every call with their initial value (a copy without the configuration's builder callback, as the old
+  runtime copies the template of its initial values), as the old runtime initializes them (blanks; with `INZ`, or a
   field's own `INZ`, zeros in the numeric fields; then the literal `INZ` of each field; the old runtime ignores `INZ`
   on a `LIKEDS` structure, which stays blank, and so does the native one), and kept apart while the procedure calls
   itself. Their `DS.FIELD` are read, compared, given to `%CHAR` and assigned by `EVAL` as those of a structure of the
