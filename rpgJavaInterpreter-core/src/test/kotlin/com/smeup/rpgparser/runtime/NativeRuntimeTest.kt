@@ -3455,6 +3455,35 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Fixed-length string fields (plain, A type, QUALIFIED, LIKEDS, of the current occurrence, of a structure local
+     * to a procedure) and string elements of array fields (qualified, overlay) read from the storage of the structure:
+     * trailing blanks, %TRIM, %SUBST, comparisons, overlapping fields and elements written from each other.
+     */
+    @Test
+    fun structureStringsRead() {
+        assertSameOutput(
+            "runtime/NATIVE315",
+            listOf(
+                "[ab   ][xy   ] ab|b|EQ [ab   ] [ab   ]",
+                "[CDEFGH] [CDEFGH] [CDCDEFGH]",
+                "[v]q    |ql   |q<>ql",
+                "[d1  ][d2  ][d3  ] 1d1   2d2   3d3",
+                "[d1  ] d3 d1   |d3 |",
+                "o1 /o2 /o1",
+                "[lo   ][lo   ]",
+            ),
+        )
+        // Only the read of the whole structure OV joined to strings
+        assertEquals(listOf("EvalStmt at line 64"), delegatedStatements("runtime/NATIVE315"))
+    }
+
+    /** A string element of an array field read with an index past the array fails as on the old runtime. */
+    @Test
+    fun structureStringElementOutOfRange() {
+        assertSameError("runtime/NATIVE316")
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */

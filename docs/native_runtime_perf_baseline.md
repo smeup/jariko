@@ -357,6 +357,29 @@ at compile time (as the work buffers have) instead of the identity map; string f
 `getGlobalSymbolTable()[field]` (`oldValueOf`, 4%) still hash the container (with item 8). Native off: DSPERF03 0.53,
 DSPERF05 0.50 s, unchanged.
 
+### Item 8 done: string fields and elements read from the storage
+
+Commit after `7bda18963` (2026-12-22): fixed-length string fields of a structure (plain, `DS.FIELD`, `LIKEDS`, local
+to a procedure, current occurrence) and fixed-length string elements of array fields (`QD.DES(J)`, overlay arrays such
+as `ADES(J)`) are copied straight from the storage of the structure into the work buffer of the expression
+(`DataStructValueBuilder.getChars`), with start, size, step and number of elements computed when compiling, instead of
+`DataStructValue.get`/`ProjectedArrayValue.getElement` (a substring, `coerce`, the element size per read) and, for plain
+fields, the symbol table lookup of the container (`oldValueOf`). See [native_runtime.md](native_runtime.md). Native
+on, 3 runs before and 3 after, alternated; the programs run 12 times in one JVM, median of the last 8, medians (ms):
+
+| Program | Before | After |
+|---|---|---|
+| DSPERF03 | 131 | 120 |
+| DSPERF04 | 146 | 122 |
+| DSPERF05 | 119 | 106 |
+| DSPERF06 | 57 | 46 |
+| DSPERF07 | 47 | 46 |
+
+The single test times (`testPerformance` on `DSPerformanceTest`, same runs, medians, s) are within the noise, being
+dominated by parsing and JIT warm-up: DSPERF03 0.31 before, 0.33 after; DSPERF04 0.33 and 0.37; DSPERF05 0.22 and
+0.21; DSPERF06 0.10 and 0.10; DSPERF07 0.14 and 0.14 (the after runs varied from 0.27 to 0.37 for DSPERF04). Native
+off, once: DSPERF03 0.54, DSPERF04 0.46, DSPERF05 0.52, DSPERF06 0.20, DSPERF07 0.39 s, unchanged.
+
 ### After item 5: where the structures stand
 
 Measured on 2026-12-22 at the commit of item 5: `testPerformance` on `DSPerformanceTest` and on the MUTE performance
@@ -393,7 +416,7 @@ native statements on the old runtime's storage.
 | 5 (done) | `CLEAR` of a whole structure through the image of its cleared storage, computed once; in procedures too | DSPERF05 | 0.34 to 0.19 s |
 | 6 (done) | String fields of a structure written in place: the characters of the value and the blanks after them written into the storage of the structure (a bulk copy and fill on the `DataStructValueBuilder`), instead of building the field as a `StringValue` of its whole length (`toDataStructureValue`) and replacing it (`EVAL DS = *BLANK` as a fill not done: the old runtime gives the structure new storage, #978) | DSPERF01, and DSPERF03, DSPERF05 (string fields) | done: the loop of DSPERF01 from 1.73 to 0.28 s (the test 2.55 to 1.11 s); DSPERF03 and DSPERF05 0.02 s each |
 | 7 (done, small) | The storage of a structure found without the symbol table's hash lookup at every statement (`SymbolTable.getLocal` hashes and compares the `DataDefinition`, a data class): for instance a cached hash code, or an identity lookup | DSPERF03, DSPERF05, every statement on a structure | about 28% of the native time of DSPERF03 and DSPERF05: an estimated 0.03 to 0.05 s each |
-| 8 | String fields and string elements of array fields read from the storage into the native string view, without `DataStructValue.get`/`ProjectedArrayValue.getElement` and `coerce`; the element size and step of an array field computed once | DSPERF04, DSPERF03 | about 25% of DSPERF04 and 18% of DSPERF03: an estimated 0.03 to 0.05 s each |
+| 8 (done) | String fields and string elements of array fields read from the storage into the native string view, without `DataStructValue.get`/`ProjectedArrayValue.getElement` and `coerce`; the element size and step of an array field computed once | DSPERF04, DSPERF03 | done: warm DSPERF04 146 to 122 ms, DSPERF03 131 to 120 ms, DSPERF05 119 to 106 ms |
 | 9 | `CLEAR` without the configuration's builder callback when it is the default one (it counts the fields of the type at every `CLEAR`) | DSPERF05 | about 7% of its native time, a few ms |
 | 10 | Fields of a structure with `OCCURS` read through the native field access (earlier item 1) | DSPERF06, MUTE10_78, MUTE10_80 | small once item 1 is done: `OCCUR` itself is native and cheap; MUTE10_78 stays bound by the cold JIT |
 

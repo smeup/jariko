@@ -636,6 +636,15 @@ main ones:
   not such a change), which is how anything gives a structure new storage, natively or not: `CLEAR`, `MOVE`/`MOVEL`,
   `EVAL DS = ...`, `EVAL DS1 = DS2` (shared storage, #978), a procedure doing so, a statement handed to the old
   runtime. `OCCUR` changes the occurrence inside the value kept (NATIVE314).
+  Fixed-length string fields of a structure (not `VARYING`; `A` fields too), plain, `DS.FIELD` (`QUALIFIED`, `LIKEDS`,
+  local to a procedure) or of the current occurrence, and the fixed-length string elements of array fields (`QD.DES(J)`,
+  overlay arrays such as `ADES(J)`) are read straight from the storage of the structure: their characters copied in
+  bulk (`DataStructValueBuilder.getChars`) into the work buffer of the expression, where the old runtime builds a
+  string value (`DataStructValue.get`, `ProjectedArrayValue.getElement`: a substring and `coerce`, the size and step of
+  the element computed at every read). Start, size, step and number of elements are computed once when compiling. The
+  value is a copy: a later write to the structure, `EVAL A = B` of fields over each other included, does not change
+  it. An index out of the array, storage too short for the field or a structure that is not there are read the old
+  runtime's way, with its errors; `VARYING` and unlimited string fields too (NATIVE315, NATIVE316).
   Whole structures of the program (without occurrences, not arrays), in the main program and in procedures, are moved
   by `EVAL` (`=`) and `MOVE`/`MOVEL` (`(P)` included) natively (NATIVE303 to NATIVE306). `EVAL DS1 = DS2` assigns as
   the old runtime does: the target then holds the storage of the source itself, so that a later change of either is

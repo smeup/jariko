@@ -5049,7 +5049,7 @@ private class Compilation(
             is DataRefExpr ->
                 anyStringSlotOf(expr)?.let { slot ->
                     if ((expr.variable.referred!!.type as StringType).varying) StrVaryingVar(slot) else StrFixedVar(slot)
-                } ?: fieldOf(expr)?.takeIf { isCharacters(it.type) }?.let { StrField(it, bufferCount++) }
+                } ?: fieldOf(expr)?.takeIf { isCharacters(it.type) }?.let { storedField(it.container, it, qualified = false, -1) }
                     ?: oldStringOf(expr)
             is TrimExpr -> compileStr(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
@@ -5090,7 +5090,7 @@ private class Compilation(
             is QualifiedAccessExpr ->
                 qualifiedOf(expr, local = true)
                     ?.takeIf { it.second.type is StringType }
-                    ?.let { (ds, field) -> StrOfValue(QualifiedFieldValue(ds, field, structureSlot(ds)), null, bufferCount++) }
+                    ?.let { (ds, field) -> storedField(ds, field, qualified = true, structureSlot(ds)) }
             // The value its procedure returned, as it is
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) < 0 }?.let { StrVaryingVar(it) }
             else -> null
@@ -5106,7 +5106,35 @@ private class Compilation(
         val element = data.type.element as? StringType ?: return null
         if (element.varying && data.data is FieldDefinition) return null
         val index = compileIndex(expr.index) ?: return null
-        return StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++, keepVarying = element.varying)
+        val old = StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++, keepVarying = element.varying)
+        // a fixed-length element of an array field copied from the storage of its structure (see StrStoredElement)
+        val field = data.data as? FieldDefinition ?: return old
+        if (element.varying || field.declaredArrayInLine == null) return old
+        val size = field.elementSize()
+        if (size != element.length) return old
+        return StrStoredElement(data, index, field.startOffset, size, field.stepSize, field.declaredArrayInLine!!, bufferCount++, old)
+    }
+
+    /**
+     * A string field of a data structure read as the old runtime reads it: a fixed-length one (see [isFixedField])
+     * copied from the storage of its structure (see [StrStoredField]); any other through the old runtime, `DS.FIELD`
+     * ([qualified]) through the structure named (in [slot] when local to a procedure), a plain field through the
+     * symbol table.
+     */
+    private fun storedField(
+        ds: DataDefinition,
+        field: FieldDefinition,
+        qualified: Boolean,
+        slot: Int,
+    ): StrExpr {
+        val old =
+            if (qualified) {
+                StrOfValue(QualifiedFieldValue(ds, field, slot), null, bufferCount++)
+            } else {
+                StrField(field, bufferCount++)
+            }
+        if (!isFixedField(field)) return old
+        return StrStoredField(ds, field.startOffset, field.size, qualified, slot, bufferCount++, old)
     }
 
     /**
@@ -8758,14 +8786,16 @@ private class NumberElementAssign(
 
 /**
  * Where the element at [index] of an array field of a data structure starts in the storage [b] of the structure: the
- * first character of the element ([stored] gives the first element, [step] the distance between two), or -1 when the
+ * first character of the element ([start] that of the first element, [length] its size, [step] the distance between
+ * two), or -1 when the
  * index is out of the [count] elements (or beyond a long), which the old runtime reads or writes with its own error.
  */
 private fun elementStart(
     f: Frame,
     b: DataStructValueBuilder,
     index: LongExpr,
-    stored: StoredNumber,
+    start: Int,
+    length: Int,
     step: Int,
     count: Int,
 ): Int {
@@ -8777,8 +8807,8 @@ private fun elementStart(
             return -1
         }
     if (i < 1 || i > count) return -1
-    val at = stored.start + step * (i.toInt() - 1)
-    return if (at + stored.length > b.length) -1 else at
+    val at = start + step * (i.toInt() - 1)
+    return if (at + length > b.length) -1 else at
 }
 
 /**
@@ -8799,7 +8829,7 @@ private class StoredElementNumber(
 ) : LongExpr(fallback.scale) {
     private fun raw(f: Frame): Long {
         val b = array.storage(f)?.value ?: return NOT_PLAIN
-        val at = elementStart(f, b, index, stored, step, count)
+        val at = elementStart(f, b, index, stored.start, stored.length, step, count)
         return if (at < 0) NOT_PLAIN else stored.readAt(b, at)
     }
 
@@ -8852,7 +8882,7 @@ private class StoredElementAssign(
             return fallback.assign(f, numberValueOf(f, number, v))
         }
         val b = array.storage(f)?.value ?: return fallback.assign(f, numberValueOf(f, number, v))
-        val at = elementStart(f, b, index, stored, step, count)
+        val at = elementStart(f, b, index, stored.start, stored.length, step, count)
         if (at < 0) return fallback.assign(f, numberValueOf(f, number, v))
         stored.writeAt(b, at, v)
         return NORMAL
@@ -9638,6 +9668,73 @@ private class StrField(
         val out = f.buffer(buffer, text.length, 0)
         text.toCharArray(out, 0, 0, text.length)
         f.view(out, 0, text.length, text.length, v.varying)
+    }
+}
+
+/**
+ * The characters from [start] to [end] of the storage [b] copied into work buffer [buffer] and published as a fixed
+ * value (not varying), with its trailing blanks found: a copy, so a later write to the structure (`EVAL A = B` where A
+ * and B overlap) does not change the value read.
+ */
+private fun viewStored(
+    f: Frame,
+    b: DataStructValueBuilder,
+    start: Int,
+    length: Int,
+    buffer: Int,
+) {
+    val out = f.buffer(buffer, length, 0)
+    b.getChars(start, start + length, out, 0)
+    var trail = length
+    while (trail > 0 && out[trail - 1] == ' ') trail--
+    f.view(out, 0, length, trail, false)
+}
+
+/**
+ * A fixed-length string field of a data structure (see isFixedField), plain or `DS.FIELD` ([qualified], of [ds] in
+ * [slot] when local to a procedure), read as [fallback] reads it (the characters of the field, coerced to a type of
+ * that very length, so unchanged), copied straight from the storage of the structure: of its current occurrence for a
+ * plain field, as the symbol table reads it, of the structure as it is for `DS.FIELD`. A structure that is not there,
+ * or storage too short for the field, read by [fallback] with its result or error.
+ */
+private class StrStoredField(
+    val ds: DataDefinition,
+    val start: Int,
+    val length: Int,
+    val qualified: Boolean,
+    val slot: Int,
+    val buffer: Int,
+    val fallback: StrExpr,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val storage = if (qualified) structureValue(f, ds, slot) as? DataStructValue else dataStructureOf(f, ds)
+        val b = storage?.value
+        if (b == null || start + length > b.length) return fallback.eval(f)
+        viewStored(f, b, start, length, buffer)
+    }
+}
+
+/**
+ * A fixed-length string element of an array field of a data structure, plain or `DS.FIELD(I)`, read as [fallback]
+ * (ProjectedArrayValue.getElement) reads it: the array (its structure), the index, then the [length] characters of
+ * the element ([start] those of the first, [step] apart, [count] elements) copied from the storage of the structure;
+ * an index out of range, or a structure that is not there, read by [fallback] with its result or error.
+ */
+private class StrStoredElement(
+    val array: OldArray,
+    val index: LongExpr,
+    val start: Int,
+    val length: Int,
+    val step: Int,
+    val count: Int,
+    val buffer: Int,
+    val fallback: StrExpr,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val b = array.storage(f)?.value ?: return fallback.eval(f)
+        val at = elementStart(f, b, index, start, length, step, count)
+        if (at < 0) return fallback.eval(f)
+        viewStored(f, b, at, length, buffer)
     }
 }
 
