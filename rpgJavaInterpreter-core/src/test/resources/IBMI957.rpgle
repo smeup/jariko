@@ -50,8 +50,6 @@
      D X                              5I 0 DIM(2)
      DPN               PR
      D X                              5P 0
-     DPE               PR
-     D X                              3P 0
      DPQ               PR
      D X                              3
      DPL               PR
@@ -190,11 +188,6 @@
      D N                              5P 0
      C                   EVAL      N = N + 5
      PPN               E
-     PPE               B
-     DPE               PI
-     D N                              3P 0
-     C                   EVAL      N = N + 5
-     PPE               E
      PPQ               B
      DPQ               PI
      D N                              3
