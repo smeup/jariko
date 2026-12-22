@@ -1758,7 +1758,7 @@ private class Compilation(
             procedure.returnScale < 0 &&
             !procedure.returnsString &&
             !procedure.returnsBoolean &&
-            procedure.returnsArray == null
+            procedure.returnsHeld == null
         ) {
             return null
         }
@@ -1808,7 +1808,7 @@ private class Compilation(
                 procedure.void || callP -> -1
                 procedure.returnsString -> frameSlot("*RESULT${slots.size}", RAW_STRING)
                 procedure.returnsBoolean -> frameSlot("*RESULT${slots.size}", BooleanType)
-                procedure.returnsArray != null -> frameSlot("*RESULT${slots.size}", procedure.returnsArray!!)
+                procedure.returnsHeld != null -> frameSlot("*RESULT${slots.size}", procedure.returnsHeld!!)
                 else -> frameSlot("*RESULT${slots.size}", NumberType(RESULT_DIGITS - procedure.returnScale, procedure.returnScale))
             }
         if (result >= 0) callResults[call] = result
@@ -2162,7 +2162,7 @@ private class Compilation(
                 procedure.returnScale < 0 &&
                 !procedure.returnsString &&
                 !procedure.returnsBoolean &&
-                procedure.returnsArray == null
+                procedure.returnsHeld == null
             ) {
                 throw NotNative
             }
@@ -2484,14 +2484,17 @@ private class Compilation(
         // symbol table holds, not a copy, whatever the type of the procedure
         if (expression is DataRefExpr && expression.variable.referred?.type is ArrayType) {
             val array = arrayParameterOf(expression) ?: return null
-            if (procedure.returnsString || procedure.returnScale >= 0 || procedure.returnsBoolean) return null
-            if (procedure.returnsArray == null) {
-                procedure.returnsArray = array.type
-                procedure.returnSlot = frameSlot("*RETURN${slots.size}", array.type)
-            }
-            return ArrayReturn(array.slot, procedure.returnSlot)
+            if (!returnsHeld(procedure, array.type)) return null
+            return HeldReturn(array.slot, procedure.returnSlot)
         }
-        if (procedure.returnsArray != null) return null
+        // A data structure of the procedure or of the program: the old RETURN gives it as its symbol table holds it,
+        // not a copy (a caller assigning it copies it, issue #978)
+        if (expression is DataRefExpr && expression.variable.referred?.type is DataStructureType) {
+            val ds = structureOf(expression, local = true) ?: return null
+            if (!returnsHeld(procedure, ds.type)) return null
+            return StructureReturn(ds, structureSlot(ds), procedure.returnSlot)
+        }
+        if (procedure.returnsHeld != null) return null
         // An indicator: the old RETURN gives the BooleanValue of the condition as it is, whatever the type of the
         // procedure
         val condition = compileBool(expression)
@@ -2523,6 +2526,24 @@ private class Compilation(
             procedure.returnSlot = frameSlot("*RETURN${slots.size}", NumberType(RESULT_DIGITS - value.scale, value.scale))
         }
         return NativeReturn(value, procedure.returnSlot)
+    }
+
+    /**
+     * Whether a RETURN of a value of [type] held as it is (an array, a data structure) fits the RETURN statements of
+     * [procedure] compiled so far, which then gives such values in its return slot.
+     */
+    private fun returnsHeld(
+        procedure: NativeProcedure,
+        type: com.smeup.rpgparser.interpreter.Type,
+    ): Boolean {
+        if (procedure.returnsString || procedure.returnScale >= 0 || procedure.returnsBoolean) return false
+        val held = procedure.returnsHeld
+        if (held == null) {
+            procedure.returnsHeld = type
+            procedure.returnSlot = frameSlot("*RETURN${slots.size}", type)
+            return true
+        }
+        return (held is ArrayType) == (type is ArrayType)
     }
 
     /**
@@ -3066,9 +3087,9 @@ private class Compilation(
                 }
             is PlusExpr, is MinusExpr, is MultExpr, is DivExpr ->
                 if (typeOrNull(expr) is ArrayType) compileArrayExpression(expr) else scalarOperand(expr)
-            // A call of a native procedure giving an array: the array its RETURN gave, as it is (see ArrayReturn)
+            // A call of a native procedure giving an array: the array its RETURN gave, as it is (see HeldReturn)
             is FunctionCall ->
-                callResults[expr]?.let { slot -> if (slotScale(slot) == STRUCTURE_SCALE) StructureSlotValue(slot) else null }
+                callResults[expr]?.let { slot -> if (slots.keys[slot].type is ArrayType) StructureSlotValue(slot) else null }
                     ?: scalarOperand(expr)
             else -> scalarOperand(expr)
         }
@@ -3551,6 +3572,7 @@ private class Compilation(
         ) {
             return null
         }
+        (stmt.target as? SubstExpr)?.let { return compileSubstEval(stmt, it) }
         // A whole array or %SUBARR of one: its elements, which the old runtime keeps (see compileArrayEval)
         if (stmt.target is SubarrExpr || typeOrNull(stmt.target) is ArrayType) compileArrayEval(stmt)?.let { return it }
         // A figurative constant into an element of an array the old runtime keeps: InternalInterpreter.assign coerces the
@@ -4490,9 +4512,7 @@ private class Compilation(
             )
         }
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val value = compileStr(expression)?.takeIf { !it.mayFallback } ?: return null
-        return fixedFieldStore(ds, field, value, qualified = true, slot, unqualified)
-            ?: QualifiedFieldAssign(ds, field, StrValueExpr(value), slot, unqualified)
+        return structureStringStore(ds, field, compileStr(expression) ?: return null, unqualified)
     }
 
     /**
@@ -5138,17 +5158,23 @@ private class Compilation(
         }
     }
 
-    /** EVAL of a string variable: the value coerced to the variable, as the old runtime assigns it. */
+    /**
+     * EVAL of a string variable: the value coerced to the variable, as the old runtime assigns it. [preset] is the value
+     * computed instead of the expression of [stmt] (see [compileSubstEval]).
+     */
     private fun compileStringEval(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
+        preset: StrExpr? = null,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val target = anyStringSlotOf(targetRef) ?: return compileOldStringEval(stmt, targetRef)
+        val target = anyStringSlotOf(targetRef) ?: return compileOldStringEval(stmt, targetRef, preset)
         val type = targetRef.variable.referred!!.type as StringType
         val expression = stmt.expression
         val value =
-            if (expression is AllExpr) {
+            if (preset != null) {
+                preset
+            } else if (expression is AllExpr) {
                 // *ALL'x' into a fixed-length string: its characters repeated to the length of the variable, as the old
                 // runtime coerces it
                 val chars = expression.charsToRepeat.value
@@ -5158,6 +5184,64 @@ private class Compilation(
                 compileStr(expression) ?: structureStr(expression, type) ?: return null
             }
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * `EVAL %SUBST(S:start:length) = value`: the old runtime (InternalInterpreter.assign of a SubstExpr) computes the
+     * string S becomes (see [StrSubstTarget]), then assigns it to S as `EVAL S = string`. S is a string variable of the
+     * procedure or of the program, a string field of a data structure (of the program, `DS.FIELD`, or of a local
+     * structure named without it) or an element of an array of strings, assigned as an EVAL of a string into it is.
+     * Not with procedure calls in the statement, which the old runtime would call in its own order, nor `+=`.
+     */
+    private fun compileSubstEval(
+        stmt: EvalStmt,
+        target: SubstExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val value = compileStr(stmt.expression) ?: return null
+        val inner = target.string
+        val old = compileStr(inner) ?: return null
+        val start = compileInt(target.start) ?: return null
+        val length = target.length?.let { compileInt(it) ?: return null }
+        val replaced = StrSubstTarget(value, old, start, length, bufferCount++, bufferCount++)
+        return when (inner) {
+            is ArrayAccessExpr -> compileStringElementEval(stmt, inner, replaced)
+            is QualifiedAccessExpr -> {
+                val (ds, field) = qualifiedOf(inner, local = true)?.takeIf { it.second.type is StringType } ?: return null
+                structureStringStore(ds, field, replaced, unqualified = false)
+            }
+            is DataRefExpr -> {
+                localFieldOf(inner)?.let { (ds, field) ->
+                    return if (field.type is StringType) structureStringStore(ds, field, replaced, unqualified = true) else null
+                }
+                when (val referred = inner.variable.referred) {
+                    is FieldDefinition -> {
+                        if (!isPlainField(referred) || !isCharacters(referred.type) || replaced.mayFallback) return null
+                        val ds = referred.parent as? DataDefinition ?: return null
+                        fixedFieldStore(ds, referred, replaced, qualified = false) ?: FieldAssign(referred, StrValueExpr(replaced))
+                    }
+                    else -> if (referred?.type is StringType) compileStringEval(stmt, inner, replaced) else null
+                }
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * A string assigned to [field] of [ds], `DS.FIELD` or a field of a local structure named without it ([unqualified]),
+     * as [compileStructureFieldEval] assigns one.
+     */
+    private fun structureStringStore(
+        ds: DataDefinition,
+        field: FieldDefinition,
+        value: StrExpr,
+        unqualified: Boolean,
+    ): NativeStmt? {
+        if (value.mayFallback) return null
+        val slot = structureSlot(ds)
+        return fixedFieldStore(ds, field, value, qualified = true, slot, unqualified)
+            ?: QualifiedFieldAssign(ds, field, StrValueExpr(value), slot, unqualified)
     }
 
     /**
@@ -5254,9 +5338,11 @@ private class Compilation(
     private fun compileOldStringEval(
         stmt: EvalStmt,
         targetRef: DataRefExpr,
+        preset: StrExpr? = null,
     ): NativeStmt? {
         val data = programVariable(targetRef) ?: return null
         if (data.const) return null
+        if (preset != null) return StrToField(stmt, targetRef, preset, DelegatedStmt(stmt, null))
         // *ALL'x': the old runtime's own assign, which repeats the characters to the variable (coerce), varying or not
         if (stmt.expression is AllExpr) return allValueOf(stmt)?.let { OldAssign(stmt, data, -1, it) }
         val value = compileStr(stmt.expression) ?: structureStr(stmt.expression, data.type) ?: return null
@@ -5455,8 +5541,9 @@ private class Compilation(
     ): StrExpr? = structureOf(expr, local = true)?.let { StrStructure(it, bufferCount++, type, structureSlot(it)) }
 
     /**
-     * EVAL of a whole data structure of the program (see [structureOf]) with `=`. Of another one, as the old runtime
-     * assigns it: the target gets a new copy of the source (issue #978, see [StructureAlias]). Of a string expression:
+     * EVAL of a whole data structure of the program (see [structureOf]) with `=`. Of another one, or of a call of a
+     * native procedure returning one, as the old runtime assigns it: the target gets a new copy of the source (issue
+     * #978, see [StructureAlias]). Of a string expression:
      * assigned through the old runtime's assign
      * (see [StrToField]), which makes new storage of its characters, completed with blanks to the size of the
      * structure, or blank storage for a blank value (coerce).
@@ -5470,6 +5557,12 @@ private class Compilation(
         val targetSlot = structureSlot(target)
         val expression = stmt.expression
         structureOf(expression, local = true)?.let { return StructureAlias(target, it, targetSlot, structureSlot(it)) }
+        // A call of a native procedure giving a data structure, as its RETURN gave it (see StructureReturn): copied too
+        if (expression is FunctionCall) {
+            val slot = callResults[expression] ?: return null
+            val result = slots.keys[slot] as? DataDefinition ?: return null
+            return if (result.type is DataStructureType) StructureAlias(target, result, targetSlot, slot) else null
+        }
         if (typeOrNull(expression) !is StringType) return null
         val value = compileStr(expression) ?: return null
         if (targetSlot >= 0) return if (value.mayFallback) null else StrToLocalStructure(target, targetSlot, value)
@@ -5477,8 +5570,8 @@ private class Compilation(
     }
 
     /**
-     * MOVE or MOVEL into a whole data structure of the program (see [structureOf]) of a string variable or literal,
-     * or of another data structure: as the old runtime moves into a scalar (see [StructureMove]).
+     * MOVE or MOVEL into a whole data structure of the program or of the procedure (see [structureOf]) of a string
+     * variable or literal, or of another data structure: as the old runtime moves into a scalar (see [StructureMove]).
      */
     private fun compileStructureMove(
         stmt: Statement,
@@ -5496,7 +5589,17 @@ private class Compilation(
             } ?: return null
         // A local structure always holds a DataStructValue: only one of the program is checked
         val sourceStructure = if (source is StrStructure && source.slot < 0) source.ds else null
-        return StructureMove(ds, ds.type.size, source, sourceStructure, left, extender != null, bufferCount++, bufferCount++)
+        return StructureMove(
+            ds,
+            ds.type.size,
+            source,
+            sourceStructure,
+            left,
+            extender != null,
+            bufferCount++,
+            bufferCount++,
+            structureSlot(ds),
+        )
     }
 
     /** MOVE ([left] false) or MOVEL of a string variable or literal into a fixed-length string variable. */
@@ -5522,7 +5625,13 @@ private class Compilation(
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         if (target is QualifiedAccessExpr) return compileQualifiedMove(target, value, extender, left)
-        (target as? DataRefExpr)?.let { structureOf(it) }?.let { return compileStructureMove(stmt, it, value, extender, left) }
+        (target as? DataRefExpr)
+            ?.let {
+                structureOf(
+                    it,
+                    local = true,
+                )
+            }?.let { return compileStructureMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { oldScalarOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) }
@@ -5658,11 +5767,13 @@ private class Compilation(
      * which the native runtime calls first (see [compileCalls]), the element is read once before them, which raises
      * the old error of an index out of the array before any call, and the statement makes the steps of the old assign
      * ([StrElementAssign.strict]: a fallback would call them again); the procedures do not name the array or the index
-     * (see [compileNative]). `-=` and the others fail in the old runtime on strings and stay there.
+     * (see [compileNative]). `-=` and the others fail in the old runtime on strings and stay there. [preset] is the
+     * value computed instead of the expression of [stmt] (see [compileSubstEval]).
      */
     private fun compileStringElementEval(
         stmt: EvalStmt,
         target: ArrayAccessExpr,
+        preset: StrExpr? = null,
     ): NativeStmt? {
         var calls = false
         val expression =
@@ -5679,7 +5790,9 @@ private class Compilation(
         if (element.varying && data.data is FieldDefinition) return null
         val index = compileIndex(target.index) ?: return null
         val value =
-            if (expression is AllExpr) {
+            if (preset != null) {
+                preset
+            } else if (expression is AllExpr) {
                 // *ALL'x' into a fixed-length element: its characters repeated to the length of the element, as the old
                 // runtime coerces it (a varying element stays there)
                 allValueOf(stmt)
@@ -9049,6 +9162,66 @@ private class StrTrim(
 }
 
 /**
+ * The string `EVAL %SUBST(S:start:length) = value` assigns to S, as InternalInterpreter.assign of a SubstExpr computes
+ * it: the value, then S, the length and the start (read as [intOf] reads them); S with its characters from start to
+ * start + length replaced by the value completed with blanks to the length but not cut (a longer value is inserted
+ * whole: the assignment of the result to S then cuts S, an old-runtime difference from IBM i, which cuts the value);
+ * without a length, S up to start followed by the value. A range outside S fails as there: the old computation runs
+ * and raises its own exception.
+ */
+private class StrSubstTarget(
+    val value: StrExpr,
+    val string: StrExpr,
+    val start: LongExpr,
+    val length: LongExpr?,
+    val valueBuffer: Int,
+    val buffer: Int,
+) : StrExpr() {
+    override val mayFallback get() = value.mayFallback || string.mayFallback
+
+    override fun eval(f: Frame) {
+        value.eval(f)
+        val valueSize = f.viewTo - f.viewFrom
+        // Copied before S is read: the value may be a view on S
+        val copied = f.buffer(valueBuffer, valueSize, 0)
+        System.arraycopy(f.viewArray, f.viewFrom, copied, 0, valueSize)
+        string.eval(f)
+        val array = f.viewArray
+        val from = f.viewFrom
+        val size = f.viewTo - from
+        val length = length?.let { intOf(it, f) }
+        val start = intOf(start, f) - 1
+        val end = if (length == null) size.toLong() else start.toLong() + length
+        if (start < 0 || start > size || end < start || end > size) {
+            val old = String(array, from, size)
+            val text = String(copied, 0, valueSize)
+            // Only reached when the old runtime does not fail either
+            val result =
+                if (length ==
+                    null
+                ) {
+                    old.replaceRange(start, old.length, text)
+                } else {
+                    old.replaceRange(start, start + length, text.padEnd(length))
+                }
+            val out = f.buffer(buffer, result.length, 0)
+            result.toCharArray(out, 0, 0, result.length)
+            f.view(out, 0, result.length, result.length, false)
+            return
+        }
+        val tail = size - end.toInt()
+        val inserted = if (length == null) valueSize else maxOf(valueSize, length)
+        val total = start + inserted + tail
+        val out = f.buffer(buffer, total, 0)
+        System.arraycopy(array, from, out, 0, start)
+        System.arraycopy(copied, 0, out, start, valueSize)
+        if (inserted > valueSize) out.fill(' ', start + valueSize, start + inserted)
+        System.arraycopy(array, from + end.toInt(), out, start + inserted, tail)
+        f.view(out, 0, total, total, false)
+    }
+}
+
+/**
  * %SUBST, as the old runtime computes it: the string completed with blanks up to the end of the substring; with no
  * length (or 0) the rest of the string, a single blank past its end. A start below 1 or a negative length fails as
  * there: the old computation runs, and raises its own exception.
@@ -10729,7 +10902,8 @@ private class StrToLocalStructure(
  * data, without the length that a varying subfield stores, issue #971) written over the left (MOVEL) or the right
  * (MOVE) of all the characters of the structure (with (P) [clear], of blanks of its [size]), or a longer source cut to
  * the length of the structure; the result is new storage the structure holds (stringToValue makes a DataStructValue of
- * it), no longer shared with a parameter it was passed to. The old errors are raised as the old
+ * it), no longer shared with a parameter it was passed to; a structure local to a procedure ([slot]) gets it as the old
+ * runtime assigns a value to one (see [assignLocalStructure]). The old errors are raised as the old
  * runtime raises them: a source longer than the blanks of (P) but not than the storage, a source structure that holds
  * another value than a DataStructValue (toDataStructureValue).
  */
@@ -10742,6 +10916,8 @@ private class StructureMove(
     val clear: Boolean,
     val buffer: Int,
     val currentBuffer: Int,
+    /** The slot of a data structure local to a native procedure, -1 for one of the program (see [structureValue]). */
+    val slot: Int = -1,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         val table = f.interpreter.getGlobalSymbolTable()
@@ -10755,9 +10931,9 @@ private class StructureMove(
         val from = f.viewFrom
         val n = f.viewTo - from
         // The current characters of the structure: its storage, or the asString of another value it holds
-        val value = table[ds]
+        val value = if (slot >= 0) f.structures[slot]!! else table[ds]
         val storage = (value as? DataStructValue)?.value
-        val text = if (storage == null) oldValueOf(f, ds).asString().value else null
+        val text = if (storage == null) (if (slot >= 0) value else oldValueOf(f, ds)).asString().value else null
         val length = storage?.length ?: text!!.length
         val out: CharArray
         val result: Int
@@ -10785,7 +10961,8 @@ private class StructureMove(
                 System.arraycopy(array, from, out, kept, n)
             }
         }
-        table[ds] = DataStructValue(String(out, 0, result))
+        val moved = DataStructValue(String(out, 0, result))
+        if (slot >= 0) assignLocalStructure(f, slot, ds, moved) else table[ds] = moved
         return NORMAL
     }
 
@@ -11952,10 +12129,10 @@ private class NativeProcedure(
     var returnsBoolean = false
 
     /**
-     * The type of the array its RETURN statements give, held as it is in [returnSlot] (see ArrayReturn); null when they
-     * give no array.
+     * The type of the array or of the data structure its RETURN statements give, held as it is in [returnSlot] (see
+     * HeldReturn, StructureReturn); null when they give neither.
      */
-    var returnsArray: ArrayType? = null
+    var returnsHeld: com.smeup.rpgparser.interpreter.Type? = null
 
     /** The slot of the number of arguments of the running call, which %PARMS reads; -1 when it has no %PARMS. */
     var parmsSlot = -1
@@ -12309,7 +12486,7 @@ private class CallStep(
             value = if (slot < 0) 0 else f.longs[slot]
             decimal = slot >= 0 && f.decimal[slot]
             big = if (slot < 0 || f.bigs.isEmpty()) null else f.bigs[slot]
-            if (procedure.returnsArray != null) array = f.structures[slot]
+            if (procedure.returnsHeld != null) array = f.structures[slot]
             // Put back with the locals below: copied first
             if (procedure.returnsString) {
                 varying = f.varyingValue[slot]
@@ -13162,13 +13339,29 @@ private fun digitsOf(v: Long): Int {
 }
 
 /** RETURN of an array by a native procedure: the RT indicator on, the array itself (not a copy) in the return slot. */
-private class ArrayReturn(
+private class HeldReturn(
     val array: Int,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
         f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
         f.structures[slot] = f.structures[array]
+        return RETURN
+    }
+}
+
+/**
+ * RETURN of a data structure by a native procedure, local to it ([dsSlot]) or of the program: the RT indicator on, the
+ * value the structure holds (not a copy) in the return slot.
+ */
+private class StructureReturn(
+    val ds: DataDefinition,
+    val dsSlot: Int,
+    val slot: Int,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
+        f.structures[slot] = structureValue(f, ds, dsSlot)
         return RETURN
     }
 }

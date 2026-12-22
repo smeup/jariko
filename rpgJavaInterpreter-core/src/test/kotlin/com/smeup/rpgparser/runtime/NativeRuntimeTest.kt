@@ -113,7 +113,7 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE07",
             listOf("ABCDEFGHIJ|AAA|HELLO|7|0", "1", "ABCDEFGHIJ|AAA|HELLO|7|0", "2"),
-        )
+        ).also { assertEquals(listOf(), delegatedStatements("runtime/NATIVE07")) }
 
     /** DIV with and without (H), MVR, CLEAR, %REM and %DIV. */
     @Test
@@ -4132,12 +4132,14 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf("EvalStmt at line 65"), delegatedStatements("runtime/NATIVE307"))
     }
 
-    /** A structure assigned what a procedure returns, another structure: a copy, as in NATIVE307 (issue #978). */
+    /**
+     * A structure assigned what a procedure returns, another structure: a copy, as in NATIVE307 (issue #978); the call
+     * returning a structure is native since NATIVE387.
+     */
     @Test
     fun sharedByReturn() {
         assertSameOutput("runtime/NATIVE308", listOf("21 20"))
-        // Only EVAL DZ = GET(), a call returning a structure
-        assertEquals(listOf("EvalStmt at line 27"), delegatedStatements("runtime/NATIVE308"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE308"))
     }
 
     /**
@@ -4166,13 +4168,14 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * Statements on structures local to a procedure that keep the procedure on the old runtime (MOVEL into one, a STATIC
-     * structure; CLEAR and RESET of one are native since NATIVE312, a field named without its structure since
-     * NATIVE380): the old results.
+     * Statements on structures local to a procedure, all native: CLEAR and RESET since NATIVE312, a field named
+     * without its structure since NATIVE380, MOVEL into one since NATIVE386, a STATIC structure (which the old runtime
+     * gives its INZ again at every call): the old results.
      */
     @Test
-    fun localStructuresOnOldRuntime() {
+    fun localStructureStatements() {
         assertSameOutput("runtime/NATIVE311", listOf("42 5", "4 4 1 1"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE311"))
     }
 
     /**
@@ -5284,6 +5287,60 @@ open class NativeRuntimeTest : AbstractTest() {
     fun stringIntoNumberError() {
         assertSameError("runtime/NATIVE378")
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE378", failing = true))
+    }
+
+    /**
+     * EVAL %SUBST(S:start:length) = value natively, into strings of the program and of procedures: fixed and varying
+     * variables, fields of structures (of the program, DS.FIELD, of a local structure named alone), array elements, a
+     * start and a length computed, a value read from S itself, no length; a value longer than the length is put in
+     * whole and S cut, as the old runtime does it.
+     */
+    @Test
+    fun substTargets() {
+        assertSameOutput(
+            "runtime/NATIVE383",
+            listOf(
+                "ABxyEFGHIJ|Q  yEFGHIJ|1234 yEFGH|1234 yEZ  |",
+                "bcybcyEZ  |XYippO|6",
+                "1..456|vwxQ |1bcda2 dab3d",
+                "1hello56|abcdef|xyzABz|LLhe|Qqqq|bcybcyEZ !",
+                "1ab   56|abcdef|xyzABz|LLab|Qqqq|bcybcyEZ !",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE383"))
+    }
+
+    /**
+     * EVAL %SUBST(S:start:length) = value with characters outside S: a fixed string in a procedure, a varying string
+     * shorter than the range in the main program. The same errors, natively.
+     */
+    @Test
+    fun substTargetErrors() {
+        assertSameError("runtime/NATIVE384")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE384", failing = true))
+        assertSameError("runtime/NATIVE385")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE385", failing = true))
+    }
+
+    /**
+     * MOVEL and MOVE into structures local to a procedure, natively: literals shorter and longer than the structure,
+     * (P), a parameter, another local structure, a string of the program; new storage at every call.
+     */
+    @Test
+    fun moveIntoLocalStructures() {
+        val expected = "XYc|123|129|Q     |XYc129|ABCDEF|ABogrm"
+        assertSameOutput("runtime/NATIVE386", listOf(expected, expected))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE386"))
+    }
+
+    /**
+     * Procedures returning a data structure natively, one of their own or one of the program, and EVAL DS = P() into
+     * structures of the program (the same, shorter, longer) and of a procedure: the target gets a copy (issue #978).
+     */
+    @Test
+    fun structureReturns() {
+        assertSameOutput("runtime/NATIVE387", listOf("local5|5|local6|6|loca|local7007   |", "glob|42|43|8"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE387"))
     }
 
     /**

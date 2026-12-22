@@ -1,10 +1,10 @@
       * NATIVE311: statements on data structures local to a
-      * procedure that the native runtime leaves to the old one,
-      * with the whole procedure (MOVEL into the structure, a STATIC
-      * structure): the results stay those of the old runtime. CLEAR
-      * and RESET of a local structure (CLR) run natively since
-      * NATIVE312, a field named without its structure (UNQ) NATIVE380.
-      * Run by NativeRuntimeTest.localStructuresOnOldRuntime,
+      * procedure, all native now, with the results of the old runtime
+      * (a STATIC structure gets its INZ again at every call there).
+      * CLEAR and RESET of a local structure (CLR) run natively since
+      * NATIVE312, a field named without its structure (UNQ) NATIVE380,
+      * MOVEL into a local structure (MVL) NATIVE386.
+      * Run by NativeRuntimeTest.localStructureStatements,
       * which expects the same output on both runtimes.
       *
       * RPG notes: see NATIVE309; MOVEL = copy a value into the left

@@ -573,7 +573,7 @@ procedures of 32 programs do not run natively, by what holds them:
 
 | # | Reason | Procedures | Where |
 |---|---|---|---|
-| 1 | data structures (listed below: of the procedure in `RETURN`, `MOVEL`, array fields; of the program in `RETURN`, `MOVEA`, `MOVEL`, overlays) | 9 (10 before NATIVE380) | MU108006, DTAREAPROC, NATIVE07, NATIVE261 (2), NATIVE308, NATIVE311, NATIVE314, NATIVE361 |
+| 1 | data structures (listed below: array fields of the procedure's; of the program in `MOVEA`, `MOVEL`, overlays) | 5 (10 before NATIVE380, 9 before NATIVE383-387) | DTAREAPROC, NATIVE261 (2), NATIVE314, NATIVE361 |
 | 2 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
 | 3 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
 | 4 | a call of a procedure that does not run natively (held by another reason of this table) | 3 | NATIVE371 PUSE, NATIVE372 PCALLS, MUTE15_09 P_RxATV (unlimited string) |
@@ -597,6 +597,13 @@ RP calls W2; NATIVE314 RCS, a recursive procedure with `MOVEL` and `CLEAR` of st
 Fields named without their local structure are native since NATIVE380: UNQ of NATIVE311 now runs natively, and PROC
 of NATIVE07 stops at its `%SUBST` target (re-counted on NativeRuntimeTest, MULANGT10BaseCodopTest and
 JarikoCallbackTest, which run the 10). Left: 40 procedures.
+`EVAL %SUBST(...) =` targets, `MOVE` and `MOVEL` into local structures and procedures returning a structure are
+native since NATIVE383-387: PROC of NATIVE07, MVL of NATIVE311, P_PROCEDTST of MU108006 (its caller `EVAL FileDS =
+P_PROCEDTST()` too) and GET of NATIVE308 (`RETURN DQ` of a structure of the program; `EVAL DZ = GET()` too) now run
+natively (re-counted at 948664b39 on the same three test classes: the procedures that do not run natively there went
+from 32 to 28, the programs with nothing on the old runtime from 320 of 581 to 331 of 588, the 5 new tests among
+them). Left: 36 procedures; of reason 1, NATIVE361 LOCA (array fields of local structures) is the only one about
+structures of a procedure.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -627,6 +634,14 @@ main ones:
   with occurrences or declared as arrays; of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences in procedures, data structures declared as arrays, array fields of
   structures with occurrences or declared as arrays;
+- `EVAL %SUBST(S:start:length) = value` (NATIVE383-385): native into a string variable of the program or of a
+  procedure (fixed or varying), a string field of a structure (of the program, `DS.FIELD`, a field of a local
+  structure named alone) and an element of an array of strings, with a string value and start and length computed
+  natively, without procedure calls in the statement and with `=` only. As the old runtime (InternalInterpreter.assign
+  of a SubstExpr): the value, then S, the length and the start; S with its characters from start to start + length
+  replaced by the value completed with blanks to the length, but not cut (a longer value is put in whole and the
+  assignment of the result cuts S: IBM i cuts the value), without length S up to start followed by the value, then
+  assigned to S as `EVAL S = string`; a range outside S (of a varying string, its current length) fails as there;
 - `EVAL` into a whole array or into `%SUBARR`: with `**=`; into a numeric array, with `+=`, `-=`, `*=` or `/=` of
   anything but an array, `%SUBARR`, a number computed natively on the old values or a value with array operands
   computed natively as below (`ND -= NA * 2`: these run element by element by the old runtime's own functions, issue
@@ -791,7 +806,11 @@ main ones:
   procedure (the sum as long as `ARR`: its elements past the end of the result stay as they are), assign as the old
   assignment does (each element converted to
   `ARR`, the elements of `ARR` past the end of a shorter result kept, the ones past its end dropped, an element too
-  long an error); any other use of the result (`%XFOOT`, `%ELEM`, an element of it) stays on the old runtime;
+  long an error); any other use of the result (`%XFOOT`, `%ELEM`, an element of it) stays on the old runtime. A
+  procedure returning a data structure (`RETURN DS` of one of its own or of one of the program, NATIVE387) is native
+  too: the old `RETURN` gives the value the structure holds, not a copy, and `EVAL X = P(...)` of a whole structure X
+  (of the program or of a procedure) gives X a copy of it, cut or completed to X (issue #978); any other use of the
+  result stays on the old runtime;
   so does `L += P(L)`, which reads `L` before the call gives it back. A `RETURN` without a value ends a procedure without a value natively. A `RETURN` with a value may be
   anywhere (in an `IF`, a `SELECT`, loops, a subroutine): it ends the procedure there, the loops and subroutines it
   is in included; the procedure is native when it cannot end without one: its last statement is a `RETURN` that no
@@ -958,13 +977,16 @@ main ones:
   structures with occurrences or declared as arrays (the old runtime refuses `EVAL` of a structure with occurrences
   into a string), a number moved into a whole structure, `EVAL` of a whole structure with an operator other than `=`;
   in procedures, a structure
-  of their own that is `STATIC`, has occurrences or an `INZ` of its own or a field `INZ` that is not a literal, `MOVE`
-  and `MOVEL` into a structure of their own (`CLEAR` and `RESET` of one are native: new storage holding the cleared
-  image or the value it gets at every call, NATIVE312). The fields of a structure of their own named without the
+  of their own that is `STATIC`, has occurrences or an `INZ` of its own or a field `INZ` that is not a literal (`CLEAR`
+  and `RESET` of one are native: new storage holding the cleared image or the value it gets at every call, NATIVE312;
+  `MOVE` and `MOVEL` into one of a string variable or literal or of another structure too, NATIVE386: new storage, as
+  for a structure of the program, assigned as the old runtime assigns a structure of the procedure). The fields of a
+  structure of their own named without the
   structure (not `QUALIFIED`, and not arrays) are read and assigned by `EVAL` natively, as the old runtime reads and
   assigns a variable of the procedure: read coerced to the field, assigned coerced, refused when the field cannot take
   the value, written as `forType` gives it (NATIVE380; a field of the program of the same name stays the program's).
-  Other statements on them (`MOVE`, `Z-ADD`, `%SUBST` as a target...) keep the procedure on the old runtime. In fixed format a qualified
+  `%SUBST` of them as an `EVAL` target is native too (see above); other statements on them (`MOVE`, `Z-ADD`...)
+  keep the procedure on the old runtime. In fixed format a qualified
   name in factor 1 or 2, and the result of `MVR`, is a reference to the field, which the old runtime looks for in the
   procedure only: in a procedure, one of a structure of the program fails there (both runtimes), and so do `MULT`
   and `DIV` without factor 1 (which read their result as factor 1).
