@@ -446,6 +446,45 @@ The old runtime can go when nothing is left in this list. `scripts/native-covera
 statements and built-in functions compiled natively and those handed to the old runtime; the groups below are its
 output of December 2026, sorted for the work, updated as the batches land.
 
+### Coverage gap
+
+Measured on 2026-12-22 at 219eb1567, with a counting build (not committed): every RPG program the tests run
+(`./gradlew :rpgJavaInterpreter-core:test testPerformance -Djariko.features.NativeRuntimeFlag=true`, programs they call
+included), counting the statements left to the old runtime once per place in the source (static) and at each run.
+
+- **Programs**: 1705 programs ran; 862 ran with no statement on the old runtime. 342 ran all on the old runtime:
+  226 because nothing in them is held natively (103 of them hand nothing to the old runtime: they would run natively
+  without that rule), 75 because of logging, statement callbacks or copy blocks (the hooks), 43 because a parameter
+  was not passed.
+- **Statements**: 3474 places in 633 programs run on the old runtime: 2268 have no native form (512 programs),
+  1028 carry MUTE annotations (107 programs), 113 are mock statements (`EXEC SQL` in tests), 65 are kept there by
+  tests. At run time 210 180 of their executions; inside them (subroutines, loops, called programs) 10.2 million
+  statements run on the old runtime, 5.1 million of them in the `DO *HIVAL` loop of MUTE10_02.
+- **Procedures**: 103 procedures of 82 programs do not run natively: 40 name data of their caller with the name of
+  one of its locals (mostly NATIVE tests), 29 have a statement without a native form, 13 have an array parameter, 12
+  `CONST` parameters, 3 a `RETURN` without a value, 6 a varying string or an indicator passed by reference. Their
+  calls (`CALLP`, `EVAL X = P(...)`) and `RETURN` statements are counted below.
+
+The kinds without a native form, by number of programs (static):
+
+| # | Statement | Programs | Places | Runs | Main cases |
+|---|---|---|---|---|---|
+| 1 | `EVAL` | 209 | 1008 | 2284 | calls of procedures that do not run natively (54 programs), whole structures and `DS.FIELD` (30), fields of structures (28), arrays (24), indicators in strings (17), unlimited strings (15), dates |
+| 2 | `CALL` | 131 | 215 | 4283 | all (see Calls below) |
+| 3 | `RETURN` | 97 | 161 | 71 | in procedures that do not run natively (86 programs) |
+| 4 | `CALLP` | 79 | 142 | 200552 | procedures that do not run natively (PERF_PROC_2: 200 000 runs) |
+| 5 | `MOVEL` | 36 | 68 | 166 | arrays (14), whole structures (6) |
+| 6 | `Z-ADD` | 27 | 45 | 86 | `*ZEROS` into fields, elements and arrays (12) |
+| 7 | `DSPLY` | 26 | 41 | 66 | in procedures (12) |
+| 8 | `READ` | 24 | 79 | 155 | files |
+| 9 | `CHAIN` | 24 | 38 | 59 | files |
+| 10 | `DO` | 23 | 39 | 55 | a `*HIVAL` limit (20) |
+| 11 | `SETLL` | 19 | 78 | 100 | files |
+| 12 | `MOVE` | 17 | 53 | 90 | arrays (8), indicators |
+| 13 | `CLEAR` | 14 | 48 | 52 | elements, arrays |
+| 14 | `SETGT` | 13 | 48 | 70 | files |
+| 15 | `ADD` | 13 | 18 | 16 | arrays (8) |
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -574,7 +613,10 @@ main ones:
   on the old runtime), a variable of
   the program stays with the old runtime;
 - `DOWxx` and `DOUxx` comparing a string with a number or a string the native runtime does not compute; `MONITOR`
-  with profiling annotations;
+  with profiling annotations; `DO` with a `*HIVAL` limit;
+- procedures with a `CONST` parameter, an array, an indicator or a varying string passed by reference, or a `RETURN`
+  without a value: they run on the old runtime, and so do their calls (`CALLP`, `EVAL X = P(...)`);
+- `EVAL` of a date into a date, of a number into a string, of an indicator into a string;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
   native;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
