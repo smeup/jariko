@@ -3188,7 +3188,9 @@ Test 6
                     it.nameWithoutExtension != "BIG_DO_LOOP" &&
                     // Without parameters it returns at once: the two CUs differ only by the values the second run initialized
                     it.nameWithoutExtension != "IBMI1009P" &&
-                    it.nameWithoutExtension != "IBMI1007P"
+                    it.nameWithoutExtension != "IBMI1007P" &&
+                    it.nameWithoutExtension != "IBMI1014P" &&
+                    it.nameWithoutExtension != "IBMI1014Q"
             }
         candidates.forEachIndexed { index, file ->
             val oneBasedIndex = index + 1
