@@ -802,7 +802,7 @@ fun decodeUnsigned(
                 ((value[6].code.toLong() and 0x00FF) shl 48) +
                 ((value[7].code.toLong() and 0x00FF) shl 56)
 
-        return BigDecimal(number.toInt().toString())
+        return BigDecimal(java.lang.Long.toUnsignedString(number))
     }
     TODO("decode binary for $size not implemented")
 }

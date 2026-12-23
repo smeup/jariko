@@ -20,6 +20,8 @@ package com.smeup.rpgparser.interpreter
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.EBCDICComparator
 
+private val STORED_IN_BINARY = listOf(RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType, RpgType.BINARY.rpgType)
+
 /**
  * The charset should be sort of system setting
  * Cp037    EBCDIC US
@@ -74,8 +76,8 @@ fun sortA(
             // sort using EBCDICComparator
             val elementType = (value.field.type as ArrayType).element
             val comparator: Comparator<String> =
-                if (elementType is NumberType && elementType.rpgType == RpgType.BINARY.rpgType) {
-                    // the bytes of a binary do not sort as its value
+                if (elementType is NumberType && elementType.rpgType in STORED_IN_BINARY) {
+                    // the bytes of an integer, unsigned or binary element do not sort as its value
                     val byValue = compareBy<String> { coerce(StringValue(it), elementType).asDecimal().value }
                     if (descend) byValue.reversed() else byValue
                 } else {
