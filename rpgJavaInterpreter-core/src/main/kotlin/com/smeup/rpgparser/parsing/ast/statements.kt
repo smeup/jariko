@@ -744,13 +744,24 @@ abstract class AbstractReadEqualStmt(
         executeRead(interpreter)
     }
 
-    /** What [execute] does, giving the result of the read: the native runtime reads again only the fields it filled. */
-    open fun executeRead(interpreter: InterpreterCore): Result {
+    /**
+     * What [execute] does, giving the result of the read: the native runtime reads again only the fields it filled.
+     * [fields] builds the key and moves the record into the program in place of the old runtime (see [FileFields]).
+     */
+    open fun executeRead(
+        interpreter: InterpreterCore,
+        fields: FileFields? = null,
+    ): Result {
         val dbFile = interpreter.dbFile(name, this)
         val kList: List<String> =
             when (searchArg) {
                 null -> emptyList()
-                else -> searchArg!!.createKList(dbFile.jarikoMetadata, interpreter)
+                else ->
+                    if (fields == null) {
+                        searchArg!!.createKList(dbFile.jarikoMetadata, interpreter)
+                    } else {
+                        fields.keyOf(searchArg!!, dbFile.jarikoMetadata, interpreter)
+                    }
             }
 
         val result =
@@ -763,7 +774,7 @@ abstract class AbstractReadEqualStmt(
         loIndicator?.let { interpreter.getIndicators()[it] = result.indicatorLO.asValue() }
         eqIndicator?.let { interpreter.getIndicators()[it] = result.indicatorEQ.asValue() }
 
-        interpreter.fillDataFrom(dbFile, result.record)
+        if (fields == null) interpreter.fillDataFrom(dbFile, result.record) else fields.fill(dbFile, result.record, interpreter)
         dbFile.infdsDataDefinition?.let { infdsDs ->
             interpreter.writeInfdsRrn(infdsDs, result.rrn)
         }
@@ -792,8 +803,11 @@ abstract class AbstractReadStmt(
         executeRead(interpreter)
     }
 
-    /** What [execute] does, giving the result of the read: the native runtime reads again only the fields it filled. */
-    fun executeRead(interpreter: InterpreterCore): Result {
+    /** As [AbstractReadEqualStmt.executeRead]. */
+    fun executeRead(
+        interpreter: InterpreterCore,
+        fields: FileFields? = null,
+    ): Result {
         val dbFile = interpreter.dbFile(name, this)
         val result = readOp(dbFile)
 
@@ -804,7 +818,7 @@ abstract class AbstractReadStmt(
 
         // kept as it is, a pending SETLL/SETGT probe included, so that a READ does not run it
         val foundBefore = if (setsFound) null else interpreter.getStatus().lastFound.copy()
-        interpreter.fillDataFrom(dbFile, result.record)
+        if (fields == null) interpreter.fillDataFrom(dbFile, result.record) else fields.fill(dbFile, result.record, interpreter)
         foundBefore?.let { interpreter.getStatus().lastFound.restore(it) }
         dbFile.infdsDataDefinition?.let { infdsDs ->
             interpreter.writeInfdsRrn(infdsDs, result.rrn)
@@ -821,13 +835,22 @@ abstract class AbstractStoreStmt(
     @Transient override val position: Position? = null,
 ) : Statement(position) {
     override fun execute(interpreter: InterpreterCore) {
+        executeStore(interpreter)
+    }
+
+    /** What [execute] does; [fields] gives the value of each field in place of the old runtime (see [FileFields]). */
+    fun executeStore(
+        interpreter: InterpreterCore,
+        fields: FileFields? = null,
+    ) {
         val dbFile = interpreter.dbFile(name, this)
         val record = Record()
         dbFile.fileMetadata.fields.forEach { field ->
             interpreter
                 .dataDefinitionByName(field.name)
                 ?.let { dataDefinition ->
-                    RecordField(field.name, interpreter[dataDefinition].asString().value.forDatabase())
+                    val value = if (fields == null) interpreter[dataDefinition] else fields.valueOf(dataDefinition, interpreter)
+                    RecordField(field.name, value.asString().value.forDatabase())
                 }?.apply {
                     record.add(this)
                 } ?: error("Not found in SymbolTable dbFieldName: ${field.name}")
@@ -852,8 +875,21 @@ abstract class AbstractSetStmt(
     @Transient open val nrIndicator: IndicatorKey? = null
 
     override fun execute(interpreter: InterpreterCore) {
+        executeSet(interpreter)
+    }
+
+    /** What [execute] does; [fields] builds the key in place of the old runtime (see [FileFields]). */
+    open fun executeSet(
+        interpreter: InterpreterCore,
+        fields: FileFields? = null,
+    ) {
         val dbFile = interpreter.dbFile(name, this)
-        val kList: List<String> = searchArg.createKList(dbFile.jarikoMetadata, interpreter)
+        val kList: List<String> =
+            if (fields == null) {
+                searchArg.createKList(dbFile.jarikoMetadata, interpreter)
+            } else {
+                fields.keyOf(searchArg, dbFile.jarikoMetadata, interpreter)
+            }
         val positioned = set(dbFile, kList)
         // %FOUND is on when the file has a record at or after (SETLL) / after (SETGT) the key in its key order (verified
         // on IBM i, jariko issue 859). The query runs only when %FOUND or the not found indicator is read: SETLL and
@@ -905,8 +941,11 @@ data class ChainStmt(
     override val loggableEntityName: String
         get() = "CHAIN"
 
-    override fun executeRead(interpreter: InterpreterCore): Result =
-        super.executeRead(interpreter).also {
+    override fun executeRead(
+        interpreter: InterpreterCore,
+        fields: FileFields?,
+    ): Result =
+        super.executeRead(interpreter, fields).also {
             // %FOUND(file): the outcome of this CHAIN, kept by the file (verified on IBM i, jariko issue 918)
             interpreter.dbFile(name, this).found = interpreter.getStatus().lastFound.get()
         }
@@ -1074,8 +1113,11 @@ data class SetllStmt(
     override val loggableEntityName: String
         get() = "SETLL"
 
-    override fun execute(interpreter: InterpreterCore) {
-        super.execute(interpreter)
+    override fun executeSet(
+        interpreter: InterpreterCore,
+        fields: FileFields?,
+    ) {
+        super.executeSet(interpreter, fields)
         eqIndicator?.let {
             interpreter.getIndicators()[it] = equalOrFalseIfTableIsMissing(interpreter.dbFile(name, this)).asValue()
         }

@@ -19,11 +19,14 @@ package com.smeup.rpgparser.db
 import com.smeup.rpgparser.AbstractTest
 import com.smeup.rpgparser.db.utilities.execute
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.interpreter.BooleanType
 import com.smeup.rpgparser.interpreter.DbField
 import com.smeup.rpgparser.interpreter.FeatureFlag
 import com.smeup.rpgparser.interpreter.FileMetadata
 import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.StringType
+import com.smeup.rpgparser.interpreter.TimeStampType
+import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.runtime.NativeRuntime
 import org.junit.BeforeClass
 import kotlin.test.Test
@@ -75,6 +78,7 @@ open class NativeFileDBTest : AbstractTest() {
     private fun output(
         programName: String,
         native: Boolean,
+        tables: List<FileMetadata> = listOf(metadata),
         configure: (Configuration) -> Unit = {},
     ): List<String> {
         val configuration = Configuration().also(configure)
@@ -82,7 +86,25 @@ open class NativeFileDBTest : AbstractTest() {
         configuration.jarikoCallback.featureFlagIsOn = { flag ->
             if (flag == FeatureFlag.NativeRuntimeFlag) native else defaultFlags(flag)
         }
-        return outputOfDBPgm(programName, listOf(metadata), configuration = configuration)
+        return outputOfDBPgm(programName, tables, configuration = configuration)
+    }
+
+    /**
+     * As [assertSameOutput], on [tables] created again by [sql] before each run (the program changes them), and with
+     * no statement left to the old runtime.
+     */
+    private fun assertSameOutputOn(
+        programName: String,
+        tables: List<FileMetadata>,
+        sql: List<String>,
+        expected: List<String>,
+    ) {
+        execute(sql)
+        assertEquals(expected, output(programName, native = false, tables = tables), "old runtime")
+        execute(sql)
+        assertEquals(expected, output(programName, native = true, tables = tables), "native runtime")
+        execute(sql)
+        assertEquals(listOf(), delegatedStatements(programName, tables))
     }
 
     private fun assertSameOutput(
@@ -94,7 +116,10 @@ open class NativeFileDBTest : AbstractTest() {
     }
 
     /** The statements of the main program handed whole to the old runtime, when it runs natively. */
-    private fun delegatedStatements(programName: String): List<String>? {
+    private fun delegatedStatements(
+        programName: String,
+        tables: List<FileMetadata> = listOf(metadata),
+    ): List<String>? {
         var compiled = false
         var delegated: List<String>? = null
         NativeRuntime.compiled = { cu, statements ->
@@ -104,7 +129,7 @@ open class NativeFileDBTest : AbstractTest() {
             }
         }
         try {
-            output(programName, native = true)
+            output(programName, native = true, tables = tables)
         } finally {
             NativeRuntime.compiled = null
         }
@@ -201,6 +226,143 @@ open class NativeFileDBTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("db/NATIVE466"))
         assertSameOutput("db/NATIVE467", listOf("DONE"))
         assertEquals(listOf(), delegatedStatements("db/NATIVE467"))
+    }
+
+    /** NATF468 (see NATIVE468): strings and numbers of every kind. */
+    private val table468 =
+        FileMetadata(
+            "NATF468",
+            "NATF468",
+            "NATF4R",
+            listOf(
+                DbField("KCH", StringType(3)),
+                DbField("KPK", NumberType(3, 2, RpgType.PACKED)),
+                DbField("FIX", StringType(8)),
+                DbField("VAR", StringType(8, varying = true)),
+                DbField("ZON", NumberType(5, 2, RpgType.ZONED)),
+                DbField("PKD", NumberType(6, 3, RpgType.PACKED)),
+                DbField("BIN", NumberType(9, 0, RpgType.BINARY)),
+                DbField("INT", NumberType(10, 0, RpgType.INTEGER)),
+                DbField("UNS", NumberType(10, 0, RpgType.UNSIGNED)),
+            ),
+            listOf("KCH", "KPK"),
+        )
+
+    /** The SQL that creates NATF468 with its records (see NATIVE468). */
+    private val sql468 =
+        listOf(
+            "DROP TABLE NATF468 IF EXISTS",
+            """
+            CREATE TABLE NATF468 (
+                "__RNN" BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1) PRIMARY KEY,
+                KCH CHAR(3) DEFAULT '' NOT NULL,
+                KPK DECIMAL(5, 2) DEFAULT 0 NOT NULL,
+                FIX CHAR(8) DEFAULT '' NOT NULL,
+                VAR VARCHAR(8) DEFAULT '' NOT NULL,
+                ZON DECIMAL(7, 2) DEFAULT 0 NOT NULL,
+                PKD DECIMAL(9, 3) DEFAULT 0 NOT NULL,
+                BIN INTEGER DEFAULT 0 NOT NULL,
+                INT INTEGER DEFAULT 0 NOT NULL,
+                UNS INTEGER DEFAULT 0 NOT NULL,
+                UNIQUE(KCH, KPK) )
+            """.trimIndent(),
+            "INSERT INTO NATF468 (KCH, KPK, FIX, VAR, ZON, PKD, BIN, INT, UNS) VALUES " +
+                "('AAA', 1.50, 'FIX1', 'V1', 12.34, -1.234, 12, -7, 3), " +
+                "('AAA', 2.25, 'F2 X', 'V2  ', -0.05, 100.5, -3, 2147483647, 65535), " +
+                "('BBB', 0, '', '', 0, 0, 0, 0, 0)",
+        )
+
+    /**
+     * Keys built from the native variables and records read straight into them, in loops: fixed and varying strings,
+     * zoned, packed, binary, integer and unsigned numbers; READ, READE, CHAIN with a KLIST, SETLL with a variable,
+     * WRITE and UPDATE of fields set natively.
+     */
+    @Test
+    fun numbersAndStringsInLoops() {
+        assertSameOutputOn(
+            "db/NATIVE468",
+            listOf(table468),
+            sql468,
+            listOf(
+                // B, I and U fields: the text of the database decoded as their bytes (see NATIVE468)
+                "1 3 12.29 99.266 7695873976",
+                "FIX1/V1:2|F2 X/V2  :4|/:0|",
+                "2 0//.00 1/FIX1/12.34 1/F2 X/-.05",
+                "3 BBB 808464432 1",
+                "4 W1/V1 :3/1.50/-1.000/825241648 W2/V2 :3/3.00/-2.000/842018864",
+                "5 14.29",
+            ),
+        )
+    }
+
+    /**
+     * Fields that do not all go straight into native variables, in loops: a timestamp, an indicator, a
+     * field of a data structure, a field two files share, the fields of a file with a prefix and a renamed format.
+     */
+    @Test
+    fun fieldsOfManyKindsInLoops() {
+        val table469 =
+            FileMetadata(
+                "NATF469",
+                "NATF469",
+                "NATF9R",
+                listOf(
+                    DbField("K69", StringType(3)),
+                    DbField("TSP", TimeStampType),
+                    DbField("FLG", BooleanType),
+                    DbField("D69", StringType(10)),
+                    DbField("DESTST", StringType(40)),
+                ),
+                listOf("K69"),
+            )
+        val sql469 =
+            listOf(
+                "DROP TABLE NATF469 IF EXISTS",
+                """
+                CREATE TABLE NATF469 (
+                    "__RNN" BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1) PRIMARY KEY,
+                    K69 CHAR(3) DEFAULT '' NOT NULL,
+                    TSP CHAR(26) NOT NULL,
+                    FLG CHAR(1) DEFAULT '0' NOT NULL,
+                    D69 CHAR(10) DEFAULT '' NOT NULL,
+                    DESTST CHAR(40) DEFAULT '' NOT NULL,
+                    UNIQUE(K69) )
+                """.trimIndent(),
+                "INSERT INTO NATF469 (K69, TSP, FLG, D69, DESTST) VALUES " +
+                    "('A01', '2024-02-29-13.45.30.123456', '1', 'DSA1', 'SHR-A'), " +
+                    "('A02', '1999-12-31-23.59.59.000000', '0', 'DSB2', 'SHR-B')",
+            )
+        assertSameOutputOn(
+            "db/NATIVE469",
+            listOf(metadata, table468, table469),
+            sql468 + sql469,
+            listOf(
+                "1 A01/1/DSA/SHR-A A02/0/DSB/SHR-B",
+                "2 1999-12-31-23.59.59.000000 ABC1 ABC1",
+                "3 FIX1/12.34 F2 X/-.05 F2 X/-.05",
+            ),
+        )
+    }
+
+    /**
+     * Record and key fields held natively in loops meet statements the old runtime runs (kept there by the test): the
+     * record read straight into the native variables is written to the old runtime before it reads it, and a key
+     * field it sets is read again before the native key is built.
+     */
+    @Test
+    fun fieldsReadNativelyMeetTheOldRuntime() {
+        val oldLines = setOf(25, 31, 33)
+        val outer = NativeRuntime.keptOnOldRuntime
+        NativeRuntime.keptOnOldRuntime = { it.position?.start?.line in oldLines || outer?.invoke(it) == true }
+        try {
+            assertSameOutput("db/NATIVE470", listOf("1 4 XYZ1 XYZ1", "2 ABC12 ABC12"))
+            assertEquals(
+                listOf("EvalStmt at line 25", "EvalStmt at line 31", "EvalStmt at line 33"),
+                delegatedStatements("db/NATIVE470"),
+            )
+        } finally {
+            NativeRuntime.keptOnOldRuntime = outer
+        }
     }
 
     /** A CHAIN on a closed file: the same error on both runtimes. */

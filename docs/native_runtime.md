@@ -260,9 +260,28 @@ that may find a local with the name of their data (see the next paragraph), of a
 (compiled alone), statements with calls in their key, with MUTE annotations, whose data is not known (a file whose
 fields are not related to its data, a `KLIST` not found: all the variables are synchronized), and `EXFMT`, `EXCEPT`,
 `CLEAR` of a record format. `READC`, `UNLOCK` and `FEOD`, which do nothing in the old runtime but tell the mock
-statement callback, are native (`MockCall`, NATIVE465). In a loop the variables a file statement names stay on the
-old runtime, as for a delegated one (nothing is copied at each record); outside loops they are held natively and
-copied as above.
+statement callback, are native (`MockCall`, NATIVE465).
+
+**Keys and records in the native variables** (since NATIVE468-470). In the main program the variables a file
+statement reaches go straight between the file and the frame (`FileFields`, given to `executeRead`, `executeSet` and
+`executeStore` of the statement, which otherwise run the old runtime's own code): the key is built from the slots of
+the fields of its `KLIST` (the names the old runtime keeps for it, each field read from its slot,
+`kListSearchValues`) or of the variable that is its key (`searchValuesOf`, the conversion of `createKList`), each
+field of a record read is decoded into its slot with the value the old runtime's `assign` would store
+(`InternalInterpreter.assignedValue`: `coerce` of the text, the check of `set`, `coerceForStore`) and the slot is
+marked as changed natively, and `WRITE`/`UPDATE`/`DELETE` read the fields they store from their slots. Only
+standalone variables that are numbers, strings or indicators go straight (`movesDirectly`): a field of a data
+structure (`EXTNAME`, a subfield over the record field), a date or timestamp (no slot), STATIC data and constants
+go through the old runtime as before (`fillField`, the very loop of `fillDataFrom`), in the order of the record. So
+only the rest is synchronized at each run (a key expression, the INFDS), and the variables that go straight stay
+native in loops too: a `READ` until end of file or a `CHAIN` in a `DO` copies nothing per record. In native
+procedures the statement still synchronizes all it names (they stay on the old runtime). Covered: fixed and varying
+strings, zoned, packed, binary, integer and unsigned numbers with decimals and negative values, indicators, a field
+over a data structure, a timestamp, a field two files share, prefixed fields of a renamed format, `READ`, `READE`,
+`CHAIN` with a `KLIST`, `SETLL` with a variable, `WRITE`, `UPDATE` (NATIVE468-469), and the meeting with
+statements the old runtime runs before and after (NATIVE470). The old runtime decodes the database text of a `B`,
+`I` or `U` field as its storage bytes ("12" becomes 12849) and cannot read a date field from a file ("Converting
+String to DateType"): the native runtime copies the first, the second has no native path (see the old runtime bugs).
 
 **In native procedures** (since NATIVE463-464) the statement runs the same way, on the interpreter of the program:
 the procedure interpreter of the old runtime shares the files, the `KLIST`s, the indicators, `%FOUND` and the last
@@ -277,17 +296,23 @@ statements reach; a statement that reads an indicator or a file status before th
 which reads it first (NATIVE463 case 6: no status expression is among those that "cannot fail" before a call). The
 variables the file statements of procedures name stay on the old runtime, as in loops.
 
-What native gains: no statement loop and no full read-back (a not-found `CHAIN` reads nothing back). The time of a
+What native gains: no statement loop and no full read-back (a not-found `CHAIN` reads nothing back); since
+NATIVE468, no copy of the key and record fields through the symbol table. Measured on a scratch benchmark (hsqldb in
+memory, `CHAIN` cache off, medians of 7, two alternated rounds, no sleep in the window): 40 `READ` passes over 5000
+records summing two fields, native 311-312 ms at da8c26d54 and 298-299 ms with the keys and records in the slots
+(old runtime 330 and 314-317 ms); 200 000 `CHAIN` with a two-field `KLIST` in a `FOR`, 427-429 ms and 396-399 ms
+(old runtime 444-454 and 437-439 ms). About 4% on `READ` (the old runtime moved as much between the runs: noise) and
+7% on `CHAIN` (about 4% against the old runtime): small, the time stays in the database. At fe9f19e5e: the time of a
 file statement goes to the database: on a READ loop of 5000 records plus 20 000 `CHAIN` (hsqldb in memory, a scratch
 benchmark), native with `FileStmt` 2234 ms, native delegating them 2215 ms, old runtime 2209 ms (medians of 5,
 `CHAIN` cache off); with the cache on (the `CHAIN`s answered from memory) 23, 24 and 25 ms. No difference beyond the
 noise: the phase is needed for the deletion of the old runtime, not for speed.
 
 Risks: a field filled by the read that shares storage with another native variable (only the field is read back: as
-for a delegated statement); data placement in loops (kept on the old runtime: changing it moves the cost of each
-record into the frame); reload rules the tests reflect (a `READ` right after `READE` is refused by reload); the next
-steps (keys built from the slots, records decoded straight into them) replace old code that `fillDataFrom` and
-`createKList` share with the old runtime and need the same tests on every field type.
+for a delegated statement); data placement in loops (the record fields are now native there: a statement left to the
+old runtime in the loop that names them synchronizes them, or keeps them on the old runtime as any delegated
+statement does); reload rules the tests reflect (a `READ` right after `READE` is refused by reload, an `UPDATE` after
+`READE` fails on hsqldb with "attempt to assign to non-updatable column": NATIVE468 updates after `CHAIN`).
 
 **File statements left to the old runtime** in the unit tests (static places, a counting build not committed: every
 file statement of each program compiled by the native runtime while `./gradlew :rpgJavaInterpreter-core:test
@@ -331,9 +356,8 @@ green with native runtime on, the 9 programs native, no other change.
 **Order of the iterations of the files phase**: (1) done: `FileStmt` for the read, set, store, `OPEN` and `CLOSE`
 statements of the main program; (2) done: re-count with the counting build (above), file statements of native
 procedures (NATIVE463-464), `READC`, `UNLOCK` and `FEOD` (NATIVE465), programs holding nothing natively with file
-statements (NATIVE466-467); (3) keys built from the slots and records decoded into them (no symbol table between),
-with tests on every field type (zoned, packed, binary, integer, varying, dates, prefixes, renames, `EXTNAME`
-structures over the record); (4) `CLEAR` of record formats; (5) `EXFMT` and display files (the snapshot); (6) the
+statements (NATIVE466-467); (3) done: keys built from the slots and records decoded into them (no symbol table
+between), NATIVE468-470; (4) `CLEAR` of record formats; (5) `EXFMT` and display files (the snapshot); (6) the
 cache, INFDS and error indicators re-checked on the real sources (see [Beyond the test suite](#beyond-the-test-suite));
 `EXCEPT` (not implemented by the old runtime: it fails) waits for an implementation.
 

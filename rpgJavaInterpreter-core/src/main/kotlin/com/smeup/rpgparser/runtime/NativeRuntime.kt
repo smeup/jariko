@@ -16,6 +16,7 @@
 
 package com.smeup.rpgparser.runtime
 
+import com.smeup.dbnative.file.Record
 import com.smeup.rpgparser.execution.JarikoCallback
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.execution.defaultCreateDataStructValueBuilder
@@ -38,7 +39,10 @@ import com.smeup.rpgparser.interpreter.DateType
 import com.smeup.rpgparser.interpreter.DateValue
 import com.smeup.rpgparser.interpreter.DecEdit
 import com.smeup.rpgparser.interpreter.DecimalValue
+import com.smeup.rpgparser.interpreter.EnrichedDBFile
 import com.smeup.rpgparser.interpreter.FieldDefinition
+import com.smeup.rpgparser.interpreter.FileFields
+import com.smeup.rpgparser.interpreter.FileMetadata
 import com.smeup.rpgparser.interpreter.FileType
 import com.smeup.rpgparser.interpreter.FunctionValue
 import com.smeup.rpgparser.interpreter.FunctionWrapper
@@ -52,6 +56,7 @@ import com.smeup.rpgparser.interpreter.IndicatorMap
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.InternalInterpreter
 import com.smeup.rpgparser.interpreter.InterpreterConfiguration
+import com.smeup.rpgparser.interpreter.InterpreterCore
 import com.smeup.rpgparser.interpreter.InterpreterProgramStatusErrorException
 import com.smeup.rpgparser.interpreter.IterException
 import com.smeup.rpgparser.interpreter.JarikoTrace
@@ -93,6 +98,7 @@ import com.smeup.rpgparser.interpreter.compareCharsPadded
 import com.smeup.rpgparser.interpreter.containsOnlyArrays
 import com.smeup.rpgparser.interpreter.createArrayValue
 import com.smeup.rpgparser.interpreter.createBlankFor
+import com.smeup.rpgparser.interpreter.createKList
 import com.smeup.rpgparser.interpreter.dateCharsToMove
 import com.smeup.rpgparser.interpreter.dateMovedInto
 import com.smeup.rpgparser.interpreter.divideValues
@@ -105,6 +111,7 @@ import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.initialFieldValue
+import com.smeup.rpgparser.interpreter.kListSearchValues
 import com.smeup.rpgparser.interpreter.keepBytesAfterParameter
 import com.smeup.rpgparser.interpreter.legacyZAddValue
 import com.smeup.rpgparser.interpreter.line
@@ -119,6 +126,7 @@ import com.smeup.rpgparser.interpreter.numericPrecision
 import com.smeup.rpgparser.interpreter.plusValues
 import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
+import com.smeup.rpgparser.interpreter.searchValuesOf
 import com.smeup.rpgparser.interpreter.sortA
 import com.smeup.rpgparser.interpreter.stringRepresentation
 import com.smeup.rpgparser.interpreter.sumArrays
@@ -2888,9 +2896,11 @@ private class Compilation(
      * CHAIN, READ, READE, READP, READPE, SETLL, SETGT, WRITE, UPDATE, DELETE, OPEN and CLOSE of the main program (see
      * [FileStmt]). Null in a procedure the old runtime runs (compiled alone), when the statement has calls, and when
      * the data it reaches is not known (see [fileData]): the old runtime runs it, with all the variables synchronized.
-     * In a native procedure, only when all it reaches is data of the program (see [reachesOnlyProgramData]). Its data
-     * counts as named by a delegated statement, repeated in a loop or a procedure: there the variables it names stay
-     * on the old runtime, as before (nothing to synchronize at each record or call).
+     * In a native procedure, only when all it reaches is data of the program (see [reachesOnlyProgramData]). In the
+     * main program its key is built from the native variables and the record it reads goes straight into them, and
+     * the fields it stores are read there ([directData]): only the rest of the data it reaches is synchronized, and
+     * counts as named by a delegated statement, repeated in a loop or a procedure: there those variables stay on the
+     * old runtime (nothing to synchronize at each record or call). In a procedure all its data is synchronized.
      */
     private fun compileFileStmt(stmt: Statement): NativeStmt? {
         if (rootProcedure != null) return null
@@ -2905,7 +2915,16 @@ private class Compilation(
             }
         val record = if (name == null) emptySet() else recordData(stmt, name, infds = false) ?: return null
         val infds = if (name == null) emptySet() else infdsData(stmt, name)
-        return FileStmt(stmt, named, record, infds).also {
+        val direct = if (scope != null) emptySet() else directData(stmt) ?: return null
+        val searchArg =
+            when (stmt) {
+                is AbstractReadEqualStmt -> stmt.searchArg
+                is AbstractSetStmt -> stmt.searchArg
+                else -> null
+            }
+        val kList = searchArg != null && searchArg.type() is KListType
+        val key = (searchArg as? DataRefExpr)?.variable?.referred?.takeIf { !kList && it in direct }
+        return FileStmt(stmt, named - direct, record - direct, infds, direct, if (kList) searchArg else null, key).also {
             delegated += it
             if (repeatDepth > 0 || scope != null) repeatedDelegated += it
         }
@@ -2935,6 +2954,48 @@ private class Compilation(
         // The name of a KLIST is not data (its fields are found by name, see kListData)
         return named.none { it.type !is KListType && it.name.uppercase() in declared }
     }
+
+    /**
+     * The data the file statement [stmt] of the main program reads and writes straight in the native variables (see
+     * [FileStmt]): the fields of its KLIST or the variable that is its key, the fields of the record it reads or
+     * stores; only the standalone variables that are numbers, strings or indicators (see [movesDirectly]).
+     */
+    private fun directData(stmt: Statement): Set<AbstractDataDefinition>? {
+        val data = HashSet<AbstractDataDefinition>()
+        val searchArg =
+            when (stmt) {
+                is AbstractReadEqualStmt -> stmt.searchArg
+                is AbstractSetStmt -> stmt.searchArg
+                else -> null
+            }
+        if (searchArg != null) {
+            if (searchArg.type() is KListType) {
+                data += kListData(stmt, searchArg) ?: return null
+            } else {
+                (searchArg as? DataRefExpr)?.variable?.referred?.let { data += it }
+            }
+        }
+        val name =
+            when (stmt) {
+                is AbstractReadEqualStmt -> stmt.name
+                is AbstractReadStmt -> stmt.name
+                is AbstractStoreStmt -> stmt.name
+                else -> null
+            }
+        if (name != null) data += recordData(stmt, name, infds = false) ?: return null
+        return data.filterTo(HashSet()) { movesDirectly(it) }
+    }
+
+    /**
+     * Whether a record field or a key field [data] goes straight between the file and its native variable: a
+     * standalone variable (not a field of a data structure, whose storage is the structure's), neither STATIC (kept in
+     * the static symbol table) nor a constant, of a type the slots hold as values (numbers, strings, indicators).
+     */
+    private fun movesDirectly(data: AbstractDataDefinition): Boolean =
+        data !is FieldDefinition &&
+            !data.static &&
+            !data.const &&
+            (data.type is NumberType || data.type is BooleanType || data.type is StringType)
 
     /** The names of the data the procedures of each program declare, for [reachesOnlyProgramData]. */
     private val procedureDataNames = java.util.IdentityHashMap<CompilationUnit, Set<String>>()
@@ -10504,40 +10565,79 @@ private class DelegatedStmt(
 /**
  * A statement on a database file, run by the file layer of the old runtime (the DBFile of the statement, its key built
  * and its record moved into the program as the statement's own execute does: see AbstractReadEqualStmt.executeRead),
- * without the old statement loop. Before it, the native variables it names (the fields of its KLIST and of its record,
- * its key, its INFDS) are written to the symbol table: the old runtime reads the key there, and the fields it does not
- * fill stay as they are. After it, only what it may have changed is read again: the fields of the record when it read
- * one ([record], not when the key was not found or at the end of the file) and its INFDS ([infds]). When it is
- * delegated instead, every variable it names is read again.
+ * without the old statement loop. The variables of [direct] that have a slot are read and written in the frame (see
+ * [Fields]): the fields of its KLIST ([kList]) or its key variable ([key]), the fields of the record it reads or
+ * stores, with the conversions of the old runtime. Before it, the other native variables it names ([named]: its key
+ * expression, the fields that cannot go straight, its INFDS) are written to the symbol table: the old runtime reads
+ * them there, and the fields it does not fill stay as they are. After it, only what it may have changed is read
+ * again: the fields of the record that did not go straight when it read one ([record], not when the key was not found
+ * or at the end of the file) and its INFDS ([infds]). When it is delegated instead, every variable it names is read
+ * again.
  */
 private class FileStmt(
     val stmt: Statement,
     override val named: Set<AbstractDataDefinition>,
     val record: Set<AbstractDataDefinition>,
     val infds: Set<AbstractDataDefinition>,
+    val direct: Set<AbstractDataDefinition>,
+    kList: Expression?,
+    val key: AbstractDataDefinition?,
 ) : NativeStmt(),
     Delegation {
     private var touched = IntArray(0)
     private var filled = IntArray(0)
     private var infdsSlots = IntArray(0)
 
+    /** The slot of each variable of [direct] that has one. */
+    private var directSlots: Map<AbstractDataDefinition, Int> = emptyMap()
+
+    /** The slot of [key], -1 when the old runtime evaluates the key. */
+    private var keySlot = -1
+
+    /** The name the old runtime keeps the KLIST by (see InternalInterpreter.toSearchValues), null for none. */
+    private val kListName = kList?.render()?.uppercase(java.util.Locale.getDefault())
+
+    /**
+     * The variable each database field of a record read goes into, and each field of the KLIST read, by name, found
+     * the first time it is met: [NO_TARGET] for one the old runtime fills or reads. Shared by the runs of the program.
+     */
+    private val fieldTargets = java.util.concurrent.ConcurrentHashMap<String, Target>()
+    private val kListTargets = java.util.concurrent.ConcurrentHashMap<String, Target>()
+
+    /** The variable each field stored is read from, by its name (see [Fields.valueOf]). */
+    private val storeTargets = java.util.concurrent.ConcurrentHashMap<String, Target>()
+
     override fun resolve(
         slots: SlotMap,
         synced: BooleanArray,
     ) {
+        val directs = HashMap<AbstractDataDefinition, Int>()
+        for (data in direct) slots[data]?.takeIf { synced[it] }?.let { directs[data] = it }
+        directSlots = directs
+        // A variable of [direct] without a slot is held by the old runtime only: read and written there
         touched = named.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
         filled = record.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
         infdsSlots = infds.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+        keySlot = key?.let { directs[it] } ?: -1
     }
 
     override fun exec(f: Frame): Int {
         f.sync.flush(f, touched)
         val interpreter = f.interpreter
+        val fields = if (directSlots.isEmpty()) null else Fields(f)
         val read =
             try {
                 when (stmt) {
-                    is AbstractReadEqualStmt -> !stmt.executeRead(interpreter).record.isEmpty()
-                    is AbstractReadStmt -> !stmt.executeRead(interpreter).record.isEmpty()
+                    is AbstractReadEqualStmt -> !stmt.executeRead(interpreter, fields).record.isEmpty()
+                    is AbstractReadStmt -> !stmt.executeRead(interpreter, fields).record.isEmpty()
+                    is AbstractSetStmt -> {
+                        stmt.executeSet(interpreter, fields)
+                        false
+                    }
+                    is AbstractStoreStmt -> {
+                        stmt.executeStore(interpreter, fields)
+                        false
+                    }
                     else -> {
                         stmt.execute(interpreter)
                         false
@@ -10554,6 +10654,91 @@ private class FileStmt(
         if (read) f.sync.load(f, filled)
         f.sync.load(f, infdsSlots)
         return NORMAL
+    }
+
+    /** The variable of a slot a field goes into or comes from. */
+    private class Target(
+        val slot: Int,
+        val data: AbstractDataDefinition?,
+    )
+
+    private fun targetOf(data: AbstractDataDefinition?): Target {
+        val slot = data?.let { directSlots[it] } ?: return NO_TARGET
+        return Target(slot, data)
+    }
+
+    /** The key, the record and the stored fields of one run of the statement, in the slots of [f]. */
+    private inner class Fields(
+        val f: Frame,
+    ) : FileFields {
+        override fun keyOf(
+            searchArg: Expression,
+            fileMetadata: FileMetadata,
+            interpreter: InterpreterCore,
+        ): List<String> {
+            val kListName = kListName
+            if (kListName != null) {
+                // As InternalInterpreter.toSearchValues, each field read from its slot when it has one
+                val internal = f.interpreter
+                return kListSearchValues(internal.getStatus().klists[kListName]!!, fileMetadata) { name ->
+                    var target = kListTargets[name]
+                    if (target == null) {
+                        target = targetOf(internal.getGlobalSymbolTable().dataDefinitionByName(name))
+                        kListTargets[name] = target
+                    }
+                    if (target === NO_TARGET) internal[name] else f.sync.valueOf(f, target.slot)
+                }
+            }
+            if (keySlot >= 0) return searchValuesOf(f.sync.valueOf(f, keySlot), fileMetadata)
+            return searchArg.createKList(fileMetadata, interpreter)
+        }
+
+        override fun fill(
+            dbFile: EnrichedDBFile,
+            record: Record,
+            interpreter: InterpreterCore,
+        ) {
+            // As InternalInterpreter.fillDataFrom, each field that has a slot decoded as its assign would store it
+            val internal = f.interpreter
+            if (record.isEmpty()) {
+                internal.getStatus().lastFound.set(false)
+                return
+            }
+            internal.getStatus().lastFound.set(true)
+            record.forEach { field ->
+                var target = fieldTargets[field.key]
+                if (target == null) {
+                    target = targetOf(internal.dataDefinitionOfField(dbFile, field.key))
+                    fieldTargets[field.key] = target
+                }
+                if (target === NO_TARGET) {
+                    internal.fillField(dbFile, field.key, field.value)
+                } else {
+                    f.sync.loadValue(f, target.slot, internal.assignedValue(target.data!!, StringValue(field.value)))
+                    // Changed in the frame only: written to the symbol table when something reads it there
+                    f.dirty[target.slot] = true
+                }
+            }
+        }
+
+        override fun valueOf(
+            data: AbstractDataDefinition,
+            interpreter: InterpreterCore,
+        ): Value {
+            // By name, checked against the very variable: the hash of a data definition walks all its properties
+            var target = storeTargets[data.name]
+            if (target == null) {
+                target = targetOf(data)
+                storeTargets[data.name] = target
+            } else if (target !== NO_TARGET && target.data !== data) {
+                target = targetOf(data)
+            }
+            return if (target === NO_TARGET) interpreter[data] else f.sync.valueOf(f, target.slot)
+        }
+    }
+
+    private companion object {
+        val NO_TARGET = Target(-1, null)
     }
 }
 

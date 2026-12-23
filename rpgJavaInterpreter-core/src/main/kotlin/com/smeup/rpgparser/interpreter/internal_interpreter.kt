@@ -1109,22 +1109,51 @@ open class InternalInterpreter(
     ) {
         if (!record.isEmpty()) {
             status.lastFound.set(true)
-            record.forEach { field ->
-                // dbFieldName could be different by dataDefinition name if file definition has a prefix property
-                dbFile
-                    .getDataDefinitionName(field.key)
-                    ?.let { name ->
-                        dataDefinitionByName(name)
-                    }?.apply {
-                        assign(this, StringValue(field.value))
-                    }
-                    ?: System.err.println(
-                        "Field: ${field.key} not found in Symbol Table. Probably reload returns more fields than required",
-                    )
-            }
+            record.forEach { field -> fillField(dbFile, field.key, field.value) }
         } else {
             status.lastFound.set(false)
         }
+    }
+
+    /** The variable [fillDataFrom] fills with the database field [dbFieldName], null when there is none. */
+    fun dataDefinitionOfField(
+        dbFile: EnrichedDBFile,
+        dbFieldName: String,
+    ): AbstractDataDefinition? =
+        // dbFieldName could be different by dataDefinition name if file definition has a prefix property
+        dbFile
+            .getDataDefinitionName(dbFieldName)
+            ?.let { name ->
+                dataDefinitionByName(name)
+            }
+
+    /** The database field [dbFieldName] of a record read, [text], moved into its variable (see [fillDataFrom]). */
+    fun fillField(
+        dbFile: EnrichedDBFile,
+        dbFieldName: String,
+        text: String,
+    ) {
+        dataDefinitionOfField(dbFile, dbFieldName)
+            ?.apply {
+                assign(this, StringValue(text))
+            }
+            ?: System.err.println(
+                "Field: $dbFieldName not found in Symbol Table. Probably reload returns more fields than required",
+            )
+    }
+
+    /**
+     * The value [assign] stores in [data] for [value], without storing it: [data] is a standalone variable, neither an
+     * array, a data structure nor a constant (the native runtime moves a record read into its own variables with it,
+     * see FileStmt). It fails as [assign] does when [data] cannot hold the value.
+     */
+    fun assignedValue(
+        data: AbstractDataDefinition,
+        value: Value,
+    ): Value {
+        val coerced = coerce(currentOccurrenceFor(value, data.type), data.type)
+        if (!data.canBeAssigned(coerced)) throw notAssignable(data.name, data.type, coerced)
+        return coerceForStore(coerced, data.type)
     }
 
     override fun writeInfdsRrn(
@@ -1164,9 +1193,7 @@ open class InternalInterpreter(
         fileMetadata: FileMetadata,
     ): List<String> {
         val kListName = searchArgExpression.render().uppercase(Locale.getDefault())
-        return getStatus().klists[kListName]!!.mapIndexed { index, name ->
-            get(name).asString(fileMetadata.accessFieldsType[index])
-        }
+        return kListSearchValues(getStatus().klists[kListName]!!, fileMetadata) { get(it) }
     }
 
     override fun enterCondition(
