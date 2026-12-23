@@ -1342,7 +1342,9 @@ class ProjectedArrayValue(
     override fun take(
         from: Int,
         to: Int,
-    ): ProjectedArrayValue = ProjectedArrayValue(container, field, startOffset = from * step, step, arrayLength = to)
+    ): ProjectedArrayValue =
+        // %SUBARR: the elements from index `from` (0 based) to `to` excluded, of this array wherever it starts
+        ProjectedArrayValue(container, field, startOffset = startOffset + from * step, step, arrayLength = to - from)
 
     private fun DecimalValue.asStringWithoutComma(): StringValue = StringValue(value.toPlainString().replace(".", ""))
 }

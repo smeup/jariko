@@ -51,8 +51,9 @@ fun sortA(
             val group =
                 generateSequence(value.field.overlayingOn as? FieldDefinition) { it.overlayingOn as? FieldDefinition }
                     .lastOrNull { it.type is ArrayType }
-            val base = group?.startOffset ?: value.startOffset
-            val keyStart = value.startOffset - base
+            // the position of the subfield in the group element; the value may start after the first element (%SUBARR)
+            val keyStart = group?.let { (value.field.startOffset - it.startOffset) % value.step } ?: 0
+            val base = value.startOffset - keyStart
             val keyEnd = keyStart + value.field.elementSize()
             val elements: List<String> =
                 value.container.value
