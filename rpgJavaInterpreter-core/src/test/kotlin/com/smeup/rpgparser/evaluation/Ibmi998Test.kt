@@ -19,6 +19,13 @@ package com.smeup.rpgparser.evaluation
 import com.smeup.rpgparser.AbstractTest
 import com.smeup.rpgparser.execution.CallProgramHandler
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.interpreter.DataStructValue
+import com.smeup.rpgparser.interpreter.DataStructureType
+import com.smeup.rpgparser.interpreter.FieldDefinition
+import com.smeup.rpgparser.interpreter.StringValue
+import com.smeup.rpgparser.interpreter.UnlimitedStringType
+import com.smeup.rpgparser.interpreter.UnlimitedStringValue
+import com.smeup.rpgparser.interpreter.keepBytesAfterParameter
 import org.junit.Test
 import kotlin.test.assertEquals
 
@@ -97,5 +104,51 @@ open class Ibmi998Test : AbstractTest() {
         configuration.options.callProgramHandler =
             CallProgramHandler { _, _, params -> params.values.toList() }
         assertEquals(listOf("ABCDEFGHIJKLMNOPQRST"), source.outputOf(configuration = configuration))
+    }
+
+    @Test
+    fun issue998OccurrenceTargetsAndFactor1() {
+        val expected = listOf("01 6 [two   ]", "02 6 [two   ]", "03 8 [changed ]", "04 8 [abcdefgh]")
+        assertEquals(expected, "IBMI998Q".outputOf())
+    }
+
+    /** A call handler which gives back text for a data structure parameter does not blank the rest of the caller's. */
+    @Test
+    fun issue998CallHandlerGivingTextForADataStructure() {
+        val source =
+            listOf(
+                "     D DSC             DS",
+                "     D  K                            20",
+                "     C                   EVAL      DSC = 'ABCDEFGHIJKLMNOPQRST'",
+                "     C                   CALL      'IBMI998F'",
+                "     C                   PARM      'R'           Mode              1",
+                "     C                   PARM                    DSC",
+                "     C                   PARM      '0123'        Chr               4",
+                "     C     K             DSPLY",
+                "     C                   SETON                                        LR",
+            ).joinToString("\n")
+        val configuration = Configuration()
+        configuration.options.callProgramHandler =
+            CallProgramHandler { _, _, params -> params.values.map { StringValue(it.asString().value) } }
+        assertEquals(listOf("ABCDEFGHIJKLMNOPQRST"), source.outputOf(configuration = configuration))
+    }
+
+    /** Unlimited strings, which only jariko has, are not in the bytes: the ones the callee gave back are kept. */
+    @Test
+    fun issue998UnlimitedSubfieldChangedByTheCallee() {
+        val unlimited = FieldDefinition("U", UnlimitedStringType, calculatedStartOffset = 20, calculatedEndOffset = 20)
+        val current = DataStructValue("ABCDEFGHIJKLMNOPQRST").apply { set(unlimited, UnlimitedStringValue("old")) }
+        val returned = DataStructValue("new       ").apply { set(unlimited, UnlimitedStringValue("changed")) }
+        val result =
+            keepBytesAfterParameter(
+                returned,
+                DataStructureType(emptyList(), 10),
+                true,
+                { current },
+                DataStructureType(emptyList(), 20),
+            ) as DataStructValue
+        assertEquals("new       KLMNOPQRST", result.asString().value)
+        assertEquals("changed", result[unlimited].asString().value)
+        assertEquals("old", current[unlimited].asString().value)
     }
 }
