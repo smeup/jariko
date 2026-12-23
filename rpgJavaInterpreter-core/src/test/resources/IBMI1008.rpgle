@@ -1,3 +1,10 @@
+      * Write and read back the elements of integer (I) and unsigned (U) array
+      * subfields of every size, up to their limits (jariko #1008).
+      * Run by Ibmi1008Test. Each output line starts with the tag of its case;
+      * the expected lines are the IBM i ones.
+      * Fixed format: D = declarations, C = code, DSPLY = the output the test
+      * asserts on, SETON LR = end of program. QUALIFIED: subfields are written
+      * as DS.NAME. DIM = array, INZ = initialised.
      D MSG             S             52    VARYING
      D N               S             20I 0
      D R1              DS                  QUALIFIED INZ

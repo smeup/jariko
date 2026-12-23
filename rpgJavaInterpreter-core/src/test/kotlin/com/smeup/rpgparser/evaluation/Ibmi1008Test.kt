@@ -155,8 +155,28 @@ open class Ibmi1008Test : AbstractTest() {
                 "G3A 4294967296",
                 "G4 9223372036854775807",
                 "G4A 9223372036854775807",
+                "G5 9223372036854775808",
+                "G5A 9223372036854775808",
+                "G6 18446744073709551615",
+                "G6A 18446744073709551615",
                 "G7 4294967295",
             )
         assertEquals(expected, "IBMI1008E".outputOf())
+    }
+
+    @Test
+    fun sortaOfAnArraySubfieldNotAtTheStartOfItsDataStructure() {
+        val expected =
+            listOf(
+                "S1 HHH -10 20 30 ZZ",
+                "S2 HHH -10 20 30 ZZ",
+                "S4 H 30 20 -10 ZZ",
+                "S3 7 aa bb cc ZZ",
+                "S5 HEAD aa 30 bb 10 cc -5 ZZ",
+                "S6 HEAD cc -5 bb 10 aa 30 ZZ",
+                "S7 HHH aa 300 bb 10 cc -5 ZZ",
+                "S8 HHH cc -5 bb 10 aa 300 ZZ",
+            )
+        assertEquals(expected, "IBMI1008F".outputOf())
     }
 }

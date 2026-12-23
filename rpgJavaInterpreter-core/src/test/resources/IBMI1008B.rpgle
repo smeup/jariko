@@ -1,3 +1,12 @@
+      * Operations on an integer array subfield: arithmetic, SORTA, LOOKUP, MOVE
+      * of the whole array, CLEAR, RESET, *ZEROS, overlay (jariko #1008).
+      * Run by Ibmi1008Test. Each output line starts with the tag of its case;
+      * the expected lines are the IBM i ones.
+      * Fixed format: D = declarations, C = code, DSPLY = the output the test
+      * asserts on, SETON LR = end of program. QUALIFIED: subfields are written
+      * as DS.NAME. DIM = array, INZ = initialised.
+      * Left out, not supported by jariko: B03 (XFOOT of a qualified array),
+      * B29-B32 (overflow: jariko stops instead of status 00103).
      D MSG             S             52    VARYING
      D N               S             10I 0
      D K               S             10I 0
@@ -220,5 +229,3 @@
      C                   EVAL      MSG = MSG + ' ' + %CHAR(SM.U(2))
      C     MSG           DSPLY
      C                   SETON                                        LR
-      * Left out, not supported by jariko: B03 (XFOOT of a qualified array),
-      * B29-B32 (overflow: jariko stops instead of status 00103).

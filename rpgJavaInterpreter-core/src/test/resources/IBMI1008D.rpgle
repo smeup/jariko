@@ -1,3 +1,11 @@
+      * MOVE into one element of an integer array subfield (jariko #1008).
+      * Run by Ibmi1008Test. Each output line starts with the tag of its case;
+      * the expected lines are the IBM i ones.
+      * Fixed format: D = declarations, C = code, DSPLY = the output the test
+      * asserts on, SETON LR = end of program. QUALIFIED: subfields are written
+      * as DS.NAME. DIM = array, INZ = initialised.
+      * Left out: D02 (MOVEL into an integer element, a data error on IBM i
+      * too), D04 (MOVE into a whole integer array subfield).
      D MSG             S             52    VARYING
      D                 DS
      D UA                            10I 0 DIM(3) INZ
@@ -27,5 +35,3 @@
      C     MSG           DSPLY
      C                   ENDMON
      C                   SETON                                        LR
-      * Left out: D02 (MOVEL into an integer element, a data error on IBM i
-      * too), D04 (MOVE into a whole integer array subfield).

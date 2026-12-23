@@ -1,3 +1,10 @@
+      * E, F: subfields with INZ in a data structure without INZ start from zero
+      * (jariko #994 point 3). G: unsigned values above 32 and 63 bits.
+      * Run by Ibmi1008Test. Each output line starts with the tag of its case;
+      * the expected lines are the IBM i ones.
+      * Fixed format: D = declarations, C = code, DSPLY = the output the test
+      * asserts on, SETON LR = end of program. QUALIFIED: subfields are written
+      * as DS.NAME. DIM = array, INZ = initialised.
      D MSG             S             52    VARYING
      D S1              DS                  QUALIFIED
      D  N                             3I 0 INZ
@@ -141,9 +148,19 @@
      C     MSG           DSPLY
      C                   EVAL      MSG = 'G4A ' + %CHAR(BG.A(2))
      C     MSG           DSPLY
+     C                   EVAL      BG.N = 9223372036854775808
+     C                   EVAL      BG.A(2) = 9223372036854775808
+     C                   EVAL      MSG = 'G5 ' + %CHAR(BG.N)
+     C     MSG           DSPLY
+     C                   EVAL      MSG = 'G5A ' + %CHAR(BG.A(2))
+     C     MSG           DSPLY
+     C                   EVAL      BG.N = 18446744073709551615
+     C                   EVAL      BG.A(2) = 18446744073709551615
+     C                   EVAL      MSG = 'G6 ' + %CHAR(BG.N)
+     C     MSG           DSPLY
+     C                   EVAL      MSG = 'G6A ' + %CHAR(BG.A(2))
+     C     MSG           DSPLY
      C                   EVAL      BG.T = 4294967295
      C                   EVAL      MSG = 'G7 ' + %CHAR(BG.T)
      C     MSG           DSPLY
      C                   SETON                                        LR
-      * Left out: G5 and G6 (unsigned values above 2**63-1, an overflow
-      * error in jariko).
