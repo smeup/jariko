@@ -256,8 +256,9 @@ fun move(
 }
 
 /**
- * The value of a figurative constant moved into `target`. MOVE and MOVEL of *ZEROS into a varying character field
- * keep its current length, as on IBM i (EVAL fills the whole declared length instead).
+ * The value of a figurative constant moved into `target`. MOVE and MOVEL into a varying character field, or into the
+ * elements of a varying array, fill the current length and keep it, as on IBM i (EVAL fills the whole declared length
+ * instead).
  */
 private fun figurativeConstantFor(
     target: AssignableExpression,
@@ -265,19 +266,36 @@ private fun figurativeConstantFor(
     interpreterCore: InterpreterCore,
 ): Value {
     val figurative = interpreterCore.eval(value)
+    // UDATE, UYEAR, UMONTH and UDAY are numbers, not figurative constants: not covered here
+    if (value is UDateRefExpr || value is UYearRefExpr || value is UMonthRefExpr || value is UDayRefExpr) return figurative
     val targetType = target.type()
-    if (figurative is ZeroValue && targetType is StringType && targetType.varying) {
-        return StringValue(
-            "0".repeat(
-                interpreterCore
-                    .eval(target)
-                    .asString()
-                    .value.length,
-            ),
-            true,
-        )
+    return when {
+        targetType is StringType && targetType.varying -> {
+            fillCurrentLength(figurative, interpreterCore.eval(target))
+        }
+        targetType is ArrayType && (targetType.element as? StringType)?.varying == true -> {
+            val array = interpreterCore.eval(target) as ArrayValue
+            val elements = MutableList(array.arrayLength()) { fillCurrentLength(figurative, array.getElement(it + 1)) }
+            ConcreteArrayValue(elements, targetType.element)
+        }
+        else -> figurative
     }
-    return figurative
+}
+
+/** A varying string with the length of `current`, filled with the figurative constant. */
+private fun fillCurrentLength(
+    figurative: Value,
+    current: Value,
+): Value {
+    val length = current.asString().value.length
+    val chars =
+        if (figurative is BooleanValue) {
+            // *ON and *OFF
+            figurative.asString().value.repeat(length)
+        } else {
+            coerce(figurative, StringType(length, false)).asString().value
+        }
+    return StringValue(chars, true)
 }
 
 /**
