@@ -615,11 +615,11 @@ private fun Type.fixedBytes(): Int? =
  */
 internal fun keepBytesAfterParameter(
     returned: Value,
-    paramType: Type,
+    paramType: Type?,
     current: Value,
     callerType: Type,
 ): Value {
-    val paramLength = paramType.fixedBytes() ?: return returned
+    val paramLength = paramType?.fixedBytes() ?: return returned
     val callerLength = callerType.fixedBytes() ?: return returned
     if (paramLength >= callerLength) return returned
     val head =

@@ -1348,6 +1348,9 @@ data class CallStmt(
 
             // Also after an Error: the callers find themselves on top of the stack while they are ended
             try {
+                // Only an RPG program changes exactly the bytes of the parameters it declares: a Java one, or a call handler,
+                // may give back more
+                var ranAsRpg = false
                 val paramValuesAtTheEnd =
                     try {
                         interpreter.getSystemInterface().registerProgramExecutionStart(program, params)
@@ -1356,7 +1359,7 @@ data class CallStmt(
                                 val callProgramHandler = MainExecutionContext.getConfiguration().options.callProgramHandler
                                 // call program.execute only if callProgramHandler.handleCall do nothing
                                 callProgramHandler?.handleCall?.invoke(programToCall, interpreter.getSystemInterface(), params)
-                                    ?: program.execute(interpreter.getSystemInterface(), params)
+                                    ?: program.execute(interpreter.getSystemInterface(), params).also { ranAsRpg = program is RpgProgram }
                             }.apply {
                                 if (errorIndicator != null) {
                                     interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
@@ -1405,7 +1408,7 @@ data class CallStmt(
                 paramValuesAtTheEnd?.forEachIndexed { index, returned ->
                     if (calledParams.size > index) {
                         val currentParam = calledParams[index]
-                        val paramType = targetProgramParams[index].type
+                        val paramType = targetProgramParams[index].type.takeIf { ranAsRpg }
                         val element = resultElements.getOrNull(index)
                         val definition = currentParam.result.referred!!
                         val value =
