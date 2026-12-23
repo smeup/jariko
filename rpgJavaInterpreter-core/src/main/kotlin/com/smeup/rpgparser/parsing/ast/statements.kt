@@ -1216,16 +1216,34 @@ data class CallStmt(
     val errorIndicator: IndicatorKey? = null,
     override val position: Position? = null,
     val operationExtender: String? = null,
+    val plistName: String? = null,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "CALL"
+
+    /** The parameters of the PLIST the CALL names, or the PARM which follow it. */
+    private val calledParams: List<PlistParam> by lazy {
+        plistName?.let { name ->
+            requireNotNull(ancestor(CompilationUnit::class.java)?.namedPlist(name)) { "PLIST $name not found" }.params
+        } ?: params
+    }
 
     init {
         require(operationExtender.isNullOrErrorExtender()) {
             "Operation extender not supported"
         }
     }
+
+    private val hasElementResults: Boolean by lazy { calledParams.any { it.resultExpression != null } }
+
+    private fun PlistParam.elementOfResult(interpreter: InterpreterCore): ArrayAccessExpr? =
+        (resultExpression as? ArrayAccessExpr)?.let {
+            it.copy(index = IntLiteral(interpreter.eval(it.index).asInt().value, it.index.position))
+        }
+
+    /** The result field without the data structure which qualifies it. */
+    private fun PlistParam.resultFieldName() = result.name.substring(result.name.indexOf(".") + 1)
 
     override fun dataDefinition(): List<InStatementDataDefinition> =
         params.mapNotNull {
@@ -1262,53 +1280,60 @@ data class CallStmt(
 
             // Ignore exceeding params
             val targetProgramParams = program.params()
-            val params =
-                this.params
-                    .take(targetProgramParams.size)
-                    .mapIndexed { index, it ->
-                        if (it.dataDefinition != null) {
-                            // handle declaration of new variable
-                            if (it.dataDefinition.initializationValue != null) {
-                                if (!interpreter.exists(it.result.name)) {
-                                    interpreter.assign(
-                                        it.dataDefinition,
-                                        interpreter.eval(it.dataDefinition.initializationValue),
-                                    )
-                                } else {
-                                    interpreter.assign(
-                                        interpreter.dataDefinitionByName(it.result.name)!!,
-                                        interpreter.eval(it.dataDefinition.initializationValue),
-                                    )
-                                }
-                            } else {
-                                if (!interpreter.exists(it.result.name)) {
-                                    interpreter.assign(it.dataDefinition, interpreter.eval(BlanksRefExpr(it.position)))
-                                }
-                            }
-                        } else {
-                            // handle initialization value without declaration of new variables
-                            // change the value of parameter with initialization value
-                            if (it.initializationValue != null) {
-                                interpreter.assign(
-                                    interpreter.dataDefinitionByName(it.result.name)!!,
-                                    interpreter.eval(it.initializationValue),
-                                )
-                            }
-                        }
+            val passedParams = calledParams.take(targetProgramParams.size)
 
+            // As on IBM i, first every factor 2 is moved to its result, in parameter order
+            passedParams.forEach {
+                val element = it.elementOfResult(interpreter)
+                if (element != null) {
+                    it.initializationValue?.let { value -> interpreter.assign(element, interpreter.eval(value)) }
+                } else if (it.dataDefinition != null) {
+                    // handle declaration of new variable
+                    if (it.dataDefinition.initializationValue != null) {
+                        if (!interpreter.exists(it.result.name)) {
+                            interpreter.assign(
+                                it.dataDefinition,
+                                interpreter.eval(it.dataDefinition.initializationValue),
+                            )
+                        } else {
+                            interpreter.assign(
+                                interpreter.dataDefinitionByName(it.result.name) ?: it.result.referred!!,
+                                interpreter.eval(it.dataDefinition.initializationValue),
+                            )
+                        }
+                    } else {
+                        if (!interpreter.exists(it.result.name)) {
+                            interpreter.assign(it.dataDefinition, interpreter.eval(BlanksRefExpr(it.position)))
+                        }
+                    }
+                } else {
+                    // handle initialization value without declaration of new variables
+                    // change the value of parameter with initialization value
+                    if (it.initializationValue != null) {
+                        interpreter.assign(
+                            interpreter.dataDefinitionByName(it.result.name) ?: it.result.referred!!,
+                            interpreter.eval(it.initializationValue),
+                        )
+                    }
+                }
+            }
+
+            // Then the elements to pass are chosen: they are passed by reference, so a later change of an index does
+            // not change them
+            val resultElements =
+                if (hasElementResults) passedParams.map { it.elementOfResult(interpreter) } else emptyList()
+            val params =
+                passedParams
+                    .mapIndexed { index, it ->
                         if (it.result.name
                                 .split(".")
                                 .size > 2
                         ) {
                             throw NotImplementedError("Is not implemented a DS access with more of one dot, like ${it.result.name}.")
                         }
-                        val resultName =
-                            if (it.result.name.contains(".")) {
-                                it.result.name.substring(it.result.name.indexOf(".") + 1)
-                            } else {
-                                it.result.name
-                            }
-                        targetProgramParams[index].name to coerce(interpreter[resultName], targetProgramParams[index].type)
+                        val element = resultElements.getOrNull(index)
+                        val passed = if (element != null) interpreter.eval(element) else interpreter[it.resultFieldName()]
+                        targetProgramParams[index].name to coerce(passed, targetProgramParams[index].type)
                     }.toMap(LinkedHashMap())
 
             // Pushed only now, right before the callee actually runs: everything above this point (resolving the
@@ -1378,9 +1403,15 @@ data class CallStmt(
                         null
                     }
                 paramValuesAtTheEnd?.forEachIndexed { index, value ->
-                    if (this.params.size > index) {
-                        val currentParam = this.params[index]
-                        interpreter.assign(currentParam.result.referred!!, coerce(value, currentParam.result.referred!!.type))
+                    if (calledParams.size > index) {
+                        val currentParam = calledParams[index]
+                        val element = resultElements.getOrNull(index)
+                        if (element != null) {
+                            val elementType = (currentParam.result.referred!!.type as ArrayType).element
+                            interpreter.assign(element, coerce(value, elementType))
+                        } else {
+                            interpreter.assign(currentParam.result.referred!!, coerce(value, currentParam.result.referred!!.type))
+                        }
 
                         // If we also have a result field, assign to it
                         currentParam.factor1?.let { interpreter.assign(it, value) }
@@ -1803,6 +1834,7 @@ data class PlistStmt(
     val params: List<PlistParam>,
     val isEntry: Boolean,
     override val position: Position? = null,
+    val name: String? = null,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
@@ -1852,6 +1884,8 @@ data class PlistParam(
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
     val initializationValue: Expression? = null,
+    /** The array element which is the result of a CALL parameter, then [result] is the array. */
+    val resultExpression: AssignableExpression? = null,
 ) : Node(position),
     StatementThatCanDefineData {
     override fun dataDefinition(): List<InStatementDataDefinition> {

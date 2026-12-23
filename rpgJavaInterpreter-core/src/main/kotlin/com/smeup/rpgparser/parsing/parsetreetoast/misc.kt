@@ -1534,11 +1534,12 @@ private fun handleParsingOfTargets(
 }
 
 internal fun CsPLISTContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): PlistStmt {
-    val isEntry = this.factor1Context().symbolicConstants().SPLAT_ENTRY() != null
+    val isEntry = this.factor1Context().symbolicConstants()?.SPLAT_ENTRY() != null
     return PlistStmt(
         this.csPARM().map { it.toAst(conf) },
         isEntry,
         toPosition(conf.considerPosition),
+        if (isEntry) null else this.factor1Context().text.trim(),
     )
 }
 
@@ -1552,6 +1553,21 @@ internal fun CsPARMContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
     val factor1Expression = if (factor1Text.isNotEmpty()) annidatedReferenceExpression(factor1Text, factor1Position) else null
     val factor2Expression = this.cspec_fixed_standard_parts().factor2Expression(conf)
 
+    val plist = this.parent as? CsPLISTContext
+    val isEntry =
+        plist
+            ?.factor1Context()
+            ?.symbolicConstants()
+            ?.SPLAT_ENTRY() != null
+
+    // An array element as result of a CALL parameter: the result is the array, the element is kept apart
+    val resultExpression =
+        if (!isEntry && resultName.endsWith(")") && resultName.contains("(")) {
+            annidatedReferenceExpression(resultName, resultPosition).also { resultName = resultName.substringBefore("(") }
+        } else {
+            null
+        }
+
     /*
      * In accord to documentation (see https://www.ibm.com/docs/en/i/7.5?topic=codes-plist-identify-parameter-list):
      * - when `CALL` is processed, the content of Factor 2 is placed in the Result field. So. is considered Factor 2 value;
@@ -1562,7 +1578,8 @@ internal fun CsPARMContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
         if (this.parent is CsCALLContext && this.cspec_fixed_standard_parts().len.asInt() == null) {
             factor2Expression
         } else if (this.parent is CsPLISTContext && this.cspec_fixed_standard_parts().len.asInt() == null) {
-            annidatedReferenceExpression(resultName, resultPosition)
+            // A named PLIST moves its factor 2 to the result at each CALL which uses it
+            if (isEntry) annidatedReferenceExpression(resultName, resultPosition) else factor2Expression
         } else {
             null
         }
@@ -1579,6 +1596,7 @@ internal fun CsPARMContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
         ),
         position,
         initializationValue,
+        resultExpression,
     )
 }
 
@@ -2424,6 +2442,14 @@ internal fun CsCALLContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
         this.cspec_fixed_standard_parts().lo.asIndex(),
         toPosition(conf.considerPosition),
         operationExtender = this.operationExtender?.text,
+        // The result field of CALL names a PLIST
+        plistName =
+            this
+                .cspec_fixed_standard_parts()
+                .result
+                ?.text
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
     )
 }
 
