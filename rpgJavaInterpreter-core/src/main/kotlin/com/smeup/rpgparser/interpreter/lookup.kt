@@ -37,7 +37,7 @@ class FoundAtIndex(
 }
 
 class ArraySearchingParameters(
-    private val arrayValue: ArrayValue,
+    val arrayValue: ArrayValue,
     private val oneBasedIndex: Int,
     private val withRightIndicators: WithRightIndicators,
     private val charset: Charset,
@@ -200,9 +200,10 @@ fun lookUp(
     // - add more MUTE tests;
     // - check/handle searches due to to ascend/descend array declaration;
     // - test performance
-    val factor1 = interpreterCore.eval(statement.left)
-
+    val value = interpreterCore.eval(statement.left)
     val arraySearchingParameters = statement.arraySearchingParameters(interpreterCore, charset)
+    // *ON and *OFF are searched in a character array as *ALL'1' and *ALL'0'
+    val factor1 = value.asOperandOf(statement.left) { arraySearchingParameters.arrayValue.getElement(1) }
     val searchResult = arraySearchingParameters.lookup(factor1)
     searchResult.setIndicators(interpreterCore, statement)
     arraySearchingParameters.indexVar?.let {
