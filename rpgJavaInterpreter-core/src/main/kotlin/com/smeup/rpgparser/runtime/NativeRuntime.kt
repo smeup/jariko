@@ -2410,6 +2410,7 @@ private class Compilation(
             if (type.varying) return null
             return compileStr(expr.value)?.let { IntOfString(it) }
         }
+        if (type is UnlimitedStringType) return unlimitedOperand(expr.value)?.let { IntOfString(it) }
         if (type !is NumberType) return null
         return withBig { compileLong(expr.value) }?.let { IntOfNumber(it) }
     }
@@ -2423,7 +2424,8 @@ private class Compilation(
         val operand = expr.value
         val type = typeOrNull(operand)
         if (type is StringType) return compileStr(operand)?.takeIf { !it.mayFallback }?.let { InthOfString(it) }
-        if (operand !is DataRefExpr || type !is NumberType || type.decimalDigits == 0) return null
+        if (operand !is DataRefExpr) return compileOldValue(operand)?.let { InthOfOld(it) }
+        if (type !is NumberType || type.decimalDigits == 0) return null
         return withBig { compileLong(operand) }?.let { InthOfNumber(it) }
     }
 
@@ -2443,8 +2445,12 @@ private class Compilation(
      */
     private fun compileDecOfString(expr: DecNumericExpr): LongExpr? {
         val (digits, decimals) = decDigitsOf(expr) ?: return null
-        if (typeOrNull(expr.value) !is StringType) return null
-        val value = compileStr(expr.value) ?: return null
+        val value =
+            when (typeOrNull(expr.value)) {
+                is StringType -> compileStr(expr.value)
+                is UnlimitedStringType -> unlimitedOperand(expr.value)
+                else -> null
+            } ?: return null
         return DecOfStringTo(value, digits, decimals, expr.position)
     }
 
@@ -2470,15 +2476,20 @@ private class Compilation(
         return DecOfNumberTo(value, digits, decimals, expr.position)
     }
 
-    /** `**` of integers that fit a long: the old runtime raises them as doubles (see [Power]). */
+    /**
+     * `**` of integers that fit a long, negated ones too (`-N ** 2` is `(-N) ** 2`): the old runtime raises them as
+     * doubles (see [Power]).
+     */
     private fun compilePower(expr: ExpExpr): LongExpr? {
         val base = compileLong(expr.left) ?: return null
         val exponent = compileLong(expr.right) ?: return null
         if (base.scale != 0 || exponent.scale != 0) return null
-        if (integerDigitsOf(expr.left).let { it == null || it > LONG_DIGITS }) return null
-        if (integerDigitsOf(expr.right).let { it == null || it > LONG_DIGITS }) return null
+        if (powerDigitsOf(expr.left).let { it == null || it > LONG_DIGITS }) return null
+        if (powerDigitsOf(expr.right).let { it == null || it > LONG_DIGITS }) return null
         return Power(base, exponent)
     }
+
+    private fun powerDigitsOf(expr: Expression): Int? = if (expr is NegationExpr) integerDigitsOf(expr.value1) else integerDigitsOf(expr)
 
     /**
      * RETURN of a native procedure: all of them give numbers with the same decimals, or all of them give strings,
@@ -3954,6 +3965,8 @@ private class Compilation(
                 else -> return null
             }
         if (data.const || data !in interpreter.getGlobalSymbolTable()) return null
+        // *BLANKS and the other figurative constants, *ON and *OFF: their values assigned as the old runtime assigns them
+        unlimitedConstantOf(stmt)?.let { return OldAssign(stmt, targetRef.variable.referred!!, -1, it) }
         val value = withUnlimitedReads(stmt.expression) { compileStr(stmt.expression) } ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
@@ -4008,8 +4021,15 @@ private class Compilation(
      * [withUnlimitedReads] allows it: its characters as the old runtime holds them (see [StrUnlimited]). Not one with
      * a slot (the native runtime does not hold them) nor a constant.
      */
-    private fun unlimitedStr(ref: DataRefExpr): StrExpr? {
-        if (!unlimitedReads || scope != null) return null
+    private fun unlimitedStr(ref: DataRefExpr): StrExpr? = if (unlimitedReads) unlimitedOperand(ref) else null
+
+    /**
+     * An unlimited string of the main program as the operand of %INT, %DEC and %LEN, which read its characters as a
+     * string reads them (cleanNumericString, asString, the length of its value): see [unlimitedStr].
+     */
+    private fun unlimitedOperand(expr: Expression): StrExpr? {
+        val ref = expr as? DataRefExpr ?: return null
+        if (scope != null) return null
         val referred = ref.variable.referred ?: return null
         if (referred.type !is UnlimitedStringType || referred.const) return null
         val data: AbstractDataDefinition =
@@ -4086,6 +4106,8 @@ private class Compilation(
                 AssignmentOperator.PLUS_ASSIGNMENT -> AddExpr(targetExpr, value)
                 AssignmentOperator.MINUS_ASSIGNMENT -> SubExpr(targetExpr, value)
                 AssignmentOperator.MULT_ASSIGNMENT -> MulExpr.of(targetExpr, value) ?: return null
+                // As InternalInterpreter.assign: the power of an ExpExpr(target, value), not rounded by (H)
+                AssignmentOperator.EXP_ASSIGNMENT -> compilePower(ExpExpr(targetRef, expression, targetRef.position)) ?: return null
                 else -> return null
             }.let { halfAdjusted(stmt, it, targetScale) }
         if (isBigSlot(target)) return BigAssign(stmt, target, result, targetScale, DelegatedStmt(stmt, null), data = slots.keys[target])
@@ -4923,8 +4945,43 @@ private class Compilation(
         stmt: EvalStmt,
         target: QualifiedAccessExpr,
     ): NativeStmt? {
+        compileUnlimitedQualifiedEval(stmt, target)?.let { return it }
         val (ds, field) = qualifiedOf(target, local = true) ?: return null
         return compileStructureFieldEval(stmt, target, ds, field, unqualified = false)
+    }
+
+    /**
+     * The value of `EVAL U = *BLANKS` (or `*ZEROS`, `*HIVAL`, `*LOVAL`), `*ON` or `*OFF` into an unlimited string, as the
+     * old runtime evaluates it (see [figurativeOf]; BooleanValue), for an assignment that coerces it as the old one does.
+     */
+    private fun unlimitedConstantOf(stmt: EvalStmt): ValueExpr? {
+        figurativeOf(stmt)?.let { return it }
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        return when (stmt.expression) {
+            is OnRefExpr -> ConstantValue(BooleanValue.TRUE)
+            is OffRefExpr -> ConstantValue(BooleanValue.FALSE)
+            else -> null
+        }
+    }
+
+    /**
+     * EVAL of a string expression into an unlimited string field `DS.FIELD` of a data structure of the main program
+     * (not one with occurrences): the characters computed as into the field named alone (see [compileUnlimitedEval]),
+     * then assigned as the old runtime assigns a QualifiedAccessExpr: coerced to the field and set in the structure
+     * (see [StrToQualifiedField]).
+     */
+    private fun compileUnlimitedQualifiedEval(
+        stmt: EvalStmt,
+        target: QualifiedAccessExpr,
+    ): NativeStmt? {
+        val field = target.field.referred ?: return null
+        if (field.type !is UnlimitedStringType || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || scope != null) return null
+        val named = (target.container as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return null
+        val ds = programVariable(named) ?: return null
+        if (ds.type !is DataStructureType || ds.isArray() || ds.const || ds !in interpreter.getGlobalSymbolTable()) return null
+        unlimitedConstantOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it) }
+        val value = withUnlimitedReads(stmt.expression) { compileStr(stmt.expression) } ?: return null
+        return StrToQualifiedField(stmt, ds, field, value, DelegatedStmt(stmt, null))
     }
 
     /**
@@ -5220,14 +5277,19 @@ private class Compilation(
      * runtime cuts it, failing as it fails when the cut does not fit the source (see [ScanLongExpr]).
      */
     private fun compileScan(expr: ScanExpr): LongExpr? {
-        val start = expr.start?.let { compileInt(it) ?: return null }
+        // The old runtime reads start and length as eval(...).asInt(): the numbers of the main program it holds too
+        val start = expr.start?.let { scanPositionOf(it) ?: return null }
         val value = compileStr(expr.value) ?: return null
-        val length = expr.length?.let { compileInt(it) ?: return null }
+        val length = expr.length?.let { scanPositionOf(it) ?: return null }
         val source = compileStr(expr.source) ?: return null
         // A numeric expression cannot hand its statement to the old runtime
         if (value.mayFallback || source.mayFallback) return null
         return ScanLongExpr(value, source, start, length)
     }
+
+    /** A start or length of %SCAN: an integer, else read with the old-held numbers, its integer part (see [compileIndex]). */
+    private fun scanPositionOf(expr: Expression): LongExpr? =
+        compileInt(expr) ?: compileIndex(expr)?.let { if (it.scale == 0) it else IntPartOf(it) }
 
     /**
      * %LOOKUP of a string in an array of fixed-length strings declared without ASCEND or DESCEND, of the program (in
@@ -5844,6 +5906,8 @@ private class Compilation(
                 val slot = anyStringSlotOf(ref) ?: return compileStr(ref)?.takeIf { !it.mayFallback }?.let { StrLength(it) }
                 if (type.varying) VaryingLength(slot) else ConstExpr(type.length.toLong(), 0, decimal = false)
             }
+            // The length of the value the old runtime holds (value.value.length)
+            is UnlimitedStringType -> unlimitedOperand(ref)?.let { StrLength(it) }
             else -> null
         }
     }
@@ -6967,20 +7031,14 @@ private class Compilation(
             // Of a whole data structure too: the old runtime trims or cuts its asString (see structureOperand)
             is TrimExpr -> structureOperand(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
-                if (expr.charactersToTrim !=
-                    null
-                ) {
-                    null
-                } else {
-                    structureOperand(expr.value)?.let { StrTrim(it, left = false, right = true) }
+                when (val chars = expr.charactersToTrim) {
+                    null -> structureOperand(expr.value)?.let { StrTrim(it, left = false, right = true) }
+                    else -> trimmedString(chars)?.let { c -> structureOperand(expr.value)?.let { StrTrimString(it, c, left = false) } }
                 }
             is TrimlExpr ->
-                if (expr.charactersToTrim !=
-                    null
-                ) {
-                    null
-                } else {
-                    structureOperand(expr.value)?.let { StrTrim(it, left = true, right = false) }
+                when (val chars = expr.charactersToTrim) {
+                    null -> structureOperand(expr.value)?.let { StrTrim(it, left = true, right = false) }
+                    else -> trimmedString(chars)?.let { c -> structureOperand(expr.value)?.let { StrTrimString(it, c, left = true) } }
                 }
             is SubstExpr -> {
                 // The old runtime reads start and length as eval(...).asInt(): the numbers of the main program it holds
@@ -7033,6 +7091,12 @@ private class Compilation(
      * its storage, or the asString of another value it holds (see [StrStructure]).
      */
     private fun structureOperand(expr: Expression): StrExpr? = compileStr(expr) ?: structureStr(expr, null)
+
+    /**
+     * The characters to trim of %TRIML and %TRIMR, a literal that is not empty: the old runtime removes them as a whole
+     * string, not as a set of characters (see [StrTrimString]); an empty one makes it loop for ever.
+     */
+    private fun trimmedString(expr: Expression): CharArray? = (expr as? StringLiteral)?.value?.takeIf { it.isNotEmpty() }?.toCharArray()
 
     /**
      * An indicator (*INxx, *IN(index), an indicator variable, *ON or *OFF) on the right of a concatenation: plusValues
@@ -10524,6 +10588,46 @@ private class StrTrim(
             while (from < to && array[from].isWhitespace()) from++
         }
         f.view(array, from, to, to, false)
+    }
+}
+
+/**
+ * %TRIML and %TRIMR with characters to trim, as the old runtime computes them (ExpressionEvaluation.eval(TrimlExpr),
+ * eval(TrimrExpr)): [chars] is removed as a whole string, not as a set of characters as on IBM i. %TRIML removes it
+ * while the value starts with it; %TRIMR, while the value ends with it, keeps what is before its FIRST occurrence
+ * (substringBefore), so `%TRIMR('a!b!':'!')` gives 'a'. The result is a part of the value, not varying.
+ */
+private class StrTrimString(
+    val value: StrExpr,
+    val chars: CharArray,
+    val left: Boolean,
+) : StrExpr() {
+    override val mayFallback get() = value.mayFallback
+
+    override fun eval(f: Frame) {
+        value.eval(f)
+        val array = f.viewArray
+        var from = f.viewFrom
+        var to = f.viewTo
+        val size = chars.size
+        if (left) {
+            while (to - from >= size && matches(array, from)) from += size
+        } else {
+            while (to - from >= size && matches(array, to - size)) {
+                var first = from
+                while (!matches(array, first)) first++
+                to = first
+            }
+        }
+        f.view(array, from, to, to, false)
+    }
+
+    private fun matches(
+        array: CharArray,
+        at: Int,
+    ): Boolean {
+        for (i in chars.indices) if (array[at + i] != chars[i]) return false
+        return true
     }
 }
 
@@ -14812,6 +14916,24 @@ private class InthOfString(
         value.eval(f)
         return String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).toDouble().roundToLong()
     }
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
+}
+
+/**
+ * %INTH of an expression computed as the old runtime computes it (see [compileOldValue]; a division with
+ * MathContext.DECIMAL128): the old eval of InthExpr rounds a DecimalValue as a double and fails on any other value.
+ */
+private class InthOfOld(
+    val value: ValueExpr,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long =
+        when (val v = value.value(f)) {
+            is DecimalValue -> v.value.toDouble().roundToLong()
+            else -> throw UnsupportedOperationException("I do not know how to handle $v with %INTH")
+        }
 
     override fun isDecimal(f: Frame) = false
 

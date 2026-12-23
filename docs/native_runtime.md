@@ -271,6 +271,10 @@ The native runtime reproduces what the old runtime does, including behaviours th
   number, its plain string. The value then gets the digits and decimals asked for: the extra decimals truncated, and
   status 00103 when the integer part does not fit (issue #963, fixed in the old runtime: `%DEC('3.14159':9:2)` is
   3.14, `%DEC(12345:3:2)` fails).
+- `%TRIML` and `%TRIMR` with characters to trim remove them as a whole string, not as a set of characters as on IBM
+  i: `%TRIML` while the value starts with them, `%TRIMR` while it ends with them, keeping what is before their first
+  occurrence (`%TRIMR('a!b!':'!')` is `'a'`; IBM i `'a!b'`); `%TRIM` ignores them. The native runtime does the same
+  (NATIVE446), with a literal that is not empty (an empty one makes the old runtime loop for ever).
 - `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
   The native `DIV` (and its `MVR`, and the quotient of a `DIV` into a field) gives the same quotient and remainder on
   Java longs when the operands, the scaled dividend and divisor and the results fit one: a quotient rounded to 34
@@ -881,6 +885,44 @@ before), the rest bucket of the table above broken down:
 No reason of the rest is a single port of size: the largest (3) is spread over 16 programs, one or two places each;
 FUNCALLMUTABILITY's `CHECK` and `CHECKR` (a number as the set of characters, a string element as the result) stay.
 
+Counted again after NATIVE446-447 (3768 tests, the same 86 tests fail in the counting build): 812 places in 281
+programs (824 in 288 before); 24 places went, 3 came (the reads of an unlimited `DS.FIELD` NATIVE447 keeps on
+purpose) and 9 `CALL` and `EVAL` places of JD_001B, JD_002 and a program without a name, not reached in the count
+before, came back. Native since then: `%TRIML` and `%TRIMR` with a literal of characters to trim (TRIML, TRIMR: 4, see
+the fidelity rules), `**` of a negated number (`-N ** 2`: IBMI932, 2) and `**=` (an ExpExpr of the target and the
+value, as InternalInterpreter.assign makes it: ASSIGN, 2), `%INTH` of a division and of any expression computed on
+the old values (the old eval rounds a DecimalValue through a double and fails on anything else: T15_A30_P07, 2),
+the start and the length of `%SCAN` read with the numbers of the main program the old runtime holds (as
+eval(...).asInt(): JAJAX1, 2), `%INT`, `%DEC` and `%LEN` of an unlimited string of the main program (UNLIMIT_BIF, 3),
+`EVAL` into an unlimited `DS.FIELD` of a structure of the main program (a string expression, coerced and set in the
+structure as the old assign of a QualifiedAccessExpr does: UNLIMIT_DS, 5) and `*BLANKS`, the other figurative
+constants, `*ON` and `*OFF` into an unlimited string or `DS.FIELD` (UNLIMIT_DS 2, UNLIMIT_S 2). An unlimited
+`DS.FIELD` read in an expression stays on the old runtime. The `EVAL` statements went from 101 programs (199 places)
+to 94 (180). The reason rows (same classifier) give 183 places in 97 programs (202 in 104):
+
+| # | Reason | Programs | Places |
+|---|---|---|---|
+| 1 | a call of a procedure that does not run natively (held by the reasons of the table of procedures) | 21 | 33 |
+| 2 | a call whose order the native runtime cannot keep (on purpose in NATIVE tests) | 16 | 35 |
+| 3 | structures as values (as in the table above; NATIVE447's reads of an unlimited `DS.FIELD`, on purpose) | 17 | 23 |
+| 4 | in procedures that do not run natively | 9 | 13 |
+| 5 | fields of structures in native procedures (issue #957, on purpose, and the others above) | 7 | 10 |
+| 6 | a call refused (doped or logged programs, an unlimited argument: UNLIMIT_DS P_RxATV) | 7 | 8 |
+| 7 | `%CHAR` of calls (on purpose) | 5 | 5 |
+| 8 | pointers | 4 | 6 |
+| 9 | literals beyond 18 digits | 3 | 6 |
+| 10 | unlimited strings: the negation of one (NEGATIONERR, the old runtime fails) and NATIVE438 on purpose | 2 | 4 |
+| 11 | X1X2110 (test artifact) and TRACETST1 | 2 | 19 |
+| 12 | `*ALL'x'` into a varying string of a procedure (on purpose) | 2 | 2 |
+| 13 | `*LOVAL` and `*HIVAL` into a field of a data structure (IBMI959) | 1 | 2 |
+| - | singles: `%LEN(V) = n` (T15_A80_P09, 2), FUNCALLMUTABILITY, MUDRNRAPU00247, EVALARRAY3, DIFFTEST2, a constant assigned, IBMI956, ERRCALLED, T15_A50, NATIVE339, T10_A60_P09B, MUDRNRAPU00239, ERRORPGM, SQLEMB01, IBMI896, MUDRNRAPU00291 | 15 | 17 |
+| | total | 97 | 183 |
+
+Of the 183, about 130 places are there on purpose or by design (rows 1, 2, 4, 5, 6, 7, 10, 11, 12: mostly tests
+that keep a call order, `CONST` parameters assigned, issue #957, doped programs, failures of the old runtime and test
+artifacts, and the calls of procedures they hold); the real work left in `EVAL` is rows 3 (less its cases on
+purpose), 8, 9, 13 and the singles: about 45 places in about 30 programs, each a form of its own.
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -1207,8 +1249,9 @@ main ones:
   native, and since NATIVE438 an `EVAL` into a string or an unlimited string that reads unlimited strings of the main
   program (variables or fields) as the whole value, in concatenations and in `%TRIM`, `%TRIMR`, `%TRIML` (their
   characters, which plusValues and evalAsString give alike; an indicator or a structure added to an unlimited string
-  on its left stays on the old runtime, which fails there); in other built-in functions and in procedures they stay
-  there;
+  on its left stays on the old runtime, which fails there); since NATIVE447 `%INT`, `%DEC` and `%LEN` of one, an
+  `EVAL` into an unlimited `DS.FIELD` of a structure of the main program and figurative constants, `*ON` and `*OFF`
+  into one; read as `DS.FIELD`, in other built-in functions and in procedures they stay there;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
   assigns a string variable kept by the old runtime, comparisons and conditions (in the main program and in
   procedures, of variables of the program a procedure does not hide by data of its own of that name; `%CHAR` and

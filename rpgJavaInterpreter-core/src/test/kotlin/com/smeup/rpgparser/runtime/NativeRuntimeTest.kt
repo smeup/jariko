@@ -5990,6 +5990,37 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * %TRIML and %TRIMR with characters to trim (removed as a whole string, %TRIMR keeping what is before their first
+     * occurrence, as the old runtime does), `**` of a negated number and `**=`, %INTH of a division and %SCAN with a
+     * start and a length the old runtime holds: natively, as the old runtime computes them. The statement with KEPT
+     * stays on the old runtime.
+     */
+    @Test
+    fun trimsWithCharactersPowersInthOfDivisionsAndScanOfOldNumbers() =
+        keepingOnTheOldRuntime("runtime/NATIVE446", "KEPT") {
+            assertSameOutput(
+                "runtime/NATIVE446",
+                listOf("ello|c|yxz", "Hello world|a|Hello worl", "25.00 26.00 5832 198359290368", "219120.00000 219132.00000", "5 3 3"),
+            )
+            assertEquals(listOf("EvalStmt at line 35"), delegatedStatements("runtime/NATIVE446"))
+        }
+
+    /**
+     * Unlimited strings read by %INT, %DEC and %LEN, a literal, *BLANKS and *ON assigned to an unlimited `DS.FIELD`,
+     * *BLANKS and *OFF to an unlimited string: natively, as the old runtime reads and assigns them. The statements that
+     * read the unlimited `DS.FIELD` stay on the old runtime.
+     */
+    @Test
+    fun unlimitedStringsInBuiltInFunctionsAndConstants() {
+        assertSameOutput("runtime/NATIVE447", listOf("1234|1.50|4", "[abc][][1]", "[x][0]"))
+        // The statements that read the unlimited DS.FIELD
+        assertEquals(
+            listOf("EvalStmt at line 39", "EvalStmt at line 41", "EvalStmt at line 43"),
+            delegatedStatements("runtime/NATIVE447"),
+        )
+    }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */
