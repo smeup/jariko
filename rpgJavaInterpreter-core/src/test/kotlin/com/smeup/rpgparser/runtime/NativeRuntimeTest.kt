@@ -17,6 +17,7 @@
 package com.smeup.rpgparser.runtime
 
 import com.smeup.rpgparser.AbstractTest
+import com.smeup.rpgparser.DummyProgramFinder
 import com.smeup.rpgparser.ExtendedCollectorSystemInterface
 import com.smeup.rpgparser.execute
 import com.smeup.rpgparser.execution.Configuration
@@ -24,11 +25,14 @@ import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.execution.Options
 import com.smeup.rpgparser.execution.getProgram
 import com.smeup.rpgparser.interpreter.DataStructValue
+import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FeatureFlag
 import com.smeup.rpgparser.interpreter.IndexedStringBuilder
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.MemoryStorage
+import com.smeup.rpgparser.interpreter.NumberType
+import com.smeup.rpgparser.interpreter.ProgramParam
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
 import com.smeup.rpgparser.jvminterop.JvmMockProgram
@@ -36,6 +40,7 @@ import com.smeup.rpgparser.mute.executeMuteAnnotations
 import com.smeup.rpgparser.parsing.ast.CallPStmt
 import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.strumenta.kolasu.model.ancestor
+import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -4954,7 +4959,8 @@ open class NativeRuntimeTest : AbstractTest() {
         } finally {
             NativeRuntime.compiled = null
         }
-        assertEquals(listOf("CallStmt at line 41"), delegated)
+        // The CALL of the Java program runs natively too (NATIVE473): nothing is handed to the old runtime
+        assertEquals(listOf(), delegated)
         // Twice in the same system interface, which keeps the program: compiled once, each run counts its own runs
         val seen = mutableListOf<String>()
         val spy = subroutineSpy(seen)
@@ -6164,6 +6170,56 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * The output of [programName], which calls the programs NATC473A-D of runtime/ and the Java program NATJ473 (it adds
+     * 100 to its parameter), followed by the traces of the calls and of the programs called.
+     */
+    private fun callOutput(
+        programName: String,
+        on: Boolean,
+    ): List<String> {
+        val traces = mutableListOf<String>()
+        val configuration = Configuration()
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+        }
+        configuration.jarikoCallback.acceptJarikoTrace = { it.kind == JarikoTraceKind.CallStmt || it.kind == JarikoTraceKind.RpgProgram }
+        configuration.jarikoCallback.startJarikoTrace = { traces += "start ${it.description}" }
+        configuration.jarikoCallback.finishJarikoTrace = { traces += "finish" }
+        val doped =
+            JvmMockProgram("NATJ473", listOf(ProgramParam("X", NumberType(7, 0)))) { _, params ->
+                listOf(DecimalValue(params["X"]!!.asDecimal().value + BigDecimal(100)))
+            }
+        val si =
+            ExtendedCollectorSystemInterface(
+                jvmMockPrograms = listOf(doped),
+            ).apply { programFinders += DummyProgramFinder("/runtime/") }
+        return outputOf(programName, si = si, configuration = configuration) + traces
+    }
+
+    /**
+     * CALL by a literal name with PARM lines of plain variables or with no PARM, run natively: the parameters changed by
+     * the program called, a program ending in RT called twice (its counter kept) and one ending in LR, more and fewer
+     * parameters than its *ENTRY PLIST, a Java program, the traces; only the call with an error indicator is left to
+     * the old runtime.
+     */
+    @Test
+    fun callsOfLiteralNames() {
+        val expected = EXPECTED_NATIVE473
+        assertEquals(expected, callOutput("runtime/NATIVE473", on = false), "old runtime")
+        assertEquals(expected, callOutput("runtime/NATIVE473", on = true), "native runtime")
+        // Compiled before the first call, which fails here: the programs called are not found without callOutput
+        assertEquals(listOf("CallStmt at line 63"), delegatedStatements("runtime/NATIVE473", failing = true))
+    }
+
+    /** CALL by a literal name of a program that does not exist, without an error indicator: the same error. */
+    @Test
+    fun callOfMissingProgram() {
+        assertSameError("runtime/NATIVE474")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE474", failing = true))
+    }
+
+    /**
      * Runs [programName] natively and gives the statements of its main program handed whole to the old runtime (see
      * NativeRuntime.compiled); null when it does not run natively.
      */
@@ -6196,6 +6252,54 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     private companion object {
+        val EXPECTED_NATIVE473 =
+            listOf(
+                "11 CHANGED 1",
+                "12 CHANGED 2",
+                "23 CHANGED 1",
+                "24 CHANGED 1",
+                "C CALLED",
+                "48 CHANGED 1",
+                "96 CHANGED 1",
+                "196 CHANGED 1",
+                "1",
+                "196 CHANGED 1",
+            ) +
+                listOf(
+                    "start NATC473A",
+                    "start Execute NATC473A",
+                    "finish",
+                    "finish",
+                    "start NATC473A",
+                    "start Execute NATC473A",
+                    "finish",
+                    "finish",
+                    "start NATC473B",
+                    "start Execute NATC473B",
+                    "finish",
+                    "finish",
+                    "start NATC473B",
+                    "start Execute NATC473B",
+                    "finish",
+                    "finish",
+                    "start NATC473C",
+                    "start Execute NATC473C",
+                    "finish",
+                    "finish",
+                    "start NATC473D",
+                    "start Execute NATC473D",
+                    "finish",
+                    "finish",
+                    "start NATC473D",
+                    "start Execute NATC473D",
+                    "finish",
+                    "finish",
+                    "start NATJ473",
+                    "finish",
+                    "start NATNOPGM",
+                    "finish",
+                )
+
         val EXPECTED_NATIVE335 =
             listOf(
                 "1000 1000 1000 1000 1000 1000",

@@ -158,6 +158,7 @@ import com.smeup.rpgparser.parsing.ast.BitOnStmt
 import com.smeup.rpgparser.parsing.ast.BlanksRefExpr
 import com.smeup.rpgparser.parsing.ast.CabStmt
 import com.smeup.rpgparser.parsing.ast.CallPStmt
+import com.smeup.rpgparser.parsing.ast.CallStmt
 import com.smeup.rpgparser.parsing.ast.CaseStmt
 import com.smeup.rpgparser.parsing.ast.CatStmt
 import com.smeup.rpgparser.parsing.ast.CharExpr
@@ -254,6 +255,7 @@ import com.smeup.rpgparser.parsing.ast.OpenExpr
 import com.smeup.rpgparser.parsing.ast.OpenStmt
 import com.smeup.rpgparser.parsing.ast.OutStmt
 import com.smeup.rpgparser.parsing.ast.ParmsExpr
+import com.smeup.rpgparser.parsing.ast.PlistParam
 import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.QualifiedAccessExpr
@@ -2892,8 +2894,33 @@ private class Compilation(
             is AbstractReadEqualStmt, is AbstractReadStmt, is AbstractSetStmt, is AbstractStoreStmt, is OpenStmt, is CloseStmt ->
                 compileFileStmt(stmt)
             is ExfmtStmt -> compileExfmt(stmt)
+            is CallStmt -> compileProgramCall(stmt)
             else -> null
         }
+
+    /**
+     * A CALL of the main program by a literal name, with no PARM or with PARM lines that pass plain variables (a
+     * result field only, of a standalone number, string or indicator): see [NativeCall]. The other forms (a name in a
+     * variable, a named PLIST, factor 1 or 2, a result field the PARM defines, an array element or a field of a data
+     * structure, an error indicator, the (E) extender) and calls in procedures stay on the old runtime.
+     */
+    private fun compileProgramCall(stmt: CallStmt): NativeStmt? {
+        if (rootProcedure != null || scope != null) return null
+        val name = stmt.expression as? StringLiteral ?: return null
+        if (stmt.plistName != null || stmt.errorIndicator != null || stmt.operationExtender != null) return null
+        if (!stmt.params.all { it.isPlainVariable() }) return null
+        return NativeCall(stmt, JarikoTrace(JarikoTraceKind.CallStmt, name.value.trim())).also {
+            delegated += it
+            if (repeatDepth > 0) repeatedDelegated += it
+        }
+    }
+
+    private fun PlistParam.isPlainVariable(): Boolean {
+        if (factor1 != null || factor2 != null || dataDefinition != null || initializationValue != null) return false
+        if (resultExpression != null || result.name.contains('.')) return false
+        val data = result.referred as? DataDefinition ?: return false
+        return data.type is NumberType || data.type is StringType || data.type is BooleanType
+    }
 
     /**
      * CHAIN, READ, READE, READP, READPE, SETLL, SETGT, WRITE, UPDATE, DELETE, OPEN and CLOSE of the main program (see
@@ -10605,6 +10632,44 @@ private class DelegatedStmt(
             }
         if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
         return signal
+    }
+}
+
+/**
+ * A CALL run without the old statement loop (see compileProgramCall): around it what InternalInterpreter.execute does
+ * for a CallStmt when the native runtime may run (no logging, no statement callback, no copy blocks, no annotations):
+ * the trace of the call, then CallStmt.execute, which finds the program, passes the PARM variables, runs it and
+ * gives the values back as before. A called program can read and assign any variable of its caller through the
+ * program stack, so, as when the statement is delegated, every native variable is written to the symbol table before
+ * the call and read again after it; the PARM values are read there, the instances the old runtime passes.
+ */
+private class NativeCall(
+    val stmt: CallStmt,
+    val trace: JarikoTrace,
+) : NativeStmt(),
+    Delegation {
+    override val named: Set<AbstractDataDefinition>? get() = null
+
+    override fun resolve(
+        slots: SlotMap,
+        synced: BooleanArray,
+    ) {}
+
+    override fun exec(f: Frame): Int {
+        f.sync.flush(f)
+        val interpreter = f.interpreter
+        try {
+            interpreter.getConfiguration().jarikoCallback.traceBlock(trace) { stmt.execute(interpreter) }
+        } catch (e: ControlFlowException) {
+            f.sync.load(f)
+            throw e
+        } catch (e: InterpreterProgramStatusErrorException) {
+            // An error a MONITOR can catch: the program goes on with what the call gave back before it
+            f.sync.load(f)
+            throw e
+        }
+        f.sync.load(f)
+        return NORMAL
     }
 }
 

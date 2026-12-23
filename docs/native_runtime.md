@@ -404,6 +404,95 @@ embedded SQL statements (`ExecSqlStmt`, `CsqlTextStmt`, `CsqlEndStmt`: their hos
 name through `InterpreterHostVariables` on the old interpreter) are all delegated, the SQL phase, and the MUTE
 annotations and the hooks (see [Hooks](#hooks)).
 
+### Calls
+
+A `CALL` is the last statement every program reaches that the native runtime still leaves, in most of its forms, to
+the old runtime. This section measures what a native `CALL` would gain, then sets out how the call machinery leaves
+the old interpreter.
+
+**What a call costs** (2026-12-23, at 184380d89, scratch benchmark not committed: 100,000 calls in a `FOR` loop of a
+program that adds 1 to its one parameter and ends in RT, median of 5 warm runs, the programs found once):
+
+| Caller | Program called | Native off | Native on |
+|---|---|---|---|
+| 3 variables | RPG, RT | 1.05 µs per call | 1.03 µs |
+| 3 + 150 variables (100 numbers, 50 strings) | RPG, RT | 1.77 µs | 3.41 µs |
+| 3 variables | Java (doped) | 0.19 µs | 0.20 µs |
+| 3 + 150 variables | Java (doped) | 0.91 µs | 2.33 µs |
+
+`CallStmt.execute` itself, the lookup and the parameters, is about 0.2 µs; the RPG program called adds about
+0.85 µs (its activation: the parameters into its symbol table, its native frame loaded and written back). What the
+native runtime adds is the write-out and the read-back of all its variables around the call: nothing with a few,
+about 1.4 µs per call with 150 (every variable read again from the symbol table). So a native `CALL` statement gains
+nothing by itself: what it can gain is not to read back what the call cannot have changed, which needs to know that
+nothing assigned the caller's variables during the call (a write counter of the symbol table, see the plan). With a
+real program finder the lookup, and in real programs the work of the program called, weigh more than all of this.
+The reason to move `CALL` is the deletion of the old runtime, not speed. (A first run of the benchmark took 85 µs per
+call: the test system interface looks every call up in `SingletonRpgSystem` first, which fails and prints a stack
+trace; a test artifact, not jariko.)
+
+**What moves out of the old interpreter.** The call machinery is already mostly outside the statement loop:
+`CallStmt.execute` reaches the caller only through `InterpreterCore` (`eval`, `assign`, `get`, the indicators, the
+status), and the program called runs through `Program.execute`, where an `RpgProgram` sets up its activation
+(activation group, `*ENTRY` parameters coerced into its symbol table, `*INZSR`, RT/LR, memory slices) and asks the
+native runtime to run it. What the deletion needs is a runtime-neutral call module, `ProgramCall`, holding what
+`CallStmt.execute` does today, step by step and in the same order:
+
+1. the name (`eval` of factor 2, trimmed), `MainExecutionContext.setExecutionProgramName`;
+2. the lookup, `SystemInterface.findProgram` (doped JVM programs, `RpgProgramFinder`s), the error indicator set off,
+   or, when the lookup fails, the error indicator / `%ERROR` on, or `ERROR_CALLING_PROGRAM`;
+3. the parameters: the ones beyond `program.params()` ignored; every factor 2 moved to its result first, in order
+   (#1016); the elements of arrays chosen once; each value coerced to the parameter;
+4. the program stack (pushed only for an `RpgProgram`, right before it runs), `registerProgramExecutionStart`, the
+   `callProgramHandler` or `Program.execute`;
+5. after a failure: the memory slice removed (not for a recursive call), the error indicator / `%ERROR`, the error
+   event and `onCallPgmError`, nothing given back (#1014);
+6. after the call: each value given back by the old rules (`keepBytesAfterParameter`, #998 and #1006: a copy, coerced
+   to the variable), then factor 1; the stack popped, `SqlManager.programEnded`, the program name restored, the time
+   recorded in the analytics context.
+
+The steps that read and write the caller go through one interface, `CallerData` (the value of a result field, the
+assignment of a returned value, the factor 2 and factor 1 moves, the indicators and the status): the old runtime
+implements it on the symbol table, the native runtime on its frame. `PLIST`/`PARM` stay data: `*ENTRY` is read by
+`RpgProgram.params()` and the activation; a named `PLIST` by `CallStmt.calledParams`. The activation itself
+(`RpgProgram.execute` and `InternalInterpreter.execute(cu, ...)`: the symbol table of the program, the parameters,
+`*INZSR`, the indicators kept or cleared by RT and LR, #1009/#1014) is the same for both runtimes; with the old
+statement loop gone, only what runs the main body changes (it is already the native runtime whenever it can).
+
+**What the native `CALL` does**: resolves the program as above; builds the parameter list (values read where the old
+runtime reads them); calls `Program.execute`; gives the values back by the old rules; sets the error indicator and the
+status; around it, the trace of the call (`JarikoTraceKind.CallStmt`) and the errors given the line of the statement,
+as the old statement loop does. Every native variable is written to the symbol table before the call and read back
+after it, as for a delegated statement, because a program called can read and assign the variables of its caller
+through the program stack (kokos does).
+
+**What stays identical**: the client API (`Program`, `SystemInterface.findProgram`, `JvmMockProgram`/doping,
+`callProgramHandler`, `onCallPgmError`, `registerProgramExecutionStart`, the program stack and the memory slices that
+kokos-sdk-java-rpgle and jardis use), the activation rules, the copy-in/copy-out rules and their known differences
+from IBM i (#1006, #1014, #1016), the error events.
+
+**Risks**: the value passed is the instance the symbol table holds (a `StringValue` is mutable: the program called may
+change it in place, which the caller sees even after a failure, when nothing is given back), so reading the
+parameters from the slots instead of the symbol table needs a copy rule of its own, checked against the old runtime;
+skipping the read-back is safe only when nothing could assign the caller during the call; the order of the steps is
+observable through the callbacks (program stack, execution program name, traces); a name in a variable is evaluated
+twice by the old runtime (the trace, then the call).
+
+**Iterations**:
+
+1. (done, NATIVE473-474) a literal name with no `PARM` or `PARM` lines of plain variables (standalone numbers,
+   strings, indicators), in the main program: `NativeCall` runs `CallStmt.execute` without the old statement loop;
+2. extract `ProgramCall` and `CallerData` from `CallStmt.execute` (the old statement calls it, unchanged behavior),
+   and let `NativeCall` use it;
+3. a name in a variable (`CALL PGM`), the error indicator and `(E)`, a named `PLIST`;
+4. `PARM` with factor 1 or factor 2, a result field the `PARM` defines, array elements and fields of data structures
+   as results;
+5. calls in native procedures (the frame of the caller is the procedure's) and in procedures the old runtime runs;
+6. the read-back only when needed: a write counter of the global symbol table (set by `SymbolTable.set`, read before
+   and after the call), measured with the benchmark above before it is kept;
+7. the activation without `InternalInterpreter`: what `RpgProgram.execute` and `InternalInterpreter.execute(cu, ...)`
+   do around the main body, moved into the call module, for the deletion.
+
 ## Fidelity rules
 
 The native runtime reproduces what the old runtime does, including behaviours that may look odd. Each one has a test
@@ -956,7 +1045,7 @@ are refused on their own. A procedure "the old runtime runs" is one called by a 
 tests, mostly a call kept there on purpose): its FunctionInterpreter hands it to the native runtime, which compiles
 it alone, as a program, when it has a native loop. The columns give programs and places, before and after NATIVE403-408.
 
-`CALL` (129 programs, 227 places): all of them, by design. A called program can assign any variable of its caller
+`CALL` (129 programs, 227 places): all of them, by design (since NATIVE473 the forms of [Calls](#calls) iteration 1 run natively, without the old statement loop). A called program can assign any variable of its caller
 through the program stack (kokos does), so a `CALL` writes all the slots to the symbol table before it and reads them
 all again after it, which is what the old runtime's statement does once delegated; a native `CALL` would run
 `CallStmt.execute` itself (the name, `findProgram`, the `PARM` values read from the symbol table, the program stack,
@@ -1185,7 +1274,7 @@ and about 11 single places. The next decision is the files phase, and the static
 
 | Group | Statements |
 |---|---|
-| Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
+| Calls | `CALL` but for the forms of [Calls](#calls) iteration 1, native since NATIVE473 (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
 | Files and display files | `EXCEPT`; `EXFMT` and `CLEAR` of a record format in procedures (native in the main program since NATIVE471-472); `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures the old runtime runs, in procedures that may reach data of the same name as a local (of any procedure), with calls in their key or with data not known (native in the main program since NATIVE457-459, in native procedures since NATIVE463-464, see [Files](#files)); `READC`, `UNLOCK` and `FEOD` are native (NATIVE465: they only tell the mock statement callback) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
