@@ -1148,16 +1148,16 @@ object JulValue : Value {
     }
 }
 
-/**
- * The container should always be a DS value
- * TODO: Serializable decorator is deactivated. See `ProjectedArrayValue to Json` test for reason.
- */
 private fun NumberType.isEncodedInDataStructure(): Boolean =
     isZonedOrPacked() ||
         rpgType == RpgType.INTEGER.rpgType ||
         rpgType == RpgType.UNSIGNED.rpgType ||
         rpgType == RpgType.BINARY.rpgType
 
+/**
+ * The container should always be a DS value
+ * TODO: Serializable decorator is deactivated. See `ProjectedArrayValue to Json` test for reason.
+ */
 class ProjectedArrayValue(
     val container: DataStructValue,
     val field: FieldDefinition,

@@ -46,27 +46,19 @@ fun sortA(
         is ProjectedArrayValue -> {
             require(value.field.type is ArrayType)
 
-            val numOfElements = value.arrayLength
-            val elements: List<String> = value.container.value.chunked(value.step)
+            // SORTA of a subfield overlaid on a group array moves the whole element of the group: find the
+            // outermost array the subfield is overlaid on
+            val group =
+                generateSequence(value.field.overlayingOn as? FieldDefinition) { it.overlayingOn as? FieldDefinition }
+                    .lastOrNull { it.type is ArrayType }
+            val base = group?.startOffset ?: value.startOffset
+            val keyStart = value.startOffset - base
+            val keyEnd = keyStart + value.field.elementSize()
+            val elements: List<String> =
+                value.container.value
+                    .substring(base, base + value.arrayLength * value.step)
+                    .chunked(value.step)
 
-            val start = value.startOffset / value.step
-            val end = (start + numOfElements).coerceAtMost(elements.size)
-
-            val elementsLeft = if (start > 0) elements.subList(0, start) else emptyList()
-            val elementsRight = if (end < elements.size) elements.subList(end, elements.size) else emptyList()
-
-            val elementsToCalculateSort: MutableList<String> =
-                elements
-                    .subList(start, end)
-                    .map {
-                        it.substring(
-                            value.field.calculatedStartOffset!!,
-                            value.field.calculatedEndOffset!!,
-                        )
-                    }.toMutableList()
-            // crete a map <Index, ValueToSort>
-            val indexesMap: Map<Int, String> = elementsToCalculateSort.mapIndexed { i, v -> i + 1 to v }.toMap()
-            // sort the map
             val descend: Boolean =
                 if (value.field.overlayingOn == null) {
                     value.field.descend
@@ -83,18 +75,9 @@ fun sortA(
                 } else {
                     EBCDICComparator(descend)
                 }
-            val sortedValues = indexesMap.values.sortedWith(comparator)
-            val sortedMap =
-                indexesMap.entries
-                    .sortedBy { sortedValues.indexOf(it.value) }
-                    .associate { it.toPair() }
 
-            val sortedElementsToSort = sortedMap.keys.map { elements[start + it - 1] }
-
-            val resultList = elementsLeft + sortedElementsToSort + elementsRight
-
-            // return value
-            value.container.value.replaceAll(resultList.joinToString(""))
+            val sorted = elements.sortedWith(compareBy(comparator) { it.substring(keyStart, keyEnd) })
+            value.container.value.replace(base, base + value.arrayLength * value.step, sorted.joinToString(""))
         }
     }
 }

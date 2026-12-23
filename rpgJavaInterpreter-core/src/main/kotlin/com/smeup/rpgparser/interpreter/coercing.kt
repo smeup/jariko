@@ -165,7 +165,8 @@ private fun coerceString(
                     }
                     type.rpgType == RpgType.UNSIGNED.rpgType -> {
                         val intValue = decodeUnsigned(value.value.toNumberSize(type.size), type.size)
-                        IntValue(intValue.longValueExact())
+                        // an unsigned of 8 bytes can be larger than a Long
+                        if (intValue > Long.MAX_VALUE.toBigDecimal()) DecimalValue(intValue) else IntValue(intValue.longValueExact())
                     }
                     type.rpgType == RpgType.ZONED.rpgType -> {
                         if (!value.isBlank()) {
