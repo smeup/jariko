@@ -119,6 +119,9 @@ fun equalsFigurative(
     }
 }
 
+private val ALL_ON = AllValue("1")
+private val ALL_OFF = AllValue("0")
+
 /**
  * The value to compare for the operand written as `expression`. *ON and *OFF have the value of an indicator: against
  * a string they are *ALL'1' and *ALL'0', and only the expression tells them from an indicator field.
@@ -126,13 +129,20 @@ fun equalsFigurative(
 fun Value.asOperandOf(
     expression: Expression,
     other: Value,
+): Value = asOperandOf(expression) { other }
+
+/** As above, reading the other operand only when the expression is *ON or *OFF. */
+inline fun Value.asOperandOf(
+    expression: Expression,
+    other: () -> Value,
 ): Value =
-    when {
-        other !is StringValue -> this
-        expression is OnRefExpr -> AllValue("1")
-        expression is OffRefExpr -> AllValue("0")
-        else -> this
+    if ((expression is OnRefExpr || expression is OffRefExpr) && other() is StringValue) {
+        indicatorConstantOfString(expression)
+    } else {
+        this
     }
+
+fun indicatorConstantOfString(expression: Expression): Value = if (expression is OnRefExpr) ALL_ON else ALL_OFF
 
 fun Value.isFigurativeConstant(): Boolean =
     this is BlanksValue || this is ZeroValue || this is HiValValue || this is LowValValue || this is AllValue

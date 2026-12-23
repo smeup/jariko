@@ -1279,11 +1279,7 @@ class ExpressionEvaluation(
         target: Value,
     ): Int {
         for ((index, value) in values.withIndex()) {
-            // %LOOKUP does not match an empty element with a figurative constant other than *BLANKS, LOOKUP does
-            // (verified on IBM i, jariko issue 1001)
-            val emptyAgainstFigurative =
-                value is StringValue && value.value.isEmpty() && target.isFigurativeConstant() && target !is BlanksValue
-            if (!emptyAgainstFigurative && areEquals(value, target)) {
+            if (areEquals(value, target)) {
                 return index
             }
         }
@@ -1385,13 +1381,22 @@ class ExpressionEvaluation(
         val searchRange = array.elements().slice(lowerBound until upperBound)
 
         // *ON and *OFF are searched in a character array as *ALL'1' and *ALL'0'
-        val target = searchedValue.asOperandOf(searchedExpression, array.getElement(1))
+        val target = searchedValue.asOperandOf(searchedExpression) { array.getElement(1) }
+        // %LOOKUP gives a figurative constant the declared length of the elements of a varying array, not their current
+        // length as the LOOKUP opcode does (verified on IBM i, jariko issue 1001)
+        val elementType = arrayType.element
+        val candidates =
+            if (elementType is StringType && elementType.varying && target.isFigurativeConstant()) {
+                searchRange.map { StringValue(it.asString().value.padEnd(elementType.length)) }
+            } else {
+                searchRange
+            }
 
         val index =
             if (isSequenced) {
-                lookupBinarySearch(searchRange, target, operator, arrayType.ascend!!)
+                lookupBinarySearch(candidates, target, operator, arrayType.ascend!!)
             } else {
-                lookupLinearSearch(searchRange, target)
+                lookupLinearSearch(candidates, target)
             }
 
         val offsetIndex = if (index == -1) 0 else index + lowerBound + 1
