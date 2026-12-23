@@ -5560,7 +5560,7 @@ private class Compilation(
             } ?: return null
         val from = start?.let { withBig { compileLong(it) }?.let { e -> NumberValueExpr(e) } ?: return null }
         val count = length?.let { withBig { compileLong(it) }?.let { e -> NumberValueExpr(e) } ?: return null }
-        return LookupIndexOf(data, type, value, from, count, operator, qualified)
+        return LookupIndexOf(data, type, value, searched, from, count, operator, interpreter.getLocalizationContext().charset, qualified)
     }
 
     /** %PARMS in [procedure]: the number of arguments of the running call, in its slot (see CallStep.run). */
@@ -15404,18 +15404,21 @@ private class LookupIndexOf(
     val array: AbstractDataDefinition,
     val type: ArrayType,
     val value: ValueExpr,
+    /** The searched expression, which tells *ON and *OFF from an indicator (see asOperandOf). */
+    val searched: Expression,
     val start: ValueExpr?,
     val length: ValueExpr?,
     val operator: ComparisonOperator,
+    val charset: java.nio.charset.Charset,
     /** The array field `DS.FIELD` names, read through its structure; null for [array] read as a variable. */
     val qualified: OldArray? = null,
 ) : LongExpr(0) {
     override fun eval(f: Frame): Long {
         val values = (if (qualified != null) qualified.value(f) else oldValueOf(f, array)) as ArrayValue
-        val searched = value.value(f)
+        val searchedValue = value.value(f)
         val from = start?.value(f)?.asInt()
         val count = length?.value(f)?.asInt()
-        return lookupIndex(values, type, searched, from, count, operator).value
+        return lookupIndex(values, type, searchedValue, searched, from, count, operator, charset).value
     }
 
     override fun isDecimal(f: Frame) = false

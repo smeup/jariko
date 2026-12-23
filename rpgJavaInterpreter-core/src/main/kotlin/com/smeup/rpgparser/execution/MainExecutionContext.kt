@@ -94,8 +94,11 @@ object MainExecutionContext {
                     val callback = ctx.configuration.jarikoCallback
                     val trace = JarikoTrace(JarikoTraceKind.MainExecutionContext)
                     callback.traceBlock(trace) { invoke(ctx) }
-                }.onFailure {
-                    if (isRootContext) memorySliceMgr?.afterMainProgramInterpretation(false)
+                }.onFailure { error ->
+                    // An error of the storage must not hide the one which made the program fail
+                    if (isRootContext) {
+                        runCatching { memorySliceMgr?.afterMainProgramInterpretation(false) }.onFailure { error.addSuppressed(it) }
+                    }
                 }.onSuccess {
                     if (isRootContext) memorySliceMgr?.afterMainProgramInterpretation(true)
                 }.getOrThrow()

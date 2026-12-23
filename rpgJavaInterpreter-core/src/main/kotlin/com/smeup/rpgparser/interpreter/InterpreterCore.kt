@@ -34,6 +34,9 @@ interface InterpreterCore {
 
     fun getStatus(): InterpreterStatus
 
+    /** What RETURN does to the indicators, before its expression is evaluated. */
+    fun onReturnStatement()
+
     fun getInterpretationContext(): InterpretationContext
 
     fun getSystemInterface(): SystemInterface

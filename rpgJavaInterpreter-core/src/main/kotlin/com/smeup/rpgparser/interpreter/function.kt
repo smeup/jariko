@@ -214,14 +214,31 @@ class FunctionWrapper(
                             val container = interpreterStatus.symbolTable[functionValue.dataStructureOf(field)]
                             val target =
                                 if (container is OccurableDataStructValue) container[occurrences[index]!!] else container as DataStructValue
-                            target.set(field, coerce(functionValue.value, field.type))
+                            val returned =
+                                keepBytesAfterParameter(
+                                    functionValue.value,
+                                    functionParam.type,
+                                    function is RpgFunction,
+                                    // read now: the procedure may have changed the field itself
+                                    { target[field] },
+                                    field.type,
+                                )
+                            target.set(field, coerce(returned, field.type))
                         } else {
                             val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
                             // The caller variable and the prototype parameter may have different types
                             // (e.g. an unlimited string passed where the parameter is declared as a fixed
                             // VARYING string). Coerce the value back to the caller variable type so that
                             // writing it into the symbol table does not fail.
-                            interpreterStatus.symbolTable[callerDefinition] = coerce(functionValue.value, callerDefinition.type)
+                            val returned =
+                                keepBytesAfterParameter(
+                                    functionValue.value,
+                                    functionParam.type,
+                                    function is RpgFunction,
+                                    { interpreterStatus.symbolTable[callerDefinition] },
+                                    callerDefinition.type,
+                                )
+                            interpreterStatus.symbolTable[callerDefinition] = coerce(returned, callerDefinition.type)
                         }
                     }
                 }
@@ -348,10 +365,13 @@ private class FunctionInterpreter(
         // This is because the current state of memory slice will be persisted at the end of execution of
         // the main program
         if (isFirstExecution()) {
-            staticSymbolTable.restoreFromMemorySlice(
-                memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
-                memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = functionName),
-            )
+            val slice =
+                staticSymbolTable.restoreFromMemorySlice(
+                    memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
+                    memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = functionName),
+                )
+            // Static storage is kept whatever happens to the program, also when the procedure fails
+            slice?.persist = true
         }
         initializing = false
     }
@@ -376,12 +396,11 @@ private class FunctionInterpreter(
 
     override fun releaseIndicators() {}
 
-    override fun doSomethingAfterExecution() {
-        super.doSomethingAfterExecution()
-        MainExecutionContext.getAttributes()[staticMemorySliceKey]?.let {
-            (it as MemorySlice).persist = true
-        }
-    }
+    /** The end of a procedure leaves the indicators of the program as they are. */
+    override fun clearStatelessIndicators() {}
+
+    /** RETURN only ends the procedure: it does not set RT. */
+    override fun onReturnStatement() {}
 
     private fun isFirstExecution(): Boolean = MainExecutionContext.getAttributes()[staticMemorySliceKey] == null
 }

@@ -257,7 +257,8 @@ private fun coerceString(
             if (value.isBlank()) {
                 type.blank()
             } else {
-                DataStructValue(value.value.padEnd(type.elementSize))
+                // fixed length: a longer value is cut, a shorter one is padded with blanks
+                DataStructValue(value.value.take(type.elementSize).padEnd(type.elementSize))
             }
         }
         is CharacterType -> {
@@ -463,7 +464,7 @@ private fun coerceDataStruct(
 
             valueAsString
         }
-        is DataStructureType -> value
+        is DataStructureType -> if (value.len > type.elementSize) value.copyAs(type) else value
         is NumberType -> {
             val valueAsStringValue = value.getSubstring(0, value.len)
             coerceString(valueAsStringValue, type)
@@ -596,3 +597,57 @@ private fun hiValueString(size: Int) = "\uFFFF".repeat(size)
 
 // x'00' in every position (verified on IBM i, jariko issue 959): the field is equal to *LOVAL and not to *BLANKS
 private fun lowValueString(size: Int) = "\u0000".repeat(size)
+
+/** The length in bytes of a fixed length character type or data structure, null for the other types. */
+private fun Type.fixedBytes(): Int? =
+    when (this) {
+        is StringType -> if (varying) null else length
+        is CharacterType -> nChars
+        is DataStructureType -> elementSize
+        else -> null
+    }
+
+/**
+ * The value to write back to a caller variable of [callerType] after a call. A parameter is passed by reference: when
+ * it is shorter than the variable, the callee changes only its own bytes and the following ones of [current] stay.
+ * [paramType] is the type of the parameter of an RPG callee, null for the other ones, which may give back more than
+ * they declare: of them only a data structure which is not longer than its parameter is completed.
+ */
+internal fun keepBytesAfterParameter(
+    returned: Value,
+    declaredType: Type,
+    fromRpg: Boolean,
+    current: () -> Value,
+    callerType: Type,
+): Value {
+    val paramLength = declaredType.fixedBytes() ?: return returned
+    val callerLength = callerType.fixedBytes() ?: return returned
+    // nothing to keep: do not even read the variable
+    if (paramLength >= callerLength) return returned
+    if (!fromRpg) {
+        // only bytes can be completed: a figurative constant, as *BLANKS, fills the whole variable by itself
+        val isDataStructure = returned is DataStructValue || (declaredType is DataStructureType && returned is AbstractStringValue)
+        if (!isDataStructure || returned.asString().value.length > paramLength) return returned
+    }
+    val head =
+        returned
+            .asString()
+            .value
+            .padEnd(paramLength)
+            .substring(0, paramLength)
+    val value = current()
+    // a copy of the data structure keeps what is not in its bytes, as the unlimited strings, and the way it is stored
+    if (value is DataStructValue && callerType is DataStructureType) {
+        return value.copyAs(callerType).apply {
+            setSubstring(0, paramLength, StringValue(head))
+            if (returned is DataStructValue) takeUnlimitedFields(returned)
+        }
+    }
+    val tail =
+        value
+            .asString()
+            .value
+            .padEnd(callerLength)
+            .substring(paramLength, callerLength)
+    return coerce(StringValue(head + tail), callerType)
+}

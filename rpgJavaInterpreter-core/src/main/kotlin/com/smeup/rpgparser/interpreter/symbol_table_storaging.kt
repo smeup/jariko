@@ -184,11 +184,13 @@ class MemorySliceMgr(
 
     private fun encodeDataDefinition(dataDefinition: AbstractDataDefinition): String = dataDefinition.name
 
+    /**
+     * Saves the programs which stayed active and drops what belongs to the ended ones. Also when the request failed
+     * ([ok] false): as on IBM i, only the programs which did not complete are lost.
+     */
     fun afterMainProgramInterpretation(ok: Boolean = true) {
         storage.use {
-            if (ok) {
-                store()
-            }
+            store(ok)
         }
     }
 
@@ -218,34 +220,54 @@ class MemorySliceMgr(
         memorySlices[memorySliceId] = memorySlice
         if (load) {
             val values = loadedValues.getOrPut(memorySliceId) { storage.load(memorySliceId) }
-            memorySlice.restoreProgramState(values)
-            values.forEach { nameToValue ->
-                if (nameToValue.key.startsWith('*')) return@forEach
-                getDataDefinition(nameToValue.key, symbolTable).let { dataDef ->
-                    initSymbolTableEntry.invoke(dataDef!!, nameToValue.value)
+            try {
+                memorySlice.restoreProgramState(values)
+                values.forEach { nameToValue ->
+                    if (nameToValue.key.startsWith('*')) return@forEach
+                    getDataDefinition(nameToValue.key, symbolTable).let { dataDef ->
+                        initSymbolTableEntry.invoke(dataDef!!, nameToValue.value)
+                    }
                 }
+            } catch (e: Throwable) {
+                // E.g. the program was changed: drop the state, or every following call would fail on it
+                memorySlices.remove(memorySliceId)
+                discardState(memorySliceId)
+                throw e
             }
         }
         return memorySlice
     }
 
+    /** Empties the stored state of the programs which ended, unless a later call left one to be kept. */
+    private fun dropDiscardedStates() {
+        discardedStates
+            .filter { memorySlices[it]?.persist != true }
+            .forEach {
+                val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
+                if (result.isFailure) {
+                    storage.rollbackTrans()
+                    throw RuntimeException(result.exceptionOrNull())
+                }
+            }
+    }
+
     /**
-     * Store all memory slices.
+     * Store all memory slices. After a failure ([ok] false) a slice may not have been marked, it is not stored.
      * @throws RuntimeException if something go wrong
      * */
-    private fun store() {
+    private fun store(ok: Boolean) {
         val slicesNotConfigured =
             memorySlices.values.filter {
                 it.persist == null
             }
-        if (slicesNotConfigured.isNotEmpty()) {
+        if (ok && slicesNotConfigured.isNotEmpty()) {
             throw RuntimeException("persist property not set for these slices: $slicesNotConfigured")
         }
         storage.beginTrans()
         memorySlices.values.forEach { slice ->
             val result =
                 storage.runCatching {
-                    if (slice.persist!!) {
+                    if (slice.persist == true) {
                         val logSource = { LogSourceData(slice.memorySliceId.programName, "") }
                         MainExecutionContext.log(LazyLogEntry.produceStatement(logSource, "SYMTBLSTORE", "START"))
                         val values =
@@ -274,16 +296,8 @@ class MemorySliceMgr(
                 throw RuntimeException(result.exceptionOrNull())
             }
         }
-        // Also the slices removed because a later call failed
-        discardedStates
-            .filter { memorySlices[it]?.persist != true }
-            .forEach {
-                val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
-                if (result.isFailure) {
-                    storage.rollbackTrans()
-                    throw RuntimeException(result.exceptionOrNull())
-                }
-            }
+        // Also the slices removed because a later call failed, but not those for which a later call left a state
+        dropDiscardedStates()
         storage.commitTrans()
     }
 }

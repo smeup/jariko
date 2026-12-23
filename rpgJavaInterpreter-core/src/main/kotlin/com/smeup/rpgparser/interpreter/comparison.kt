@@ -1,6 +1,8 @@
 package com.smeup.rpgparser.interpreter
 
 import com.smeup.rpgparser.parsing.ast.Expression
+import com.smeup.rpgparser.parsing.ast.OffRefExpr
+import com.smeup.rpgparser.parsing.ast.OnRefExpr
 import com.smeup.rpgparser.utils.ComparisonOperator
 import java.nio.charset.Charset
 
@@ -51,7 +53,7 @@ fun compare(
     value2: Value,
     charset: Charset,
 ): Comparison =
-    when {
+    compareWithFigurative(value1, value2, charset) ?: when {
         value1 is StringValue && value2 is StringValue -> stringComparison(value1, value2, charset)
         value1 is UnlimitedStringValue && value2 is UnlimitedStringValue ->
             stringComparison(
@@ -61,6 +63,89 @@ fun compare(
             )
         else -> value1.compareTo(value2)
     }
+
+/**
+ * A figurative constant compared with a string has the length of the string, and so the two are equal when the
+ * string is empty (verified on IBM i, jariko issue 1001). Null when the two values are not such a pair.
+ */
+private fun compareWithFigurative(
+    value1: Value,
+    value2: Value,
+    charset: Charset,
+): Comparison? =
+    when {
+        value1 is StringValue && value2.isFigurativeConstant() -> compareStringWith(value1, value2, charset)
+        value2 is StringValue && value1.isFigurativeConstant() -> -compareStringWith(value2, value1, charset)
+        else -> null
+    }
+
+private fun compareStringWith(
+    string: StringValue,
+    figurative: Value,
+    charset: Charset,
+): Comparison {
+    // equal values, the most frequent case of a blank field, do not need the filled constant
+    if (equalsFigurative(string, figurative) == true) return EQUAL
+    val length = string.value.length
+    return when (figurative) {
+        is BlanksValue -> stringComparison(string, StringValue(" ".repeat(length)), charset)
+        is ZeroValue -> stringComparison(string, StringValue("0".repeat(length)), charset)
+        is AllValue -> stringComparison(string, StringValue(figurative.toStringOfLength(length)), charset)
+        // *HIVAL and *LOVAL have no character of the charset: the string compares itself with them
+        else -> string.compareTo(figurative)
+    }
+}
+
+/**
+ * Equality of a string with a figurative constant, without building the filled constant. Null when the two values
+ * are not such a pair, or for *HIVAL and *LOVAL against a string which is not empty.
+ */
+fun equalsFigurative(
+    value1: Value,
+    value2: Value,
+): Boolean? {
+    val string = value1 as? StringValue ?: value2 as? StringValue ?: return null
+    val figurative = if (string === value1) value2 else value1
+    if (!figurative.isFigurativeConstant()) return null
+    val chars = string.value
+    return when (figurative) {
+        is BlanksValue -> chars.all { it == ' ' }
+        is ZeroValue -> chars.all { it == '0' }
+        is AllValue -> {
+            val pattern = figurative.charsToRepeat
+            chars.indices.all { chars[it] == pattern[it % pattern.length] }
+        }
+        else -> if (chars.isEmpty()) true else null
+    }
+}
+
+private val ALL_ON = AllValue("1")
+private val ALL_OFF = AllValue("0")
+
+/**
+ * The value to compare for the operand written as `expression`. *ON and *OFF have the value of an indicator: against
+ * a string they are *ALL'1' and *ALL'0', and only the expression tells them from an indicator field.
+ */
+fun Value.asOperandOf(
+    expression: Expression,
+    other: Value,
+): Value = asOperandOf(expression) { other }
+
+/** As above, reading the other operand only when the expression is *ON or *OFF. */
+inline fun Value.asOperandOf(
+    expression: Expression,
+    other: () -> Value,
+): Value =
+    if ((expression is OnRefExpr || expression is OffRefExpr) && other() is StringValue) {
+        indicatorConstantOfString(expression)
+    } else {
+        this
+    }
+
+fun indicatorConstantOfString(expression: Expression): Value = if (expression is OnRefExpr) ALL_ON else ALL_OFF
+
+fun Value.isFigurativeConstant(): Boolean =
+    this is BlanksValue || this is ZeroValue || this is HiValValue || this is LowValValue || this is AllValue
 
 fun stringComparison(
     value1: StringValue,
@@ -119,4 +204,8 @@ fun InterpreterCore.compareExpressions(
     left: Expression,
     right: Expression,
     charset: Charset,
-): Comparison = compare(eval(left), eval(right), charset)
+): Comparison {
+    val value1 = eval(left)
+    val value2 = eval(right)
+    return compare(value1.asOperandOf(left, value2), value2.asOperandOf(right, value1), charset)
+}
