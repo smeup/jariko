@@ -19,6 +19,7 @@ package com.smeup.rpgparser.evaluation
 import com.smeup.rpgparser.AbstractTest
 import com.smeup.rpgparser.execution.CallProgramHandler
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.interpreter.BlanksValue
 import com.smeup.rpgparser.interpreter.DataStructValue
 import com.smeup.rpgparser.interpreter.DataStructureType
 import com.smeup.rpgparser.interpreter.FieldDefinition
@@ -150,5 +151,42 @@ open class Ibmi998Test : AbstractTest() {
         assertEquals("new       KLMNOPQRST", result.asString().value)
         assertEquals("changed", result[unlimited].asString().value)
         assertEquals("old", current[unlimited].asString().value)
+    }
+
+    @Test
+    fun issue998OtherLengthFactor1AndOccurrenceIntoArrays() {
+        val expected =
+            listOf(
+                "01 20 [abcdefgh            ]",
+                "02 4 [abcd]",
+                "03 6 [two   ]",
+                "04 6 [two   ]",
+                "05 6 [x     ]",
+                "06 6 [two   ]",
+            )
+        assertEquals(expected, "IBMI998R".outputOf())
+    }
+
+    /** A figurative constant given back by a call handler blanks the whole data structure, its name is not data. */
+    @Test
+    fun issue998CallHandlerGivingBlanksForADataStructure() {
+        val source =
+            listOf(
+                "     D DSC             DS",
+                "     D  K                            20",
+                "     D Txt             S             22",
+                "     C                   EVAL      DSC = 'ABCDEFGHIJKLMNOPQRST'",
+                "     C                   CALL      'IBMI998F'",
+                "     C                   PARM      'R'           Mode              1",
+                "     C                   PARM                    DSC",
+                "     C                   PARM      '0123'        Chr               4",
+                "     C                   EVAL      Txt = '[' + K + ']'",
+                "     C     Txt           DSPLY",
+                "     C                   SETON                                        LR",
+            ).joinToString("\n")
+        val configuration = Configuration()
+        configuration.options.callProgramHandler =
+            CallProgramHandler { _, _, params -> params.values.map { BlanksValue } }
+        assertEquals(listOf("[" + " ".repeat(20) + "]"), source.outputOf(configuration = configuration))
     }
 }
