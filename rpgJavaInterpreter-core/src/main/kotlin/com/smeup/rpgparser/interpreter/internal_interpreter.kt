@@ -1101,6 +1101,12 @@ open class InternalInterpreter(
             } else {
                 error("Cannot assign $value to $dataDefinition")
             }
+        } else if (dataDefinition.type is OccurableDataStructureType && value is StringValue) {
+            // a string goes into the current occurrence
+            val occurrenceType = (dataDefinition.type as OccurableDataStructureType).dataStructureType
+            val occurrence = coerce(value, occurrenceType) as DataStructValue
+            (get(dataDefinition) as OccurableDataStructValue).replaceCurrent(occurrence)
+            return occurrence
         } else {
             val coercedValue = coerce(value, dataDefinition.type)
             /*

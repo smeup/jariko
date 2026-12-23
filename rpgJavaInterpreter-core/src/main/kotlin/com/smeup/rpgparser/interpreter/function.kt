@@ -214,14 +214,23 @@ class FunctionWrapper(
                             val container = interpreterStatus.symbolTable[functionValue.dataStructureOf(field)]
                             val target =
                                 if (container is OccurableDataStructValue) container[occurrences[index]!!] else container as DataStructValue
-                            target.set(field, coerce(functionValue.value, field.type))
+                            val returned =
+                                keepBytesAfterParameter(functionValue.value, functionParam.type, previousValues[index], field.type)
+                            target.set(field, coerce(returned, field.type))
                         } else {
                             val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
                             // The caller variable and the prototype parameter may have different types
                             // (e.g. an unlimited string passed where the parameter is declared as a fixed
                             // VARYING string). Coerce the value back to the caller variable type so that
                             // writing it into the symbol table does not fail.
-                            interpreterStatus.symbolTable[callerDefinition] = coerce(functionValue.value, callerDefinition.type)
+                            val returned =
+                                keepBytesAfterParameter(
+                                    functionValue.value,
+                                    functionParam.type,
+                                    previousValues[index],
+                                    callerDefinition.type,
+                                )
+                            interpreterStatus.symbolTable[callerDefinition] = coerce(returned, callerDefinition.type)
                         }
                     }
                 }

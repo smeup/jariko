@@ -1402,16 +1402,21 @@ data class CallStmt(
                             .invoke(errorEvent)
                         null
                     }
-                paramValuesAtTheEnd?.forEachIndexed { index, value ->
+                paramValuesAtTheEnd?.forEachIndexed { index, returned ->
                     if (calledParams.size > index) {
                         val currentParam = calledParams[index]
+                        val paramType = targetProgramParams[index].type
                         val element = resultElements.getOrNull(index)
-                        if (element != null) {
-                            val elementType = (currentParam.result.referred!!.type as ArrayType).element
-                            interpreter.assign(element, coerce(value, elementType))
-                        } else {
-                            interpreter.assign(currentParam.result.referred!!, coerce(value, currentParam.result.referred!!.type))
-                        }
+                        val definition = currentParam.result.referred!!
+                        val value =
+                            if (element != null) {
+                                val elementType = (definition.type as ArrayType).element
+                                keepBytesAfterParameter(returned, paramType, interpreter.eval(element), elementType)
+                                    .also { interpreter.assign(element, coerce(it, elementType)) }
+                            } else {
+                                keepBytesAfterParameter(returned, paramType, interpreter[definition], definition.type)
+                                    .also { interpreter.assign(definition, coerce(it, definition.type)) }
+                            }
 
                         // If we also have a result field, assign to it
                         currentParam.factor1?.let { interpreter.assign(it, value) }
