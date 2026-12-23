@@ -346,10 +346,13 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupExpr): Value =
         proxyLogging(expression) {
+            val array = expression.array.evalWith(this) as ArrayValue
+            val searched = expression.searchedValued.evalWith(this)
             lookup(
-                array = expression.array.evalWith(this) as ArrayValue,
+                array = array,
                 arrayType = expression.array.type() as ArrayType,
-                searchedValue = expression.searchedValued.evalWith(this),
+                // *ON and *OFF are searched in a character array as *ALL'1' and *ALL'0'
+                searchedValue = searched.asOperandOf(expression.searchedValued, array.getElement(1)),
                 start = expression.start?.evalWith(this)?.asInt(),
                 length = expression.length?.evalWith(this)?.asInt(),
                 operator = ComparisonOperator.EQ,

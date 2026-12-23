@@ -1802,8 +1802,7 @@ fun areEquals(
     value1: Value,
     value2: Value,
 ): Boolean =
-    when {
-        isEmptyAgainstFigurative(value1, value2) -> true
+    equalsFigurative(value1, value2) ?: when {
         value1 is DecimalValue &&
             value2 is IntValue ||
             value1 is IntValue &&
