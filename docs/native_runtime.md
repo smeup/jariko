@@ -275,6 +275,15 @@ The native runtime reproduces what the old runtime does, including behaviours th
   i: `%TRIML` while the value starts with them, `%TRIMR` while it ends with them, keeping what is before their first
   occurrence (`%TRIMR('a!b!':'!')` is `'a'`; IBM i `'a!b'`); `%TRIM` ignores them. The native runtime does the same
   (NATIVE446), with a literal that is not empty (an empty one makes the old runtime loop for ever).
+- Whole data structures as values (NATIVE448-449): `EVAL DS = *ZEROS`, `*HIVAL` or `*LOVAL` gives the constant to
+  the old assignment, whose `coerce` keeps `*ZEROS` itself as the value of the structure (`%TRIM(DS)` is then `0`, a
+  sum with it fails; IBM i: zeros in the storage) and `*ALL'x'` fails there (not implemented); `DS + x` with a
+  structure on the left fails, as `plusValues` has no case for it (DSCHARS); a structure with occurrences reads as its
+  current occurrence in `%TRIM`, and `%ELEM` of it is its number of occurrences; a whole array field copied into a
+  string gives the characters of its storage (packed elements included). Indicator fields of data structures (named
+  alone or as `DS.FIELD`) are read as the old runtime decodes them from the storage, in conditions, into indicators
+  and on the right of `+`, and assigned by its assignment. All of these run natively on the values the old runtime
+  holds, by its own functions.
 - `**` is computed on doubles; `DIV` divides with `DECIMAL128` and then assigns; `MULT` cuts the high-order digits.
   The native `DIV` (and its `MVR`, and the quotient of a `DIV` into a field) gives the same quotient and remainder on
   Java longs when the operands, the scaled dividend and divisor and the results fit one: a quotient rounded to 34
@@ -922,6 +931,26 @@ Of the 183, about 130 places are there on purpose or by design (rows 1, 2, 4, 5,
 that keep a call order, `CONST` parameters assigned, issue #957, doped programs, failures of the old runtime and test
 artifacts, and the calls of procedures they hold); the real work left in `EVAL` is rows 3 (less its cases on
 purpose), 8, 9, 13 and the singles: about 45 places in about 30 programs, each a form of its own.
+
+Counted again after NATIVE448-450 (3774 tests, the same 86 tests fail in the counting build): 796 places in 271
+programs (812 in 281 before); 16 places went and none came. Native since then: indicator fields of data structures
+read (alone or as `DS.FIELD`, in conditions, into indicators and on the right of `+`: IBMI980B 2, £MU1PGM) and
+assigned (NATIVE312), `%TRIM` and `%ELEM` of a structure with occurrences (MU500802, T16_A70), a whole array field into
+a string (PACKEDARR03), `*ZEROS`, `*HIVAL` and `*LOVAL` into a whole structure (IBMI959, NATIVE398), `DS + x` with a
+structure on the left, which fails as in the old runtime (DSCHARS), and decimal literals beyond 18 digits into
+numbers (IBMIREV4 4, IBMI877, NATIVE324: the DecimalValue of the old eval given to the old assign, with its status
+00103). The `EVAL` statements went from 94 programs (180 places) to 83 (164). The reason rows give 167 places in 86
+programs (183 in 97): rows 3 (structures as values) 8 programs, 13 places (17, 23), and 9 (literals beyond 18
+digits) is empty; the others are as above. Of the 13 structure places 7 are on purpose (NATIVE432, NATIVE442,
+NATIVE447 3) or in procedures held on purpose (NATIVE261 2); 6 are left: `ARR(1) = DS` after a `CALL` (IBMI978C),
+copies between a structure and one with occurrences (IBMI978 2: the old `copyDataStructure`, issue #978), `%CHAR` of
+`%LOOKUPGT` of an array field (IBMI925), fields of a structure with occurrences in a procedure (NATIVE429 2).
+
+Pointers (row 8, 6 places in MOCK01, MUDRNRAPU00219, MUDRNRAPU00252 and MUDRNRAPU00253) stay on the old runtime:
+`%ALLOC` and `%REALLOC` are mock expressions there (the old eval calls `jarikoCallback.onMockExpression` and gives a
+default value; `%REALLOC` checks the references the old status keeps for the pointer), and the native runtime has no
+pointer type to hold the value; making them native would only call the same old code, with nothing to gain, as for
+the mock `EXEC SQL` statements.
 
 ### Statements still handed to the old runtime (21 of 79)
 

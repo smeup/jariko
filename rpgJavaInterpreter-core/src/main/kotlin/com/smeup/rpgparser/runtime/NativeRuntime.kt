@@ -3901,6 +3901,7 @@ private class Compilation(
         // *ZEROS anywhere else (a string, a structure, a local structure's DS.FIELD) stays with the old runtime. Compared
         // or computed with, *ZEROS is the number 0 (see compileLong). Into `DS.FIELD` the old runtime writes it into the
         // data structure, coerced, as any value (see compileQualifiedEval)
+        figurativeIntoStructure(stmt)?.let { return it }
         if (stmt.expression is ZeroExpr &&
             (stmt.target !is QualifiedAccessExpr || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT)
         ) {
@@ -3933,6 +3934,8 @@ private class Compilation(
         ) {
             return if (field.type is UnlimitedStringType) {
                 compileUnlimitedEval(stmt, targetRef)
+            } else if (scope == null && isBooleanField(field)) {
+                compileBooleanFieldEval(stmt, field)
             } else if (localFieldOf(targetRef) != null) {
                 compileLocalFieldEval(stmt, targetRef)
             } else {
@@ -3941,10 +3944,56 @@ private class Compilation(
         }
         if (targetRef.variable.referred?.type is TimeStampType) return compileTimeStampEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is DateType) return compileDateLikeCopy(stmt, targetRef)
-        if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
+        if (targetRef.variable.referred?.type is StringType) {
+            return compileStringEval(stmt, targetRef) ?: compileArrayFieldIntoString(stmt, targetRef)
+        }
         if (targetRef.variable.referred?.type is UnlimitedStringType) return compileUnlimitedEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is BooleanType) return compileBooleanEval(stmt, targetRef)
         return withBig { compileNumericEval(stmt, targetRef) } ?: compileDivisionEval(stmt)
+    }
+
+    /**
+     * EVAL with `=` of *ZEROS, *HIVAL, *LOVAL or *ALL'x' into a whole data structure of the main program (see
+     * [structureOf]): the old assign coerces the constant to the structure (coerce keeps *ZEROS as the value of the
+     * structure, which a later sum fails on: see [StrConcatStructure]). *BLANKS is assigned as CLEAR assigns it.
+     */
+    private fun figurativeIntoStructure(stmt: EvalStmt): NativeStmt? {
+        if (scope != null || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || stmt.expression is BlanksRefExpr) return null
+        val target = stmt.target as? DataRefExpr ?: return null
+        if (target.variable.referred?.type !is DataStructureType) return null
+        val ds = structureOf(target) ?: return null
+        val value = figurativeValueOf(stmt.expression) ?: return null
+        return OldAssign(stmt, ds, -1, value)
+    }
+
+    /**
+     * EVAL with `=` of a condition into an indicator field of a data structure of the program (see
+     * [booleanFieldValue]), in the main program: the BooleanValue assigned by the old assign, into the storage of the
+     * structure.
+     */
+    private fun compileBooleanFieldEval(
+        stmt: EvalStmt,
+        field: FieldDefinition,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT || !isProgramField(field)) return null
+        return OldAssign(stmt, field, -1, BooleanValueOf(compileBool(stmt.expression) ?: return null))
+    }
+
+    /**
+     * EVAL with `=` of a whole array field of a data structure of the program into a string variable of the main
+     * program: the ArrayValue the old runtime holds, assigned by the old assign (coerce of an array to a string: the
+     * characters of its elements as the structure stores them, packed ones included), the slot of the string read
+     * again (see [OldAssign]).
+     */
+    private fun compileArrayFieldIntoString(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (scope != null || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val field = (stmt.expression as? DataRefExpr)?.variable?.referred as? FieldDefinition ?: return null
+        if (field.type !is ArrayType || !isProgramField(field)) return null
+        val data = programVariable(targetRef)?.takeIf { !it.const && it.type is StringType } ?: return null
+        return OldAssign(stmt, data, anyStringSlotOf(targetRef) ?: -1, OldValue(field))
     }
 
     /**
@@ -4039,6 +4088,25 @@ private class Compilation(
     }
 
     /**
+     * EVAL with `=` of a decimal literal no long holds (beyond 18 digits) into a number of the main program: the
+     * DecimalValue the old eval gives it, rounded with (H) to the decimals of the target as halfAdjusted rounds it,
+     * then assigned by the old assign (coerce, with its errors: status 00103 for an integer that does not fit), the
+     * slot read again (see [OldAssign]).
+     */
+    private fun bigLiteralEval(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (scope != null || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val literal = stmt.expression as? RealLiteral ?: return null
+        if (realConstant(literal.value) != null) return null
+        val data = programVariable(targetRef)?.takeIf { !it.const } ?: return null
+        val type = data.type as? NumberType ?: return null
+        val value = if (stmt.flags.halfAdjust) literal.value.setScale(type.decimalDigits, RoundingMode.HALF_UP) else literal.value
+        return OldAssign(stmt, data, withBig { slotOf(targetRef) } ?: -1, ConstantValue(DecimalValue(value)))
+    }
+
+    /**
      * EVAL of a string expression into a number (`N = %CHAR(X)`, `N = S`): the characters computed natively, then
      * assigned as the old assign assigns a StringValue to a number (coerce: the digits decoded as a zoned or packed
      * value, with its errors), into a numeric local of the procedure being compiled (see [storeInLocal]) or a numeric
@@ -4072,6 +4140,7 @@ private class Compilation(
         targetRef: DataRefExpr,
     ): NativeStmt? {
         compileStringIntoNumberEval(stmt, targetRef)?.let { return it }
+        bigLiteralEval(stmt, targetRef)?.let { return it }
         val target = slotOf(targetRef) ?: return compileOldNumericEval(stmt, targetRef)
         val targetScale = slotScale(target)
         val expression = stmt.expression
@@ -4651,6 +4720,16 @@ private class Compilation(
             }
             else -> null
         }
+    }
+
+    /**
+     * %ELEM of a data structure with occurrences of the program: the occurs of the OccurableDataStructValue the old
+     * runtime holds, an IntValue (ExpressionEvaluator.eval of NumberOfElementsExpr).
+     */
+    private fun occurrencesOf(expr: Expression): LongExpr? {
+        if (expr !is DataRefExpr) return null
+        val data = programVariable(expr)?.takeIf { it.type is OccurableDataStructureType } ?: return null
+        return OccurrencesCount(data)
     }
 
     /**
@@ -5250,7 +5329,7 @@ private class Compilation(
                         0,
                         decimal = false,
                     )
-                }
+                } ?: occurrencesOf(expr.value)
             is IntExpr -> compileIntOf(expr)
             is InthExpr -> compileInthOf(expr)
             is AbsExpr -> compileLong(expr.value)?.let { AbsOf(it) }
@@ -5381,7 +5460,8 @@ private class Compilation(
             is LogicalOrExpr -> compileBool(expr.left)?.let { l -> compileBool(expr.right)?.let { r -> OrExpr(l, r) } }
             is NotExpr -> compileBool(expr.base)?.let { NotBoolExpr(it) }
             is LogicalCondition -> compileLogicalCondition(expr)
-            is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) }
+            is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) } ?: booleanFieldValue(expr)?.let { BooleanOfValue(it) }
+            is QualifiedAccessExpr -> booleanFieldValue(expr)?.let { BooleanOfValue(it) }
             // The indicator a native procedure returned (see compileCall)
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) == BOOLEAN_SCALE }?.let { BooleanVar(it) }
             is IndicatorExpr -> compileIndicator(expr)
@@ -7049,7 +7129,7 @@ private class Compilation(
                 if (string == null || start == null) null else StrSubst(string, start, length, bufferCount++)
             }
             is PlusExpr -> {
-                val left = compileStr(expr.left)
+                val left = compileStr(expr.left) ?: return structurePlus(expr)
                 // An unlimited string on the left gives an UnlimitedStringValue, which plusValues adds only to strings:
                 // the old runtime fails with an indicator or a data structure on the right
                 val unlimitedLeft = unlimitedReads && isUnlimitedValued(expr.left)
@@ -7086,11 +7166,35 @@ private class Compilation(
         }
 
     /**
+     * `DS + x`, a whole data structure of the program on the left (see [structureOf]) and a string or another whole
+     * structure on the right: the values the old runtime holds added by plusValues, which has no case for a
+     * DataStructValue on the left and fails as in the old runtime (see [PlusOfValues]).
+     */
+    private fun structurePlus(expr: PlusExpr): StrExpr? {
+        val ds = structureOf(expr.left, local = true) ?: return null
+        val right =
+            structureOf(expr.right, local = true)?.let { StructureValue(it, structureSlot(it)) }
+                ?: compileStr(expr.right)?.takeIf { !it.mayFallback }?.let { StrValueExpr(it) }
+                ?: return null
+        return StrOfValue(PlusOfValues(StructureValue(ds, structureSlot(ds)), right, expr.position), null, bufferCount++)
+    }
+
+    /**
      * The string operand of %TRIM, %TRIMR, %TRIML and %SUBST: a string expression, or a whole data structure (see
      * [structureOf]), which the old runtime reads by asString (evalAsString, eval of SubstExpr): all the characters of
      * its storage, or the asString of another value it holds (see [StrStructure]).
      */
-    private fun structureOperand(expr: Expression): StrExpr? = compileStr(expr) ?: structureStr(expr, null)
+    private fun structureOperand(expr: Expression): StrExpr? = compileStr(expr) ?: structureStr(expr, null) ?: occurrencesStr(expr)
+
+    /**
+     * A whole data structure with occurrences of the program read as a string: the asString of the
+     * OccurableDataStructValue the old runtime holds (evalAsString), the characters of its current occurrence.
+     */
+    private fun occurrencesStr(expr: Expression): StrExpr? {
+        if (expr !is DataRefExpr) return null
+        val data = programVariable(expr)?.takeIf { it.type is OccurableDataStructureType && !it.const } ?: return null
+        return StrStructure(data, bufferCount++, null)
+    }
 
     /**
      * The characters to trim of %TRIML and %TRIMR, a literal that is not empty: the old runtime removes them as a whole
@@ -7109,11 +7213,42 @@ private class Compilation(
                 is IndicatorExpr -> compileIndicator(expr)
                 is OnRefExpr -> BooleanConst(true)
                 is OffRefExpr -> BooleanConst(false)
-                is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) }
+                is DataRefExpr -> booleanSlotOf(expr)?.let { BooleanVar(it) } ?: booleanFieldValue(expr)?.let { BooleanOfValue(it) }
+                is QualifiedAccessExpr -> booleanFieldValue(expr)?.let { BooleanOfValue(it) }
                 else -> null
             } ?: return null
         return StrOfBoolean(value)
     }
+
+    /**
+     * An indicator field (type N, not an array) of a data structure of the program, named alone or as `DS.FIELD` (a
+     * structure that is not an array, with occurrences too): its value as the old runtime reads it, a BooleanValue
+     * decoded from the storage of the structure (getVar of the field, or the field of the structure named, in its
+     * current occurrence: see [QualifiedFieldValue]). A structure declared LIKEDS(X) INZ has storage of its own, its
+     * fields at their defaults ('0' for an indicator), not at the INZ of the fields of X.
+     */
+    private fun booleanFieldValue(expr: Expression): ValueExpr? =
+        when (expr) {
+            is DataRefExpr -> {
+                val field = expr.variable.referred as? FieldDefinition
+                if (field == null || !isBooleanField(field) || !isProgramField(field)) null else OldValue(field)
+            }
+            is QualifiedAccessExpr -> {
+                val named = (expr.container as? DataRefExpr)?.variable?.referred as? DataDefinition
+                val ds = named?.let { programVariable(it) }
+                val field = expr.field.referred
+                if (ds == null || field == null || !isBooleanField(field) || ds.isArray()) {
+                    null
+                } else if (ds.type !is DataStructureType && ds.type !is OccurableDataStructureType) {
+                    null
+                } else {
+                    QualifiedFieldValue(ds, field)
+                }
+            }
+            else -> null
+        }
+
+    private fun isBooleanField(field: FieldDefinition) = field.type is BooleanType && field.declaredArrayInLine == null
 
     /**
      * An element of a global array of strings, or of an array field of a data structure (see [elementArrayOf]):
@@ -11552,6 +11687,33 @@ private class ZerosOfLength(
     val current: ValueExpr,
 ) : ValueExpr() {
     override fun value(f: Frame): Value = zerosOfLength(current.value(f))
+}
+
+/** An indicator read as the old runtime reads a condition: asBoolean of the value it holds (see booleanFieldValue). */
+private class BooleanOfValue(
+    val value: ValueExpr,
+) : BoolExpr() {
+    override fun eval(f: Frame): Boolean = value.value(f).asBoolean().value
+}
+
+/** `a + b` of two values the old runtime holds, as plusValues adds them (with its errors). */
+private class PlusOfValues(
+    val left: ValueExpr,
+    val right: ValueExpr,
+    val position: Position?,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = plusValues(left.value(f), right.value(f), position)
+}
+
+/** %ELEM of a data structure with occurrences: the occurs of the value the old runtime holds, an IntValue. */
+private class OccurrencesCount(
+    val ds: AbstractDataDefinition,
+) : LongExpr(0) {
+    override fun eval(f: Frame): Long = (oldValueOf(f, ds) as OccurableDataStructValue).occurs.toLong()
+
+    override fun isDecimal(f: Frame) = false
+
+    override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
 /** A condition as the BooleanValue the old runtime would give. */

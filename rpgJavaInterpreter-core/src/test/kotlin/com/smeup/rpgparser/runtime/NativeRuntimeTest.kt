@@ -4214,9 +4214,9 @@ open class NativeRuntimeTest : AbstractTest() {
             "runtime/NATIVE312",
             listOf("[00      ] .00 0 0 [   ]", "len0 off [ ]", "7 5 [    ] 0 7", "0[    ] 11aa", "1 0 63"),
         )
-        // Not the CLEARs: an indicator field written (RF = *ON) (%LEN of a VARYING field and an integer field read are
-        // native since NATIVE399)
-        assertEquals(listOf("EvalStmt at line 51"), delegatedStatements("runtime/NATIVE312"))
+        // %LEN of a VARYING field and an integer field read are native since NATIVE399, an indicator field written
+        // (RF = *ON) since NATIVE448
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE312"))
     }
 
     /**
@@ -4456,9 +4456,8 @@ open class NativeRuntimeTest : AbstractTest() {
         val old = outputWithNativeRuntime("runtime/NATIVE324", on = false)
         assertTrue(old.size > 600, "${old.size} lines")
         assertEquals(old, outputWithNativeRuntime("runtime/NATIVE324", on = true))
-        // Only the EVALs of literals beyond a long into the operands are left to the old runtime
-        val delegated = delegatedStatements("runtime/NATIVE324")!!
-        assertTrue(delegated.all { it.startsWith("EvalStmt") }, delegated.toString())
+        // The EVALs of literals beyond a long into the operands are native since NATIVE450
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE324"))
     }
 
     /**
@@ -5446,7 +5445,10 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** A data structure holding *ZEROS added to a string: the same error on both runtimes. */
     @Test
-    fun structureHoldingZerosInAConcatenation() = assertSameError("runtime/NATIVE398")
+    fun structureHoldingZerosInAConcatenation() {
+        assertSameError("runtime/NATIVE398")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE398", failing = true))
+    }
 
     /** %LEN of strings the old runtime holds and %CHAR of indicator values, natively. */
     @Test
@@ -6018,6 +6020,40 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("EvalStmt at line 39", "EvalStmt at line 41", "EvalStmt at line 43"),
             delegatedStatements("runtime/NATIVE447"),
         )
+    }
+
+    /**
+     * Indicator fields of data structures read and assigned, a structure with occurrences in %TRIM and %ELEM, and an
+     * array field of packed numbers into a string, natively.
+     */
+    @Test
+    fun indicatorFieldsOccurrencesAndArrayFields() {
+        assertSameOutput("runtime/NATIVE448", listOf("E 110", "E 0", "[ab]44", "01", "-12.503.00"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE448"))
+    }
+
+    /** *LOVAL, *HIVAL and *ZEROS into whole data structures, natively. */
+    @Test
+    fun figurativeConstantsIntoStructures() {
+        assertSameOutput("runtime/NATIVE449", listOf("5", "5", "0"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE449"))
+    }
+
+    /** Decimal literals beyond 18 digits into numbers, with (H) and with an integer that does not fit, natively. */
+    @Test
+    fun literalsBeyondEighteenDigits() {
+        assertSameOutput(
+            "runtime/NATIVE450",
+            listOf("1234567890123456.123456789", "1234567890123456789012345", "1234567890123456789.12 1234567890123456789.13", "err"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE450"))
+    }
+
+    /** A data structure added to another (DSCHARS): the same error on both runtimes, natively. */
+    @Test
+    fun structurePlusStructure() {
+        assertSameError("DSCHARS")
+        assertEquals(listOf(), delegatedStatements("DSCHARS", failing = true))
     }
 
     /**
