@@ -26,6 +26,7 @@ import com.smeup.rpgparser.execution.ReloadConfig
 import com.smeup.rpgparser.interpreter.DbField
 import com.smeup.rpgparser.interpreter.FileMetadata
 import com.smeup.rpgparser.interpreter.IMemorySliceStorage
+import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.MemorySliceId
 import com.smeup.rpgparser.interpreter.MemoryStorage
 import com.smeup.rpgparser.interpreter.StringType
@@ -192,6 +193,58 @@ open class Ibmi1014Test : AbstractTest() {
         assertFails { failing.outputOf(configuration = configuration) }
         assertEquals(listOf("Q=3"), q.outputOf(configuration = configuration))
     }
+
+    /** As lines 04-06 of IBMI1014N, one request each: the refused recursive call does not lose the outer state. */
+    @Test
+    fun issue1014FailedRecursiveCallAcrossRequests() {
+        val configuration = configuration()
+        val actual =
+            listOf("RD", "RC", "RD").map { mode ->
+                callerOf("IBMI1014R", mode).outputOf(configuration = configuration).single()
+            }
+        assertEquals(listOf("RUN=1", "RUN=2 inner refused", "RUN=3 inner refused"), actual)
+    }
+
+    /**
+     * The called program fails with a Java Error, which CALL does not handle: the caller fails too and, as when both
+     * fail on IBM i, starts again, also if the two are in different activation groups.
+     */
+    @Test
+    fun issue1014ErrorInAProgramOfAnotherActivationGroup() {
+        val configuration = configuration()
+        configuration.jarikoCallback.onEnterPgm = { name, _ -> if (name == "IBMI1014B") TODO("not implemented") }
+        val call = { mode: String -> callerOf("IBMI1014A", mode).outputOf(configuration = configuration).single() }
+        assertEquals("RUN=1", call("RD"))
+        assertFails { call("CB") }
+        assertEquals("RUN=1", call("RD"))
+    }
+
+    /** A stored state which cannot be restored makes one call fail, not every following one. */
+    @Test
+    fun issue1014StateWhichCannotBeRestored() {
+        val stored = mutableMapOf<MemorySliceId, Map<String, Value>>()
+        val configuration = configuration().copy(memorySliceStorage = IMemorySliceStorage.createMemoryStorage(stored))
+        val call = { callerOf("IBMI1014A", "RD").outputOf(configuration = configuration).single() }
+        assertEquals("RUN=1", call())
+        // As after a change of the program: a stored variable which it does not have
+        stored.keys.toList().forEach { stored[it] = stored.getValue(it) + ("NOTTHERE" to IntValue(1)) }
+        assertFails { call() }
+        assertEquals("RUN=1", call())
+    }
+
+    /** A program which calls [program] once with [mode] and displays what it returns. */
+    private fun callerOf(
+        program: String,
+        mode: String,
+    ): String =
+        listOf(
+            "     D Out             S             30",
+            "     C                   CALL      '$program'",
+            "     C                   PARM      '$mode'".padEnd(49) + "Mode              2",
+            "     C                   PARM                    Out",
+            "     C     Out           DSPLY",
+            "     C                   SETON                                        LR",
+        ).joinToString("\n")
 
     private fun String.withoutKey() = replace(Regex(" K=\\w+"), "")
 
