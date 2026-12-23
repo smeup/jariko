@@ -1,4 +1,7 @@
-      * jariko #1007: caller of IBMI1007P.
+      * jariko #1007: calls IBMI1007P once for each case (Mode), and
+      * displays (DSPLY) the call number, the case and what it returned:
+      * the lines Ibmi1007Test expects. Run by Ibmi1007Test.
+      * SETON LR at the end closes this program.
      DPgm              S             21    INZ('IBMI1007P')
      DMsg              S             30
      DTxt              S             40
@@ -104,5 +107,17 @@
      C                   PARM                    Mode
      C                   PARM                    Msg
      C                   EVAL      Txt = '17 N ' + Msg
+     C     Txt           DSPLY
+     C                   EVAL      Mode = 'K'
+     C                   CALL      Pgm
+     C                   PARM                    Mode
+     C                   PARM                    Msg
+     C                   EVAL      Txt = '18 K ' + Msg
+     C     Txt           DSPLY
+     C                   EVAL      Mode = 'O'
+     C                   CALL      Pgm
+     C                   PARM                    Mode
+     C                   PARM                    Msg
+     C                   EVAL      Txt = '19 O ' + Msg
      C     Txt           DSPLY
      C                   SETON                                        LR

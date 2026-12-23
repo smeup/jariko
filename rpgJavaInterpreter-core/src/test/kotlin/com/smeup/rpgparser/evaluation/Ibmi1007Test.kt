@@ -26,8 +26,8 @@ import kotlin.test.assertEquals
 /**
  * Each test runs a program whose output was verified on a real IBM i (jariko issue 1007).
  *
- * The end of a procedure leaves LR and RT of the program as they are, RETURN in a procedure does not set RT, and a
- * procedure can set them for the program. Whether the program stays active shows in the count of its calls (RUN).
+ * The end of a procedure leaves the indicators of the program as they are (LR, RT, a function key, an overflow),
+ * RETURN in a procedure does not set RT, and a procedure can set LR and RT for the program. Whether the program stays active shows in the count of its calls (RUN).
  */
 open class Ibmi1007Test : AbstractTest() {
     private val expected =
@@ -49,6 +49,8 @@ open class Ibmi1007Test : AbstractTest() {
             "15 N RUN=3 LR=0 RT=0",
             "16 L RUN=4 LR=1 RT=0",
             "17 N RUN=1 LR=0 RT=0",
+            "18 K KC=1",
+            "19 O OF=1",
         )
 
     /** The caller calls the program many times in one request. */
