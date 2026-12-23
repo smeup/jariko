@@ -847,6 +847,40 @@ unchanged), by reason:
 Nothing of `CALLP` is left that a port of its own would move: it goes with the procedures (reason 2) or stays on
 purpose and by design.
 
+Counted again after NATIVE444-445 (3764 tests, the same 86 tests fail in the counting build): 824 places in 288
+programs (870 in 293 before); 46 places went and 1 came (the statement NATIVE442 keeps on purpose, which the count
+before did not reach), 7 `CALL` places of JD_001B, JD_002 and a program without a name were not reached this run.
+`TIME` into numbers the statement defines (T04_A80_P05, 3: no `TIME` is left); the `EVAL` statements went from 101
+programs (199 places) from 106 (235): `%EDITC` of products of literals and of `%ABS` of a literal (IBMI930, 10; the
+old `editedType` gives their precision without asking `type()`), `*LOVAL` and `*HIVAL` into strings of the main
+program (IBMI959 8, WRITELOVAL 1), numbers the old runtime holds inside `%SUBST` (start and length) and `%EDITC`
+(JAJAX1 4, T15_A50 4, MUTE15_13 1), `*ALL'x'` into whole arrays (MUTE09_04 3, MUTE09_05 2, MUTE09_05_SIMPLE 1,
+MOVEAMUT13 1). The `EVAL` statements left, by reason (the reason rows, 202 places in 104 programs; 238 in 109
+before), the rest bucket of the table above broken down:
+
+| # | Reason | Programs | Places |
+|---|---|---|---|
+| 1 | a call of a procedure that does not run natively (held by the reasons of the table of procedures) | 22 | 33 |
+| 2 | a call whose order the native runtime cannot keep (on purpose in NATIVE tests) | 16 | 34 |
+| 3 | structures as values: a data structure or one with occurrences into a string, an element, another structure or `%ELEM` of it (DSCHARS, IBMI925, IBMI978, IBMI978C, IBMI980B, MU500802, PACKEDARR03, T16_A70, £MU1PGM), `*LOVAL`/`*ZEROS`/a literal into a whole structure (IBMI959, NATIVE398, NATIVE261), fields of structures with occurrences in procedures (NATIVE429), on purpose in NATIVE312, NATIVE432, NATIVE442 | 16 | 20 |
+| 4 | in procedures that do not run natively (a `CONST` parameter assigned: PROCEDURE4, PROCEDURE_Q, NATIVE345; file statements: MUDRNRAPU001132; kept on purpose: NATIVE261, NATIVE275, NATIVE280, NATIVE377; IBMI957) | 9 | 13 |
+| 5 | fields of structures in native procedures (`F = F + 100` of a field the call reaches, `DS.FIELD` of a structure passed by reference, issue #957: NATIVE261, NATIVE262, NATIVE350, NATIVE376, IBMI957; MUDRNRAPU001135, `%SUBST(...) =` in MUTE15_13) | 7 | 10 |
+| 6 | a call refused (doped or logged programs, an unlimited argument) | 6 | 7 |
+| 7 | `%CHAR` of calls of procedures returning `%ABS` or an element, or plus a number (on purpose: NATIVE217, NATIVE228, NATIVE359, NATIVE371; IBMI927) | 5 | 5 |
+| 8 | unlimited strings in other built-in functions, into numbers, into `DS.FIELD` or with an indicator (UNLIMIT_DS 7, UNLIMIT_BIF 3, UNLIMIT_S 2, NEGATIONERR 2; NATIVE438 on purpose) | 5 | 16 |
+| 9 | pointers (`%ALLOC`, `%REALLOC`, `*NULL`: MOCK01, MUDRNRAPU00219, MUDRNRAPU00252/253) | 4 | 6 |
+| 10 | literals beyond 18 digits into numbers (IBMI877, IBMIREV4, NATIVE324) | 3 | 6 |
+| 11 | X1X2110 (the test artifact of reason 5 of the table above, its numbers the old runtime holds read in `%SCAN` too) and TRACETST1 (a call in a traced program) | 2 | 19 |
+| 12 | `%TRIML`/`%TRIMR` of literals with characters to trim (TRIML, TRIMR) | 2 | 4 |
+| 13 | `**` and `**=` (ASSIGN, IBMI932) | 2 | 4 |
+| 14 | `*ALL'x'` into a varying string of a procedure (on purpose: NATIVE73, NATIVE263) | 2 | 2 |
+| 15 | `*LOVAL` and `*HIVAL` into a field of a data structure (IBMI959) | 1 | 2 |
+| - | singles: `%LEN(V) = n` (T15_A80_P09, 2), `X / n * n` (T15_A30_P07, 2), `$I = %SCAN(... %SUBST(S:$C))` of numbers the old runtime holds (JAJAX1, 2), FUNCALLMUTABILITY, MUDRNRAPU00247, EVALARRAY3, DIFFTEST2, a constant assigned, IBMI956, ERRCALLED, T15_A50 (`%EDITC` of a literal with `'Y'`), NATIVE339, T10_A60_P09B, MUDRNRAPU00239, ERRORPGM, SQLEMB01, IBMI896 (`+=` of a string), MUDRNRAPU00291 | 17 | 21 |
+| | total | 104 | 202 |
+
+No reason of the rest is a single port of size: the largest (3) is spread over 16 programs, one or two places each;
+FUNCALLMUTABILITY's `CHECK` and `CHECKR` (a number as the set of characters, a string element as the result) stay.
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -1081,13 +1115,17 @@ main ones:
   of the program is native, as the old moveaDataStructure moves it, NATIVE391), or a field of a data structure of the program when the procedure declares data
   of the name of the field or of its data structure;
 - `EVAL` of `*ALL'x'`: into anything but a fixed-length string variable, a string variable of the program the old
-  runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too) or an element of a fixed-length
-  string array (the value handed to the old runtime's assignment, which repeats the characters to the target);
+  runtime keeps (varying too), a string field of a data structure (`DS.FIELD` too), an element of a fixed-length
+  string array or a whole array of the program or `%SUBARR` of one (NATIVE444: the value handed to the old runtime's
+  assignment, which repeats the characters to the target, to each element of an array); `*LOVAL` and `*HIVAL` into a
+  string are native into a string variable of the main program, varying too, or one a statement defines (NATIVE444,
+  the old runtime's own assignment), not into a field of a data structure or in a procedure;
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
   of the program, one a statement of the main program defines (NATIVE431) or one of its locals; of operands other than
   dates and timestamps of the program and literals (`D'...'`, the text the old runtime reads as a timestamp, NATIVE431); `TIME` in a procedure into a local other than a number (into a number of a
-  length other than 6, 12 or 14 digits it is native, with the error of `timeValue`: NATIVE142); `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program (in the
+  length other than 6, 12 or 14 digits it is native, with the error of `timeValue`: NATIVE142; into a number a
+  statement of the main program defines, `TIME D 6 0`, it is native since NATIVE445); `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program (in the
   main program native since NATIVE426, with an `INZ` value that is a literal or a figurative constant), or
   of a name the procedure declares otherwise than as a local (a field of one of its data structures): the old runtime
   looks the name up in the procedure's data, then among the names of the program's own data (issue #923), and the

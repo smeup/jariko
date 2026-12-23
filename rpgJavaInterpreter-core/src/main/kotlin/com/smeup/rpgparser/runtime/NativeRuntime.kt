@@ -114,6 +114,7 @@ import com.smeup.rpgparser.interpreter.movea
 import com.smeup.rpgparser.interpreter.multValues
 import com.smeup.rpgparser.interpreter.notAssignable
 import com.smeup.rpgparser.interpreter.numericLenOrNull
+import com.smeup.rpgparser.interpreter.numericPrecision
 import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.plusValues
 import com.smeup.rpgparser.interpreter.prepareStaticData
@@ -2870,7 +2871,8 @@ private class Compilation(
             val type = target.type as? NumberType ?: return null
             return withBig { slotOf(ref) }?.let { TimeIntoLocal(type, it) }
         }
-        val data = programVariable(ref) ?: return null
+        // A number the statement defines (`TIME D 6 0`) too: timeValue of its type, as the old runtime assigns it
+        val data = programVariable(ref) ?: definedInMain(ref) ?: return null
         return NativeTime(stmt, data, slotIfAny(data))
     }
 
@@ -3239,6 +3241,8 @@ private class Compilation(
             is ZeroExpr -> ConstantValue(ZeroValue)
             is HiValExpr -> ConstantValue(HiValValue)
             is LowValExpr -> ConstantValue(LowValValue)
+            // *ALL'x': AllValue of its characters, as the old eval gives it (coerced to each element, or to the array)
+            is AllExpr -> figurativeValueOf(expr)
             is DataRefExpr ->
                 if (typeOrNull(expr) is ArrayType) {
                     oldArrayOf(expr)?.let { OldArrayValue(it) }
@@ -4767,7 +4771,8 @@ private class Compilation(
         // an edit code computed at run time may be Y
         if ((format == null || format == "Y") && operand !is DataRefExpr && operand !is IntLiteral) return null
         val type = editedTypeOf(operand) ?: return null
-        val number = compileLong(operand) ?: return null
+        // A number of the main program the old runtime holds: read there, as it reads it (see oldNumberOf)
+        val number = compileLong(operand) ?: (operand as? DataRefExpr)?.let { oldNumberOf(it) } ?: return null
         if (format != null) return EditcValue(number, format, type)
         return EditcComputedValue(number, compileEditFormat(expression.format) ?: return null, type)
     }
@@ -4777,8 +4782,8 @@ private class Compilation(
      * runtime cannot give it: fixed, or, for an expression of literals only, computed from its value.
      */
     private fun editedTypeOf(operand: Expression): EditedType? {
-        // editedType asks type() of an operand it has no precision for
-        if (typeFailsLoudly(operand)) return null
+        // editedType asks type() only of an operand it has no precision for (a product of literals has one)
+        if (operand.numericPrecision() == null && typeFailsLoudly(operand)) return null
         val type = runCatching { operand.editedType(IntValue.ZERO) }.getOrNull() as? NumberType ?: return null
         val literalsOnly =
             (operand is MultExpr || operand is NegationExpr || operand is AbsExpr) &&
@@ -5854,6 +5859,9 @@ private class Compilation(
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
         if (preset == null && isIndicatorFactor(stmt.expression)) return compileIndicatorIntoString(stmt, targetRef)
+        if (preset == null && (stmt.expression is LowValExpr || stmt.expression is HiValExpr)) {
+            return compileLowOrHighIntoString(stmt, targetRef)
+        }
         val target = anyStringSlotOf(targetRef) ?: return compileOldStringEval(stmt, targetRef, preset)
         val type = targetRef.variable.referred!!.type as StringType
         val expression = stmt.expression
@@ -5877,6 +5885,22 @@ private class Compilation(
                 withUnlimitedReads(expression) { compileStr(expression) } ?: structureStr(expression, type) ?: return null
             }
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * *LOVAL or *HIVAL into a string of the main program, one a statement defines too: the old runtime's own assign of
+     * LowValValue or HiValValue (coerce: x'00' or x'FFFF' in every position of the declared length, a varying string
+     * included), the slot, if any, read again (see [OldAssign]).
+     */
+    private fun compileLowOrHighIntoString(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        val data = programVariable(targetRef) ?: definedInMain(targetRef) ?: return null
+        if (data.const) return null
+        val value = figurativeValueOf(stmt.expression) ?: return null
+        return OldAssign(stmt, data, slotIfAny(data), value)
     }
 
     /**
@@ -6959,9 +6983,11 @@ private class Compilation(
                     structureOperand(expr.value)?.let { StrTrim(it, left = true, right = false) }
                 }
             is SubstExpr -> {
+                // The old runtime reads start and length as eval(...).asInt(): the numbers of the main program it holds
+                // are read there too (see compileIndex)
                 val string = structureOperand(expr.string)
-                val start = compileInt(expr.start)
-                val length = expr.length?.let { compileInt(it) ?: return null }
+                val start = compileInt(expr.start) ?: compileIndex(expr.start)
+                val length = expr.length?.let { compileInt(it) ?: compileIndex(it) ?: return null }
                 if (string == null || start == null) null else StrSubst(string, start, length, bufferCount++)
             }
             is PlusExpr -> {

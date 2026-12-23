@@ -5968,6 +5968,28 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Numbers the old runtime holds read by %SUBST (start and length) and %EDITC, %EDITC of a product of literals and of
+     * %ABS of a literal, *ALL'x' into a whole array of strings, *LOVAL and *HIVAL into a string and a varying one:
+     * natively, as the old runtime reads, edits and assigns them. The statement with KEPT stays on the old runtime.
+     */
+    @Test
+    fun oldNumbersInSubstAndEditcAndFigurativesIntoArraysAndStrings() =
+        keepingOnTheOldRuntime("runtime/NATIVE444", "KEPT") {
+            assertSameOutput(
+                "runtime/NATIVE444",
+                listOf("ghijk|ef|lmnopqrst", "[ 1,234.56][ 1,234.56-][ 123456][    3]", "6|2.5|1", "ababa ababa ababa", "L H 5"),
+            )
+            assertEquals(listOf("EvalStmt at line 31"), delegatedStatements("runtime/NATIVE444"))
+        }
+
+    /** TIME into numbers of 6, 12 and 14 digits the statement declares: natively, as the old runtime assigns them. */
+    @Test
+    fun timeIntoNumbersStatementsDefine() {
+        assertSameOutput("runtime/NATIVE445", listOf("ok", "ok", "ok"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE445"))
+    }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */
