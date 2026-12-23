@@ -19,8 +19,6 @@ package com.smeup.rpgparser.interpreter
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.smeup.rpgparser.parsing.ast.DataWrapUpChoice
-import com.smeup.rpgparser.parsing.ast.IndicatorType
-import com.smeup.rpgparser.parsing.ast.toIndicatorKey
 import com.smeup.rpgparser.parsing.parsetreetoast.error
 import com.smeup.rpgparser.parsing.parsetreetoast.resolveAndValidate
 import com.smeup.rpgparser.parsing.parsetreetoast.todo
@@ -344,15 +342,8 @@ private class FunctionInterpreter(
 
     override fun releaseIndicators() {}
 
-    /** The end of a procedure leaves LR and RT of the program as they are. */
-    override fun clearStatelessIndicators() {
-        val programIndicators =
-            listOf(IndicatorType.LR, IndicatorType.RT)
-                .map { it.name.toIndicatorKey() }
-                .mapNotNull { key -> getIndicators()[key]?.let { key to it } }
-        super.clearStatelessIndicators()
-        getIndicators().putAll(programIndicators)
-    }
+    /** The end of a procedure leaves the indicators of the program as they are. */
+    override fun clearStatelessIndicators() {}
 
     /** RETURN only ends the procedure: it does not set RT. */
     override fun onReturnStatement() {}
