@@ -415,8 +415,9 @@ open class InternalInterpreter(
     }
 
     /**
-     * Moves the parameters to the array elements used as factor 1, in parameter order: an index may be received by
-     * a previous parameter. Before `*INZSR`, as on IBM i.
+     * Moves the parameters to the array elements used as factor 1, before `*INZSR`, as on IBM i: an index may be
+     * received by a previous parameter. The plain fields are all moved before: an index received by a following
+     * parameter is already the new one, while on IBM i it is still the old one.
      */
     private fun assignEntryPlistElements(
         compilationUnit: CompilationUnit,

@@ -1562,7 +1562,7 @@ internal fun CsPARMContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
 
     // An array element as result of a CALL parameter: the result is the array, the element is kept apart
     val resultExpression =
-        if (!isEntry && resultName.endsWith(")") && resultName.contains("(") && !resultName.contains(".")) {
+        if (!isEntry && resultName.endsWith(")") && resultName.contains("(")) {
             annidatedReferenceExpression(resultName, resultPosition).also { resultName = resultName.substringBefore("(") }
         } else {
             null
@@ -1579,8 +1579,7 @@ internal fun CsPARMContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()
             factor2Expression
         } else if (this.parent is CsPLISTContext && this.cspec_fixed_standard_parts().len.asInt() == null) {
             // A named PLIST moves its factor 2 to the result at each CALL which uses it
-            factor2Expression?.takeIf { !isEntry }
-                ?: annidatedReferenceExpression(resultName, resultPosition).takeIf { resultExpression == null }
+            if (isEntry) annidatedReferenceExpression(resultName, resultPosition) else factor2Expression
         } else {
             null
         }

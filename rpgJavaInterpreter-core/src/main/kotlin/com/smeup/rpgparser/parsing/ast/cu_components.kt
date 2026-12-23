@@ -138,7 +138,8 @@ data class CompilationUnit(
         collectByType(PlistStmt::class.java).filter { it.name != null }.associateBy { it.name!!.uppercase() }
     }
 
-    fun namedPlist(name: String): PlistStmt? = namedPlists[name.uppercase()]
+    /** Also in the units which contain this one: a procedure sees the PLIST of the main code. */
+    fun namedPlist(name: String): PlistStmt? = namedPlists[name.uppercase()] ?: (parent as? CompilationUnit)?.namedPlist(name)
 
     /**
      * The `*ENTRY` PLIST parameters whose factor 1 is an array element, in parameter order. Computed once: it is read
