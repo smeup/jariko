@@ -179,4 +179,19 @@ open class Ibmi1008Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1008F".outputOf())
     }
+
+    @Test
+    fun sortaAndReadingOfAPartOfAnArraySubfield() {
+        val expected =
+            listOf(
+                "R11 50 20 30 40 10",
+                "R12 50 40 10 20 30",
+                "R13 40 30 0 0 0",
+                "R21 HHH 50 20 30 40 10 ZZ",
+                "R22 HHH 50 40 10 20 30 ZZ",
+                "R23 40 30 0 0 0",
+                "R5 HEAD dd4 bb2 cc3 aa1 ZZ",
+            )
+        assertEquals(expected, "IBMI1008G".outputOf())
+    }
 }
