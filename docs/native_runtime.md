@@ -258,8 +258,8 @@ indicators and the times `%FOUND`, `%FOUND(file)`, `%EOF`, `%EQUAL` change, the 
 cache and its replay, and the messages of the errors. Runs on the old runtime still: file statements of procedures
 that may find a local with the name of their data (see the next paragraph), of a procedure the old runtime runs
 (compiled alone), statements with calls in their key, with MUTE annotations, whose data is not known (a file whose
-fields are not related to its data, a `KLIST` not found: all the variables are synchronized), and `EXFMT`, `EXCEPT`,
-`CLEAR` of a record format. `READC`, `UNLOCK` and `FEOD`, which do nothing in the old runtime but tell the mock
+fields are not related to its data, a `KLIST` not found: all the variables are synchronized), and `EXCEPT` (`CLEAR`
+of a record format and `EXFMT` are native since NATIVE471-472, see below). `READC`, `UNLOCK` and `FEOD`, which do nothing in the old runtime but tell the mock
 statement callback, are native (`MockCall`, NATIVE465).
 
 **Keys and records in the native variables** (since NATIVE468-470). In the main program the variables a file
@@ -282,6 +282,29 @@ over a data structure, a timestamp, a field two files share, prefixed fields of 
 statements the old runtime runs before and after (NATIVE470). The old runtime decodes the database text of a `B`,
 `I` or `U` field as its storage bytes ("12" becomes 12849) and cannot read a date field from a file ("Converting
 String to DateType"): the native runtime copies the first, the second has no native path (see the old runtime bugs).
+
+**`CLEAR` of a record format and `EXFMT`** (since NATIVE471-472, main program only). `CLEAR` of a record format
+(`ClearStmt`, then the old runtime's assign of a record format) assigns `*BLANKS` to each field of the format, in its
+order, to the variable the symbol table of the program finds by the name of the field (prefixed or renamed: the format
+keeps the names of the program): natively (`RecordFormatClear`) a field that goes straight (a standalone number,
+string or indicator) gets in its slot the value that assign would store (`assignedValue` of `*BLANKS`), the others (a
+subfield of a data structure, a timestamp or a date) go through the old runtime's assign, as before. A varying field
+gets its full length of blanks (8 for a `VARCHAR(8)`), where `CLEAR` of the variable alone gives it length 0: the
+native runtime copies it (see the old runtime bugs). `EXFMT` (`NativeExfmt`) runs the old runtime's own exchange
+(`ExfmtStmt.exchange`: the fields of the display record, the mutables of the last display file of the program, given
+to `onExfmt` with the values the symbol table holds, the native variables of the record written there first), then
+assigns each field of the response to the variable of its name as `copyRecordFieldsIntoDataDefinitions` finds it: one
+that goes straight into its slot (with the check of the old assign: a number with too many digits fails the same),
+any other through the old runtime's assign. The response may name any variable (not only the fields of the record):
+the slot is found by the variable at each run. The fields of the record stay native in loops (a `DOW` around `EXFMT`
+copies only what changed natively). `EXFMT` has no indicators of its own (only the conditioning ones, checked as
+before). Left to the old runtime: both in procedures (the old runtime finds the names in the procedure's table), a
+record not found in a display file or a field without a variable (the old runtime fails), a program without display
+files (`displayFiles` null, the reload metadata fallback: it fails too). A program with only an `EXFMT` (EXFMT2) runs
+natively, as a program with only file statements. Tests: NATIVE471 (`NativeFileDBTest.clearOfRecordFormats`,
+`clearedFieldsMeetTheOldRuntime`), NATIVE472 with `video/metadata/NATV472.dspf` (`NativeVideoTest`: fields seen by the
+callback compared with their classes, values converted, a data structure and a variable not in the record given back,
+errors).
 
 **In native procedures** (since NATIVE463-464) the statement runs the same way, on the interpreter of the program:
 the procedure interpreter of the old runtime shares the files, the `KLIST`s, the indicators, `%FOUND` and the last
@@ -334,14 +357,14 @@ in programs that ran all on the old runtime.
 | `CLOSE` | 11 | 0 | 0 | |
 | `WRITE` | 7 | 0 | 0 | |
 | `READPE` | 7 | 1 (0 / 0 / 1) | 0 | |
-| `CLEAR` of record formats | 4 | 4 (4 / 0 / 0) | 4 | iteration (4) |
-| `EXFMT` | 4 | 4 (3 / 0 / 1) | 4 | iteration (5); EXFMT2 runs all on the old runtime (nothing else in it) |
+| `CLEAR` of record formats | 4 | 4 (4 / 0 / 0) | 0 (iteration 4) | |
+| `EXFMT` | 4 | 4 (3 / 0 / 1) | 1 (iteration 4) | T60_A10_P01-02: the program declares no display file (never reached: the old runtime would fail) |
 | `READC` | 2 | 2 (2 / 0 / 0) | 0 | |
 | `UNLOCK` | 1 | 1 (1 / 0 / 0) | 0 | |
 | `FEOD` | 1 | 1 (0 / 0 / 1) | 0 | |
 | `UPDATE` | 1 | 0 | 0 | |
 | `EXCEPT` | 1 | 1 (1 / 0 / 0) | 1 | not implemented by the old runtime |
-| total | 354 | 38 in 25 programs (13 / 7 / 18) | 11 in 10 programs | |
+| total | 354 | 38 in 25 programs (13 / 7 / 18) | 11 in 10 programs; 4 in 4 programs after iteration 4 | |
 
 The 7 places in procedures were the procedures of MUDRNRAPU001132-001138 (`SETLL`/`SETGT` with a `KLIST` of the main
 program, then `READ`): native since NATIVE463-464 (a `KLIST` found wherever the program declares it). The 10 programs
@@ -357,9 +380,29 @@ green with native runtime on, the 9 programs native, no other change.
 statements of the main program; (2) done: re-count with the counting build (above), file statements of native
 procedures (NATIVE463-464), `READC`, `UNLOCK` and `FEOD` (NATIVE465), programs holding nothing natively with file
 statements (NATIVE466-467); (3) done: keys built from the slots and records decoded into them (no symbol table
-between), NATIVE468-470; (4) `CLEAR` of record formats; (5) `EXFMT` and display files (the snapshot); (6) the
-cache, INFDS and error indicators re-checked on the real sources (see [Beyond the test suite](#beyond-the-test-suite));
-`EXCEPT` (not implemented by the old runtime: it fails) waits for an implementation.
+between), NATIVE468-470; (4) done: `CLEAR` of record formats and `EXFMT` (NATIVE471-472; the snapshot given to
+`onExfmt` is an empty object, nothing to port); (5) the cache, INFDS and error indicators re-checked on the real
+sources (see [Beyond the test suite](#beyond-the-test-suite)); `EXCEPT` (not implemented by the old runtime: it fails)
+waits for an implementation.
+
+**Closing status of the files phase** (re-count after iteration 4, the same counting build, 3849 tests: 409 file
+statement places, the 55 more are the programs NATIVE463-472; of the 354 of the table, 4 are left in 4 programs).
+Left by design: the 2 `READE` with MUTE annotations (db/WRITE01, WRITE02: every statement with a MUTE annotation runs
+in the old statement loop, which evaluates the annotation after it: a property of the MUTE runner, not of the files,
+and real sources carry no `MU*` lines), the `EXFMT` of T60_A10_P01-02 (no display file declared: the old runtime
+would fail, never reached). Left on purpose: the procedures of NATIVE464 (a local with the name of a record field:
+the old runtime finds it there). Remaining: `EXCEPT` (MUDRNRAPU00216: not implemented by the old runtime, it fails;
+ported when implemented). What still needs the old runtime to delete its file handling: the file layer itself is
+the old runtime's code, called natively (`executeRead`, `executeSet`, `executeStore`, `fillField`, `createKList`,
+`EnrichedDBFile` and the `DBFileMap`): it stays, detached from `InternalInterpreter` and its symbol table, which it
+still uses for the fields that do not go straight (subfields of data structures, dates, timestamps, STATIC data: the
+old `assign`), for key expressions that are not a variable or a `KLIST` (evaluated by the old evaluator), for the
+INFDS (`writeInfdsRrn`), for the file statements of native procedures (all their data synchronized) and of procedures
+the old runtime runs, for `CLEAR` of a record format and `EXFMT` in procedures, for statements with calls in their
+key or data not known, and for the `%FOUND`/`%EOF`/`%EQUAL` status the interpreter keeps. Outside the files: the
+embedded SQL statements (`ExecSqlStmt`, `CsqlTextStmt`, `CsqlEndStmt`: their host variables are read and written by
+name through `InterpreterHostVariables` on the old interpreter) are all delegated, the SQL phase, and the MUTE
+annotations and the hooks (see [Hooks](#hooks)).
 
 ## Fidelity rules
 
@@ -1143,7 +1186,7 @@ and about 11 single places. The next decision is the files phase, and the static
 | Group | Statements |
 |---|---|
 | Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
-| Files and display files | `EXCEPT`, `EXFMT`; `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures the old runtime runs, in procedures that may reach data of the same name as a local (of any procedure), with calls in their key or with data not known (native in the main program since NATIVE457-459, in native procedures since NATIVE463-464, see [Files](#files)); `READC`, `UNLOCK` and `FEOD` are native (NATIVE465: they only tell the mock statement callback) |
+| Files and display files | `EXCEPT`; `EXFMT` and `CLEAR` of a record format in procedures (native in the main program since NATIVE471-472); `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures the old runtime runs, in procedures that may reach data of the same name as a local (of any procedure), with calls in their key or with data not known (native in the main program since NATIVE457-459, in native procedures since NATIVE463-464, see [Files](#files)); `READC`, `UNLOCK` and `FEOD` are native (NATIVE465: they only tell the mock statement callback) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
 ### Built-in functions still handed to the old runtime (3 of 39, and 3 in part)

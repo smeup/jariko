@@ -3708,12 +3708,20 @@ data class ExfmtStmt(
         get() = "EXFMT"
 
     override fun execute(interpreter: InterpreterCore) {
+        copyRecordFieldsIntoDataDefinitions(interpreter, exchange(interpreter))
+    }
+
+    /**
+     * The first part of [execute]: the fields of the record given to the onExfmt callback with the values of their
+     * variables, and its response (the native runtime assigns the fields that come back, see FileStmt).
+     */
+    fun exchange(interpreter: InterpreterCore): OnExfmtResponse {
         val jarikoCallback = MainExecutionContext.getConfiguration().jarikoCallback
         val record = copyDataDefinitionsIntoRecordFields(interpreter, factor2)
         val snapshot = RuntimeInterpreterSnapshot()
         val response = jarikoCallback.onExfmt(record, snapshot)
         response ?: error("In the current implementation onExfmt callback cannot return null")
-        copyRecordFieldsIntoDataDefinitions(interpreter, response)
+        return response
     }
 }
 

@@ -96,6 +96,7 @@ import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.compareCharsPadded
 import com.smeup.rpgparser.interpreter.containsOnlyArrays
+import com.smeup.rpgparser.interpreter.copyRecordFieldsIntoDataDefinitions
 import com.smeup.rpgparser.interpreter.createArrayValue
 import com.smeup.rpgparser.interpreter.createBlankFor
 import com.smeup.rpgparser.interpreter.createKList
@@ -194,6 +195,7 @@ import com.smeup.rpgparser.parsing.ast.ErrorExpr
 import com.smeup.rpgparser.parsing.ast.EvalRStmt
 import com.smeup.rpgparser.parsing.ast.EvalStmt
 import com.smeup.rpgparser.parsing.ast.ExecuteSubroutine
+import com.smeup.rpgparser.parsing.ast.ExfmtStmt
 import com.smeup.rpgparser.parsing.ast.ExpExpr
 import com.smeup.rpgparser.parsing.ast.Expression
 import com.smeup.rpgparser.parsing.ast.FeodStmt
@@ -2707,9 +2709,9 @@ private class Compilation(
         return (held is ArrayType) == (type is ArrayType)
     }
 
-    /** Whether a statement on a file runs natively: [FileStmt], READC, UNLOCK or FEOD. */
+    /** Whether a statement on a file runs natively: [FileStmt], [NativeExfmt], READC, UNLOCK or FEOD. */
     private fun runsFiles(): Boolean {
-        if (delegated.any { it is FileStmt }) return true
+        if (delegated.any { it is FileStmt || it is NativeExfmt }) return true
         val handed = delegatedStatements()
         return compiledStmts.any { stmt -> isFileMock(stmt) && handed.none { it === stmt } }
     }
@@ -2889,6 +2891,7 @@ private class Compilation(
             is SubDurStmt -> compileSubDur(stmt)
             is AbstractReadEqualStmt, is AbstractReadStmt, is AbstractSetStmt, is AbstractStoreStmt, is OpenStmt, is CloseStmt ->
                 compileFileStmt(stmt)
+            is ExfmtStmt -> compileExfmt(stmt)
             else -> null
         }
 
@@ -2991,11 +2994,32 @@ private class Compilation(
      * standalone variable (not a field of a data structure, whose storage is the structure's), neither STATIC (kept in
      * the static symbol table) nor a constant, of a type the slots hold as values (numbers, strings, indicators).
      */
-    private fun movesDirectly(data: AbstractDataDefinition): Boolean =
-        data !is FieldDefinition &&
-            !data.static &&
-            !data.const &&
-            (data.type is NumberType || data.type is BooleanType || data.type is StringType)
+    private fun movesDirectly(data: AbstractDataDefinition): Boolean = goesStraight(data)
+
+    /**
+     * EXFMT of a record of the display files of the main program (see [NativeExfmt]): the old runtime gives the
+     * fields of the record (its mutables, of the last display file: each must have the record) to the onExfmt
+     * callback with the values of the variables of their names, then assigns each field of the response to the
+     * variable of its name. Null in a procedure, without display files (the old runtime fails), and when a field of
+     * the record has no variable (the old runtime fails on it). The fields that go straight ([movesDirectly]) do not
+     * count as named by a delegated statement: they stay native in loops too.
+     */
+    private fun compileExfmt(stmt: ExfmtStmt): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        val unit = stmt.getContainingCompilationUnit() ?: return null
+        if (unit.isProcedure) return null
+        val displayFiles = unit.displayFiles?.takeIf { it.isNotEmpty() } ?: return null
+        val table = interpreter.getGlobalSymbolTable()
+        val named = HashSet<AbstractDataDefinition>()
+        var record: com.smeup.dspfparser.linesclassifier.DSPFRecord? = null
+        for (dspf in displayFiles.values) record = dspf.records.firstOrNull { it.name == stmt.factor2 } ?: return null
+        for (field in record!!.mutables) named += table.dataDefinitionByName(field.name) ?: return null
+        val direct = named.filterTo(HashSet()) { movesDirectly(it) }
+        return NativeExfmt(stmt, named - direct, direct, displayFiles).also {
+            delegated += it
+            if (repeatDepth > 0) repeatedDelegated += it
+        }
+    }
 
     /** The names of the data the procedures of each program declare, for [reachesOnlyProgramData]. */
     private val procedureDataNames = java.util.IdentityHashMap<CompilationUnit, Set<String>>()
@@ -5946,7 +5970,29 @@ private class Compilation(
     private fun compileClear(stmt: ClearStmt): NativeStmt? {
         (stmt.value as? ArrayAccessExpr)?.let { return compileElementClear(it) }
         val ref = stmt.value as? DataRefExpr ?: return null
+        if (ref.variable.referred?.type is RecordFormatType) return compileRecordFormatClear(ref)
         return compileBlanking(ref, stmt.position, clear = true) ?: compileOldClear(ref, stmt.position)
+    }
+
+    /**
+     * CLEAR of a record format of the main program (see [RecordFormatClear]): the old runtime (ClearStmt, then the
+     * assign of a record format) assigns *BLANKS to each field of the format, in its order, to the variable the symbol
+     * table of the program finds by the field's name (prefixed or renamed: the format keeps the names of the program).
+     * The fields that are standalone numbers, strings or indicators go straight into their slots ([movesDirectly]),
+     * the others (a subfield of a data structure, a date) through the old runtime's assign, synchronized. Null in a
+     * procedure, and when a field has no variable (the old runtime fails on it).
+     */
+    private fun compileRecordFormatClear(ref: DataRefExpr): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        val format = ref.variable.referred as? DataDefinition ?: return null
+        val table = interpreter.getGlobalSymbolTable()
+        val fields = format.fields.map { table.dataDefinitionByName(it.name) ?: return null }
+        val direct = fields.filterTo(HashSet()) { movesDirectly(it) }
+        val named = fields.filterNotTo(HashSet()) { it in direct }
+        return RecordFormatClear(fields.toTypedArray(), named, direct).also {
+            delegated += it
+            if (repeatDepth > 0) repeatedDelegated += it
+        }
     }
 
     /**
@@ -10739,6 +10785,138 @@ private class FileStmt(
 
     private companion object {
         val NO_TARGET = Target(-1, null)
+    }
+}
+
+/**
+ * Whether a record field, a key field or a field of a display record [data] goes straight between the file and its
+ * native variable: a standalone variable (not a field of a data structure, whose storage is the structure's), neither
+ * STATIC (kept in the static symbol table) nor a constant, of a type the slots hold as values (numbers, strings,
+ * indicators).
+ */
+private fun goesStraight(data: AbstractDataDefinition): Boolean =
+    data !is FieldDefinition &&
+        !data.static &&
+        !data.const &&
+        (data.type is NumberType || data.type is BooleanType || data.type is StringType)
+
+/**
+ * EXFMT (see compileExfmt), by the old runtime's own code ([ExfmtStmt.exchange]: the fields of the record given to
+ * the onExfmt callback with the values the symbol table holds, to which the variables of the record, [named] and
+ * [direct], are written first: only those changed natively since the last copy). Each field of the response is assigned to the variable of its name as the old runtime finds and
+ * assigns it (copyRecordFieldsIntoDataDefinitions): one that has a slot and goes straight ([goesStraight]) gets in its
+ * slot the value its assign would store (InternalInterpreter.assignedValue), marked as changed natively; any other by
+ * the old runtime's assign, its slot (if it has one) written to the symbol table before and read again after. The
+ * response may name any variable: its slot is found by the variable at each run.
+ */
+private class NativeExfmt(
+    val stmt: ExfmtStmt,
+    override val named: Set<AbstractDataDefinition>,
+    /** The fields of the record that go straight ([goesStraight]): native in loops too. */
+    val direct: Set<AbstractDataDefinition>,
+    /** The display files the program was compiled with: those the old runtime reads in the status of the program. */
+    val displayFiles: Map<String, com.smeup.dspfparser.linesclassifier.DSPF>,
+) : NativeStmt(),
+    Delegation {
+    private var touched = IntArray(0)
+    private var slots: SlotMap? = null
+    private var synced = BooleanArray(0)
+
+    override fun resolve(
+        slots: SlotMap,
+        synced: BooleanArray,
+    ) {
+        this.slots = slots
+        this.synced = synced
+        touched = (named + direct).mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+    }
+
+    override fun exec(f: Frame): Int {
+        val interpreter = f.interpreter
+        // Another status (not the program's own display files): the old runtime finds the record there
+        if (interpreter.getStatus().displayFiles !== displayFiles) {
+            f.sync.flush(f)
+            try {
+                stmt.execute(interpreter)
+            } finally {
+                f.sync.load(f)
+            }
+            return NORMAL
+        }
+        f.sync.flush(f, touched)
+        val response = stmt.exchange(interpreter)
+        copyRecordFieldsIntoDataDefinitions(interpreter, response) { data, value -> assign(f, data, value) }
+        return NORMAL
+    }
+
+    private fun assign(
+        f: Frame,
+        data: AbstractDataDefinition,
+        value: Value,
+    ) {
+        val slot = slots?.get(data)?.takeIf { synced[it] } ?: -1
+        if (slot < 0) {
+            f.interpreter.assign(data, value)
+        } else if (goesStraight(data)) {
+            f.sync.loadValue(f, slot, f.interpreter.assignedValue(data, value))
+            // Changed in the frame only: written to the symbol table when something reads it there
+            f.dirty[slot] = true
+        } else {
+            val only = intArrayOf(slot)
+            f.sync.flush(f, only)
+            try {
+                f.interpreter.assign(data, value)
+            } finally {
+                f.sync.load(f, only)
+            }
+        }
+    }
+}
+
+/**
+ * CLEAR of a record format (see compileRecordFormatClear): *BLANKS assigned to each of [fields] in its order, as the
+ * old runtime's assign of a record format does: into the slot of a variable of [direct] that has one, with the value
+ * its assign would store (InternalInterpreter.assignedValue: coerce, the check of set, coerceForStore), marked as
+ * changed natively; any other field by the old runtime's assign, in the symbol table. The native variables of [named]
+ * (the fields that do not go straight) are written to the symbol table before and read back after.
+ */
+private class RecordFormatClear(
+    val fields: Array<AbstractDataDefinition>,
+    override val named: Set<AbstractDataDefinition>,
+    val direct: Set<AbstractDataDefinition>,
+) : NativeStmt(),
+    Delegation {
+    private var touched = IntArray(0)
+
+    /** The slot of each field, -1 for those the old runtime assigns. */
+    private var fieldSlots = IntArray(fields.size) { -1 }
+
+    override fun resolve(
+        slots: SlotMap,
+        synced: BooleanArray,
+    ) {
+        fieldSlots = IntArray(fields.size) { i -> fields[i].takeIf { it in direct }?.let { slots[it] }?.takeIf { synced[it] } ?: -1 }
+        touched = named.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+    }
+
+    override fun exec(f: Frame): Int {
+        f.sync.flush(f, touched)
+        val interpreter = f.interpreter
+        try {
+            for (i in fields.indices) {
+                val slot = fieldSlots[i]
+                if (slot < 0) {
+                    interpreter.assign(fields[i], BlanksValue)
+                } else {
+                    f.sync.loadValue(f, slot, interpreter.assignedValue(fields[i], BlanksValue))
+                    // Changed in the frame only: written to the symbol table when something reads it there
+                    f.dirty[slot] = true
+                }
+            }
+        } finally {
+            f.sync.load(f, touched)
+        }
+        return NORMAL
     }
 }
 

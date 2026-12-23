@@ -61,6 +61,16 @@ open class NativeFileDBTest : AbstractTest() {
             )
         }
 
+        /** What NATIVE471 shows (see clearOfRecordFormats). */
+        private val CLEARED =
+            listOf(
+                // The varying VAR keeps its 8 blanks (see NATIVE471)
+                "1 FIX1    /.00//8/.00/.000/0/0/0",
+                "2 A01DSASHR-A [   /          /]/0001-01-01-00.00.00.000000/0",
+                "3 ABA1/0 ABC1/0 ABC12/0",
+                "4 F2 X/-.05 /.00",
+            )
+
         private val metadata =
             FileMetadata(
                 "NATF457",
@@ -295,43 +305,47 @@ open class NativeFileDBTest : AbstractTest() {
         )
     }
 
+    /** NATF469 (see NATIVE469): a timestamp, an indicator, a field over a data structure, a shared field. */
+    private val table469 =
+        FileMetadata(
+            "NATF469",
+            "NATF469",
+            "NATF9R",
+            listOf(
+                DbField("K69", StringType(3)),
+                DbField("TSP", TimeStampType),
+                DbField("FLG", BooleanType),
+                DbField("D69", StringType(10)),
+                DbField("DESTST", StringType(40)),
+            ),
+            listOf("K69"),
+        )
+
+    /** The SQL that creates NATF469 with its records (see NATIVE469). */
+    private val sql469 =
+        listOf(
+            "DROP TABLE NATF469 IF EXISTS",
+            """
+            CREATE TABLE NATF469 (
+                "__RNN" BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1) PRIMARY KEY,
+                K69 CHAR(3) DEFAULT '' NOT NULL,
+                TSP CHAR(26) NOT NULL,
+                FLG CHAR(1) DEFAULT '0' NOT NULL,
+                D69 CHAR(10) DEFAULT '' NOT NULL,
+                DESTST CHAR(40) DEFAULT '' NOT NULL,
+                UNIQUE(K69) )
+            """.trimIndent(),
+            "INSERT INTO NATF469 (K69, TSP, FLG, D69, DESTST) VALUES " +
+                "('A01', '2024-02-29-13.45.30.123456', '1', 'DSA1', 'SHR-A'), " +
+                "('A02', '1999-12-31-23.59.59.000000', '0', 'DSB2', 'SHR-B')",
+        )
+
     /**
      * Fields that do not all go straight into native variables, in loops: a timestamp, an indicator, a
      * field of a data structure, a field two files share, the fields of a file with a prefix and a renamed format.
      */
     @Test
     fun fieldsOfManyKindsInLoops() {
-        val table469 =
-            FileMetadata(
-                "NATF469",
-                "NATF469",
-                "NATF9R",
-                listOf(
-                    DbField("K69", StringType(3)),
-                    DbField("TSP", TimeStampType),
-                    DbField("FLG", BooleanType),
-                    DbField("D69", StringType(10)),
-                    DbField("DESTST", StringType(40)),
-                ),
-                listOf("K69"),
-            )
-        val sql469 =
-            listOf(
-                "DROP TABLE NATF469 IF EXISTS",
-                """
-                CREATE TABLE NATF469 (
-                    "__RNN" BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1) PRIMARY KEY,
-                    K69 CHAR(3) DEFAULT '' NOT NULL,
-                    TSP CHAR(26) NOT NULL,
-                    FLG CHAR(1) DEFAULT '0' NOT NULL,
-                    D69 CHAR(10) DEFAULT '' NOT NULL,
-                    DESTST CHAR(40) DEFAULT '' NOT NULL,
-                    UNIQUE(K69) )
-                """.trimIndent(),
-                "INSERT INTO NATF469 (K69, TSP, FLG, D69, DESTST) VALUES " +
-                    "('A01', '2024-02-29-13.45.30.123456', '1', 'DSA1', 'SHR-A'), " +
-                    "('A02', '1999-12-31-23.59.59.000000', '0', 'DSB2', 'SHR-B')",
-            )
         assertSameOutputOn(
             "db/NATIVE469",
             listOf(metadata, table468, table469),
@@ -359,6 +373,41 @@ open class NativeFileDBTest : AbstractTest() {
             assertEquals(
                 listOf("EvalStmt at line 25", "EvalStmt at line 31", "EvalStmt at line 33"),
                 delegatedStatements("db/NATIVE470"),
+            )
+        } finally {
+            NativeRuntime.keptOnOldRuntime = outer
+        }
+    }
+
+    /**
+     * CLEAR of record formats: each field of the format gets *BLANKS, in its slot when it goes straight (numbers,
+     * strings, indicators), through the old runtime otherwise (a timestamp, a field over a data structure); a
+     * prefixed and renamed format in a loop; conditioned by an indicator.
+     */
+    @Test
+    fun clearOfRecordFormats() {
+        assertSameOutputOn("db/NATIVE471", listOf(metadata, table468, table469), sql468 + sql469, CLEARED)
+    }
+
+    /**
+     * Fields cleared natively read by statements the old runtime runs (kept there by the test): the old runtime
+     * reads FIX before the CLEAR, and the blanks of the slots are written to it before it reads them after.
+     */
+    @Test
+    fun clearedFieldsMeetTheOldRuntime() {
+        val oldLines = setOf(36, 38, 70)
+        val outer = NativeRuntime.keptOnOldRuntime
+        NativeRuntime.keptOnOldRuntime = { it.position?.start?.line in oldLines || outer?.invoke(it) == true }
+        try {
+            val tables = listOf(metadata, table468, table469)
+            execute(sql468 + sql469)
+            assertEquals(CLEARED, output("db/NATIVE471", native = false, tables = tables), "old runtime")
+            execute(sql468 + sql469)
+            assertEquals(CLEARED, output("db/NATIVE471", native = true, tables = tables), "native runtime")
+            execute(sql468 + sql469)
+            assertEquals(
+                listOf("EvalStmt at line 36", "EvalStmt at line 38", "EvalStmt at line 70"),
+                delegatedStatements("db/NATIVE471", tables),
             )
         } finally {
             NativeRuntime.keptOnOldRuntime = outer
