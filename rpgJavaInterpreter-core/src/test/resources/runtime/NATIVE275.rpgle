@@ -7,8 +7,8 @@
       * CALLP of RP does when the test keeps RP's CALLP of NOP there).
       * The old runtime assigns the constant to a whole array as it
       * is (every element gets it) and to an element as EVAL does, but
-      * *ZEROS into a VARYING element gives as many zeros as the
-      * current length of the element.
+      * into a VARYING element a constant fills only the current
+      * length of the element (jariko issue 1001).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; DIM(3) = an array of 3 elements, ARR(I) its element
@@ -41,11 +41,11 @@
       * arrays get values (SET), then MOVE *BLANKS into SA: blanks,
       * into NA: .00; *ALL'xy' into SA(1) and SA(3): 'xyxy'; *HIVAL
       * into NA: 999.99; *ZEROS into VA(I), I = 2, 'abc': '000';
-      * *ALL'k' into VA(1) 'a': 'kkkkkk' (only *ZEROS keeps the
+      * *ALL'k' into VA(1) 'a': 'k' (the element keeps its
       * length); *LOVAL into NA(3): -999.99; *BLANKS into SA(I):
       * blanks; *ZEROS into VA(3) '': ''. Expected (on one line):
       * [a|abc|][    |    |    ] .00 .00 .00/[a|abc|][xyxy|    |xyxy]
-      * 999.99 999.99 999.99/[kkkkkk|000|][xyxy|    |xyxy] 999.99
+      * 999.99 999.99 999.99/[k|000|][xyxy|    |xyxy] 999.99
       * 999.99 -999.99
      C                   DO        2
      C                   EVAL      R = ''

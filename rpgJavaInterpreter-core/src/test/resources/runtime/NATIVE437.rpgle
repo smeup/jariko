@@ -1,8 +1,9 @@
       * NATIVE437: CABEQ of a field of a data structure with *ZERO, as
       * in JCODFISD (`CF0615 CABEQ *ZERO`). Run by NativeRuntimeTest.
-      * comparisonsWithZeroThatFail, which expects the same error on both
-      * runtimes: the old runtime cannot compare a string with *ZERO, and
-      * natively the comparison is the same.
+      * comparisonsWithZero, which expects the same output on both
+      * runtimes: *ZERO has the length of the string (jariko issue
+      * 1001), so '0000' is equal, the CABEQ jumps to END and only the
+      * first DSPLY shows (1).
       *
       * RPG notes: fixed format; D = declarations (S = standalone
       * variable: length, decimals; DIM = array; DS = data structure, its

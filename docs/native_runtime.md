@@ -337,20 +337,22 @@ The native runtime reproduces what the old runtime does, including behaviours th
   with, `*ZEROS` is `0`.
 - `MOVE` and `MOVEL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` assign the constant as `EVAL` does,
   whatever the extender (`(P)` changes nothing), through the old runtime's assignment (into a local of a native
-  procedure: coerced, checked and stored in its slot as that assignment does it); `*ZEROS` into a varying string
-  gives as many zeros as its current length (the old runtime's `zerosOfLength`, over the value as it reads it: a
-  varying field of a data structure keeps its length there, issue #971, fixed in the old runtime).
+  procedure: coerced, checked and stored in its slot as that assignment does it); a constant (`*ON` and `*OFF`
+  included) into a varying string fills its current length, which it keeps (the old runtime's `fillCurrentLength`,
+  over the value as it reads it, jariko issue 1001, fixed in the old runtime: before only `*ZEROS` did; a varying field
+  of a data structure keeps its length there, issue #971, fixed in the old runtime).
   Native into string and numeric variables of the program, fields of data structures, `DS.FIELD` and string and
   numeric locals of a procedure, in the main program and in procedures (of data of the program they do not hide);
   into a number the native runtime holds, the value computed once (see above).
-  Into an element of an array of the program or an array field of a data structure, the constant (for `*ZEROS` into a
-  varying element, `zerosOfLength` of the element, read with its index first) is assigned as the old runtime assigns
+  Into an element of an array of the program or an array field of a data structure, the constant (into a varying
+  element, `fillCurrentLength` of the element, read with its index first) is assigned as the old runtime assigns
   an element; into a whole array, `*BLANKS`, `*HIVAL` and `*LOVAL` are given to every element by the old assignment of
-  the constant itself, not element by element.
+  the constant itself, not element by element (into a whole array of varying strings each element keeps its own
+  length since issue 1001: that `MOVE` stays on the old runtime).
 - `EVAL` of `*BLANKS`, `*ZEROS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into an element of an array of the program or an
   array field of a data structure is native, in the main program and in procedures: the constant is coerced to the
   element and assigned as the old runtime assigns an element; `*ZEROS` into a varying element fills its whole length
-  (`EVAL` has no `zerosOfLength`), and `*BLANKS`, `*LOVAL` (x'00', issue #959, fixed in the old runtime) and
+  (`EVAL` has no `fillCurrentLength`), and `*BLANKS`, `*LOVAL` (x'00', issue #959, fixed in the old runtime) and
   `*ALL'x'` too.
 - `MOVE` and `MOVEL` of `*ZEROS` or `*ALL'x'` into a whole array replace the array with a value that is not one (the
   old `coerce` has no array case for `*ZEROS`, and makes a string of `*ALL'x'`), so a later element read fails; IBM i
@@ -1319,10 +1321,12 @@ main ones:
 - `EVAL` into a number of the program in a procedure the old runtime runs, and in a native procedure it calls
   (NATIVE417: written in the table of the program, as its FunctionInterpreter writes it): not when the statement
   reads that number before a call that writes it (`G = G + PG(2)`, `G += PG(1)`), which the old runtime reads first;
-- `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, into an array a
+- `MOVE` and `MOVEL` of a figurative constant: `*ZEROS` and `*ALL'x'` into a whole array, any constant into a whole
+  array of varying strings (each element keeps its own length since jariko issue 1001), into an array a
   procedure declares or an array field of a structure with occurrences or declared as an array, into an element
   whose index calls a procedure, into an indicator (`*ON` and `*OFF` into an indicator are native; into a string too,
-  NATIVE416: the old runtime assigns the BooleanValue as `EVAL` does, `1` or `0` and blanks; into a number it fails);
+  NATIVE416: the old runtime assigns the BooleanValue as `EVAL` does, `1` or `0` and blanks, over the current length
+  of a varying string since issue 1001; into a number it fails);
   a decimal literal is moved natively into a string or a number (its digits, NATIVE416);
 - `EVAL` of a figurative constant into an element: of an array a procedure declares or an array field of a structure
   with occurrences or declared as an array, or whose index calls a procedure;
@@ -1354,11 +1358,13 @@ main ones:
   on the old runtime), a variable of
   the program stays with the old runtime;
 - `DOWxx` and `DOUxx` (and `COMP`, `CABxx`) comparing a string with a number or a string the native runtime does
-  not compute, `*BLANKS` on the left, an unlimited string with anything but an unlimited string of the main program
-  (two indicators, a string and an indicator, a string and `*BLANKS` on its right and two unlimited strings are
-  native since NATIVE424, compared as the old compare compares their values; an indicator, a string element, a field
-  or a string of the program compared with `*ZERO` since NATIVE435-437: the old compare fails there, "Cannot
-  compare", natively the same compare); `MONITOR`
+  not compute, `*BLANKS`, `*ON` or `*OFF` on the left (and a string on the right), `*ALL'x'`, `*HIVAL` or `*LOVAL`, an
+  unlimited string with anything but an unlimited string of the main program (two indicators, a string and an
+  indicator, a string and `*BLANKS` on its right and two unlimited strings are native since NATIVE424, compared as the
+  old compare compares their values: since jariko issue 1001 `*BLANKS`, `*ON` and `*OFF` against a string are blanks,
+  *ALL'1' and *ALL'0' of its length, NATIVE462; an indicator, a string element, a field or a string of the program
+  compared with `*ZERO` since NATIVE435-437, through the old compare itself: an indicator fails there, "Cannot
+  compare", a string is compared with zeros of its length since issue 1001); `MONITOR`
   with profiling annotations; `DO` with a `*LOVAL` limit (the old runtime fails) or whose index, declared in
   the `DO`, the old runtime holds (an index with decimals is native since NATIVE451: the start assigned as `EVAL`
   assigns it, the integer part of the index compared with the limit, the old increment by 1); a `DO` with a `*HIVAL`
@@ -1407,9 +1413,12 @@ main ones:
   is in included; the procedure is native when it cannot end without one: its last statement is a `RETURN` that no
   indicator conditions, or an `IF` with an `ELSE` or a `SELECT` with an `OTHER` whose blocks all end so (only the
   first with `GOTO`, `TAG` or `CABxx`). A procedure with a value that reaches its end without a `RETURN` stays on the
-  old runtime, which gives the call no value (`VoidValue`: an `EVAL` of it fails). At the end of a native call, as at the end of an old one, the indicators above 99 (`LR`,
-  `RT`, `OF`, `KA`...) are turned off, while `*INZSR` stays counted as run (jariko issue 1009: a program exiting in
-  `RT` that calls a procedure does not run its `*INZSR` again at its next call). A program called by `CALL` stays on
+  old runtime, which gives the call no value (`VoidValue`: an `EVAL` of it fails). The end of a native call, as the end
+  of an old one, leaves every indicator of the program as it is, and `RETURN` in a procedure does not set `RT` (jariko
+  issue 1007, fixed in the old runtime, NATIVE460; before the indicators above 99 were turned off), while `*INZSR`
+  stays counted as run (jariko issue 1009: a program exiting in `RT` that calls a procedure does not run its `*INZSR`
+  again at its next call). A string or a data structure passed by reference to a shorter fixed-length parameter keeps
+  its bytes after the parameter (`keepBytesAfterParameter`, jariko issue 998, NATIVE461). A program called by `CALL` stays on
   the old runtime's activation: ended with `RT` it keeps its variables, indicators and KLISTs and does not run
   `*INZSR` again; ended with `LR` it starts again from scratch (NATIVE381/382). A `CONST` parameter is native, passed
   as a `VALUE` one (the old runtime passes both the same way: a copy converted to the type of the parameter, never
@@ -1550,11 +1559,12 @@ main ones:
   DS`, `MOVE`/`MOVEL DS` into a string, a field, a number or another structure) gives all the characters of its
   storage, copied in bulk: packed bytes and the length a varying subfield keeps before its data (issue #971) as they
   are. `EVAL DS = string` goes through the old runtime's assign: new storage of the characters, completed with blanks
-  (a longer string keeps its length, as in the old runtime). `MOVE`/`MOVEL` of a string variable or literal, or of a
+  (a longer string is cut to the structure since jariko issue 998, as in the old runtime). `MOVE`/`MOVEL` of a string variable or literal, or of a
   structure, into a structure writes its characters over the right or the left of the storage (with `(P)` over blanks
   of the size of the structure; a longer source is cut; a varying string moves its data, not its length, #971) into new
-  storage, as the old runtime's `moveString` makes it, with its errors (a source longer than the structure but shorter
-  than a longer storage, which `EVAL DS = string` of a longer string leaves, fails with `(P)`). The checks of the order
+  storage, as the old runtime's `moveString` makes it, with its errors (before issue 998 a source longer than the
+  structure but shorter than the longer storage `EVAL DS = string` of a longer string left failed with `(P)`; now the
+  structure keeps its length, NATIVE306). The checks of the order
   of procedure calls see as one storage all the structures that may share it in the old runtime: a structure passed to
   a parameter that is a structure and that parameter, wherever the program or one of its procedures does it, whether it
   runs or not. `EVAL DS1 = DS2` and `EVAL DS1 = P()` of a procedure returning a structure (`RETURN DS2`) give a copy

@@ -7,7 +7,8 @@
       * RPG notes: see NATIVE347. SELECT/WHEN/OTHER/ENDSL = switch; EXSR =
       * call of a subroutine (BEGSR ... ENDSR, inside the procedure); DO n
       * ... ENDDO = loop n times; *INRT = the RT indicator, which RETURN
-      * sets on; *INLR = the LR indicator.
+      * sets on in a program (not in a procedure); *INLR = the LR
+      * indicator.
      DA                S              5  0
      DNA               S              5  0 DIM(3)
      DR                S            100    VARYING
@@ -34,9 +35,9 @@
      C     R             DSPLY
       * PLOOP sets the elements of pA to 1, 2, ... and returns from inside
       * its loop at the element 2: the array is given back, pN is the
-      * element reached. At the end of a call the old runtime turns off the
-      * indicators above 99 (RT that RETURN set on, LR set on here): *INRT
-      * and *INLR are off after it: 1 2 0 2 0 0
+      * element reached. The end of a call leaves the indicators as they
+      * are (jariko issue 1007): RETURN in a procedure does not set RT, LR
+      * set on here stays on: 1 2 0 2 0 1
      C                   SETON                                        LR
      C                   CALLP     PLOOP(NA: A)
      C                   EVAL      R = %CHAR(NA(1)) + ' ' + %CHAR(NA(2))

@@ -1,6 +1,6 @@
       * NATIVE435: COMP of an indicator with *ZERO, as in JCODFISD
       * (`*IN51 COMP *ZERO`). Run by NativeRuntimeTest.comparisonsWith
-      * ZeroThatFail, which expects the same error on both runtimes: the
+      * Zero, which expects the same error on both runtimes: the
       * old runtime cannot compare an indicator with *ZERO, and natively
       * the comparison is the same.
       *

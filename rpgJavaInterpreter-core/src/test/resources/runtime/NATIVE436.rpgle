@@ -1,8 +1,9 @@
       * NATIVE436: CABLT of an element of an array of characters with
       * *ZERO, as in JCODFISD (`CF(15) CABLT *ZERO`). Run by
-      * NativeRuntimeTest.comparisonsWithZeroThatFail, which expects the
-      * same error on both runtimes: the old runtime cannot compare a
-      * string with *ZERO, and natively the comparison is the same.
+      * NativeRuntimeTest.comparisonsWithZero, which expects the same
+      * output on both runtimes: *ZERO has the length of the string
+      * (jariko issue 1001), so the blank CF(1) is smaller, the CABLT
+      * jumps to END and only the first DSPLY shows (1).
       *
       * RPG notes: fixed format; D = declarations (S = standalone
       * variable: length, decimals; DIM = array; DS = data structure, its

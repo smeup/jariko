@@ -8,9 +8,9 @@
       * kind (right or left) and (P): the target gets the constant as EVAL gives
       * it (*BLANKS: blanks or zero, *ZEROS: zeros, *HIVAL: the highest value,
       * *LOVAL: the lowest number, x'00' for a string (issue #959), *ALL'x': x
-      * repeated), but *ZEROS into a VARYING string gives as many zeros as its
-      * current length (a VARYING field of a data structure keeps its length:
-      * issue #971).
+      * repeated), but into a VARYING string a constant fills only its current
+      * length, which it keeps (issue #1001; a VARYING field of a data
+      * structure keeps its length: issue #971).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable; 6 = a string of 6 characters, 7 2 = a number of 7
@@ -48,10 +48,10 @@
       * In a loop (the second pass gives the same results), into the
       * variables: MOVE *BLANKS into S 'abc': 6 blanks; MOVEL(P)
       * *ALL'ab' into S: 'ababab'; *ZEROS into V 'abc': '000', into V
-      * '': ''; *HIVAL into I: 99999; *ALL'k' into V 'ab': 'kkkkkk'
-      * (only *ZEROS keeps the length); *ALL'1' into N: 11111.11;
+      * '': ''; *HIVAL into I: 99999; *ALL'k' into V 'ab': 'kk'
+      * (V keeps its length); *ALL'1' into N: 11111.11;
       * *BLANKS into N: .00; *LOVAL into I: -99999. Expected:
-      * [      ][ababab][000][]99999[kkkkkk] 11111.11 .00 -99999
+      * [      ][ababab][000][]99999[kk] 11111.11 .00 -99999
      C                   DO        2
      C                   EVAL      S = 'abc'
      C                   EVAL      V = 'abc'
@@ -94,10 +94,10 @@
      C                   EVAL      R = R + ' ' + %CHAR(FN) + ' [' + F + ']'
      C     R             DSPLY
       * Into the fields of QD: *ZEROS into QD.S: '0000', into QD.N:
-      * .00, into QD.V 'abcd': '0000'; *BLANKS into QD.V: 6 blanks;
+      * .00, into QD.V 'abcd': '0000'; *BLANKS into QD.V: 4 blanks;
       * *HIVAL into QD.N: 999.99; *LOVAL into QD.S: 4 x'00'; MOVEL(P)
-      * *ALL'qr' into QD.V: 'qrqrqr'. Expected (_ = x'00'):
-      * [0000].00[0000][      ]999.99[____][qrqrqr]
+      * *ALL'qr' into QD.V: 'qrqr'. Expected (_ = x'00'):
+      * [0000].00[0000][    ]999.99[____][qrqr]
      C                   EVAL      QD.N = 7
      C                   EVAL      QD.V = 'abcd'
      C                   MOVE      *ZEROS        QD.S

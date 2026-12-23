@@ -3,9 +3,10 @@
       * catorsAndDecimalLiterals, which expects the same output on both
       * runtimes and no statement left to the old runtime. The old
       * runtime assigns *ON and *OFF to a string as EVAL does: 1 or 0
-      * followed by blanks, a varying string gets 1 (it does not move
+      * followed by blanks, a varying string gets 1s over its current
+      * length, which it keeps (jariko issue 1001); it does not move
       * them over what the target holds; *ON into a number fails
-      * there: not here). A decimal literal is moved as its digits
+      * there: not here. A decimal literal is moved as its digits
       * without the point (784.25 gives 78425), from the left (MOVEL)
       * or from the right (MOVE) of the target.
       *
@@ -26,7 +27,7 @@
      DDS               DS
      D  F3                            3    INZ('rst')
      DR                S             80    VARYING
-      * *ON and *OFF. Expected: '1    0     1 [0  ]'
+      * *ON and *OFF. Expected: '1    0     11 [0  ]'
      C                   MOVEL     *ON           S4
      C                   MOVE      *OFF          S5
      C                   MOVEL(P)  *ON           V
@@ -34,8 +35,8 @@
      C                   EVAL      R = S4 + ' ' + S5 + ' ' + V + ' '
      C                             + '[' + F3 + ']'
      C     R             DSPLY
-      * Decimal literals (V holds 1 character, MOVEL(P) keeps that
-      * length). Expected: '78425  6 [78425.11] 425 78425'
+      * Decimal literals (V holds 2 characters, MOVEL(P) keeps that
+      * length). Expected: '78425  65 [78425.11] 425 78425'
      C                   MOVEL     784.25        A6                6
      C                   MOVEL(P)  6.50          V
      C                   MOVE      4.25          F3

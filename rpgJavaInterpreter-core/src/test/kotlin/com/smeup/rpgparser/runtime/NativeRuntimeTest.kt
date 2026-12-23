@@ -3310,7 +3310,7 @@ open class NativeRuntimeTest : AbstractTest() {
      * numeric variables, fields of a data structure and `DS.FIELD`, in a loop, and in procedures: into the program's
      * data from procedures called by the main program, by a native caller and by RP (on the old runtime with the hook),
      * both with locals of the same names, and into a procedure's own locals. Run natively as the old runtime assigns
-     * them (*ZEROS into a varying string keeps its current length); with the hook only the CALLP of RP stays there. The
+     * them (a figurative constant moved into a varying string keeps its current length, jariko issue 1001); with the hook only the CALLP of RP stays there. The
      * test also runs it keeping CALLP inside procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime:
      * "the hook"), so that the old runtime calls the procedures, as before CALLP inside procedures was native.
      */
@@ -3321,9 +3321,9 @@ open class NativeRuntimeTest : AbstractTest() {
             assertSameOutput(
                 "runtime/NATIVE273",
                 listOf(
-                    "[      ][ababab][000][]99999[kkkkkk] 11111.11 .00 -99999",
+                    "[      ][ababab][000][]99999[kk] 11111.11 .00 -99999",
                     "[0000][][0000]999.99 -999.99 [xxxx]",
-                    "[0000].00[0000][      ]999.99[\u0000\u0000\u0000\u0000][qrqrqr]",
+                    "[0000].00[0000][    ]999.99[\u0000\u0000\u0000\u0000][qrqr]",
                     "[      ][00]99999.99[zzzz]-999.99",
                     "rp |rp|1.0/[      ][000]99999.99[zzzz]-999.99",
                     "nc |nc|2.0/7/[nnnnnn][000]-99999.99[zzzz]-999.99",
@@ -3336,9 +3336,9 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE273",
             listOf(
-                "[      ][ababab][000][]99999[kkkkkk] 11111.11 .00 -99999",
+                "[      ][ababab][000][]99999[kk] 11111.11 .00 -99999",
                 "[0000][][0000]999.99 -999.99 [xxxx]",
-                "[0000].00[0000][      ]999.99[\u0000\u0000\u0000\u0000][qrqrqr]",
+                "[0000].00[0000][    ]999.99[\u0000\u0000\u0000\u0000][qrqr]",
                 "[      ][00]99999.99[zzzz]-999.99",
                 "rp |rp|1.0/[      ][000]99999.99[zzzz]-999.99",
                 "nc |nc|2.0/7/[nnnnnn][000]-99999.99[zzzz]-999.99",
@@ -3362,7 +3362,7 @@ open class NativeRuntimeTest : AbstractTest() {
         val expected =
             listOf(
                 "[a|abc|][    |    |    ] .00 .00 .00/[a|abc|][xyxy|    |xyxy] 999.99 999.99 999.99/" +
-                    "[kkkkkk|000|][xyxy|    |xyxy] 999.99 999.99 -999.99",
+                    "[k|000|][xyxy|    |xyxy] 999.99 999.99 -999.99",
                 "H -999.99 -999.99",
                 "[000|   |000] 77.7 99.9 -99.9",
                 "rp 3/[a|000|][    |    |    ] 1.00 999.99 3.00",
@@ -4085,7 +4085,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "xyz",
                 "xyz 123 -1.50 7.25",
                 "xyz00",
-                "11 30",
+                "11 11",
                 "lit 42 0 xyz 0",
                 " ".repeat(27) + "26",
                 " ".repeat(27) + "zz",
@@ -4122,13 +4122,13 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * MOVEL(P) into a structure holding a longer storage (of a longer string), of a string longer than the structure: the
-     * same error.
+     * MOVEL(P) into a structure assigned a longer string, of a string longer than the structure: the structure keeps its
+     * own length (jariko issue 998), so the string is cut to it, natively too.
      */
     @Test
-    fun wholeStructureMoveFailing() {
-        assertSameError("runtime/NATIVE306")
-        assertEquals(listOf(), delegatedStatements("runtime/NATIVE306", failing = true))
+    fun wholeStructureMoveOfALongerString() {
+        assertSameOutput("runtime/NATIVE306", listOf("abcd"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE306"))
     }
 
     /**
@@ -4174,7 +4174,7 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun structureByReference() {
-        assertSameOutput("runtime/NATIVE310", listOf("24.00 12.00 BIG", "12.00", "15.00 5.00", "9.00 6.00", "9 1", "37 abcde 40 xyz"))
+        assertSameOutput("runtime/NATIVE310", listOf("24.00 12.00 BIG", "12.00", "15.00 5.00", "9.00 6.00", "9 1", "5 abcde 40 xyz"))
         assertEquals(listOf("EvalStmt at line 62", "EvalStmt at line 70"), delegatedStatements("runtime/NATIVE310"))
     }
 
@@ -4733,11 +4733,11 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * RETURN without a value ends a procedure without a value: in a SELECT, in subroutines, in a loop, with parameters
-     * given back after it; at the end of a call RT and LR are off, as the old runtime leaves them.
+     * given back after it; the end of a call leaves RT and LR as they are (jariko issue 1007).
      */
     @Test
     fun returnWithoutValue() {
-        assertSameOutput("runtime/NATIVE352", listOf("1 1004 9 14", "1 2 0 2 0 0"))
+        assertSameOutput("runtime/NATIVE352", listOf("1 1004 9 14", "1 2 0 2 0 1"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE352"))
     }
 
@@ -5483,7 +5483,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "one       11two       22",
                 "tt 0 two",
                 "300.000000 12.50 [12    ][3]",
-                "[ABCDEFGHIJKLMNOP] EF",
+                "[ABCDEFGHIJKL] EF",
                 "[N:42        ]",
                 "[N:42        ][abcde][abc] 12",
                 "[2     ][3] [000000][0000000000]",
@@ -5640,7 +5640,7 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun movesOfIndicatorsAndDecimalLiterals() {
-        assertSameOutput("runtime/NATIVE416", listOf("1    0     1 [0  ]", "78425  6 [78425.11] 425 78425"))
+        assertSameOutput("runtime/NATIVE416", listOf("1    0     11 [0  ]", "78425  65 [78425.11] 425 78425"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE416"))
     }
 
@@ -5777,12 +5777,12 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * DOWxx, DOUxx and COMP of two indicators, of a string and an indicator ('1' equals *ON), of a string and *BLANKS
-     * (smaller when not blank, as the old runtime compares them) and of two unlimited strings (by their toString, 'abc' differs from 'abc  ', as the old runtime
+     * (blanks of the length of the string, so 'B' is greater, jariko issue 1001) and of two unlimited strings (by their toString, 'abc' differs from 'abc  ', as the old runtime
      * compares them): natively, compared as compareExpressions compares their values.
      */
     @Test
     fun dowxxOfIndicatorsBlanksAndUnlimitedStrings() {
-        assertSameOutput("runtime/NATIVE424", listOf("14", "17 001", "19", "001 100 20"))
+        assertSameOutput("runtime/NATIVE424", listOf("14", "100 001", "102", "001 100 103"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE424"))
     }
 
@@ -5913,15 +5913,49 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * COMP of an indicator, CABLT of an element of characters and CABEQ of a field of a data structure with *ZERO: the
-     * old runtime cannot compare them (compareTo), and natively the comparison is the same, so the same error.
+     * COMP of an indicator with *ZERO: the old runtime cannot compare them (compareTo), and natively the comparison is
+     * the same, so the same error. CABLT of an element of characters and CABEQ of a field of a data structure with
+     * *ZERO: the zeros have the length of the string (jariko issue 1001), so a blank is smaller and '0000' is equal.
      */
     @Test
-    fun comparisonsWithZeroThatFail() {
-        for (program in listOf("runtime/NATIVE435", "runtime/NATIVE436", "runtime/NATIVE437")) {
-            assertSameError(program)
-            assertEquals(listOf(), delegatedStatements(program, failing = true), program)
+    fun comparisonsWithZero() {
+        assertSameError("runtime/NATIVE435")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE435", failing = true))
+        for (program in listOf("runtime/NATIVE436", "runtime/NATIVE437")) {
+            assertSameOutput(program, listOf("1"))
+            assertEquals(listOf(), delegatedStatements(program), program)
         }
+    }
+
+    /**
+     * The end of a procedure leaves the indicators of the program as they are, and RETURN in a procedure does not set RT
+     * (jariko issue 1007): after procedures returning a number, a string, an indicator and nothing, RT set on before the
+     * call stays on, as OF, and LR set on by a procedure stays on. Natively, procedures and callers.
+     */
+    @Test
+    fun indicatorsAfterProcedures() {
+        assertSameOutput("runtime/NATIVE460", listOf("7 0 abc 0 1 0", "RT=1 OF=1 LR=0, LR=1"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE460"))
+    }
+
+    /**
+     * A string (CALLP) and a data structure (a call in an expression) passed by reference to a shorter parameter of a
+     * native procedure keep the bytes after it (jariko issue 998); a string as long as the parameter gets it all.
+     */
+    @Test
+    fun shorterParameters() {
+        assertSameOutput("runtime/NATIVE461", listOf("[zz  456789][zz  ][zz  5678] 2"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE461"))
+    }
+
+    /**
+     * COMP of strings with *BLANKS, *ON and *OFF: the constant has the length of the string, *ON and *OFF are *ALL'1'
+     * and *ALL'0' (jariko issue 1001), natively compared in the same way.
+     */
+    @Test
+    fun stringsComparedWithFigurativeConstants() {
+        assertSameOutput("runtime/NATIVE462", listOf(" 100 010 001 010 100 001 001 001"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE462"))
     }
 
     /**

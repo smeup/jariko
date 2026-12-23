@@ -328,17 +328,6 @@ internal fun fillCurrentLength(
     return StringValue(chars, true)
 }
 
-/** *ZEROS moved into a varying string that holds [current]: as many zeros as its current length, varying. */
-fun zerosOfLength(current: Value): Value =
-    StringValue(
-        "0".repeat(
-            current
-                .asString()
-                .value.length,
-        ),
-        true,
-    )
-
 /**
  * What MOVE/MOVEL moves: the characters (for a number its digits, without sign) and, for a negative number,
  * its sign, which in RPG travels with the rightmost digit.

@@ -287,7 +287,7 @@ private fun staticMemorySliceKey(procedureName: String): String =
 /**
  * What a call on FunctionInterpreter does to the static data of [procedureName] before running it, for a call the
  * native runtime makes: the data not stored yet gets [initialValues] (its INZ), then, at the first execution, the
- * memory slice of the static data is restored.
+ * memory slice of the static data is restored, to be persisted.
  */
 internal fun prepareStaticData(
     procedureName: String,
@@ -297,16 +297,14 @@ internal fun prepareStaticData(
     val staticSymbolTable = globalSymbolTable.getStaticSymbolTable(procedureName)
     initialValues.forEach { (data, value) -> if (!staticSymbolTable.contains(data.name)) globalSymbolTable[data] = value }
     if (MainExecutionContext.getAttributes()[staticMemorySliceKey(procedureName)] == null) {
-        staticSymbolTable.restoreFromMemorySlice(
-            memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
-            memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$procedureName.static"),
-        )
+        val slice =
+            staticSymbolTable.restoreFromMemorySlice(
+                memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
+                memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$procedureName.static"),
+            )
+        // Static storage is kept whatever happens to the program, also when the procedure fails
+        slice?.persist = true
     }
-}
-
-/** What a call on FunctionInterpreter does after running [procedureName]: its static data is to be persisted. */
-internal fun persistStaticData(procedureName: String) {
-    (MainExecutionContext.getAttributes()[staticMemorySliceKey(procedureName)] as? MemorySlice)?.persist = true
 }
 
 private class FunctionInterpreter(

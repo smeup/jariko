@@ -87,7 +87,6 @@ import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.charOfDivision
 import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.clearFields
-import com.smeup.rpgparser.interpreter.clearStatelessIndicators
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
 import com.smeup.rpgparser.interpreter.compareCharsPadded
@@ -100,11 +99,13 @@ import com.smeup.rpgparser.interpreter.divideValues
 import com.smeup.rpgparser.interpreter.durationBetween
 import com.smeup.rpgparser.interpreter.editedType
 import com.smeup.rpgparser.interpreter.elementByElement
+import com.smeup.rpgparser.interpreter.fillCurrentLength
 import com.smeup.rpgparser.interpreter.forType
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.initialFieldValue
+import com.smeup.rpgparser.interpreter.keepBytesAfterParameter
 import com.smeup.rpgparser.interpreter.legacyZAddValue
 import com.smeup.rpgparser.interpreter.line
 import com.smeup.rpgparser.interpreter.lookupIndex
@@ -115,7 +116,6 @@ import com.smeup.rpgparser.interpreter.multValues
 import com.smeup.rpgparser.interpreter.notAssignable
 import com.smeup.rpgparser.interpreter.numericLenOrNull
 import com.smeup.rpgparser.interpreter.numericPrecision
-import com.smeup.rpgparser.interpreter.persistStaticData
 import com.smeup.rpgparser.interpreter.plusValues
 import com.smeup.rpgparser.interpreter.prepareStaticData
 import com.smeup.rpgparser.interpreter.replaceString
@@ -131,7 +131,6 @@ import com.smeup.rpgparser.interpreter.truncatedToIntegerDigitsOf
 import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
 import com.smeup.rpgparser.interpreter.xfoot
-import com.smeup.rpgparser.interpreter.zerosOfLength
 import com.smeup.rpgparser.logging.AnalyticsLoggingContext
 import com.smeup.rpgparser.logging.SubroutineUsage
 import com.smeup.rpgparser.parsing.ast.AbsExpr
@@ -2576,8 +2575,8 @@ private class Compilation(
 
     /**
      * RETURN outside a native procedure: in the main program, or in a procedure the old runtime runs (compiled alone,
-     * see [rootLocals]), whose FunctionInterpreter takes the value of the ReturnException. As ReturnStmt.execute: RT on,
-     * then the value, thrown. Without a value, or of a variable, read as the old eval reads it (see [heldValueOf]).
+     * see [rootLocals]), whose FunctionInterpreter takes the value of the ReturnException. As ReturnStmt.execute:
+     * onReturnStatement (RT on in a program, nothing in a procedure, jariko issue 1007), then the value, thrown. Without a value, or of a variable, read as the old eval reads it (see [heldValueOf]).
      * Of an expression, the Value the old eval gives, which reaches the caller as it is (FunctionInterpreter does not
      * coerce it): a numeric one computed as the old runtime computes it (IntValue of IntValues, else a DecimalValue
      * with the scale BigDecimal gives, see [compileOldValue]), a string literal as a new StringValue, a condition (see
@@ -3939,7 +3938,7 @@ private class Compilation(
         if (stmt.target is SubarrExpr || typeOrNull(stmt.target) is ArrayType) compileArrayEval(stmt)?.let { return it }
         // A figurative constant into an element of an array the old runtime keeps: InternalInterpreter.assign coerces the
         // constant to the element as for MOVE (see compileFigurativeMove), *ZEROS into a varying element too (EVAL has no
-        // zerosOfLength: it gets the whole length of the element)
+        // fillCurrentLength: it gets the whole length of the element)
         val element = stmt.target
         if (element is ArrayAccessExpr && stmt.operator == AssignmentOperator.NORMAL_ASSIGNMENT) {
             figurativeValueOf(stmt.expression)?.let { compileFigurativeMove(stmt, element, false, it)?.let { s -> return s } }
@@ -3964,7 +3963,7 @@ private class Compilation(
             (stmt.target !is QualifiedAccessExpr || stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT)
         ) {
             // Into a string variable with `=`: the old runtime coerces ZeroValue to the zeros of the whole length of
-            // the string, a varying one included (coerce, no zerosOfLength as for MOVE), then assigns them
+            // the string, a varying one included (coerce, no fillCurrentLength as for MOVE), then assigns them
             val ref = stmt.target as? DataRefExpr
             val type = ref?.variable?.referred?.type as? StringType
             if (ref == null || type == null || ref.variable.referred !is DataDefinition) return null
@@ -5674,10 +5673,10 @@ private class Compilation(
     /**
      * Factors that are neither two numbers nor two strings, compared as compareExpressions compares their values (the
      * old compare): two indicators (`*INxx`, `*ON`, `*OFF`, an indicator variable) as BooleanValue.compareTo, *OFF
-     * before *ON (see [BooleanComparison]); a string and an indicator on its right as StringValue.compareTo, equal
-     * when the string is the digits of the 1 or 0 of the indicator and else greater (see [StringBooleanComparison]);
-     * a string and `*BLANKS` on its right as StringValue.compareTo, equal when
-     * the string is blank and else smaller, even for a string greater than blanks (see [BlankComparison]); two
+     * before *ON (see [BooleanComparison]); a string and `*ON`, `*OFF` or `*BLANKS` on its right as the string and
+     * *ALL'1', *ALL'0' or blanks of its length (see [FilledComparison], jariko issue 1001); a string and an indicator
+     * `*INxx` or variable on its right as StringValue.compareTo, equal when the string is the digits of the 1 or 0 of
+     * the indicator and else greater (see [StringBooleanComparison]); two
      * unlimited strings of the main program as the old compare compares them, on the values the old runtime holds
      * (see [OldValueComparison]): by their toString, `UnlimitedStringValue(value=abc)`, so trailing blanks count. Null for anything else: `*BLANKS` on the left, or an unlimited
      * string compared with something else, make the old runtime fail.
@@ -5691,6 +5690,11 @@ private class Compilation(
             val r = compileBool(right) ?: return null
             return BooleanComparison(l, r)
         }
+        // *ON and *OFF against a string are *ALL'1' and *ALL'0' (asOperandOf): an indicator *INxx or variable is not
+        if ((right is OnRefExpr || right is OffRefExpr) && typeOrNull(left) is StringType) {
+            val l = compileStr(left)?.takeIf { !it.mayFallback } ?: return null
+            return FilledComparison(l, if (right is OnRefExpr) '1' else '0', interpreter.getLocalizationContext().charset)
+        }
         if (isIndicatorFactor(right) && typeOrNull(left) is StringType) {
             val l = compileStr(left)?.takeIf { !it.mayFallback } ?: return null
             val r = compileBool(right) ?: return null
@@ -5698,7 +5702,7 @@ private class Compilation(
         }
         if (right is BlanksRefExpr && typeOrNull(left) is StringType) {
             val l = compileStr(left)?.takeIf { !it.mayFallback } ?: return null
-            return BlankComparison(l)
+            return FilledComparison(l, ' ', interpreter.getLocalizationContext().charset)
         }
         if (typeOrNull(left) is UnlimitedStringType && typeOrNull(right) is UnlimitedStringType) {
             val l = heldValueOf(left) ?: return null
@@ -6582,8 +6586,9 @@ private class Compilation(
 
     /**
      * MOVE or MOVEL of a figurative constant, [figurative] as [figurativeValueOf] gives it: the old runtime assigns it
-     * to the target as EVAL does, whatever the extender, but *ZEROS ([zeros]) into a varying string gives as many zeros
-     * as its current length (movel.kt, figurativeConstantFor and zerosOfLength). Into `DS.FIELD` (see [qualifiedOf]), a
+     * to the target as EVAL does, whatever the extender, but for a MOVE or MOVEL ([move]) a varying string, or a varying
+     * element, gets the constant over its current length, which it keeps (movel.kt, figurativeConstantFor and
+     * fillCurrentLength, jariko issue 1001; EVAL and Z-ADD fill the declared length). Into `DS.FIELD` (see [qualifiedOf]), a
      * field of a data structure or a number or string only the old runtime holds: through the old assignment. Into a
      * number or string of the program the native runtime holds (in a procedure, one it does not hide): assigned by the
      * old runtime, then its slot read again. In a procedure, into a number or string of its locals, which only its slot
@@ -6596,18 +6601,19 @@ private class Compilation(
         target: AssignableExpression,
         zeros: Boolean,
         figurative: ValueExpr,
+        move: Boolean = false,
     ): NativeStmt? {
         fun valueFor(
             type: com.smeup.rpgparser.interpreter.Type,
             current: () -> ValueExpr,
-        ): ValueExpr = if (zeros && type is StringType && type.varying) ZerosOfLength(current()) else figurative
+        ): ValueExpr = if (move && type is StringType && type.varying) FillCurrentLength(figurative, current()) else figurative
         if (target is QualifiedAccessExpr) {
             val (ds, field) = qualifiedOf(target) ?: return null
             return QualifiedFieldAssign(ds, field, valueFor(field.type) { QualifiedFieldValue(ds, field) })
         }
-        // An element of an array the old runtime keeps: the constant (for *ZEROS into a varying element, zerosOfLength
-        // of the element, read with its index first) assigned as InternalInterpreter.assign assigns an element. An index
-        // with a call would be computed twice by the old runtime for *ZEROS: left there
+        // An element of an array the old runtime keeps: the constant (for a MOVE into a varying element,
+        // fillCurrentLength of the element, read with its index first) assigned as InternalInterpreter.assign assigns
+        // an element. An index with a call would be computed twice by the old runtime for a MOVE: left there
         if (target is ArrayAccessExpr) {
             if (target.index.collectByType(FunctionCall::class.java).isNotEmpty()) return null
             val data = elementArrayOf(target.array) ?: return null
@@ -6621,6 +6627,8 @@ private class Compilation(
         if (target is DataRefExpr && typeOrNull(target) is ArrayType) {
             val constant = (figurative as? ConstantValue)?.constant
             if (constant !is BlanksValue && constant !is HiValValue && constant !is LowValValue) return null
+            // MOVE: varying elements each get the constant over their current length (jariko issue 1001), left there
+            if (move && ((typeOrNull(target) as ArrayType).element as? StringType)?.varying == true) return null
             return oldArrayOf(target)?.let { WholeArrayAssign(target, it, figurative, false) }
         }
         // A whole data structure of the program: the old assignment of *BLANKS, *HIVAL or *LOVAL itself, which coerce
@@ -6784,11 +6792,11 @@ private class Compilation(
         // the old runtime fails (coerce of a BooleanValue): left there
         if ((value is OnRefExpr || value is OffRefExpr) && typeOrNull(target) is StringType) {
             val figurative = ConstantValue(if (value is OnRefExpr) BooleanValue.TRUE else BooleanValue.FALSE)
-            return compileFigurativeMove(stmt, target, false, figurative)
+            return compileFigurativeMove(stmt, target, false, figurative, move = true)
         }
         // *BLANKS, *ZEROS, *HIVAL, *LOVAL, *ALL'x': assigned as the old runtime assigns them (see compileFigurativeMove)
         if (value is FigurativeConstantRef) {
-            return figurativeValueOf(value)?.let { compileFigurativeMove(stmt, target, value is ZeroExpr, it) }
+            return figurativeValueOf(value)?.let { compileFigurativeMove(stmt, target, value is ZeroExpr, it, move = true) }
         }
         if (target is DataRefExpr && target.variable.referred?.type is ArrayType) return compileArrayMove(target, value, extender, left)
         if (target is IndicatorExpr) return compileIndicatorMove(target, value, extender, left)
@@ -9981,19 +9989,38 @@ private class StringBooleanComparison(
 }
 
 /**
- * A string compared with `*BLANKS` as StringValue.compareTo compares them: 0 when the string is blank (isBlank: every
- * character a white space, or none), else -1 (smaller), whatever its characters.
+ * A string compared with a figurative constant of a single character, filled to the length of the string, as compare
+ * compares them since jariko issue 1001 (compareWithFigurative): `*BLANKS` (' '), and `*ON` and `*OFF` written as such
+ * ('1' and '0', see asOperandOf). 0 when every character is [fill] (an empty string included), else the order in
+ * [charset] of the string and the filled constant (stringComparison).
  */
-private class BlankComparison(
+private class FilledComparison(
     val l: StrExpr,
+    val fill: Char,
+    val charset: java.nio.charset.Charset,
 ) : Comparison() {
     override fun compare(f: Frame): Int {
         l.eval(f)
         val a = f.viewArray
-        for (i in f.viewFrom until f.viewTo) if (!a[i].isWhitespace()) return -1
+        val from = f.viewFrom
+        val to = f.viewTo
+        for (i in from until to) {
+            if (a[i] != fill) {
+                // Only when they differ: the filled constant, to compare from the first character that differs, read
+                // from characters made once (never written) when it is not longer
+                val n = to - i
+                val filled = if (n <= prefilled.size) prefilled else CharArray(n) { fill }
+                return compareChars(a, i, to, filled, 0, n, charset)
+            }
+        }
         return 0
     }
+
+    private val prefilled = CharArray(FILLED_LENGTH) { fill }
 }
+
+/** The characters of the constant [FilledComparison] holds ready, without allocating at each comparison. */
+private const val FILLED_LENGTH = 256
 
 /** Two values the old runtime holds compared by the old compare (compareExpressions), its own function. */
 private class OldValueComparison(
@@ -11964,11 +11991,15 @@ private class SlotValueOf(
     override fun value(f: Frame): Value = f.sync.valueOf(f, slot)
 }
 
-/** *ZEROS moved into a varying string whose value [current] reads: zerosOfLength, as the old MOVE and MOVEL give it. */
-private class ZerosOfLength(
+/**
+ * A figurative constant ([figurative]: *BLANKS, *ZEROS, *HIVAL, *LOVAL, *ALL'x', *ON, *OFF) moved into a varying string
+ * whose value [current] reads: fillCurrentLength, as the old MOVE and MOVEL give it (jariko issue 1001).
+ */
+private class FillCurrentLength(
+    val figurative: ValueExpr,
     val current: ValueExpr,
 ) : ValueExpr() {
-    override fun value(f: Frame): Value = zerosOfLength(current.value(f))
+    override fun value(f: Frame): Value = fillCurrentLength(figurative.value(f), current.value(f))
 }
 
 /** An indicator read as the old runtime reads a condition: asBoolean of the value it holds (see booleanFieldValue). */
@@ -14511,11 +14542,6 @@ private class NativeProcedure(
         return true
     }
 
-    /** After the first call in a frame: the static data is to be persisted, as FunctionInterpreter marks it. */
-    fun persistStatics() {
-        if (staticInitialValues.isNotEmpty()) persistStaticData(procedureName)
-    }
-
     /** Gives every local, parameters aside, its initial value. */
     fun initialize(f: Frame) {
         for (i in initialSlots.indices) {
@@ -14736,7 +14762,7 @@ private class CallStep(
         f.depths[procedure.index] = depth + 1
         val caller = f.programName
         f.programName = procedure.programName
-        val first = procedure.prepareStatics(f)
+        procedure.prepareStatics(f)
         // The value is taken before the locals of the running call are put back: the return slot, and the result
         // slot of a call the procedure makes of itself, are among them
         val value: Long
@@ -14796,8 +14822,6 @@ private class CallStep(
             f.depths[procedure.index] = depth
             saved?.restore(f)
         }
-        if (first) procedure.persistStatics()
-        afterCall(f)
         if (copyOut.isNotEmpty()) copyOut(f, procedure.parameterSlots, takenOut)
         if (givenBack != null) giveBack(f, givenBack)
         if (copies != null) giveArraysBack(f, passed!!, copies)
@@ -14876,7 +14900,8 @@ private class CallStep(
      * A string parameter [k] passed by reference gives its value back to the string variable of slot [target], as
      * FunctionWrapper does: when its value at the end of the call (in [slot]; for a parameter the procedure never
      * names, the argument coerced to it: cut, a fixed-length one padded) differs from the value passed (StringValue
-     * equals by content), coerced to the variable (callerTypes); [taken]: its value at the end of the call, taken before
+     * equals by content), completed with the bytes of the variable after a shorter parameter (keepBytesAfterParameter)
+     * and coerced to the variable (callerTypes); [taken]: its value at the end of the call, taken before
      * the locals were put back (see copyOut).
      */
     private fun giveStringBack(
@@ -14904,9 +14929,20 @@ private class CallStep(
             if (m < length) chars.fill(' ', m, length)
         }
         if (length == n && java.util.Arrays.equals(chars, 0, length, f.chars[passed]!!, 0, n)) return
+        val callerType = callerTypes!![k]!!
+        // A parameter shorter than the variable changes only its own bytes: the variable keeps the following ones, read
+        // now (jariko issue 998)
+        val returned =
+            keepBytesAfterParameter(
+                StringValue(String(chars, 0, length), type.varying),
+                type,
+                true,
+                { f.sync.valueOf(f, target) },
+                callerType,
+            )
         val value =
             com.smeup.rpgparser.interpreter
-                .coerce(StringValue(String(chars, 0, length), type.varying), callerTypes!![k]!!)
+                .coerce(returned, callerType)
         f.sync.loadValue(f, target, value)
         f.dirty[target] = true
     }
@@ -14936,7 +14972,8 @@ private class CallStep(
 
     /**
      * The structures passed by reference get the values of their parameters back, as FunctionWrapper gives them: the
-     * string coerced to the structure, new storage it then holds (no longer shared with the parameter).
+     * string, completed with the bytes of the structure after a shorter parameter (keepBytesAfterParameter), coerced
+     * to the structure, new storage it then holds (no longer shared with the parameter).
      */
     private fun giveBack(
         f: Frame,
@@ -14946,20 +14983,13 @@ private class CallStep(
         val table = f.interpreter.getGlobalSymbolTable()
         for (k in out.indices) {
             val ds = out[k] ?: continue
+            // A parameter shorter than the structure changes only its own bytes, the structure keeps the others; a
+            // longer one is cut to the structure (jariko issue 998)
+            val returned = keepBytesAfterParameter(StringValue(values[k]!!, false), stringTypes[k]!!, true, { table[ds] }, ds.type)
             table[ds] =
                 com.smeup.rpgparser.interpreter
-                    .coerce(StringValue(values[k]!!, false), ds.type)
+                    .coerce(returned, ds.type)
         }
-    }
-
-    /**
-     * What InternalInterpreter.doSomethingAfterExecution does at the end of a call that did not fail, to what
-     * FunctionInterpreter shares with its caller: the indicators above 99 (LR, RT, OF, KA...) are removed. *INZSR is
-     * not counted as not run (jariko issue 1009): the procedure has its own status.
-     */
-    private fun afterCall(f: Frame) {
-        val indicators = f.interpreter.getIndicators()
-        indicators.clearStatelessIndicators()
     }
 
     /**
@@ -15225,13 +15255,12 @@ private fun copyStringArgument(
     f.dirty[to] = false
 }
 
-/** RETURN of a string by a native procedure: the RT indicator on, the value as it is in the return slot. */
+/** RETURN of a string by a native procedure (RT untouched, jariko issue 1007): the value as it is in the return slot. */
 private class StrReturn(
     val value: StrExpr,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
         value.eval(f)
         storeRawString(f, slot, f.viewArray, f.viewFrom, f.viewTo, f.viewVarying)
         return RETURN
@@ -15692,20 +15721,19 @@ private fun digitsOf(v: Long): Int {
     return digits
 }
 
-/** RETURN of an array by a native procedure: the RT indicator on, the array itself (not a copy) in the return slot. */
+/** RETURN of an array by a native procedure (RT untouched): the array itself (not a copy) in the return slot. */
 private class HeldReturn(
     val array: Int,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
         f.structures[slot] = f.structures[array]
         return RETURN
     }
 }
 
 /**
- * RETURN of a data structure by a native procedure, local to it ([dsSlot]) or of the program: the RT indicator on, the
+ * RETURN of a data structure by a native procedure, local to it ([dsSlot]) or of the program (RT untouched): the
  * value the structure holds (not a copy) in the return slot.
  */
 private class StructureReturn(
@@ -15714,7 +15742,6 @@ private class StructureReturn(
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
         f.structures[slot] = structureValue(f, ds, dsSlot)
         return RETURN
     }
@@ -15727,25 +15754,23 @@ private class StructureSlotValue(
     override fun value(f: Frame): Value = f.structures[slot]!!
 }
 
-/** RETURN of an indicator by a native procedure: the RT indicator on, the condition as 1 or 0 in the return slot. */
+/** RETURN of an indicator by a native procedure (RT untouched): the condition as 1 or 0 in the return slot. */
 private class BooleanReturn(
     val condition: BoolExpr,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
         f.longs[slot] = if (condition.eval(f)) 1L else 0L
         return RETURN
     }
 }
 
-/** RETURN of a native procedure: the RT indicator on, the value in the return slot, as the old runtime gives it. */
+/** RETURN of a native procedure (RT untouched, as FunctionInterpreter.onReturnStatement): the value in the return slot, as the old runtime gives it. */
 private class NativeReturn(
     val value: LongExpr,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
         try {
             f.longs[slot] = value.eval(f)
             if (f.bigs.isNotEmpty()) f.bigs[slot] = null
@@ -15757,11 +15782,10 @@ private class NativeReturn(
     }
 }
 
-private val RT_INDICATOR = IndicatorType.RT.name.toIndicatorKey()
 private val LR_INDICATOR = IndicatorType.LR.name.toIndicatorKey()
 
 /**
- * RETURN outside a native procedure, as ReturnStmt.execute: RT on, then [value] (none without one) read, and the
+ * RETURN outside a native procedure, as ReturnStmt.execute: the interpreter's onReturnStatement (RT on in a program), then [value] (none without one) read, and the
  * ReturnException thrown, which ends the main program (InternalInterpreter.execute keeps its value as the return value
  * of the program) or the procedure the old runtime runs (its FunctionInterpreter gives the value to the caller).
  */
@@ -15769,7 +15793,7 @@ private class OldReturn(
     val value: ValueExpr?,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
+        f.interpreter.onReturnStatement()
         throw ReturnException(value?.value(f))
     }
 }
@@ -15792,14 +15816,11 @@ private class FlushedValue(
 }
 
 /**
- * RETURN without a value, in a procedure without a value: it sets RT on and ends the procedure, as ReturnStmt.execute
+ * RETURN without a value, in a procedure without a value: it ends the procedure (RT untouched, jariko issue 1007), as ReturnStmt.execute
  * does (its ReturnException ends the call normally: the parameters passed by reference give their values back).
  */
 private object VoidReturn : NativeStmt() {
-    override fun exec(f: Frame): Int {
-        f.interpreter.getIndicators()[RT_INDICATOR] = BooleanValue.TRUE
-        return RETURN
-    }
+    override fun exec(f: Frame): Int = RETURN
 }
 
 /** The callbacks of a default configuration: a call that none of the others has to see can run natively. */

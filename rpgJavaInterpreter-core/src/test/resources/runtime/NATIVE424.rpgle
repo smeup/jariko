@@ -3,11 +3,11 @@
       * NativeRuntimeTest.dowxxOfIndicatorsBlanksAndUnlimitedStrings,
       * which expects the same output on both runtimes and no statement
       * left to the old one. Indicators compare *OFF before *ON. A
-      * string compared with *BLANKS is equal when it is blank and else
-      * SMALLER, even 'B', which is greater than blanks on IBM i: the
-      * old runtime does so (DOWGT *BLANKS never loops, DOWLT *BLANKS
-      * loops while the string is not blank) and the native runtime
-      * copies it. Unlimited strings: the old runtime compares their
+      * string compared with *BLANKS is compared with blanks of its own
+      * length, as on IBM i (jariko issue 1001): 'B' is greater, so
+      * DOWGT *BLANKS loops; *ON and *OFF against a string are *ALL'1'
+      * and *ALL'0'. The native runtime compares them the same way.
+      * Unlimited strings: the old runtime compares their
       * toString, the text "UnlimitedStringValue(value=...)", so 'abc'
       * and 'abc ' differ (IBM i: equal); 'abc' is still smaller than
       * 'abd'. The native runtime compares them with the same old
@@ -49,9 +49,9 @@
      C                   ENDDO
      C                   EVAL      RES = %CHAR(CNT)
      C     RES           DSPLY
-      * *BLANKS: DOWNE loops once (15); DOWGT never (old runtime:
-      * 'B' is smaller than *BLANKS); DOWLT once (16); an empty
-      * varying string is blank (17); COMP of a blank string sets 52
+      * *BLANKS: DOWNE loops once (15); DOWGT once ('B' is greater
+      * than blanks: 99); DOWLT never (S1 is blank); DOUNE once on an
+      * empty varying string (100); COMP of a blank string sets 52
      C                   EVAL      S1 = 'A'
      C     S1            DOWNE     *BLANKS
      C                   EVAL      CNT = CNT + 1
@@ -74,8 +74,8 @@
      C                   EVAL      RES = %CHAR(CNT) + ' ' + %CHAR(*IN50)
      C                   EVAL      RES = RES + %CHAR(*IN51) + %CHAR(*IN52)
      C     RES           DSPLY
-      * Unlimited strings: 'abc' differs from 'abc  ' (18), 'abc' is
-      * smaller than 'abd' (19)
+      * Unlimited strings: 'abc' differs from 'abc  ' (101), 'abc' is
+      * smaller than 'abd' (102)
      C                   EVAL      U1 = 'abc'
      C                   EVAL      U2 = 'abc  '
      C     U1            DOWNE     U2
@@ -90,7 +90,7 @@
      C                   EVAL      RES = %CHAR(CNT)
      C     RES           DSPLY
       * A string and an indicator: '1' equals *ON and is greater than
-      * *OFF (52, then 50); DOWEQ *ON loops once (20)
+      * *OFF (52, then 50); DOWEQ *ON loops once (103)
      C                   EVAL      C1 = '1'
      C     C1            COMP      *ON                                505152
      C                   EVAL      RES = %CHAR(*IN50) + %CHAR(*IN51)

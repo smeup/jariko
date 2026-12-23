@@ -2,7 +2,7 @@
       * another (a copy, issue #978: a later change of one is not seen
       * in the other; cut or completed with blanks to the target);
       * a string into a structure (new storage of the characters,
-      * completed with blanks: a longer string keeps its length); a
+      * completed with blanks, a longer string cut: issue 998); a
       * structure into a fixed, a shorter and a varying string (all
       * its characters: packed bytes and the length a varying subfield
       * stores before its data, issue #971, copied as they are).
@@ -67,8 +67,8 @@
      C                   EVAL      SHORT = DS1
      C     SHORT         DSPLY
       * Into a varying string: the length of the storage of DS1 (11),
-      * then of DS8, which kept the 30 characters of STR (IBM i: 11).
-      * Expected: 11 30
+      * then of DS8, which kept its 11 characters when it got the 30
+      * of STR (issue 998). Expected: 11 11
      C                   EVAL      VAR = DS1
      C                   EVAL      R = %CHAR(%LEN(VAR)) + ' '
      C                   EVAL      VAR = DS8

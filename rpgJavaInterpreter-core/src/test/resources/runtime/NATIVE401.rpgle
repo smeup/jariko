@@ -7,7 +7,7 @@
       * of a structure with occurrences (OCCURS, LIKEDS of one), an
       * integer or %ELEM into a string field, a string into a numeric
       * field, a concatenation into a whole structure (one longer than
-      * the structure keeps its length: jariko issue 998), a whole
+      * the structure is cut to it: jariko issue 998), a whole
       * structure into an element of an array of strings, %ELEM and
       * *ZEROS into string variables.
       *
@@ -85,8 +85,8 @@
      C                   EVAL      R = %CHAR(PN) + ' ' + %CHAR(ZN) + ' [' + PS
      C                             + '][' + PV + ']'
      C     R             DSPLY
-      * 16 characters into the 12 of WD: WD keeps all of them (issue
-      * 998). Expected: [ABCDEFGHIJKLMNOP] EF
+      * 16 characters into the 12 of WD: WD keeps its length, the
+      * string is cut (issue 998). Expected: [ABCDEFGHIJKL] EF
      C                   EVAL      WD = 'ABCDEFGH' + 'IJKLMNOP'
      C                   EVAL      R = '[' + WD + '] ' + WA(2)
      C     R             DSPLY

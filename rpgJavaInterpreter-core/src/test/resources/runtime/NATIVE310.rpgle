@@ -79,12 +79,13 @@
      C                   EVAL      R = %CHAR(ORD.QTA) + ' '
      C                   EVAL      R = R + %CHAR(SAV.QTA)
      C     R             DSPLY
-      * A shorter structure (5) gets the 37 characters of the
-      * parameter back (the old runtime keeps them all); a longer
+      * A shorter structure (5) gets back the first 5 of the 37
+      * characters of the parameter (it keeps its length, jariko
+      * issue 998); a longer
       * one (40) is cut to the parameter, and gets back its 37
       * characters completed with blanks to 40. V, a VARYING
       * string, takes all the characters of each.
-      * Expected: 37 abcde 40 xyz
+      * Expected: 5 abcde 40 xyz
      C                   EVAL      SHA = 'abcde'
      C                   EVAL      I = KEEP(SHO)
      C                   EVAL      V = SHO
