@@ -3190,7 +3190,10 @@ Test 6
                     it.nameWithoutExtension != "IBMI1009P" &&
                     it.nameWithoutExtension != "IBMI1007P" &&
                     it.nameWithoutExtension != "IBMI1014P" &&
-                    it.nameWithoutExtension != "IBMI1014Q"
+                    it.nameWithoutExtension != "IBMI1014Q" &&
+                    it.nameWithoutExtension != "IBMI1014R" &&
+                    it.nameWithoutExtension != "IBMI1014W" &&
+                    it.nameWithoutExtension != "IBMI1014X"
             }
         candidates.forEachIndexed { index, file ->
             val oneBasedIndex = index + 1

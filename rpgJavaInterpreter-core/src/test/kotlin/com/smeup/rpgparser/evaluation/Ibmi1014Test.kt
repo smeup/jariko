@@ -97,8 +97,8 @@ open class Ibmi1014Test : AbstractTest() {
     }
 
     /**
-     * The program failed and was called again in the same request, which then fails. Nothing is saved by a failed
-     * request, so the program starts again: the state from before its failure must not come back.
+     * The program failed, was called again successfully in the same request, which then fails: it stayed active, so the
+     * next request finds the state of its second call, not the one from before its failure.
      */
     @Test
     fun issue1014FailedRequestAfterFailedAndSuccessfulCall() {
@@ -120,7 +120,7 @@ open class Ibmi1014Test : AbstractTest() {
         // The caller itself fails, dividing zero by zero: the program it called stays active
         assertFails { failing.outputOf(configuration = configuration) }
         val actual = caller("RD", "CALL").outputOf(configuration = configuration).single()
-        assertEquals("RUN=1 INZ=1", actual.substringBefore(" ST="))
+        assertEquals("RUN=2 INZ=1", actual.substringBefore(" ST="))
     }
 
     /** A storage which cannot be written while a failed request is closed does not hide the error of the program. */
@@ -143,6 +143,54 @@ open class Ibmi1014Test : AbstractTest() {
         broken = true
         val failure = assertFails { caller("F", "CALL").outputOf(configuration = configuration) }
         assertFalse("storage is broken" in failure.message.orEmpty(), failure.message)
+    }
+
+    /** Failures while parameters are returned, after a CLOSE, after a call of another program, and a recursive call. */
+    @Test
+    fun issue1014RelatedFailures() {
+        val expected =
+            listOf(
+                "01 Q OK Q=1",
+                "02 W OK failed",
+                "03 Q OK Q=3",
+                "04 R RD RUN=1",
+                "05 R RC RUN=2 inner refused",
+                "06 R RD RUN=3 inner refused",
+                "07 X RD RUN=1 K=K01",
+                "08 X RD RUN=2 K=K02",
+                "09 X J0 failed",
+                "10 X RD RUN=1 K=K01",
+                "11 X RD RUN=2 K=K02",
+                "12 X CF failed",
+                "13 X RD RUN=1 K=K01",
+            )
+        assertEquals(expected, "IBMI1014N".outputOf(configuration = configuration()))
+    }
+
+    /** IBMI1014Q succeeded and stayed active in a request which then fails: the next request finds it as it was. */
+    @Test
+    fun issue1014FailedRequestKeepsTheOtherPrograms() {
+        val configuration = configuration()
+        val q =
+            listOf(
+                "     D Out             S             10",
+                "     C                   CALL      'IBMI1014Q'",
+                "     C                   PARM      'OK'          Mode              2",
+                "     C                   PARM                    Out",
+                "     C     Out           DSPLY",
+                "     C                   SETON                                        LR",
+            ).joinToString("\n")
+        val failing =
+            listOf(
+                "     D Out             S             10",
+                "     C                   CALL      'IBMI1014W'",
+                "     C                   PARM      'OK'          Mode              2",
+                "     C                   PARM                    Out",
+                "     C                   SETON                                        LR",
+            ).joinToString("\n")
+        assertEquals(listOf("Q=1"), q.outputOf(configuration = configuration))
+        assertFails { failing.outputOf(configuration = configuration) }
+        assertEquals(listOf("Q=3"), q.outputOf(configuration = configuration))
     }
 
     private fun String.withoutKey() = replace(Regex(" K=\\w+"), "")
