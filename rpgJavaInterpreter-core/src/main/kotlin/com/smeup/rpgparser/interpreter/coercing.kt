@@ -625,7 +625,8 @@ internal fun keepBytesAfterParameter(
     // nothing to keep: do not even read the variable
     if (paramLength >= callerLength) return returned
     if (!fromRpg) {
-        val isDataStructure = returned is DataStructValue || declaredType is DataStructureType
+        // only bytes can be completed: a figurative constant, as *BLANKS, fills the whole variable by itself
+        val isDataStructure = returned is DataStructValue || (declaredType is DataStructureType && returned is StringValue)
         if (!isDataStructure || returned.asString().value.length > paramLength) return returned
     }
     val head =

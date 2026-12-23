@@ -1423,7 +1423,7 @@ data class CallStmt(
 
                         // If we also have a result field, assign to it
                         // a data structure is not shared between the two
-                        currentParam.factor1?.let { interpreter.assign(it, if (value is DataStructValue) value.copy() else value) }
+                        currentParam.factor1?.let { interpreter.assign(it, forFactor1(value, it.type())) }
                     }
                 }
             } finally {
@@ -3905,4 +3905,19 @@ data class CsqlEndStmt(
         get() = "SQL - END-EXEC"
 
     override fun execute(interpreter: InterpreterCore) {}
+}
+
+/** A data structure is not shared with factor 1, which keeps its own length: cut or padded, as on IBM i. */
+private fun forFactor1(
+    value: Value,
+    type: Type,
+): Value {
+    if (value !is DataStructValue || type !is DataStructureType) return value
+    val bytes =
+        value
+            .asString()
+            .value
+            .padEnd(type.elementSize)
+            .substring(0, type.elementSize)
+    return DataStructValue(bytes).copyAs(type).apply { takeUnlimitedFields(value) }
 }

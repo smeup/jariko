@@ -1145,7 +1145,19 @@ open class InternalInterpreter(
     private fun currentOccurrenceFor(
         value: Value,
         type: Type,
-    ): Value = if (value is OccurableDataStructValue && type is StringType) value.value() else value
+    ): Value {
+        val elementType = if (type is ArrayType) type.element else type
+        if (value !is OccurableDataStructValue || elementType !is StringType) return value
+        if (type !is ArrayType) return value.value()
+        // a whole array is filled from a string long at least as an element
+        return StringValue(
+            value
+                .value()
+                .asString()
+                .value
+                .padEnd(elementType.length),
+        )
+    }
 
     override fun assign(
         target: AssignableExpression,
@@ -1212,7 +1224,7 @@ open class InternalInterpreter(
                             value is ArrayValue -> value.getElement(j)
                             else -> value
                         }
-                    array.setElement(i, coerce(element, elementType))
+                    array.setElement(i, coerce(currentOccurrenceFor(element, elementType), elementType))
                     j++
                 }
                 return assign(target.array as AssignableExpression, array)
