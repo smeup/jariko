@@ -75,8 +75,9 @@ open class NativeFileDBTest : AbstractTest() {
     private fun output(
         programName: String,
         native: Boolean,
+        configure: (Configuration) -> Unit = {},
     ): List<String> {
-        val configuration = Configuration()
+        val configuration = Configuration().also(configure)
         val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
         configuration.jarikoCallback.featureFlagIsOn = { flag ->
             if (flag == FeatureFlag.NativeRuntimeFlag) native else defaultFlags(flag)
@@ -144,6 +145,62 @@ open class NativeFileDBTest : AbstractTest() {
             listOf("1 4 XYZ1", "2 2 13", "3 ABC1 ABC1"),
         )
         assertEquals(listOf(), delegatedStatements("db/NATIVE458"))
+    }
+
+    /**
+     * CHAIN, SETLL, SETGT, READ, READE and READP in procedures, %FOUND, %EOF and %EQUAL read there: the procedures run
+     * natively (their calls are not left to the old runtime), but for a call whose statement reads an indicator
+     * before it.
+     */
+    @Test
+    fun fileStatementsInProcedures() {
+        assertSameOutput(
+            "db/NATIVE463",
+            listOf(
+                "1 0 ABC12 ABC12",
+                "0 1 ABD12 KEPT",
+                "2 ABC12 ABC12",
+                "1 0 XYZ1",
+                "1 1 XYZ1",
+                "10 0 ABC12",
+                "0 0 1",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 73"), delegatedStatements("db/NATIVE463"))
+    }
+
+    /**
+     * File statements of procedures left to the old runtime: a procedure with a local of the name of a record field
+     * (the old runtime fills the local; the procedures whose file statements reach a field of that name stay there
+     * too).
+     */
+    @Test
+    fun fileStatementsInProceduresLeftToTheOldRuntime() {
+        assertSameOutput("db/NATIVE464", listOf("1 ABC1 PROGRAM", "0 1"))
+        assertEquals(listOf("EvalStmt at line 26", "EvalStmt at line 37"), delegatedStatements("db/NATIVE464"))
+    }
+
+    /** FEOD and UNLOCK, in a loop and out of it: native, the mock statement callback told as many times. */
+    @Test
+    fun feodAndUnlock() {
+        fun run(native: Boolean): Pair<List<String>, List<String>> {
+            val mocks = mutableListOf<String>()
+            val out = output("db/NATIVE465", native) { it.jarikoCallback.onMockStatement = { stmt -> mocks += stmt::class.simpleName!! } }
+            return out to mocks
+        }
+        val expected = listOf("3 ABC1") to List(4) { listOf("FeodStmt", "UnlockStmt") }.flatten()
+        assertEquals(expected, run(native = false), "old runtime")
+        assertEquals(expected, run(native = true), "native runtime")
+        assertEquals(listOf(), delegatedStatements("db/NATIVE465"))
+    }
+
+    /** Programs that hold no variable natively, with file statements: native all the same. */
+    @Test
+    fun fileStatementsOfAProgramHoldingNothing() {
+        assertSameOutput("db/NATIVE466", listOf("FOUND", "NOT FOUND", "EQ=1", "EQ=0"))
+        assertEquals(listOf(), delegatedStatements("db/NATIVE466"))
+        assertSameOutput("db/NATIVE467", listOf("DONE"))
+        assertEquals(listOf(), delegatedStatements("db/NATIVE467"))
     }
 
     /** A CHAIN on a closed file: the same error on both runtimes. */

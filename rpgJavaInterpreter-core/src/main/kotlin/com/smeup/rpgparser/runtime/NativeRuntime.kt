@@ -247,6 +247,7 @@ import com.smeup.rpgparser.parsing.ast.ParmsExpr
 import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.QualifiedAccessExpr
+import com.smeup.rpgparser.parsing.ast.ReadcStmt
 import com.smeup.rpgparser.parsing.ast.RealLiteral
 import com.smeup.rpgparser.parsing.ast.RemExpr
 import com.smeup.rpgparser.parsing.ast.ReplaceExpr
@@ -1238,8 +1239,12 @@ private class Compilation(
         // at the TAG in their statements flattened (see Jumps)
         val jumps = if (statementsOf(cu).any { it is GotoStmt || it is TagStmt || it is CabStmt }) jumpsOf(cu) else null
         // Nothing runs natively: the old runtime does it all, without the cost of the synchronizations. A procedure the
-        // old runtime runs may hold nothing and still loop natively over data of the program (NATIVE417 PW)
-        if (slots.isEmpty() && (cu.procedureName == null || nativeLoops == 0)) return null
+        // old runtime runs may hold nothing and still loop natively over data of the program (NATIVE417 PW). A program
+        // with a statement on a file run natively runs natively all the same: with no slot there is nothing to
+        // synchronize, and its file statements no longer need the old runtime (NATIVE466)
+        if (slots.isEmpty() && (cu.procedureName == null || nativeLoops == 0) && !(cu.procedureName == null && runsFiles())) {
+            return null
+        }
         // A procedure without a native loop runs each statement once per call: the frame and the synchronizations of
         // every call cost more than the native statements save
         if (cu.procedureName != null && nativeLoops == 0) return null
@@ -1430,8 +1435,17 @@ private class Compilation(
     ): Set<AbstractDataDefinition>? {
         if (searchArg == null || searchArg.type() !is KListType) return emptySet()
         val name = searchArg.render()
-        val cu = stmt.getContainingCompilationUnit() ?: return null
-        val fields = kLists.getOrPut(cu) { cu.collectByType(KListStmt::class.java) }.filter { it.name.equals(name, ignoreCase = true) }
+        // The old runtime keeps the KLISTs by name for the program and its procedures (the last one run wins): those
+        // of the whole program
+        val unit = stmt.getContainingCompilationUnit() ?: return null
+        val cu = unit.getContainingCompilationUnit() ?: unit
+        val fields =
+            kLists
+                .getOrPut(cu) {
+                    val all = Collections.newSetFromMap(IdentityHashMap<KListStmt, Boolean>())
+                    for (unit in listOf(cu) + cu.procedures.orEmpty()) all += unit.collectByType(KListStmt::class.java)
+                    all.toList()
+                }.filter { it.name.equals(name, ignoreCase = true) }
         if (fields.isEmpty()) return null
         val data = HashSet<AbstractDataDefinition>()
         for (field in fields.flatMap { it.fields }) data += interpreter.dataDefinitionByName(field) ?: return null
@@ -1493,9 +1507,14 @@ private class Compilation(
                     if (!isTransparent(node) &&
                         node !is ReturnStmt &&
                         node !is ExecuteSubroutine &&
+                        // KLIST only names its fields: the statements that use it reach them (see kListData)
+                        node !is KListStmt &&
                         (node !is CallPStmt || node.errorIndicator != null)
                     ) {
-                        return null
+                        // A statement on a database file reaches the data of the program it names by name (see
+                        // compileFileStmt), and the status of the files and the indicators, which a statement does not
+                        // read before a call natively (see cannotFail)
+                        named += procedureFileData(node) ?: return null
                     }
                 is DataRefExpr -> {
                     val data = node.variable.referred ?: return null
@@ -1504,6 +1523,25 @@ private class Compilation(
             }
         }
         return named
+    }
+
+    /**
+     * The data of the program a file statement of a procedure reaches (see [fileData]), when the native runtime can run
+     * it there (see [compileFileStmt]); null otherwise.
+     */
+    private fun procedureFileData(stmt: Statement): Set<AbstractDataDefinition>? {
+        if (stmt !is AbstractReadEqualStmt &&
+            stmt !is AbstractReadStmt &&
+            stmt !is AbstractSetStmt &&
+            stmt !is AbstractStoreStmt &&
+            stmt !is OpenStmt &&
+            stmt !is CloseStmt
+        ) {
+            return null
+        }
+        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val data = fileData(stmt) ?: return null
+        return data.takeIf { reachesOnlyProgramData(stmt, it) }
     }
 
     /**
@@ -2661,6 +2699,16 @@ private class Compilation(
         return (held is ArrayType) == (type is ArrayType)
     }
 
+    /** Whether a statement on a file runs natively: [FileStmt], READC, UNLOCK or FEOD. */
+    private fun runsFiles(): Boolean {
+        if (delegated.any { it is FileStmt }) return true
+        val handed = delegatedStatements()
+        return compiledStmts.any { stmt -> isFileMock(stmt) && handed.none { it === stmt } }
+    }
+
+    /** READC, UNLOCK and FEOD: mock statements of the files that do nothing (see their execute). */
+    private fun isFileMock(stmt: Statement) = stmt is ReadcStmt || stmt is UnlockStmt || stmt is FeodStmt
+
     /**
      * Statements with mute or profiling annotations, or mock behaviour, stay on the old runtime. Conditioning
      * indicators are checked by [Conditioned], since the indicators always live in the old runtime.
@@ -2668,7 +2716,7 @@ private class Compilation(
     private fun canRunNatively(stmt: Statement) =
         stmt.muteAnnotations.isEmpty() &&
             stmt.profilingAnnotations.isEmpty() &&
-            (stmt !is MockStatement || stmt is BitOnStmt || stmt is BitOffStmt || stmt is DeallocStmt) &&
+            (stmt !is MockStatement || stmt is BitOnStmt || stmt is BitOffStmt || stmt is DeallocStmt || isFileMock(stmt)) &&
             NativeRuntime.keptOnOldRuntime?.invoke(stmt) != true
 
     /**
@@ -2813,6 +2861,8 @@ private class Compilation(
             // The remainder is assigned by the DIV before it: MVR itself does nothing
             is MvrStmt -> Nop
             is BitOnStmt, is BitOffStmt, is DeallocStmt -> MockCall(stmt as MockStatement)
+            // READC, UNLOCK and FEOD do nothing in the old runtime but tell the mock callback
+            is ReadcStmt, is UnlockStmt, is FeodStmt -> MockCall(stmt as MockStatement)
             // Declarations: nothing to run, as in the old runtime
             is DefineStmt, is DefineDataAreaStmt -> Nop
             is KListStmt -> KList(stmt.name.uppercase(java.util.Locale.getDefault()), stmt.fields)
@@ -2836,15 +2886,17 @@ private class Compilation(
 
     /**
      * CHAIN, READ, READE, READP, READPE, SETLL, SETGT, WRITE, UPDATE, DELETE, OPEN and CLOSE of the main program (see
-     * [FileStmt]). Null in a procedure, which has no symbol table for the file layer to read and fill, when the
-     * statement has calls, and when the data it reaches is not known (see [fileData]): the old runtime runs it, with
-     * all the variables synchronized. Its data counts as named by a delegated statement, repeated in a loop: in a loop
-     * the variables it names stay on the old runtime, as before (nothing to synchronize at each record).
+     * [FileStmt]). Null in a procedure the old runtime runs (compiled alone), when the statement has calls, and when
+     * the data it reaches is not known (see [fileData]): the old runtime runs it, with all the variables synchronized.
+     * In a native procedure, only when all it reaches is data of the program (see [reachesOnlyProgramData]). Its data
+     * counts as named by a delegated statement, repeated in a loop or a procedure: there the variables it names stay
+     * on the old runtime, as before (nothing to synchronize at each record or call).
      */
     private fun compileFileStmt(stmt: Statement): NativeStmt? {
-        if (scope != null || rootProcedure != null) return null
+        if (rootProcedure != null) return null
         if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
         val named = namedData(stmt, HashMap()) ?: return null
+        if (scope != null && !reachesOnlyProgramData(stmt, named)) return null
         val name =
             when (stmt) {
                 is AbstractReadEqualStmt -> stmt.name
@@ -2855,9 +2907,37 @@ private class Compilation(
         val infds = if (name == null) emptySet() else infdsData(stmt, name)
         return FileStmt(stmt, named, record, infds).also {
             delegated += it
-            if (repeatDepth > 0) repeatedDelegated += it
+            if (repeatDepth > 0 || scope != null) repeatedDelegated += it
         }
     }
+
+    /**
+     * Whether the file statement [stmt] of a native procedure reaches only data of the program: the file layer runs it
+     * on the interpreter of the program, which shares the files, the KLISTs, the indicators and %FOUND with the
+     * procedures (RpgFunction.execute), but finds data by name in the program only, where the old runtime finds it in
+     * the procedure first, then in its caller (SymbolTable.dataDefinitionByName). So no procedure of the program may
+     * declare data with the name of anything [stmt] reaches ([named]: its key, the fields of its KLIST, wherever the
+     * program declares it, and of its record, its INFDS).
+     */
+    private fun reachesOnlyProgramData(
+        stmt: Statement,
+        named: Set<AbstractDataDefinition>,
+    ): Boolean {
+        val unit = stmt.getContainingCompilationUnit() ?: return false
+        val program = unit.getContainingCompilationUnit() ?: return false
+        val declared =
+            procedureDataNames.getOrPut(program) {
+                program.procedures
+                    .orEmpty()
+                    .flatMap { it.allDataDefinitions + it.proceduresParamsDataDefinitions.orEmpty() }
+                    .mapTo(HashSet()) { it.name.uppercase() }
+            }
+        // The name of a KLIST is not data (its fields are found by name, see kListData)
+        return named.none { it.type !is KListType && it.name.uppercase() in declared }
+    }
+
+    /** The names of the data the procedures of each program declare, for [reachesOnlyProgramData]. */
+    private val procedureDataNames = java.util.IdentityHashMap<CompilationUnit, Set<String>>()
 
     /**
      * MONITOR: its body, and the first ON-ERROR whose codes match the status of an error of the body (see
@@ -5614,10 +5694,10 @@ private class Compilation(
             is FunctionCall -> callResults[expr]?.takeIf { slotScale(it) == BOOLEAN_SCALE }?.let { BooleanVar(it) }
             is IndicatorExpr -> compileIndicator(expr)
             // The status of the last file, CALL or search operation, which the old runtime keeps: in the main program,
-            // whose interpreter holds it (a procedure has its own); %FOUND in procedures too, whose interpreter shares
-            // the flag of its caller
-            is FoundExpr -> StatusCondition(expr)
-            is EofExpr, is EqualExpr, is ErrorExpr, is OpenExpr -> if (scope == null) StatusCondition(expr) else null
+            // whose interpreter holds it; in procedures too for %FOUND, %EOF, %EQUAL and %OPEN, whose interpreter shares
+            // the flag, the last file and the files of its caller (RpgFunction.execute), not %ERROR (its own)
+            is FoundExpr, is EofExpr, is EqualExpr, is OpenExpr -> StatusCondition(expr)
+            is ErrorExpr -> if (scope == null) StatusCondition(expr) else null
             is OnRefExpr -> BooleanConst(true)
             is OffRefExpr -> BooleanConst(false)
             else -> null

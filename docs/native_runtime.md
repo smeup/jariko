@@ -206,7 +206,8 @@ old runtime:
   variable of the program kept there for the first reason is another variable: it is held natively.
 - **A whole program** runs on the old runtime when:
   - nothing in it runs natively (it holds no data: a procedure compiled alone that loops natively over data of the
-    program only, NATIVE417 PW, runs natively all the same);
+    program only, NATIVE417 PW, runs natively all the same, and so does a program with a file statement run
+    natively, NATIVE466-467);
   - a variable it holds has no value, such as a parameter that was not passed (the old runtime reports
     "Void value for ..." where the program reads it);
   - it is a procedure without a native loop: the cost of setting up the frame would exceed what it saves.
@@ -255,11 +256,26 @@ not found or at the end of the file), and its INFDS. Its errors get the position
 construction: the order of the field moves (`fillDataFrom` itself), which fields are filled on not found (none), the
 indicators and the times `%FOUND`, `%FOUND(file)`, `%EOF`, `%EQUAL` change, the lazy probe of `SETLL`/`SETGT`, the
 cache and its replay, and the messages of the errors. Runs on the old runtime still: file statements of procedures
-(no symbol table for their locals), of a procedure the old runtime runs (compiled alone), statements with calls in
-their key, with MUTE annotations, whose data is not known (a file whose fields are not related to its data, a
-`KLIST` not found: all the variables are synchronized), and `EXFMT`, `EXCEPT`, `READC`, `UNLOCK`, `FEOD`, `CLEAR`
-of a record format. In a loop the variables a file statement names stay on the old runtime, as for a delegated one
-(nothing is copied at each record); outside loops they are held natively and copied as above.
+that may find a local with the name of their data (see the next paragraph), of a procedure the old runtime runs
+(compiled alone), statements with calls in their key, with MUTE annotations, whose data is not known (a file whose
+fields are not related to its data, a `KLIST` not found: all the variables are synchronized), and `EXFMT`, `EXCEPT`,
+`CLEAR` of a record format. `READC`, `UNLOCK` and `FEOD`, which do nothing in the old runtime but tell the mock
+statement callback, are native (`MockCall`, NATIVE465). In a loop the variables a file statement names stay on the
+old runtime, as for a delegated one (nothing is copied at each record); outside loops they are held natively and
+copied as above.
+
+**In native procedures** (since NATIVE463-464) the statement runs the same way, on the interpreter of the program:
+the procedure interpreter of the old runtime shares the files, the `KLIST`s, the indicators, `%FOUND` and the last
+file with its caller (`RpgFunction.execute`), so `%FOUND`, `%EOF`, `%EQUAL` and `%OPEN` read in the procedure are
+native too. What differs is how data is found by name: the old runtime looks in the procedure first, then in its
+caller, then in the program (`SymbolTable.dataDefinitionByName`). So the statement is native only when no procedure
+of the program declares data with the name of anything it reaches (its key, the fields of its `KLIST` and of its
+record, its INFDS): otherwise the procedure stays on the old runtime (NATIVE464: a local `DESTST` gets the record
+field there). A `KLIST` is found wherever the program declares it (the old runtime keeps them by name for the program
+and its procedures). A call of such a procedure reaches, besides the data the procedure names, the fields its file
+statements reach; a statement that reads an indicator or a file status before the call stays on the old runtime,
+which reads it first (NATIVE463 case 6: no status expression is among those that "cannot fail" before a call). The
+variables the file statements of procedures name stay on the old runtime, as in loops.
 
 What native gains: no statement loop and no full read-back (a not-found `CHAIN` reads nothing back). The time of a
 file statement goes to the database: on a READ loop of 5000 records plus 20 000 `CHAIN` (hsqldb in memory, a scratch
@@ -273,37 +289,53 @@ record into the frame); reload rules the tests reflect (a `READ` right after `RE
 steps (keys built from the slots, records decoded straight into them) replace old code that `fillDataFrom` and
 `createKList` share with the old runtime and need the same tests on every field type.
 
-**File statements left to the old runtime** in the unit tests (static places, counting build at de4547279, before
-`FileStmt`):
+**File statements left to the old runtime** in the unit tests (static places, a counting build not committed: every
+file statement of each program compiled by the native runtime while `./gradlew :rpgJavaInterpreter-core:test
+-Djariko.features.NativeRuntimeFlag=true` runs, 3838 tests, the programs that never reach the native runtime, through
+hooks or callbacks, not counted). Before: at ac8dfb527, with `FileStmt` in the main program only; after: this
+iteration, without the programs it adds (NATIVE463-467). "Procedures": in procedures that did not run natively
+because of the file statement (the procedure compiled alone by the old runtime counted with its program); "whole":
+in programs that ran all on the old runtime.
 
-| Statement | Programs | Places | Main / procedures | After NATIVE457-459 |
+| Statement | Places | Left before (main / procedures / whole) | Left after | What is left |
 |---|---|---|---|---|
-| `READ` | 24 | 79 | 75 / 4 | native in the main program |
-| `SETLL` | 19 | 78 | 76 / 2 | native in the main program |
-| `SETGT` | 13 | 48 | 47 / 1 | native in the main program |
-| `CHAIN` | 25 | 40 | 40 / 0 | native in the main program |
-| `READP` | 9 | 20 | 20 / 0 | native in the main program |
-| `READE` | 8 | 11 | 11 / 0 | native in the main program |
-| `OPEN` | 9 | 10 | 10 / 0 | native in the main program |
-| `CLOSE` | 7 | 8 | 8 / 0 | native in the main program |
-| `WRITE` | 4 | 6 | 6 / 0 | native in the main program |
-| `READPE` | 4 | 4 | 4 / 0 | native in the main program |
-| `EXFMT` | 4 | 4 | 4 / 0 | old runtime (display files, the `onExfmt` snapshot reads every variable) |
-| `UPDATE` | 1 | 1 | 1 / 0 | native in the main program |
-| `EXCEPT` | 1 | 1 | 1 / 0 | old runtime (not implemented: fails) |
-| `CLEAR` of record formats | 4 | 4 | | old runtime |
-| total | 58 | 314 | | |
+| `READ` | 85 | 6 (0 / 4 / 2) | 0 | |
+| `SETLL` | 82 | 6 (0 / 2 / 4) | 0 | |
+| `SETGT` | 50 | 3 (0 / 1 / 2) | 0 | |
+| `CHAIN` | 48 | 3 (0 / 0 / 3) | 0 | |
+| `READP` | 21 | 1 (0 / 0 / 1) | 0 | |
+| `READE` | 18 | 3 (2 / 0 / 1) | 2 | MUTE annotations (db/WRITE01, WRITE02: by design) |
+| `OPEN` | 11 | 2 (0 / 0 / 2) | 0 | |
+| `CLOSE` | 11 | 0 | 0 | |
+| `WRITE` | 7 | 0 | 0 | |
+| `READPE` | 7 | 1 (0 / 0 / 1) | 0 | |
+| `CLEAR` of record formats | 4 | 4 (4 / 0 / 0) | 4 | iteration (4) |
+| `EXFMT` | 4 | 4 (3 / 0 / 1) | 4 | iteration (5); EXFMT2 runs all on the old runtime (nothing else in it) |
+| `READC` | 2 | 2 (2 / 0 / 0) | 0 | |
+| `UNLOCK` | 1 | 1 (1 / 0 / 0) | 0 | |
+| `FEOD` | 1 | 1 (0 / 0 / 1) | 0 | |
+| `UPDATE` | 1 | 0 | 0 | |
+| `EXCEPT` | 1 | 1 (1 / 0 / 0) | 1 | not implemented by the old runtime |
+| total | 354 | 38 in 25 programs (13 / 7 / 18) | 11 in 10 programs | |
 
-9 of the 58 programs run all on the old runtime anyway (nothing in them is held natively); the 7 places in
-procedures stay with their procedures. Not re-counted with the counting build after the port.
+The 7 places in procedures were the procedures of MUDRNRAPU001132-001138 (`SETLL`/`SETGT` with a `KLIST` of the main
+program, then `READ`): native since NATIVE463-464 (a `KLIST` found wherever the program declares it). The 10 programs
+that ran all on the old runtime (db/SETLLEQIND, db/INFDSRRNRENAME, MUDRNRAPU001102, 001139, 00189_P1, 00272, 00286,
+MOCK02, T52_A07_P02, EXFMT2) held no variable natively: their native statements named only fields of data
+structures, indicators or literals, and a program holding nothing ran on the old runtime, to spare the frame and the
+synchronizations. With no slot there is nothing to synchronize: a program with a file statement run natively now
+runs natively all the same (NATIVE466-467; the rule stays for the other programs, a decision of its own, see the
+coverage gap). EXFMT2 has only `EXFMT`. Measured on the experiment in the counting build first: the whole suite
+green with native runtime on, the 9 programs native, no other change.
 
 **Order of the iterations of the files phase**: (1) done: `FileStmt` for the read, set, store, `OPEN` and `CLOSE`
-statements of the main program; (2) re-count with the counting build, and file statements of native procedures (a
-symbol table for the key and the fields they name, or keys and records moved to and from slots); (3) keys built from
-the slots and records decoded into them (no symbol table between), with tests on every field type (zoned, packed,
-binary, integer, varying, dates, prefixes, renames, `EXTNAME` structures over the record); (4) `CLEAR` of record
-formats; (5) `EXFMT` and display files (the snapshot); (6) the cache, INFDS and error indicators re-checked on the
-real sources (see [Beyond the test suite](#beyond-the-test-suite)).
+statements of the main program; (2) done: re-count with the counting build (above), file statements of native
+procedures (NATIVE463-464), `READC`, `UNLOCK` and `FEOD` (NATIVE465), programs holding nothing natively with file
+statements (NATIVE466-467); (3) keys built from the slots and records decoded into them (no symbol table between),
+with tests on every field type (zoned, packed, binary, integer, varying, dates, prefixes, renames, `EXTNAME`
+structures over the record); (4) `CLEAR` of record formats; (5) `EXFMT` and display files (the snapshot); (6) the
+cache, INFDS and error indicators re-checked on the real sources (see [Beyond the test suite](#beyond-the-test-suite));
+`EXCEPT` (not implemented by the old runtime: it fails) waits for an implementation.
 
 ## Fidelity rules
 
@@ -1087,7 +1119,7 @@ and about 11 single places. The next decision is the files phase, and the static
 | Group | Statements |
 |---|---|
 | Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
-| Files and display files | `READC`, `UNLOCK`, `FEOD`, `EXCEPT`, `EXFMT`; `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures, with calls in their key or with data not known (native in the main program since NATIVE457-459, see [Files](#files)) |
+| Files and display files | `EXCEPT`, `EXFMT`; `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures the old runtime runs, in procedures that may reach data of the same name as a local (of any procedure), with calls in their key or with data not known (native in the main program since NATIVE457-459, in native procedures since NATIVE463-464, see [Files](#files)); `READC`, `UNLOCK` and `FEOD` are native (NATIVE465: they only tell the mock statement callback) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
 ### Built-in functions still handed to the old runtime (3 of 39, and 3 in part)
@@ -1096,7 +1128,7 @@ and about 11 single places. The next decision is the files phase, and the static
 |---|---|
 | Numbers | `%INTH` of an integer variable (refused by the old runtime) |
 | Dates and times | `%DEC` of a date or time other than `%TIMESTAMP` or a variable of the main program, or with a format other than `*ISO` and `*JUL` |
-| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps; `%FOUND` in procedures too, whose old interpreter shares the flag of its caller |
+| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps; `%FOUND`, `%EOF`, `%EQUAL` and `%OPEN` in procedures too, whose old interpreter shares the flag, the last file and the files of its caller (`RpgFunction.execute`); `%ERROR` is its own |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 
 ### Statements native only in part
