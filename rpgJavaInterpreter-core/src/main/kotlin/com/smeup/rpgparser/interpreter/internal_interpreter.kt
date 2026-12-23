@@ -411,6 +411,23 @@ open class InternalInterpreter(
         // *ENTRY PLIST parameters must likewise reflect the current invocation's arguments: the LOAD
         // step above may have restored them from the previous call within the same activation group.
         refreshEntryPlistParams(compilationUnit, initialValues)
+        assignEntryPlistElements(compilationUnit, initialValues)
+    }
+
+    /**
+     * Moves the parameters to the array elements used as factor 1, in parameter order: an index may be received by
+     * a previous parameter. Before `*INZSR`, as on IBM i.
+     */
+    private fun assignEntryPlistElements(
+        compilationUnit: CompilationUnit,
+        initialValues: Map<String, Value>,
+    ) {
+        compilationUnit.entryPlistParamsWithElementAsFactor1.forEach { param ->
+            val received = initialValues[param.result.name]
+            if (received != null && received !is NullValue) {
+                assign(param.factor1!!, get(param.result.name))
+            }
+        }
     }
 
     /**
