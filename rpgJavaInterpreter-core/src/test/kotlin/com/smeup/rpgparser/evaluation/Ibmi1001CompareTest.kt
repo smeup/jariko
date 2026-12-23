@@ -222,4 +222,60 @@ open class Ibmi1001CompareTest : AbstractTest() {
             )
         assertEquals(expected, "IBMI1001J".outputOf())
     }
+
+    @Test
+    fun issue1001LookupOfEmptyElementsInSortedArrays() {
+        val expected =
+            listOf(
+                "V11  1 0 1 2 1 op 1",
+                "V12  0 4 4 5 5 op 1",
+                "V13  0 3 3 4 4 op 1",
+                "V14  0 5 5 0 0 op 1",
+                "V15  0 4 4 5 5 op 1",
+                "V16  0 5 5 0 0 op 1",
+                "V17  0 0 0 1 1 op 1",
+                "W11  5 0 5 4 5 op 5",
+                "W12  0 2 2 1 1 op 2",
+                "W13  0 3 3 2 2 op 3",
+                "W14  0 1 1 0 0 op 1",
+                "W15  0 2 2 1 1 op 2",
+                "W16  0 1 1 0 0 op 5",
+                "W17  0 0 0 5 5 op 5",
+                "V22  0 4 4 5 5 op 1",
+                "V23  0 3 3 4 4 op 1",
+                "V24  0 5 5 0 0 op 1",
+                "V25  0 4 4 5 5 op 1",
+                "V26  0 5 5 0 0 op 1",
+                "V27  0 0 0 1 1 op 1",
+                "W22  0 2 2 1 1 op 2",
+                "W23  0 3 3 2 2 op 3",
+                "W24  0 1 1 0 0 op 1",
+                "W25  0 2 2 1 1 op 2",
+                "W26  0 1 1 0 0 op 4",
+                "W27  0 0 0 5 5 op 4",
+            )
+        assertEquals(expected, "IBMI1001K".outputOf())
+    }
+
+    @Test
+    fun issue1001LookupOfShortVaryingElements() {
+        val expected =
+            listOf(
+                "X11 0",
+                "X21 0 op 2",
+                "X31 3 op 1",
+                "X41 0 op 4",
+                "X51 0 op 2",
+                "X61 0",
+                "X71 0",
+                "Y11 0",
+                "Y21 0 op 3",
+                "Y31 2 op 1",
+                "Y41 0 op 4",
+                "Y51 0 op 3",
+                "Y61 0",
+                "Y71 0",
+            )
+        assertEquals(expected, "IBMI1001L".outputOf())
+    }
 }

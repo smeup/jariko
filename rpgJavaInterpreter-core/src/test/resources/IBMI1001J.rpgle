@@ -25,7 +25,8 @@
      C                   EVAL      D(2) = '00'
      C                   EVAL      A(5) = '11'
      C                   EVAL      D(1) = '11'
-      * the five functions for each constant
+      * the five functions for each constant: index of the element equal to,
+      * lower, lower or equal, greater, greater or equal (0 = none)
      C                   EVAL      MSG = 'T11 '
      C                   EVAL      N = %LOOKUP(*BLANKS: A)
      C                   EVAL      MSG = MSG + ' ' + %CHAR(N)
@@ -110,7 +111,8 @@
      C                   EVAL      N = %LOOKUPGE(*LOVAL: A)
      C                   EVAL      MSG = MSG + ' ' + %CHAR(N)
      C     MSG           DSPLY
-      * the five functions for each constant
+      * the five functions for each constant: index of the element equal to,
+      * lower, lower or equal, greater, greater or equal (0 = none)
      C                   EVAL      MSG = 'U11 '
      C                   EVAL      N = %LOOKUP(*BLANKS: D)
      C                   EVAL      MSG = MSG + ' ' + %CHAR(N)

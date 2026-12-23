@@ -14,7 +14,7 @@
      D MSG             S             80    VARYING
      D F               S              2
      D V               S              6    VARYING
-      * next value, against every constant
+      * value 'ab' of F: an ordinary comparison, with the constant at its length
      C                   EVAL      F = 'ab'
      C                   EVAL      MSG = 'P11 '
      C                   IF        F = *BLANKS
@@ -400,7 +400,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value '  ' of F: an ordinary comparison, with the constant at its length
      C                   EVAL      F = '  '
      C                   EVAL      MSG = 'P21 '
      C                   IF        F = *BLANKS
@@ -786,7 +786,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value '00' of F: an ordinary comparison, with the constant at its length
      C                   EVAL      F = '00'
      C                   EVAL      MSG = 'P31 '
      C                   IF        F = *BLANKS
@@ -1172,7 +1172,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value '11' of F: an ordinary comparison, with the constant at its length
      C                   EVAL      F = '11'
      C                   EVAL      MSG = 'P41 '
      C                   IF        F = *BLANKS
@@ -1558,7 +1558,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value 'k ' of F: an ordinary comparison, with the constant at its length
      C                   EVAL      F = 'k '
      C                   EVAL      MSG = 'P51 '
      C                   IF        F = *BLANKS
@@ -1944,7 +1944,8 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value *LOVAL of F: an ordinary comparison, with the constant at its
+      * length
      C                   EVAL      F = *LOVAL
      C                   EVAL      MSG = 'P61 '
      C                   IF        F = *BLANKS
@@ -2330,7 +2331,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value 'ab' of V: an ordinary comparison, with the constant at its length
      C                   EVAL      V = 'ab'
      C                   EVAL      MSG = 'Q11 '
      C                   IF        V = *BLANKS
@@ -2716,7 +2717,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value '  ' of V: an ordinary comparison, with the constant at its length
      C                   EVAL      V = '  '
      C                   EVAL      MSG = 'Q21 '
      C                   IF        V = *BLANKS
@@ -3102,7 +3103,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value '00' of V: an ordinary comparison, with the constant at its length
      C                   EVAL      V = '00'
      C                   EVAL      MSG = 'Q31 '
      C                   IF        V = *BLANKS
@@ -3488,7 +3489,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value '11' of V: an ordinary comparison, with the constant at its length
      C                   EVAL      V = '11'
      C                   EVAL      MSG = 'Q41 '
      C                   IF        V = *BLANKS
@@ -3874,7 +3875,7 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value 'k ' of V: an ordinary comparison, with the constant at its length
      C                   EVAL      V = 'k '
      C                   EVAL      MSG = 'Q51 '
      C                   IF        V = *BLANKS
@@ -4260,7 +4261,8 @@
      C                   EVAL      MSG = MSG + 'N'
      C                   ENDIF
      C     MSG           DSPLY
-      * next value, against every constant
+      * value *LOVAL of V: an ordinary comparison, with the constant at its
+      * length
      C                   EVAL      V = 'ab'
      C                   MOVE      *LOVAL        V
      C                   EVAL      MSG = 'Q61 '
