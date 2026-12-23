@@ -17,6 +17,8 @@
 package com.smeup.rpgparser.evaluation
 
 import com.smeup.rpgparser.AbstractTest
+import com.smeup.rpgparser.execution.CallProgramHandler
+import com.smeup.rpgparser.execution.Configuration
 import org.junit.Test
 import kotlin.test.assertEquals
 
@@ -69,5 +71,31 @@ open class Ibmi998Test : AbstractTest() {
                 "09 10 [0123456789]",
             )
         assertEquals(expected, "IBMI998N".outputOf())
+    }
+
+    @Test
+    fun issue998ProcedureWhichChangesTheVariableItself() {
+        assertEquals(listOf("04 [zz  4567X9]"), "IBMI998T".outputOf())
+    }
+
+    /** A call handled outside the interpreter gives back the parameters: the caller data structure stays whole. */
+    @Test
+    fun issue998CallHandlerAndLongerDataStructure() {
+        val source =
+            listOf(
+                "     D DSC             DS",
+                "     D  K                            20",
+                "     C                   EVAL      DSC = 'ABCDEFGHIJKLMNOPQRST'",
+                "     C                   CALL      'IBMI998F'",
+                "     C                   PARM      'R'           Mode              1",
+                "     C                   PARM                    DSC",
+                "     C                   PARM      '0123'        Chr               4",
+                "     C     K             DSPLY",
+                "     C                   SETON                                        LR",
+            ).joinToString("\n")
+        val configuration = Configuration()
+        configuration.options.callProgramHandler =
+            CallProgramHandler { _, _, params -> params.values.toList() }
+        assertEquals(listOf("ABCDEFGHIJKLMNOPQRST"), source.outputOf(configuration = configuration))
     }
 }
