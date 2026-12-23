@@ -133,45 +133,57 @@ class ExpressionEvaluation(
 
     override fun eval(expression: EqualityExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            areEquals(left, right).asValue()
+            compareOperands(expression.left, expression.right) { left, right -> areEquals(left, right).asValue() }
         }
 
     override fun eval(expression: DifferentThanExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            (!areEquals(left, right)).asValue()
+            compareOperands(expression.left, expression.right) { left, right -> (!areEquals(left, right)).asValue() }
         }
 
     override fun eval(expression: GreaterThanExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            isGreaterThan(left, right, localizationContext.charset).asValue()
+            compareOperands(
+                expression.left,
+                expression.right,
+            ) { left, right -> isGreaterThan(left, right, localizationContext.charset).asValue() }
         }
 
     override fun eval(expression: GreaterEqualThanExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            (isGreaterThan(left, right, localizationContext.charset) || areEquals(left, right)).asValue()
+            compareOperands(expression.left, expression.right) { left, right ->
+                (
+                    isGreaterThan(left, right, localizationContext.charset) ||
+                        areEquals(left, right)
+                ).asValue()
+            }
         }
 
     override fun eval(expression: LessEqualThanExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            (isEqualOrSmaller(left, right, localizationContext.charset)).asValue()
+            compareOperands(
+                expression.left,
+                expression.right,
+            ) { left, right -> (isEqualOrSmaller(left, right, localizationContext.charset)).asValue() }
         }
 
     override fun eval(expression: LessThanExpr): Value =
         proxyLogging(expression) {
-            val left = expression.left.evalWith(this)
-            val right = expression.right.evalWith(this)
-            isSmallerThan(left, right, localizationContext.charset).asValue()
+            compareOperands(
+                expression.left,
+                expression.right,
+            ) { left, right -> isSmallerThan(left, right, localizationContext.charset).asValue() }
         }
+
+    private inline fun <T> compareOperands(
+        leftExpression: Expression,
+        rightExpression: Expression,
+        comparison: (Value, Value) -> T,
+    ): T {
+        val left = leftExpression.evalWith(this)
+        val right = rightExpression.evalWith(this)
+        return comparison(left.asOperandOf(leftExpression, right), right.asOperandOf(rightExpression, left))
+    }
 
     override fun eval(expression: BlanksRefExpr) = proxyLogging(expression) { BlanksValue } as BlanksValue
 
@@ -1262,7 +1274,11 @@ class ExpressionEvaluation(
         target: Value,
     ): Int {
         for ((index, value) in values.withIndex()) {
-            if (areEquals(value, target)) {
+            // %LOOKUP does not match an empty element with a figurative constant other than *BLANKS, LOOKUP does
+            // (verified on IBM i, jariko issue 1001)
+            val emptyAgainstFigurative =
+                value is StringValue && value.value.isEmpty() && target.isFigurativeConstant() && target !is BlanksValue
+            if (!emptyAgainstFigurative && areEquals(value, target)) {
                 return index
             }
         }
