@@ -1,5 +1,6 @@
       * jariko #1014: called by IBMI1014P. Q counts its calls since it
       * started. Mode FL: fails with a division by zero.
+      * Run by Ibmi1014Test. RPG notes: see IBMI1014M and IBMI1014P.
      H DFTACTGRP(*NO)
      DNRun             S              5  0
      DZero             S              5  0

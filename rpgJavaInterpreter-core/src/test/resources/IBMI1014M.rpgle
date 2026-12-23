@@ -1,6 +1,9 @@
       * jariko #1014: calls IBMI1014P once for each case, catching its
       * errors, and displays the call number, the case and the result: the
       * lines Ibmi1014Test expects.
+      * RPG notes: fixed format; D = declarations, C = code; CALL(E) calls a
+      * program and catches its error, then %ERROR is on; DSPLY = a line the
+      * test asserts on; SETON LR = end of program.
      DPgm              S             21    INZ('IBMI1014P')
      DMsg              S             50
      DTxt              S             52

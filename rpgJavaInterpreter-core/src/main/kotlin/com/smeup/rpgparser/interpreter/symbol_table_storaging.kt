@@ -191,7 +191,8 @@ class MemorySliceMgr(
             } else if (discardedStates.isNotEmpty()) {
                 // The request failed: nothing is saved, but what belongs to a program which ended must go
                 storage.beginTrans()
-                dropDiscardedStates()
+                // All of them: a later call which left a state to keep is not saved either
+                dropDiscardedStates(discardedStates)
                 storage.commitTrans()
             }
         }
@@ -234,10 +235,9 @@ class MemorySliceMgr(
         return memorySlice
     }
 
-    /** Empties the stored state of the programs which ended, unless a later call left one to be kept. */
-    private fun dropDiscardedStates() {
-        discardedStates
-            .filter { memorySlices[it]?.persist != true }
+    /** Empties the stored state of programs which ended. */
+    private fun dropDiscardedStates(ids: Collection<MemorySliceId>) {
+        ids
             .forEach {
                 val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
                 if (result.isFailure) {
@@ -292,7 +292,8 @@ class MemorySliceMgr(
                 throw RuntimeException(result.exceptionOrNull())
             }
         }
-        dropDiscardedStates()
+        // Also the slices removed because a later call failed, but not those for which a later call left a state
+        dropDiscardedStates(discardedStates.filter { memorySlices[it]?.persist != true })
         storage.commitTrans()
     }
 }

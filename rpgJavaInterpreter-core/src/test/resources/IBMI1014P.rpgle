@@ -3,6 +3,9 @@
       * Out: RUN = calls since the start, INZ = runs of *INZSR, ST = calls
       * of the procedure Count (a STATIC variable), 50 = indicator 50 on
       * entry, K = key read from P5FILE by this call, Q = what Q returned.
+      * RPG notes: see IBMI1014M. F = file declaration, P = start/end of a
+      * procedure; *INZSR runs when the program starts; SETON RT ends the call
+      * keeping the program active.
      H DFTACTGRP(*NO)
      FP5FILE    UF A E           K DISK
      DCount            PR             5  0

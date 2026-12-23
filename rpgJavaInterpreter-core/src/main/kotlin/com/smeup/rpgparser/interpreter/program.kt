@@ -222,7 +222,8 @@ class RpgProgram(
                     try {
                         interpreter.execute(this.cu, params, false, callerParams)
                     } catch (e: Throwable) {
-                        interpreter.endAfterFailure()
+                        // An error while ending the program must not hide the one which made it fail
+                        runCatching { interpreter.endAfterFailure() }.onFailure { e.addSuppressed(it) }
                         throw e
                     }
                     configuration.jarikoCallback.onExitPgm(
