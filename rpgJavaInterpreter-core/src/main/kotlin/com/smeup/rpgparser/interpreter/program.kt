@@ -221,28 +221,32 @@ class RpgProgram(
                     // todo i don't know whether parameter reinitialization has still sense
                     try {
                         interpreter.execute(this.cu, params, false, callerParams)
+                        configuration.jarikoCallback.onExitPgm(
+                            name,
+                            interpreter.getGlobalSymbolTable(),
+                            null,
+                        )
+                        params.keys.forEach { params[it] = interpreter[it] }
+
+                    /* In accord to documentation (see https://www.ibm.com/docs/en/i/7.5?topic=codes-plist-identify-parameter-list):
+                     *  at the end, if the Factor 2 is declared, replaces the Result with the value of Factor 2.
+                     */
+                        changedInitialValues =
+                            params().map { param ->
+                                this.cu.entryPlist
+                                    ?.params
+                                    ?.firstOrNull { plistParamCu -> plistParamCu.result.name.equals(param.name, true) }
+                                    .let { it?.factor2?.let { factor2 -> interpreter.eval(factor2) } } ?: interpreter[param.name]
+                            }
                     } catch (e: Throwable) {
-                        // An error while ending the program must not hide the one which made it fail
-                        runCatching { interpreter.endAfterFailure() }.onFailure { e.addSuppressed(it) }
+                        // Also a failure while the parameters are returned ends the program. Not if it is a recursive
+                        // call, which IBM i refuses: the outer call shares the variables and goes on
+                        if (MainExecutionContext.getProgramStack().count { it === this@RpgProgram } <= 1) {
+                            // An error while ending the program must not hide the one which made it fail
+                            runCatching { interpreter.endAfterFailure() }.onFailure { e.addSuppressed(it) }
+                        }
                         throw e
                     }
-                    configuration.jarikoCallback.onExitPgm(
-                        name,
-                        interpreter.getGlobalSymbolTable(),
-                        null,
-                    )
-                    params.keys.forEach { params[it] = interpreter[it] }
-
-                /* In accord to documentation (see https://www.ibm.com/docs/en/i/7.5?topic=codes-plist-identify-parameter-list):
-                 *  at the end, if the Factor 2 is declared, replaces the Result with the value of Factor 2.
-                 */
-                    changedInitialValues =
-                        params().map { param ->
-                            this.cu.entryPlist
-                                ?.params
-                                ?.firstOrNull { plistParamCu -> plistParamCu.result.name.equals(param.name, true) }
-                                .let { it?.factor2?.let { factor2 -> interpreter.eval(factor2) } } ?: interpreter[param.name]
-                        }
 
                     // here clear symbol table if needed
                     interpreter.doSomethingAfterExecution()

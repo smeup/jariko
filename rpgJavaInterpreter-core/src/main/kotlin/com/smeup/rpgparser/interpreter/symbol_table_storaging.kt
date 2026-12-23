@@ -184,17 +184,13 @@ class MemorySliceMgr(
 
     private fun encodeDataDefinition(dataDefinition: AbstractDataDefinition): String = dataDefinition.name
 
+    /**
+     * Saves the programs which stayed active and drops what belongs to the ended ones. Also when the request failed
+     * ([ok] false): as on IBM i, only the programs which did not complete are lost.
+     */
     fun afterMainProgramInterpretation(ok: Boolean = true) {
         storage.use {
-            if (ok) {
-                store()
-            } else if (discardedStates.isNotEmpty()) {
-                // The request failed: nothing is saved, but what belongs to a program which ended must go
-                storage.beginTrans()
-                // All of them: a later call which left a state to keep is not saved either
-                dropDiscardedStates(discardedStates)
-                storage.commitTrans()
-            }
+            store(ok)
         }
     }
 
@@ -235,9 +231,10 @@ class MemorySliceMgr(
         return memorySlice
     }
 
-    /** Empties the stored state of programs which ended. */
-    private fun dropDiscardedStates(ids: Collection<MemorySliceId>) {
-        ids
+    /** Empties the stored state of the programs which ended, unless a later call left one to be kept. */
+    private fun dropDiscardedStates() {
+        discardedStates
+            .filter { memorySlices[it]?.persist != true }
             .forEach {
                 val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
                 if (result.isFailure) {
@@ -248,22 +245,22 @@ class MemorySliceMgr(
     }
 
     /**
-     * Store all memory slices.
+     * Store all memory slices. After a failure ([ok] false) a slice may not have been marked, it is not stored.
      * @throws RuntimeException if something go wrong
      * */
-    private fun store() {
+    private fun store(ok: Boolean) {
         val slicesNotConfigured =
             memorySlices.values.filter {
                 it.persist == null
             }
-        if (slicesNotConfigured.isNotEmpty()) {
+        if (ok && slicesNotConfigured.isNotEmpty()) {
             throw RuntimeException("persist property not set for these slices: $slicesNotConfigured")
         }
         storage.beginTrans()
         memorySlices.values.forEach { slice ->
             val result =
                 storage.runCatching {
-                    if (slice.persist!!) {
+                    if (slice.persist == true) {
                         val logSource = { LogSourceData(slice.memorySliceId.programName, "") }
                         MainExecutionContext.log(LazyLogEntry.produceStatement(logSource, "SYMTBLSTORE", "START"))
                         val values =
@@ -293,7 +290,7 @@ class MemorySliceMgr(
             }
         }
         // Also the slices removed because a later call failed, but not those for which a later call left a state
-        dropDiscardedStates(discardedStates.filter { memorySlices[it]?.persist != true })
+        dropDiscardedStates()
         storage.commitTrans()
     }
 }
