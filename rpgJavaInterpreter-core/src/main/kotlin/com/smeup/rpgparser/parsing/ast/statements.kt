@@ -1422,7 +1422,8 @@ data class CallStmt(
                             }
 
                         // If we also have a result field, assign to it
-                        currentParam.factor1?.let { interpreter.assign(it, value) }
+                        // a data structure is not shared between the two
+                        currentParam.factor1?.let { interpreter.assign(it, if (value is DataStructValue) value.copy() else value) }
                     }
                 }
             } finally {

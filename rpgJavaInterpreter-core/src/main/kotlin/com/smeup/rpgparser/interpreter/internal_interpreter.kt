@@ -1112,7 +1112,7 @@ open class InternalInterpreter(
         } else {
             // EVAL: the name of a multiple-occurrence data structure refers to its current occurrence. Not a CALL
             // parameter, for which IBM i passes the first one
-            val source = if (value is OccurableDataStructValue && dataDefinition.type is StringType) value.value() else value
+            val source = currentOccurrenceFor(value, dataDefinition.type)
             val coercedValue = coerce(source, dataDefinition.type)
             /*
              * If the source (from `value`) and target (from `dataDefinition`) are two arrays with size of source smaller than target,
@@ -1141,6 +1141,12 @@ open class InternalInterpreter(
         return assign(target, value.toArray(arrayType.nElements, arrayType.element))
     }
 
+    /** The name of a multiple-occurrence data structure assigned to a string refers to its current occurrence. */
+    private fun currentOccurrenceFor(
+        value: Value,
+        type: Type,
+    ): Value = if (value is OccurableDataStructValue && type is StringType) value.value() else value
+
     override fun assign(
         target: AssignableExpression,
         value: Value,
@@ -1162,7 +1168,7 @@ open class InternalInterpreter(
                 }
                 val indexValue = eval(target.index)
                 val elementType = (targetType as ArrayType).element
-                val evaluatedValue = coerce(value, elementType)
+                val evaluatedValue = coerce(currentOccurrenceFor(value, elementType), elementType)
                 val index = indexValue.asInt().value.toInt()
 
                 renderLog {
@@ -1224,12 +1230,18 @@ open class InternalInterpreter(
             is QualifiedAccessExpr -> {
                 when (val container = eval(target.container)) {
                     is DataStructValue -> {
-                        container.set(target.field.referred!!, coerce(value, target.field.referred!!.type))
+                        container.set(
+                            target.field.referred!!,
+                            coerce(currentOccurrenceFor(value, target.field.referred!!.type), target.field.referred!!.type),
+                        )
                     }
 
                     is OccurableDataStructValue -> {
                         container.value()[target.field.referred!!]
-                        container.value().set(target.field.referred!!, coerce(value, target.field.referred!!.type))
+                        container.value().set(
+                            target.field.referred!!,
+                            coerce(currentOccurrenceFor(value, target.field.referred!!.type), target.field.referred!!.type),
+                        )
                     }
                 }
                 return value

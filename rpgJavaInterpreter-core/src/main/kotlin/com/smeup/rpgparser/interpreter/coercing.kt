@@ -624,7 +624,10 @@ internal fun keepBytesAfterParameter(
     val callerLength = callerType.fixedBytes() ?: return returned
     // nothing to keep: do not even read the variable
     if (paramLength >= callerLength) return returned
-    if (!fromRpg && !(returned is DataStructValue && returned.len <= paramLength)) return returned
+    if (!fromRpg) {
+        val isDataStructure = returned is DataStructValue || declaredType is DataStructureType
+        if (!isDataStructure || returned.asString().value.length > paramLength) return returned
+    }
     val head =
         returned
             .asString()
@@ -632,9 +635,12 @@ internal fun keepBytesAfterParameter(
             .padEnd(paramLength)
             .substring(0, paramLength)
     val value = current()
-    // a copy of the data structure keeps what is not in its bytes, as the unlimited strings
-    if (value is DataStructValue) {
-        return (value.copy() as DataStructValue).apply { setSubstring(0, paramLength, StringValue(head)) }
+    // a copy of the data structure keeps what is not in its bytes, as the unlimited strings, and the way it is stored
+    if (value is DataStructValue && callerType is DataStructureType) {
+        return value.copyAs(callerType).apply {
+            setSubstring(0, paramLength, StringValue(head))
+            if (returned is DataStructValue) takeUnlimitedFields(returned)
+        }
     }
     val tail =
         value
