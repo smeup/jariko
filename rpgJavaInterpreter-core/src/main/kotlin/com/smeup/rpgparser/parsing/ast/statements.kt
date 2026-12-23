@@ -3913,11 +3913,6 @@ private fun forFactor1(
     type: Type,
 ): Value {
     if (value !is DataStructValue || type !is DataStructureType) return value
-    val bytes =
-        value
-            .asString()
-            .value
-            .padEnd(type.elementSize)
-            .substring(0, type.elementSize)
-    return DataStructValue(bytes).copyAs(type).apply { takeUnlimitedFields(value) }
+    // copyAs cuts or pads, and keeps the unlimited strings
+    return value.copyAs(type)
 }

@@ -1149,14 +1149,9 @@ open class InternalInterpreter(
         val elementType = if (type is ArrayType) type.element else type
         if (value !is OccurableDataStructValue || elementType !is StringType) return value
         if (type !is ArrayType) return value.value()
-        // a whole array is filled from a string long at least as an element
-        return StringValue(
-            value
-                .value()
-                .asString()
-                .value
-                .padEnd(elementType.length),
-        )
+        // every element of a whole array gets the string, cut or padded as for its own type
+        val string = value.value().asString()
+        return createArrayValue(elementType, type.nElements) { coerce(string, elementType) }
     }
 
     override fun assign(
