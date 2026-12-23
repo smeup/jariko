@@ -1789,8 +1789,7 @@ data class ReturnStmt(
         get() = "RETURN"
 
     override fun execute(interpreter: InterpreterCore) {
-        // set the RT indicator always on
-        interpreter.getIndicators()[IndicatorType.RT.name.toIndicatorKey()] = BooleanValue.TRUE
+        interpreter.onReturnStatement()
         val returnValue = expression?.let { interpreter.eval(it) }
         throw ReturnException(returnValue)
     }
