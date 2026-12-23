@@ -25,11 +25,15 @@ import com.smeup.rpgparser.execution.Configuration
 import com.smeup.rpgparser.execution.ReloadConfig
 import com.smeup.rpgparser.interpreter.DbField
 import com.smeup.rpgparser.interpreter.FileMetadata
+import com.smeup.rpgparser.interpreter.IMemorySliceStorage
+import com.smeup.rpgparser.interpreter.MemorySliceId
 import com.smeup.rpgparser.interpreter.MemoryStorage
 import com.smeup.rpgparser.interpreter.StringType
+import com.smeup.rpgparser.interpreter.Value
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
 
 /**
  * Each test runs programs whose output was verified on a real IBM i (jariko issue 1014).
@@ -90,6 +94,55 @@ open class Ibmi1014Test : AbstractTest() {
         assertFails { caller("F", "CALL").outputOf(configuration = configuration) }
         val actual = caller("RD", "CALL").outputOf(configuration = configuration).single()
         assertEquals("RUN=1 INZ=1", actual.substringBefore(" ST="))
+    }
+
+    /**
+     * The program failed and was called again in the same request, which then fails. Nothing is saved by a failed
+     * request, so the program starts again: the state from before its failure must not come back.
+     */
+    @Test
+    fun issue1014FailedRequestAfterFailedAndSuccessfulCall() {
+        val configuration = configuration()
+        caller("RD", "CALL").outputOf(configuration = configuration)
+        val failing =
+            listOf(
+                "     D Msg             S             50",
+                "     D N               S              5  0",
+                "     C                   CALL(E)   'IBMI1014P'",
+                "     C                   PARM      'F'           Mode              2",
+                "     C                   PARM                    Msg",
+                "     C                   CALL      'IBMI1014P'",
+                "     C                   PARM      'RD'          Mode",
+                "     C                   PARM                    Msg",
+                "     C                   EVAL      N = N / N",
+                "     C                   SETON                                        LR",
+            ).joinToString("\n")
+        // The caller itself fails, dividing zero by zero: the program it called stays active
+        assertFails { failing.outputOf(configuration = configuration) }
+        val actual = caller("RD", "CALL").outputOf(configuration = configuration).single()
+        assertEquals("RUN=1 INZ=1", actual.substringBefore(" ST="))
+    }
+
+    /** A storage which cannot be written while a failed request is closed does not hide the error of the program. */
+    @Test
+    fun issue1014StorageErrorDoesNotHideTheProgramError() {
+        val memory = MemoryStorage()
+        var broken = false
+        val storage =
+            object : IMemorySliceStorage by memory {
+                override fun store(
+                    memorySliceId: MemorySliceId,
+                    values: Map<String, Value>,
+                ) {
+                    check(!broken) { "storage is broken" }
+                    memory.store(memorySliceId, values)
+                }
+            }
+        val configuration = configuration().copy(memorySliceStorage = storage)
+        caller("RD", "CALL").outputOf(configuration = configuration)
+        broken = true
+        val failure = assertFails { caller("F", "CALL").outputOf(configuration = configuration) }
+        assertFalse("storage is broken" in failure.message.orEmpty(), failure.message)
     }
 
     private fun String.withoutKey() = replace(Regex(" K=\\w+"), "")
