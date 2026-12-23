@@ -168,9 +168,6 @@ class FunctionWrapper(
 
     override fun params() = expectedParams
 
-    /** The type of a parameter of an RPG procedure, which changes exactly its bytes. A Java one may give back more. */
-    private fun rpgType(param: FunctionParam) = param.type.takeIf { function is RpgFunction }
-
     private fun checkParamsSize(params: List<FunctionValue>) {
         if (params.size > expectedParams.size) {
             functionNode.error("You are passing to $functionName is ${params.size} but params expected is: $expectedParams")
@@ -218,7 +215,14 @@ class FunctionWrapper(
                             val target =
                                 if (container is OccurableDataStructValue) container[occurrences[index]!!] else container as DataStructValue
                             val returned =
-                                keepBytesAfterParameter(functionValue.value, rpgType(functionParam), previousValues[index], field.type)
+                                keepBytesAfterParameter(
+                                    functionValue.value,
+                                    functionParam.type,
+                                    function is RpgFunction,
+                                    // read now: the procedure may have changed the field itself
+                                    { target[field] },
+                                    field.type,
+                                )
                             target.set(field, coerce(returned, field.type))
                         } else {
                             val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
@@ -229,8 +233,9 @@ class FunctionWrapper(
                             val returned =
                                 keepBytesAfterParameter(
                                     functionValue.value,
-                                    rpgType(functionParam),
-                                    previousValues[index],
+                                    functionParam.type,
+                                    function is RpgFunction,
+                                    { interpreterStatus.symbolTable[callerDefinition] },
                                     callerDefinition.type,
                                 )
                             interpreterStatus.symbolTable[callerDefinition] = coerce(returned, callerDefinition.type)

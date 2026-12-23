@@ -1105,10 +1105,15 @@ open class InternalInterpreter(
             // a string goes into the current occurrence
             val occurrenceType = (dataDefinition.type as OccurableDataStructureType).dataStructureType
             val occurrence = coerce(value, occurrenceType) as DataStructValue
-            (get(dataDefinition) as OccurableDataStructValue).replaceCurrent(occurrence)
+            val occurrences = get(dataDefinition) as OccurableDataStructValue
+            occurrences.replaceCurrent(occurrence)
+            set(dataDefinition, occurrences)
             return occurrence
         } else {
-            val coercedValue = coerce(value, dataDefinition.type)
+            // EVAL: the name of a multiple-occurrence data structure refers to its current occurrence. Not a CALL
+            // parameter, for which IBM i passes the first one
+            val source = if (value is OccurableDataStructValue && dataDefinition.type is StringType) value.value() else value
+            val coercedValue = coerce(source, dataDefinition.type)
             /*
              * If the source (from `value`) and target (from `dataDefinition`) are two arrays with size of source smaller than target,
              *  copies the last missed values from target to new `coercedValue`.

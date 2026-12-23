@@ -1408,16 +1408,16 @@ data class CallStmt(
                 paramValuesAtTheEnd?.forEachIndexed { index, returned ->
                     if (calledParams.size > index) {
                         val currentParam = calledParams[index]
-                        val paramType = targetProgramParams[index].type.takeIf { ranAsRpg }
+                        val paramType = targetProgramParams[index].type
                         val element = resultElements.getOrNull(index)
                         val definition = currentParam.result.referred!!
                         val value =
                             if (element != null) {
                                 val elementType = (definition.type as ArrayType).element
-                                keepBytesAfterParameter(returned, paramType, interpreter.eval(element), elementType)
+                                keepBytesAfterParameter(returned, paramType, ranAsRpg, { interpreter.eval(element) }, elementType)
                                     .also { interpreter.assign(element, coerce(it, elementType)) }
                             } else {
-                                keepBytesAfterParameter(returned, paramType, interpreter[definition], definition.type)
+                                keepBytesAfterParameter(returned, paramType, ranAsRpg, { interpreter[definition] }, definition.type)
                                     .also { interpreter.assign(definition, coerce(it, definition.type)) }
                             }
 
