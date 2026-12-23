@@ -5859,6 +5859,67 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Numbers a statement of the program declares and the old runtime holds (named by a statement kept there): the
+     * result of XFOOT, DIV and MVR into it, ADD into it and from it, its use as an index of CABNE and EVAL: natively,
+     * each read and assigned in the symbol table as the old runtime does it. Only the statement with KEPT is left to
+     * the old runtime.
+     */
+    @Test
+    fun definedNumbersTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE433", "KEPT") {
+            assertSameOutput("runtime/NATIVE433", listOf("1 2 Y"))
+            assertEquals(listOf("EvalStmt at line 30"), delegatedStatements("runtime/NATIVE433"))
+        }
+
+    /**
+     * ADD, SUB and Z-ADD into elements of 21 digits of an array field of a data structure, and Z-ADD into whole array
+     * fields of a data structure with occurrences (its current occurrence): natively, as the old add and zadd assign them.
+     */
+    @Test
+    fun bigElementsAndArraysOfOccurrences() {
+        assertSameOutput("runtime/NATIVE434", listOf("123456789023818.400000 -2294.670000", "010101", "020202"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE434"))
+    }
+
+    /**
+     * EVAL reading unlimited strings in concatenations and %TRIM, into an unlimited string, a fixed-length one, a varying
+     * one (one the old runtime holds too) and an unlimited field of a data structure: natively, their characters as the
+     * old runtime adds them. An indicator or a data structure added to an unlimited string (the old runtime fails)
+     * stays on the old runtime, and so does the statement with KEPT.
+     */
+    @Test
+    fun unlimitedStringsReadInConcatenations() =
+        keepingOnTheOldRuntime("runtime/NATIVE438", "KEPT") {
+            assertSameOutput("runtime/NATIVE438", listOf("[ab  cd7]", "[  ab  cd]", "[  ab  cd7|x  ab  cd7]", "<x  ab  cd"))
+            assertEquals(
+                listOf("EvalStmt at line 48", "EvalStmt at line 56", "EvalStmt at line 57"),
+                delegatedStatements("runtime/NATIVE438"),
+            )
+        }
+
+    /**
+     * EVAL of a date into a date of another format and of a timestamp into a timestamp, %CHAR of dates, EVAL into a
+     * string a MOVE declares: natively, the values the old runtime holds, assigned as it assigns them.
+     */
+    @Test
+    fun datesAndDefinedStrings() {
+        assertSameOutput("runtime/NATIVE439", listOf("24/366 2024-12-31", "2024-03-05-10.30.00.000000", "y1"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE439"))
+    }
+
+    /**
+     * COMP of an indicator, CABLT of an element of characters and CABEQ of a field of a data structure with *ZERO: the
+     * old runtime cannot compare them (compareTo), and natively the comparison is the same, so the same error.
+     */
+    @Test
+    fun comparisonsWithZeroThatFail() {
+        for (program in listOf("runtime/NATIVE435", "runtime/NATIVE436", "runtime/NATIVE437")) {
+            assertSameError(program)
+            assertEquals(listOf(), delegatedStatements(program, failing = true), program)
+        }
+    }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */

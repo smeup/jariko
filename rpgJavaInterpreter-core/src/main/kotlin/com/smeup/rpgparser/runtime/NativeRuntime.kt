@@ -1083,6 +1083,12 @@ private class Compilation(
     /** Whether the expression being compiled may read big variables: its statement handles values beyond a long. */
     private var allowBig = false
 
+    /**
+     * Whether the string expression being compiled may read unlimited strings of the program (see [unlimitedStr]): the
+     * value of an EVAL into a string, only in concatenations and %TRIM (see [withUnlimitedReads]).
+     */
+    private var unlimitedReads = false
+
     /** The numbers the old runtime holds read so far by [compileWithOldNumbers]: a change tells one was read. */
     private var oldNumbersRead = 0
 
@@ -2908,9 +2914,24 @@ private class Compilation(
         targetRef: DataRefExpr,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
-        val expression = stmt.expression as? TimeStampExpr ?: return null
+        val expression = stmt.expression as? TimeStampExpr ?: return compileDateLikeCopy(stmt, targetRef)
         val data = globalVariable(targetRef) ?: return null
         val value = compileTimeStamp(expression) ?: return null
+        return OldAssign(stmt, data, slotIfAny(data), value)
+    }
+
+    /**
+     * EVAL of a date or a timestamp of the main program into one (`DJ = D1`, `TS = T0`): the value the old runtime
+     * holds, assigned as it assigns it (see [OldAssign]: coerce gives a date the format of its target).
+     */
+    private fun compileDateLikeCopy(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        val source = stmt.expression as? DataRefExpr ?: return null
+        val data = globalVariable(targetRef)?.takeIf { !it.const } ?: return null
+        val value = dateLikeValue(source) ?: return null
         return OldAssign(stmt, data, slotIfAny(data), value)
     }
 
@@ -2991,8 +3012,8 @@ private class Compilation(
     /**
      * An operand of DSPLY the old runtime keeps, read as the value it would display: an indicator, a field of a data
      * structure, or a variable of the program the native runtime does not hold, in the main program or in a procedure
-     * that does not hide it (an unlimited string, a data
-     * structure, a string a delegated statement names...).
+     * that does not hide it (an unlimited string, a data structure, a string a delegated statement names, one a
+     * statement of the main program defines...).
      */
     private fun oldDisplayValue(operand: Expression): ValueExpr? {
         if (operand is IndicatorExpr) return compileIndicator(operand)?.let { BooleanValueOf(it) }
@@ -3001,7 +3022,8 @@ private class Compilation(
         fieldOf(ref)?.let { return OldValue(it) }
         // a field of any type (an unlimited string, an array): getVar reads it in its structure as it reads the others
         (ref.variable.referred as? FieldDefinition)?.takeIf { isProgramField(it) }?.let { return OldValue(it) }
-        val data = programVariable(ref) ?: return null
+        // one a statement of the main program defines too (see definedInMain)
+        val data = programVariable(ref) ?: definedInMain(ref) ?: return null
         return if (slotIfAny(data) < 0) OldValue(data) else null
     }
 
@@ -3396,7 +3418,8 @@ private class Compilation(
         val target = ref.variable.referred ?: return null
         val type = target.type as? NumberType ?: return null
         if (scope?.canonical(target) != null) return withBig { slotOf(ref) }?.let { XFootIntoLocal(array, type, it, arraySlot) }
-        val result = programVariable(ref) ?: return null
+        // A number of the program, or one a statement of the main program defines (the XFOOT itself: `XFOOT NU IND 5 0`)
+        val result = programVariable(ref) ?: definedInMain(ref) ?: return null
         return NativeXFoot(stmt, array, result, slotIfAny(result), arraySlot)
     }
 
@@ -3867,6 +3890,7 @@ private class Compilation(
             }
         }
         if (targetRef.variable.referred?.type is TimeStampType) return compileTimeStampEval(stmt, targetRef)
+        if (targetRef.variable.referred?.type is DateType) return compileDateLikeCopy(stmt, targetRef)
         if (targetRef.variable.referred?.type is StringType) return compileStringEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is UnlimitedStringType) return compileUnlimitedEval(stmt, targetRef)
         if (targetRef.variable.referred?.type is BooleanType) return compileBooleanEval(stmt, targetRef)
@@ -3891,8 +3915,68 @@ private class Compilation(
                 else -> return null
             }
         if (data.const || data !in interpreter.getGlobalSymbolTable()) return null
-        val value = compileStr(stmt.expression) ?: return null
+        val value = withUnlimitedReads(stmt.expression) { compileStr(stmt.expression) } ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * [compile] with the unlimited strings of the program read (see [unlimitedStr]) when [expr] reads them only where
+     * the old runtime gives their characters as a string gives them: the whole value, the operands of `+` (plusValues:
+     * the characters of both, a StringValue or an UnlimitedStringValue of them, which the assignment coerces alike) and
+     * of %TRIM, %TRIMR and %TRIML without characters to trim (evalAsString). Not in comparisons and other built-in
+     * functions, which follow their own rules for them.
+     */
+    private inline fun <T> withUnlimitedReads(
+        expr: Expression,
+        compile: () -> T?,
+    ): T? {
+        if (scope != null || !unlimitedOnlyInConcatenations(expr)) return compile()
+        val previous = unlimitedReads
+        unlimitedReads = true
+        try {
+            return compile()
+        } finally {
+            unlimitedReads = previous
+        }
+    }
+
+    /** Whether [expr] reads unlimited strings only as a whole, in `+` and in %TRIM (see [withUnlimitedReads]). */
+    private fun unlimitedOnlyInConcatenations(expr: Expression): Boolean =
+        when (expr) {
+            is PlusExpr -> unlimitedOnlyInConcatenations(expr.left) && unlimitedOnlyInConcatenations(expr.right)
+            is TrimExpr -> unlimitedOnlyInConcatenations(expr.value) && (expr.charactersToTrim?.let { !readsUnlimited(it) } ?: true)
+            is TrimrExpr -> expr.charactersToTrim == null && unlimitedOnlyInConcatenations(expr.value)
+            is TrimlExpr -> expr.charactersToTrim == null && unlimitedOnlyInConcatenations(expr.value)
+            is DataRefExpr -> true
+            else -> !readsUnlimited(expr)
+        }
+
+    /** Whether [expr] names an unlimited string. */
+    private fun readsUnlimited(expr: Expression): Boolean =
+        (expr is DataRefExpr && expr.variable.referred?.type is UnlimitedStringType) ||
+            expr.collectByType(DataRefExpr::class.java).any { it.variable.referred?.type is UnlimitedStringType }
+
+    /** Whether the old eval gives [expr] as an UnlimitedStringValue: an unlimited string, or `+` with one on its left. */
+    private fun isUnlimitedValued(expr: Expression): Boolean =
+        when (expr) {
+            is DataRefExpr -> expr.variable.referred?.type is UnlimitedStringType
+            is PlusExpr -> isUnlimitedValued(expr.left)
+            else -> false
+        }
+
+    /**
+     * An unlimited string of the main program, a variable or a field of one of its data structures, read where
+     * [withUnlimitedReads] allows it: its characters as the old runtime holds them (see [StrUnlimited]). Not one with
+     * a slot (the native runtime does not hold them) nor a constant.
+     */
+    private fun unlimitedStr(ref: DataRefExpr): StrExpr? {
+        if (!unlimitedReads || scope != null) return null
+        val referred = ref.variable.referred ?: return null
+        if (referred.type !is UnlimitedStringType || referred.const) return null
+        val data: AbstractDataDefinition =
+            (referred as? FieldDefinition)?.takeIf { isProgramField(it) } ?: programVariable(ref) ?: return null
+        if (data is DataDefinition && slotIfAny(data) >= 0) return null
+        return StrUnlimited(data, bufferCount++)
     }
 
     /**
@@ -4061,8 +4145,9 @@ private class Compilation(
             val data = elementArrayOf(target.array) ?: aloneArrayOf(target.array) ?: return null
             val element = data.type.element as? NumberType ?: return null
             val index = compileIndex(target.index) ?: return null
-            val l = compileWithOldNumbers(left) ?: return null
-            val r = right?.let { compileWithOldNumbers(it) ?: return null }
+            // Numbers beyond a long too (`21 6` elements): NumberValueExpr computes them as BigDecimal, as the old add
+            val l = withBig { compileWithOldNumbers(left) } ?: return null
+            val r = right?.let { withBig { compileWithOldNumbers(it) } ?: return null }
             return NumberElementAssign(data, data.type, index, TruncatedValueExpr(NumberValueExpr(build(l, r)), element), null)
         }
         val targetRef = target as? DataRefExpr ?: return null
@@ -4282,8 +4367,8 @@ private class Compilation(
             // A field of a data structure, without MVR: the quotient as the old div computes it, then the old assign
             fieldOf(target)?.let { return FieldAssign(it, OldDivValue(dividend, divisor, type, stmt.halfAdjust)) }
             // A number of the program the old runtime holds, without MVR: the quotient as the old div computes it,
-            // then the old assign
-            val data = programVariable(target) ?: return null
+            // then the old assign (one a statement of the main program defines too)
+            val data = programVariable(target) ?: definedInMain(target) ?: return null
             oldNumberOf(target) ?: return null
             return OldAssign(stmt, data, -1, OldDivValue(dividend, divisor, data.type as NumberType, stmt.halfAdjust))
         }
@@ -4322,12 +4407,12 @@ private class Compilation(
     /**
      * Where DIV or its MVR assigns a number the native runtime does not hold, as the old runtime assigns it: a numeric
      * field of a data structure (see [fieldOf]) or a number of the program the old runtime holds (see [oldNumberOf]),
-     * in the main program or in a procedure that does not hide it.
+     * in the main program or in a procedure that does not hide it, or one a statement of the main program defines.
      */
     private fun oldDivDestination(ref: DataRefExpr): AbstractDataDefinition? {
         if (ref.variable.referred?.type !is NumberType) return null
         fieldOf(ref)?.let { return it }
-        val data = programVariable(ref) ?: return null
+        val data = programVariable(ref) ?: definedInMain(ref) ?: return null
         oldNumberOf(ref) ?: return null
         return data
     }
@@ -5253,8 +5338,27 @@ private class Compilation(
             val r = heldValueOf(right) ?: return null
             return OldValueComparison(l, r, interpreter.getLocalizationContext().charset)
         }
+        if (right is ZeroExpr) {
+            return zeroComparedValueOf(left)?.let {
+                OldValueComparison(it, ConstantValue(ZeroValue), interpreter.getLocalizationContext().charset)
+            }
+        }
         return null
     }
+
+    /**
+     * Factor 1 of a comparison with `*ZERO` (`*IN51 COMP *ZERO`, `CF(15) CABLT *ZERO`) that is not a number, as the
+     * old eval gives it: an indicator (its BooleanValue), an element of an array the old runtime keeps, a field of a
+     * data structure or a variable of the program. The old compare of such a value with ZeroValue fails (compareTo:
+     * "Cannot compare"): natively the same compare, so the same error.
+     */
+    private fun zeroComparedValueOf(left: Expression): ValueExpr? =
+        when (left) {
+            is IndicatorExpr -> compileIndicator(left)?.let { BooleanValueOf(it) }
+            is ArrayAccessExpr -> elementValueOf(left)
+            is DataRefExpr -> if (scope == null) fieldOf(left)?.let { OldValue(it) } ?: heldValueOf(left) else null
+            else -> null
+        }
 
     /** Whether the old eval gives [expr] as a BooleanValue: `*INxx`, `*ON`, `*OFF` or an indicator variable. */
     private fun isIndicatorFactor(expr: Expression): Boolean =
@@ -5678,6 +5782,7 @@ private class Compilation(
         preset: StrExpr? = null,
     ): NativeStmt? {
         if (stmt.operator != AssignmentOperator.NORMAL_ASSIGNMENT) return null
+        if (preset == null && isIndicatorFactor(stmt.expression)) return compileIndicatorIntoString(stmt, targetRef)
         val target = anyStringSlotOf(targetRef) ?: return compileOldStringEval(stmt, targetRef, preset)
         val type = targetRef.variable.referred!!.type as StringType
         val expression = stmt.expression
@@ -5698,9 +5803,26 @@ private class Compilation(
                 if (digits.length > type.length) return null
                 StrLiteral(digits.toCharArray())
             } else {
-                compileStr(expression) ?: structureStr(expression, type) ?: return null
+                withUnlimitedReads(expression) { compileStr(expression) } ?: structureStr(expression, type) ?: return null
             }
         return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
+    }
+
+    /**
+     * An indicator value (`*INxx`, `*ON`, `*OFF`, an indicator variable) into a string of the main program, one a
+     * statement defines too (`$A = *ON`): its BooleanValue assigned as the old runtime assigns it (coerceBoolean: its
+     * asString, "1" or "0", then set completes a fixed string with blanks), the slot, if any, read again (see
+     * [OldAssign]).
+     */
+    private fun compileIndicatorIntoString(
+        stmt: EvalStmt,
+        targetRef: DataRefExpr,
+    ): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        val data = programVariable(targetRef) ?: definedInMain(targetRef) ?: return null
+        if (data.const) return null
+        val value = compileBool(stmt.expression) ?: return null
+        return OldAssign(stmt, data, slotIfAny(data), BooleanValueOf(value))
     }
 
     /**
@@ -5837,10 +5959,12 @@ private class Compilation(
 
     /**
      * A numeric variable of the program that only the old runtime holds (no slot), in the main program or in a procedure
-     * that does not hide it (see [programVariable]), read from its symbol table as it reads a variable (see [FieldNumber]); null for a constant and for one with more than 18 decimals.
+     * that does not hide it (see [programVariable]), or one a statement of the main program defines (see [definedInMain]:
+     * `XFOOT NU IND 5 0`), read from its symbol table as it reads a variable (see [FieldNumber]); null for a constant
+     * and for one with more than 18 decimals.
      */
     private fun oldNumberOf(ref: DataRefExpr): LongExpr? {
-        val data = programOrAloneVariable(ref) ?: return null
+        val data = programOrAloneVariable(ref) ?: definedInMain(ref) ?: return null
         val type = data.type as? NumberType ?: return null
         if (data.const || slotIfAny(data) >= 0) return null
         if (type.numberOfDigits > LONG_DIGITS && (!allowBig || type.decimalDigits > LONG_DIGITS)) return null
@@ -5865,7 +5989,8 @@ private class Compilation(
         // An integer (a literal, %ELEM): the old runtime's own assign of its IntValue (coerced to the string of its
         // digits, see compileStringEval)
         integerConstantOf(stmt.expression)?.let { return OldAssign(stmt, data, -1, ConstantValue(IntValue(it))) }
-        val value = compileStr(stmt.expression) ?: structureStr(stmt.expression, data.type) ?: return null
+        val value =
+            withUnlimitedReads(stmt.expression) { compileStr(stmt.expression) } ?: structureStr(stmt.expression, data.type) ?: return null
         return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
     }
 
@@ -5932,9 +6057,23 @@ private class Compilation(
         val target = stmt.target as? DataRefExpr ?: return null
         val type = target.variable.referred?.type as? ArrayType ?: return null
         if (type.element !is NumberType || stmt.expression is FigurativeConstantRef) return null
-        val data = oldArrayOf(target) ?: return null
+        val data = oldArrayOf(target) ?: occursArrayFieldOf(target) ?: return null
         val value = compileWithOldNumbers(stmt.expression) ?: return null
         return WholeArrayAssign(target, data, NumberValueExpr(value), false)
+    }
+
+    /**
+     * An array field of a data structure of the main program with occurrences (`DS1_FL1 2 0 DIM(3)` of a `DS1 DS
+     * OCCURS(2)`), named by itself: the old assign of a number to it (InternalInterpreter.assign, set) writes the
+     * current occurrence, every element getting the number. Only assigned so: the native runtime does not read it.
+     */
+    private fun occursArrayFieldOf(target: DataRefExpr): FieldDefinition? {
+        if (scope != null || rootProcedure != null) return null
+        val field = target.variable.referred as? FieldDefinition ?: return null
+        if (field.declaredArrayInLine == null || field.type !is ArrayType) return null
+        val container = field.parent as? DataDefinition ?: return null
+        if (container.type !is OccurableDataStructureType || container.isArray()) return null
+        return field.takeIf { container in interpreter.getGlobalSymbolTable() }
     }
 
     /**
@@ -6729,6 +6868,7 @@ private class Compilation(
                     }
                     ?: oldStringOf(expr)
                     ?: localConstantOf(expr)?.let { compileStr(it) }
+                    ?: unlimitedStr(expr)
             // Of a whole data structure too: the old runtime trims or cuts its asString (see structureOperand)
             is TrimExpr -> structureOperand(expr.value)?.let { StrTrim(it, left = true, right = true) }
             is TrimrExpr ->
@@ -6755,8 +6895,13 @@ private class Compilation(
             }
             is PlusExpr -> {
                 val left = compileStr(expr.left)
-                val right = compileStr(expr.right) ?: booleanString(expr.right)
+                // An unlimited string on the left gives an UnlimitedStringValue, which plusValues adds only to strings:
+                // the old runtime fails with an indicator or a data structure on the right
+                val unlimitedLeft = unlimitedReads && isUnlimitedValued(expr.left)
+                val right = compileStr(expr.right) ?: (if (unlimitedLeft) null else booleanString(expr.right))
                 if (left == null) {
+                    null
+                } else if (unlimitedLeft && right == null) {
                     null
                 } else if (right != null) {
                     StrConcat(left, right, bufferCount++)
@@ -7010,8 +7155,9 @@ private class Compilation(
             return StrOfValue(CharOfDivision(value, expr.format), null, bufferCount++)
         }
         if (operand !is DataRefExpr && operand !is IntLiteral && operand !is ArrayAccessExpr) return null
-        // A timestamp, or a number variable that only the old runtime holds: its value as the old runtime reads it
-        if (operand is DataRefExpr && (type is NumberType || type is TimeStampType)) {
+        // A timestamp or a date (stringRepresentation in the format asked for, as the old CharExpr gives it), or a number
+        // variable that only the old runtime holds: its value as the old runtime reads it
+        if (operand is DataRefExpr && (type is NumberType || type is TimeStampType || type is DateType)) {
             val value: ValueExpr =
                 (if (type is NumberType) withBig { compileLong(operand) }?.let { NumberValueExpr(it) } else null)
                     ?: oldDisplayValue(operand)
@@ -11790,6 +11936,22 @@ private class NumberElement(
     override fun isDecimal(f: Frame) = read(f) is DecimalValue
 
     override fun big(f: Frame): BigDecimal = read(f).bigDecimal
+}
+
+/**
+ * An unlimited string the old runtime holds (see Compilation.unlimitedStr): the characters of its value (asString, as
+ * evalAsString and plusValues give them), published not varying, as the StringValue the assignment coerces it to.
+ */
+private class StrUnlimited(
+    val data: AbstractDataDefinition,
+    val buffer: Int,
+) : StrExpr() {
+    override fun eval(f: Frame) {
+        val text = oldValueOf(f, data).asString().value
+        val out = f.buffer(buffer, text.length, 0)
+        text.toCharArray(out, 0, 0, text.length)
+        f.view(out, 0, text.length, text.length, false)
+    }
 }
 
 /**

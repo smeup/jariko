@@ -792,6 +792,38 @@ are now (after NATIVE427-432) `EVAL` (133 programs, 315 places), `CALL` (131, 22
 JCODFISD, ZONEDARR01), `Z-ADD` (2, 6: array fields of structures with occurrences), `CABxx` (1, 3) and `COMP` (1, 2)
 of JCODFISD, `MOVE` (1, 2) and `MOVEL` (1, 1) of NATIVE275.
 
+Counted again at 7aa7c6dd3 (3742 tests; 980 places in 330 programs, the MUTE programs this run reached included) and
+after NATIVE433-439 (3752 tests, the same 86 tests fail in the counting build): 913 places in 307 programs. 69 places
+went and 2 came (NATIVE438, on purpose). JCODFISD as a whole: the numbers its statements define and the old runtime
+holds (`XFOOT NU IND 5 0`, then `DIV`, `MVR`, `ADD` into `IND` and `CP(IND)` as an index) are read and assigned natively
+(4 `ADD`, 1 `CABxx`, 1 `XFOOT`, 1 `DIV`; XFOOT2DEF's `XFOOT` too), and its comparisons of an indicator, a string element
+and a string field with `*ZERO` (2 `COMP`, 2 `CABxx`) fail natively as in the old runtime ("Cannot compare"); `ADD`
+into elements of 21 digits (ZONEDARR01, 2) and `Z-ADD` into whole array fields of structures with occurrences
+(MUDRNRAPU001126/1128, 6). The `EVAL` statements went from 133 programs (317 places) to 113 (270): unlimited strings
+read in concatenations and `%TRIM` into strings and unlimited strings (UNLIMIT_S, T15_A20_P04-06, NATIVE65, NATIVE70,
+NATIVE101, T10_A35_P07, MUDRNRAPU00162-165, T02_A60_P02/03, T03_A10_P09/10: 27 places), a date into a date and a
+timestamp into a timestamp (IBMIDATE1-4, IBMIDATE6: 15), an indicator value into a string of the main program or one a
+statement defines (PRSLTCALLEE, PRSLTCALLEE2/3, MUDRNRAPU00176_P2, DTAREAREADIND: 8). The kinds without a native form
+left, by programs: `CALL` (131, 230), `EVAL` (113, 270), `CHAIN` (25, 40), `READ` (24, 79), `CALLP` (21, 59), `SETLL`
+(19, 78), `SETGT` (13, 48), `RETURN` (12, 14), the file kinds, `CLEAR` (5, 7), `SCAN` and `CHECK` (3, 3 each), `DIV`
+(2, 2: elements as factors in T10_A20_P35-38 and T10_A20_P41), `TIME` (1, 3); no `ADD`, `Z-ADD`, `COMP`, `CABxx` or
+`XFOOT` is left. The `EVAL` statements left, by reason (the same counting, first check that fails; at 7aa7c6dd3 the
+reason rows gave 320 places in 136 programs):
+
+| # | Reason | Programs | Places |
+|---|---|---|---|
+| 1 | a call of a procedure that does not run natively (held by the reasons of the table of procedures) | 19 | 29 |
+| 2 | a call whose order the native runtime cannot keep (on purpose in NATIVE tests) | 15 | 33 |
+| 3 | `%CHAR` of forms the native runtime does not compute, into a string (`%DEC` of a date, a call of a procedure that does not run natively or plus a number, `%SQRT`, `%TRIM(%EDITC(...))`) | 9 | 13 |
+| 4 | a call refused (doped or logged programs, an unlimited argument) | 6 | 8 |
+| 5 | a string target with a value that compiles but not for that target (X1X2110 test artifact, a call in a traced program) | 5 | 6 |
+| 6 | array fields of structures with occurrences read into strings (IBMI980, IBMI957) | 4 | 27 |
+| 7 | numbers the old runtime holds inside `%SUBST` or `%EDITC` (JAJAX1, X1X2110, T15_A50, MUTE15_13) | 4 | 11 |
+| 8 | `*ALL'x'` into a whole array (MUTE09_04/05, MOVEAMUT13) | 4 | 7 |
+| 9 | literals beyond 18 digits into numbers (IBMI877, IBMIREV4, NATIVE324) | 3 | 6 |
+| - | in procedures that do not run natively, pointers, `*LOVAL`/`*HIVAL`, structures, unlimited strings in other built-in functions or in procedures, and singles | 64 | 131 |
+| | total (by the reason rows, which count 3 places more than the kinds above) | 116 | 273 |
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -825,7 +857,8 @@ main ones:
   formats, indicators `*INxx`, elements with a call in the index; elements of arrays and scalars of the main program
   only the old runtime holds (dates, timestamps, variables named by statements the old runtime runs in a loop) are
   native since NATIVE421, assigned as `ClearStmt` assigns them;
-- `Z-ADD`: into whole array fields of structures with occurrences, into a field or `DS.FIELD` of a non-numeric type,
+- `Z-ADD`: into whole array fields of structures with occurrences in procedures (in the main program native since
+  NATIVE434: the old assign writes the current occurrence), into a field or `DS.FIELD` of a non-numeric type,
   of `UDATE` and the like without ZAddLegacyFlag; with ZAddLegacyFlag (native since NATIVE422 in the main program, into
   a number of the program or one a `Z-ADD` defines, of a literal, a numeric variable or `UDATE`, `UYEAR`, `UMONTH`,
   `UDAY`) into fields, elements and `DS.FIELD`, of other expressions and in procedures;
@@ -1027,7 +1060,9 @@ main ones:
 - `DOWxx` and `DOUxx` (and `COMP`, `CABxx`) comparing a string with a number or a string the native runtime does
   not compute, `*BLANKS` on the left, an unlimited string with anything but an unlimited string of the main program
   (two indicators, a string and an indicator, a string and `*BLANKS` on its right and two unlimited strings are
-  native since NATIVE424, compared as the old compare compares their values); `MONITOR`
+  native since NATIVE424, compared as the old compare compares their values; an indicator, a string element, a field
+  or a string of the program compared with `*ZERO` since NATIVE435-437: the old compare fails there, "Cannot
+  compare", natively the same compare); `MONITOR`
   with profiling annotations; `DO` with a `*LOVAL` limit (the old runtime fails) or whose index, declared in
   the `DO`, the old runtime holds; a `DO` with a `*HIVAL` limit is native: the old runtime reads it as the largest
   long whatever the index type, so only LEAVE, GOTO, RETURN or the index too long for its type ends it;
@@ -1093,7 +1128,11 @@ main ones:
   and as the operand of `%TRIM`, `%TRIMR`, `%TRIML` and `%SUBST` (its asString, as evalAsString reads it); on the
   left of a concatenation (the old runtime fails) and elsewhere it stays on the old runtime;
 - comparisons of unlimited strings (type `0`), which follow their own rules in the old runtime; an `EVAL` into one is
-  native;
+  native, and since NATIVE438 an `EVAL` into a string or an unlimited string that reads unlimited strings of the main
+  program (variables or fields) as the whole value, in concatenations and in `%TRIM`, `%TRIMR`, `%TRIML` (their
+  characters, which plusValues and evalAsString give alike; an indicator or a structure added to an unlimited string
+  on its left stays on the old runtime, which fails there); in other built-in functions and in procedures they stay
+  there;
 - any statement that names a variable the native runtime does not hold (see below), except an `EVAL` that reads or
   assigns a string variable kept by the old runtime, comparisons and conditions (in the main program and in
   procedures, of variables of the program a procedure does not hide by data of its own of that name; `%CHAR` and
@@ -1112,7 +1151,9 @@ main ones:
   index is a number of the program the old runtime holds runs natively as the old runtime runs it (the start,
   which may read such numbers but not divide, assigned to the index there, the index compared by its integer part,
   then increased there by 1), not one whose index is a number with decimals the native runtime holds; `ADD`, `SUB`,
-  `Z-ADD` and `Z-SUB` read such numbers as their operands and assign into them natively (the result cut to the
+  `Z-ADD` and `Z-SUB` read such numbers (since NATIVE433 also the numbers a statement of the main program defines,
+  `XFOOT NU IND 5 0`, read as an index too, and the target of that `XFOOT`, `DIV` and `MVR`) as their operands and
+  assign into them natively (the result cut to the
   integer digits of the target, as the old runtime cuts it, then assigned there); `MULT` and `DIV` read them as
   their factors, and `MULT`, `DIV` and the `MVR` that follows it assign into them (the product, the quotient and the
   remainder computed as the old runtime computes them, then assigned there, the remainder first; into a field of a
