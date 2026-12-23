@@ -5008,18 +5008,18 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * The programs develop checks against the IBM i output for issues #980 and #988 (Ibmi980Test, Ibmi988Test) give
-     * the same output on both runtimes. What stays on the old runtime: reads of array fields of a structure with
-     * occurrences (IBMI980; elements of varying array fields are native since NATIVE388, %LEN of varying fields since
-     * NATIVE399), %CHAR of %XFOOT (IBMI988B); RESET of a field (IBMI980B) is native since NATIVE426.
+     * the same output on both runtimes. Nothing of IBMI980 stays on the old runtime: elements of array fields of a
+     * structure with occurrences read into strings are native since NATIVE442 (elements of varying array fields since
+     * NATIVE388, %LEN of varying fields since NATIVE399); %CHAR of %XFOOT (IBMI988B) since NATIVE395; RESET of a field
+     * (IBMI980B) since NATIVE426.
      */
     @Test
     fun ibmi980And988Programs() {
         for (program in listOf("IBMI980", "IBMI980B", "IBMI988", "IBMI988B")) {
             assertEquals(outputWithNativeRuntime(program, on = false), outputWithNativeRuntime(program, on = true), program)
         }
-        val delegated980 = delegatedStatements("IBMI980")!!
-        assertEquals(20, delegated980.size)
-        assertTrue(delegated980.all { it.startsWith("EvalStmt") })
+        // Elements of array fields of a structure with occurrences read into strings since NATIVE442
+        assertEquals(listOf(), delegatedStatements("IBMI980"))
         // RESET of a field is native since NATIVE426
         assertEquals(
             listOf(),
@@ -5917,6 +5917,54 @@ open class NativeRuntimeTest : AbstractTest() {
             assertSameError(program)
             assertEquals(listOf(), delegatedStatements(program, failing = true), program)
         }
+    }
+
+    /**
+     * MULT and DIV into elements of numeric arrays, elements as factors, (H), decimals and the digits a result loses:
+     * the product as the old mult computes it, the quotient as the old div, each then assigned as the old assign
+     * assigns an element.
+     */
+    @Test
+    fun multAndDivIntoElements() {
+        assertSameOutput("runtime/NATIVE440", listOf("4,200,4,63", "5.00,15.75,3.15"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE440"))
+    }
+
+    /**
+     * SCAN into a whole array (every occurrence, overlapping ones included, completed with zeros or cut to the
+     * elements, all zeros when none), CHECK with an indicator and no result field (on when a character is not in the
+     * set) and CHECK and CHECKR into elements, as the old runtime assigns the positions.
+     */
+    @Test
+    fun scanAndCheckIntoArraysAndIndicators() {
+        assertSameOutput(
+            "runtime/NATIVE441",
+            listOf("1,4,7,10,0 1", "5,8,0,0,0 1", "0,0,0,0,0 0", "1,4 1,2,3", "01 0,4,1"),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE441"))
+    }
+
+    /**
+     * Elements of array fields of a data structure with occurrences read into strings (%LEN of a varying element, the
+     * element joined, %CHAR of packed, zoned and integer elements): the array of the current occurrence, read as the
+     * old eval reads it. EVAL into the whole array field, which gives the copies different values, stays on the old
+     * runtime.
+     */
+    @Test
+    fun elementsOfArrayFieldsOfOccurrencesReadIntoStrings() {
+        assertSameOutput("runtime/NATIVE442", listOf("2[ab]xy 7,8,3", "2[ab]zw 70,80,30"))
+        // EVAL into the whole array field of the second copy stays on the old runtime
+        assertEquals(listOf("EvalStmt at line 38"), delegatedStatements("runtime/NATIVE442"))
+    }
+
+    /**
+     * %CHAR of %DEC of dates (in their own format and in *JUL) and of a timestamp, and of %SQRT: the DecimalValue the
+     * old runtime computes, represented as it represents it.
+     */
+    @Test
+    fun charOfDecOfDatesAndSqrt() {
+        assertSameOutput("runtime/NATIVE443", listOf("20241231 24032 24366", "20240305103000000000", "489.7693334621922 2.0 2.5"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE443"))
     }
 
     /**

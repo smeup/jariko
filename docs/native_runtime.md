@@ -824,6 +824,29 @@ reason rows gave 320 places in 136 programs):
 | - | in procedures that do not run natively, pointers, `*LOVAL`/`*HIVAL`, structures, unlimited strings in other built-in functions or in procedures, and singles | 64 | 131 |
 | | total (by the reason rows, which count 3 places more than the kinds above) | 116 | 273 |
 
+Counted again after NATIVE440-443 (3760 tests, the same 86 tests fail in the counting build; IBMI980's test now
+expects nothing on the old runtime): 870 places in 293 programs (913 in 307 before); 43 places went and none came.
+`MULT` and `DIV` into elements, elements as factors too (T10_A20_P35-38, T10_A20_P41: 3), `SCAN` into a whole array
+(T10_A35_P10, IBMI929, MUTE13_24: 3), `CHECK` with an indicator and no result field (T10_A45_P04/05: 2); the `EVAL`
+statements went from 113 programs (270 places) to 106 (235): elements of array fields of structures with occurrences
+read into strings (IBMI980 20, IBMI957 2, MUDRNRAPU001126 3, MUDRNRAPU001128 2), `%CHAR(%DEC(D))` of dates (IBMIDATE4,
+IBMIDATE6, IBMIDATE7: 7) and `%CHAR(%SQRT(...))` (SQRT). Reasons 3 and 6 of the table above are now 5 programs (5
+places: `%CHAR` of calls of procedures returning `%ABS` or an element, on purpose in NATIVE217, NATIVE228, NATIVE371,
+and IBMI927, `%CHAR(%TRIM(%EDITC(...)))` of IBMI956) and none; the reason rows give 238 places in 109 programs (273 in
+116). No `DIV`, `MULT` or `SCAN` is left; of `CHECK` and `CHECKR` only FUNCALLMUTABILITY (into an element of a string
+array, with a number as the set of characters, 1 each), then `TIME` of T04_A80_P05 (3). The `CALLP` statements (21 programs, 59 places,
+unchanged), by reason:
+
+| # | Reason | Programs | Places |
+|---|---|---|---|
+| 1 | a subfield of a data structure passed by reference (issue #957, on purpose: IBMI957, NATIVE376, NATIVE262, NATIVE350) | 4 | 37 |
+| 2 | a procedure that does not run natively: a `CONST` parameter assigned (APIPGM5, PROCEDURE4, PROCEDURE_Q, the old runtime fails), file statements (MUDRNRAPU001132/1133), a `RETURN` with a call (MUDRNRAPU001135/1136), data its caller hides or kept on purpose (NATIVE261, NATIVE275, NATIVE280, NATIVE372) | 11 | 14 |
+| 3 | doped procedures, by design (DOPED_PROC, DOPED_PROC2, DOPED_PROC3, PERF_PROC_2) | 4 | 6 |
+| - | a data area defined in the procedure (DTAREAINPROC), the array passed also named by the procedure (NATIVE347, on purpose) | 2 | 2 |
+
+Nothing of `CALLP` is left that a port of its own would move: it goes with the procedures (reason 2) or stays on
+purpose and by design.
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -932,6 +955,8 @@ main ones:
   does, and a call of a procedure that does too, itself included (`RETURN D + P(N - 1)`), and `%ABS`, a division or
   an array element do not); `DSPLY` of a call (in fixed format, the parser reads factor 1 as an array element and fails);
 - `%ABS` and `%SQRT`: in `DSPLY` (the decimals of its result depend on the value: the old runtime computes it through a `double`);
+  `%CHAR(%SQRT(...))` and `%CHAR(%DEC(D))` of a date, a time or a timestamp are native since NATIVE443 (the
+  DecimalValue of the BigDecimal the old runtime computes, as it is: `%CHAR(%SQRT(4))` is `2.0`);
 - `%EDITW`: of a number the native runtime does not compute (other than a variable the old runtime holds), of an
   expression the old runtime gives no type (a procedure call), or with an edit word that is
   neither a literal nor a string the native runtime computes;
@@ -981,7 +1006,16 @@ main ones:
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
   procedure, where the length of `SCAN` is a literal, they raise the old error themselves); in a procedure, `SCAN`
-  with a length that is not a literal;
+  with a length that is not a literal; `SCAN` into a whole array in procedures, `CHECK` and `CHECKR` into elements of
+  string arrays (FUNCALLMUTABILITY: a number as the set of characters too). Since NATIVE440-443: `SCAN` into a whole
+  numeric array of the main program the old runtime keeps (every occurrence, overlapping ones included, as `ScanStmt`
+  lists them, completed with zeros or cut to the elements, all zeros when none, then the old assign), and `SCAN`,
+  `CHECK` and `CHECKR` into an indicator (`CHECK` with an indicator and no result field puts the position there: the
+  old assign coerces the IntValue to an indicator, on when above 0) and into an element of a numeric array the old
+  runtime keeps (the old assign of an element);
+- `MULT` and `DIV` (without `MVR`) into an element of a numeric array the old runtime keeps, elements as factors
+  too: native since NATIVE440 (the product as the old mult computes it, the quotient as the old div, then the old
+  assign of an element); not with calls in the statement, nor `DIV` with `MVR` into an element;
 - `%DEC`: with digits or decimals that are not literals, or more than 18 decimals; of a number that is an array
   element, a division or a procedure call (its error when the integer part does not fit, status 00103, shows the
   value as the old runtime computes it);
@@ -1038,6 +1072,10 @@ main ones:
   a decimal literal is moved natively into a string or a number (its digits, NATIVE416);
 - `EVAL` of a figurative constant into an element: of an array a procedure declares or an array field of a structure
   with occurrences or declared as an array, or whose index calls a procedure;
+- Elements of array fields of a structure with occurrences: read into strings (an element of strings joined or
+  assigned, `%LEN` of it, `%CHAR` of a numeric element) natively since NATIVE442, in the main program, as the old
+  eval reads them (the array of the current occurrence from the symbol table); in procedures, read as numbers, and
+  written, they stay on the old runtime;
 - `MOVEA`: with a procedure call; in a procedure, into indicators, from indicators, or naming data the procedure
   declares (its parameters included; but an array of its own of fixed-length strings moved into a whole data structure
   of the program is native, as the old moveaDataStructure moves it, NATIVE391), or a field of a data structure of the program when the procedure declares data

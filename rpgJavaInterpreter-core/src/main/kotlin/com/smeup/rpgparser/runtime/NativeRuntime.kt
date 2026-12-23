@@ -302,6 +302,7 @@ import com.smeup.rpgparser.utils.asBigDecimal
 import com.smeup.rpgparser.utils.asLong
 import com.smeup.rpgparser.utils.getContainingCompilationUnit
 import com.smeup.rpgparser.utils.repeatWithMaxSize
+import com.smeup.rpgparser.utils.resizeTo
 import com.strumenta.kolasu.model.Node
 import com.strumenta.kolasu.model.Position
 import com.strumenta.kolasu.model.ReferenceByName
@@ -3694,7 +3695,7 @@ private class Compilation(
         val data = ref.variable.referred ?: return null
         val type = data.type as? NumberType ?: return null
         val slot = slotOf(ref) ?: return null
-        return PositionTarget(slot, data, type.entireDigits)
+        return SlotPositionTarget(slot, data, type.entireDigits)
     }
 
     /**
@@ -3725,14 +3726,48 @@ private class Compilation(
     private fun compileScanStmt(stmt: ScanStmt): NativeStmt? {
         val (length, lengthExpr) = positionOf(stmt.leftLengthExpression, 0) ?: return null
         val (start, startExpr) = positionOf(stmt.startPosition, 1) ?: return null
-        val target = stmt.target?.let { (it as? DataRefExpr)?.let { ref -> positionTargetOf(ref) } ?: return null }
+        // A whole numeric array of the main program the old runtime keeps: every occurrence, as the old assign takes them
+        val array = (stmt.target as? DataRefExpr)?.takeIf { typeOrNull(it) is ArrayType }?.let { scanArrayOf(it) ?: return null }
+        val target = if (array != null) null else stmt.target?.let { foundPositionTargetOf(it) ?: return null }
         if (scope != null && lengthExpr != null) return null
         val needle = compileStr(stmt.left) ?: return null
         val source = compileStr(stmt.right) ?: return null
         if (needle.mayFallback || source.mayFallback) return null
         val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
-        return NativeScan(stmt, needle, length, lengthExpr, source, start ?: 1, startExpr, target, fallback)
+        return NativeScan(stmt, needle, length, lengthExpr, source, start ?: 1, startExpr, target, fallback, array)
     }
+
+    /**
+     * The whole numeric array SCAN puts the positions it finds into: one of the main program the old runtime keeps
+     * (see [oldArrayOf]); null otherwise.
+     */
+    private fun scanArrayOf(ref: DataRefExpr): AbstractDataDefinition? {
+        if (scope != null || rootProcedure != null) return null
+        val type = ref.variable.referred?.type as? ArrayType ?: return null
+        if (type.element !is NumberType) return null
+        return oldArrayOf(ref)
+    }
+
+    /**
+     * Where SCAN, CHECK or CHECKR put the position they find: a numeric variable held in a slot (see
+     * [positionTargetOf]), an indicator (see [IndicatorPositionTarget]) or an element of a numeric array the old runtime
+     * keeps (see [ElementPositionTarget]); null when it is not a native one.
+     */
+    private fun foundPositionTargetOf(expr: AssignableExpression): PositionTarget? =
+        when (expr) {
+            is DataRefExpr -> positionTargetOf(expr)
+            is IndicatorExpr -> if (expr.indexExpression == null) IndicatorPositionTarget(expr.index) else null
+            is ArrayAccessExpr -> {
+                val data = elementArrayOf(expr.array) ?: aloneArrayOf(expr.array)
+                val index = compileIndex(expr.index)
+                if (data == null || index == null || data.type.element !is NumberType) {
+                    null
+                } else {
+                    ElementPositionTarget(NumberElementAssign(data, data.type, index, ConstantValue(IntValue.ZERO), null))
+                }
+            }
+            else -> null
+        }
 
     /**
      * CHECK ([reverse] false) or CHECKR of a string against a set of characters (see [NativeCheck]), with a start as
@@ -3747,7 +3782,7 @@ private class Compilation(
         reverse: Boolean,
     ): NativeStmt? {
         val (start, startExpr) = positionOf(startPosition, 1) ?: return null
-        val target = position?.let { (it as? DataRefExpr)?.let { ref -> positionTargetOf(ref) } ?: return null }
+        val target = position?.let { foundPositionTargetOf(it) ?: return null }
         val chars = compileStr(comparator) ?: return null
         val value = compileStr(base) ?: return null
         if (chars.mayFallback || value.mayFallback) return null
@@ -4293,6 +4328,17 @@ private class Compilation(
             val product = TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)
             return QualifiedFieldAssign(ds, field, NumberValueExpr(product))
         }
+        // An element of a numeric array the old runtime keeps: the product as into a field, then assigned as the old
+        // assign assigns an element (see NumberElementAssign)
+        (stmt.target as? ArrayAccessExpr)?.let { element ->
+            val (data, index) = fixedElementTargetOf(stmt, element) ?: return null
+            val type = data.type.element as NumberType
+            val l = withBig { compileWithOldNumbers(stmt.left) } ?: return null
+            val r = withBig { compileWithOldNumbers(stmt.right) } ?: return null
+            if (l.scale + r.scale > LONG_DIGITS) return null
+            val product = TruncatedMulExpr(l, r, type.entireDigits, type.decimalDigits, stmt.halfAdjust)
+            return NumberElementAssign(data, data.type, index, NumberValueExpr(product), null)
+        }
         val target = stmt.target as? DataRefExpr ?: return null
         val type = target.variable.referred?.type as? NumberType ?: return null
         fieldOf(target)?.let { field ->
@@ -4338,6 +4384,21 @@ private class Compilation(
     }
 
     /**
+     * The array and the index of an element of a numeric array the old runtime keeps (see [elementArrayOf],
+     * [aloneArrayOf]) that MULT or DIV assigns; null when the statement has calls, which could change the array or the
+     * index, as in [compileFixed].
+     */
+    private fun fixedElementTargetOf(
+        stmt: Statement,
+        target: ArrayAccessExpr,
+    ): Pair<OldArray, LongExpr>? {
+        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val data = elementArrayOf(target.array) ?: aloneArrayOf(target.array) ?: return null
+        if (data.type.element !is NumberType) return null
+        return data to (compileIndex(target.index) ?: return null)
+    }
+
+    /**
      * DIV, with the MVR that may follow it: computed as the old runtime computes them, on BigDecimal (see
      * [NativeDiv]), so big variables are included; a result too long for its target goes to the old runtime, which
      * reports the error. The factors may read the numbers the old runtime holds (see [compileWithOldNumbers]): the old
@@ -4352,6 +4413,16 @@ private class Compilation(
         // A numeric DS.FIELD (see qualifiedOf): assigned as the old runtime assigns a qualified field (see
         // QualifiedFieldAssign, NativeDiv.assignQualified). The target of MVR is always a reference (DS.FIELD included,
         // see fieldOf)
+        // An element of a numeric array the old runtime keeps, without MVR: the quotient as the old div computes it,
+        // then assigned as the old assign assigns an element (see NumberElementAssign)
+        (stmt.target as? ArrayAccessExpr)?.let { element ->
+            if (mvr != null) return null
+            val (data, index) = fixedElementTargetOf(stmt, element) ?: return null
+            val dividend = compileWithOldNumbers(stmt.dividend) ?: return null
+            val divisor = compileWithOldNumbers(stmt.divisor) ?: return null
+            val value = OldDivValue(dividend, divisor, data.type.element as NumberType, stmt.halfAdjust)
+            return NumberElementAssign(data, data.type, index, value, null)
+        }
         val qualifiedTarget = (stmt.target as? QualifiedAccessExpr)?.let { qualifiedNumberOf(it) ?: return null }
         val target = if (qualifiedTarget == null) stmt.target as? DataRefExpr ?: return null else null
         val slot = target?.let { slotOf(it) }
@@ -5753,7 +5824,7 @@ private class Compilation(
         // varying
         val access = expr.value as? ArrayAccessExpr
         if (access != null) {
-            val data = elementArrayOf(access.array) ?: return null
+            val data = readArrayOf(access.array) ?: return null
             val element = data.type.element as? StringType ?: return null
             val index = compileInt(access.index) ?: return null
             return ElementLength(ArrayElementExpr(data, index, access))
@@ -6960,11 +7031,12 @@ private class Compilation(
      * concatenation reads). Arrays stay in the old runtime, which alone writes them: the element is read from there.
      */
     private fun compileStringElement(expr: ArrayAccessExpr): StrExpr? {
-        val data = elementArrayOf(expr.array) ?: return null
+        val data = readArrayOf(expr.array) ?: return null
         val element = data.type.element as? StringType ?: return null
         val index = compileIndex(expr.index) ?: return null
         val old = StrOfValue(ArrayElementExpr(data, index, expr), null, bufferCount++, keepVarying = element.varying)
-        // a fixed-length element of an array field copied from the storage of its structure (see StrStoredElement)
+        // a fixed-length element of an array field copied from the storage of its structure (see StrStoredElement), of
+        // its current occurrence for a structure with occurrences
         val field = data.data as? FieldDefinition ?: return old
         if (element.varying || field.declaredArrayInLine == null) return old
         val size = field.elementSize()
@@ -7023,6 +7095,15 @@ private class Compilation(
         val (ds, field) = (expr as? QualifiedAccessExpr)?.let { qualifiedArrayOf(it) } ?: return null
         return OldArray(field, ds, dsSlot = structureSlot(ds))
     }
+
+    /**
+     * The array an element read [expr] reads: one [elementArrayOf] gives, or, in the main program, an array field of a
+     * global data structure with occurrences (see [occursArrayFieldOf]), read from the symbol table as the old eval
+     * reads it: the array of the current occurrence (SymbolTable.getLocal). Only to read an element: one assigned
+     * there goes through the structure (see [compileWholeArrayZAdd]).
+     */
+    private fun readArrayOf(expr: Expression): OldArray? =
+        elementArrayOf(expr) ?: (expr as? DataRefExpr)?.let { occursArrayFieldOf(it) }?.let { OldArray(it, null) }
 
     /**
      * An array of the program read in a procedure the old runtime runs (compiled alone, see [isProgramDataOfAlone]): an
@@ -7149,6 +7230,12 @@ private class Compilation(
             val value = withBig { compileOldScaled(operand)?.let { NumberValueExpr(it) } ?: compileOldValue(operand) } ?: return null
             return StrOfValue(value, expr.format, bufferCount++)
         }
+        // %DEC of a date, a time or a timestamp, and %SQRT: the DecimalValue the old runtime gives, of the BigDecimal it
+        // computes (see DecOfTime, SqrtOf), represented as it represents it
+        if (operand is DecTimeExpr || operand is SqrtExpr) {
+            val value = compileLong(operand) ?: return null
+            return StrOfValue(DecimalOfBig(value), expr.format, bufferCount++)
+        }
         // A division: computed on the old values, written with 10 decimals as the old runtime writes it
         if (operand is DivExpr) {
             val value = withBig { compileOldValue(operand) } ?: return null
@@ -7168,7 +7255,7 @@ private class Compilation(
         if (operand is ArrayAccessExpr) {
             // The element as the old runtime reads it: its scale is not always the one of its type (a blank zoned
             // element gives 0), and the representation follows it
-            val data = elementArrayOf(operand.array) ?: return null
+            val data = readArrayOf(operand.array) ?: return null
             if (data.type.element !is NumberType) return null
             val index = compileIndex(operand.index) ?: return null
             return StrOfValue(ArrayElementExpr(data, index, operand), expr.format, bufferCount++)
@@ -8131,17 +8218,25 @@ private class NativeLookup(
     }
 }
 
+/** Where SCAN, CHECK, CHECKR or LOOKUP put the position they find, as the old runtime assigns an IntValue there. */
+private abstract class PositionTarget {
+    abstract fun store(
+        f: Frame,
+        position: Long,
+    )
+}
+
 /**
  * A numeric variable that gets a position, as the old runtime assigns an IntValue: coerce gives a DecimalValue when
  * the variable has decimals, and a position with more digits than its integer part fails in set, before anything is
  * changed: [store] lets the old runtime raise that error.
  */
-private class PositionTarget(
+private class SlotPositionTarget(
     val slot: Int,
     val data: AbstractDataDefinition,
     val entireDigits: Int,
-) {
-    fun store(
+) : PositionTarget() {
+    override fun store(
         f: Frame,
         position: Long,
     ) {
@@ -8150,6 +8245,33 @@ private class PositionTarget(
         f.longs[slot] = rescale(position, 0, scale)
         f.decimal[slot] = scale > 0
         f.dirty[slot] = true
+    }
+}
+
+/**
+ * An indicator that gets a position (CHECK with an indicator and no result field puts it there): the old assign
+ * coerces the IntValue to BooleanType, which leaves it as it is, and takes asBoolean, on when the position is above 0.
+ */
+private class IndicatorPositionTarget(
+    val key: IndicatorKey,
+) : PositionTarget() {
+    override fun store(
+        f: Frame,
+        position: Long,
+    ) {
+        f.interpreter.getIndicators()[key] = if (position > 0) BooleanValue.TRUE else BooleanValue.FALSE
+    }
+}
+
+/** An element of a numeric array the old runtime keeps that gets a position, as the old assign assigns it (see [NumberElementAssign]). */
+private class ElementPositionTarget(
+    val element: NumberElementAssign,
+) : PositionTarget() {
+    override fun store(
+        f: Frame,
+        position: Long,
+    ) {
+        element.assign(f, IntValue(position))
     }
 }
 
@@ -8171,12 +8293,15 @@ private class NativeScan(
     val startExpr: LongExpr?,
     val target: PositionTarget?,
     val fallback: DelegatedStmt?,
+    val array: AbstractDataDefinition? = null,
 ) : NativeStmt(),
     ReportsOwnErrors {
     override fun canFallBack() = fallback != null
 
     override fun exec(f: Frame): Int {
         val position: Int
+        // Into a whole array: the positions of all the occurrences, as the old runtime lists them
+        var positions: MutableList<Value>? = null
         try {
             // Length and start first, as the old runtime computes them; one it cannot cut with makes it fail
             val length = if (lengthExpr == null) length else intOf(lengthExpr, f)
@@ -8204,7 +8329,24 @@ private class NativeScan(
                             if (fallback == null) fail(f, start)
                             FALL_BACK
                         } else {
-                            indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1, f.viewTrail) + 1
+                            val first =
+                                indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, start - 1, f.viewTrail) +
+                                    1
+                            if (array != null && first > 0) {
+                                // Each next one from the character after the last found, overlapping ones included
+                                val found = mutableListOf<Value>(IntValue(first.toLong()))
+                                var at = first
+                                while (true) {
+                                    val next =
+                                        indexOf(f.viewArray, f.viewFrom, sourceSize, needleArray, needleFrom, needleSize, at, f.viewTrail) +
+                                            1
+                                    if (next <= 0) break
+                                    found.add(IntValue(next.toLong()))
+                                    at = next
+                                }
+                                positions = found
+                            }
+                            first
                         }
                     }
                 }
@@ -8230,6 +8372,14 @@ private class NativeScan(
         val found = position > 0
         f.interpreter.setIndicators(stmt, BooleanValue.FALSE, BooleanValue.FALSE, if (found) BooleanValue.TRUE else BooleanValue.FALSE)
         try {
+            if (array != null) {
+                // As ScanStmt: the positions completed with zeros (or cut) to the elements, else IntValue(0), assigned
+                val type = array.type as ArrayType
+                val value =
+                    positions?.let { ConcreteArrayValue(it.resizeTo(type.numberOfElements(), IntValue.ZERO).toMutableList(), type.element) }
+                        ?: IntValue(0)
+                f.interpreter.assign(array, value)
+            }
             target?.store(f, position.toLong())
         } catch (t: Throwable) {
             throw f.statementError(stmt, t)
@@ -14784,6 +14934,13 @@ private class DecOfTime(
     override fun isDecimal(f: Frame) = true
 
     override fun big(f: Frame): BigDecimal = decimal(f)
+}
+
+/** The DecimalValue of the BigDecimal [value] computes, as it is (the old %DEC of a date and %SQRT give it so). */
+private class DecimalOfBig(
+    val value: LongExpr,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = DecimalValue(value.big(f))
 }
 
 /**
