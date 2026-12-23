@@ -1101,8 +1101,19 @@ open class InternalInterpreter(
             } else {
                 error("Cannot assign $value to $dataDefinition")
             }
+        } else if (dataDefinition.type is OccurableDataStructureType && value is StringValue) {
+            // a string goes into the current occurrence
+            val occurrenceType = (dataDefinition.type as OccurableDataStructureType).dataStructureType
+            val occurrence = coerce(value, occurrenceType) as DataStructValue
+            val occurrences = get(dataDefinition) as OccurableDataStructValue
+            occurrences.replaceCurrent(occurrence)
+            set(dataDefinition, occurrences)
+            return occurrence
         } else {
-            val coercedValue = coerce(value, dataDefinition.type)
+            // EVAL: the name of a multiple-occurrence data structure refers to its current occurrence. Not a CALL
+            // parameter, for which IBM i passes the first one
+            val source = currentOccurrenceFor(value, dataDefinition.type)
+            val coercedValue = coerce(source, dataDefinition.type)
             /*
              * If the source (from `value`) and target (from `dataDefinition`) are two arrays with size of source smaller than target,
              *  copies the last missed values from target to new `coercedValue`.
@@ -1130,6 +1141,19 @@ open class InternalInterpreter(
         return assign(target, value.toArray(arrayType.nElements, arrayType.element))
     }
 
+    /** The name of a multiple-occurrence data structure assigned to a string refers to its current occurrence. */
+    private fun currentOccurrenceFor(
+        value: Value,
+        type: Type,
+    ): Value {
+        val elementType = if (type is ArrayType) type.element else type
+        if (value !is OccurableDataStructValue || elementType !is StringType) return value
+        if (type !is ArrayType) return value.value()
+        // every element of a whole array gets the string, cut or padded as for its own type
+        val string = value.value().asString()
+        return createArrayValue(elementType, type.nElements) { coerce(string, elementType) }
+    }
+
     override fun assign(
         target: AssignableExpression,
         value: Value,
@@ -1151,7 +1175,7 @@ open class InternalInterpreter(
                 }
                 val indexValue = eval(target.index)
                 val elementType = (targetType as ArrayType).element
-                val evaluatedValue = coerce(value, elementType)
+                val evaluatedValue = coerce(currentOccurrenceFor(value, elementType), elementType)
                 val index = indexValue.asInt().value.toInt()
 
                 renderLog {
@@ -1195,7 +1219,7 @@ open class InternalInterpreter(
                             value is ArrayValue -> value.getElement(j)
                             else -> value
                         }
-                    array.setElement(i, coerce(element, elementType))
+                    array.setElement(i, coerce(currentOccurrenceFor(element, elementType), elementType))
                     j++
                 }
                 return assign(target.array as AssignableExpression, array)
@@ -1213,12 +1237,18 @@ open class InternalInterpreter(
             is QualifiedAccessExpr -> {
                 when (val container = eval(target.container)) {
                     is DataStructValue -> {
-                        container.set(target.field.referred!!, coerce(value, target.field.referred!!.type))
+                        container.set(
+                            target.field.referred!!,
+                            coerce(currentOccurrenceFor(value, target.field.referred!!.type), target.field.referred!!.type),
+                        )
                     }
 
                     is OccurableDataStructValue -> {
                         container.value()[target.field.referred!!]
-                        container.value().set(target.field.referred!!, coerce(value, target.field.referred!!.type))
+                        container.value().set(
+                            target.field.referred!!,
+                            coerce(currentOccurrenceFor(value, target.field.referred!!.type), target.field.referred!!.type),
+                        )
                     }
                 }
                 return value

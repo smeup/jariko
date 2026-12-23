@@ -1348,6 +1348,9 @@ data class CallStmt(
 
             // Also after an Error: the callers find themselves on top of the stack while they are ended
             try {
+                // Only an RPG program changes exactly the bytes of the parameters it declares: a Java one, or a call handler,
+                // may give back more
+                var ranAsRpg = false
                 val paramValuesAtTheEnd =
                     try {
                         interpreter.getSystemInterface().registerProgramExecutionStart(program, params)
@@ -1356,7 +1359,7 @@ data class CallStmt(
                                 val callProgramHandler = MainExecutionContext.getConfiguration().options.callProgramHandler
                                 // call program.execute only if callProgramHandler.handleCall do nothing
                                 callProgramHandler?.handleCall?.invoke(programToCall, interpreter.getSystemInterface(), params)
-                                    ?: program.execute(interpreter.getSystemInterface(), params)
+                                    ?: program.execute(interpreter.getSystemInterface(), params).also { ranAsRpg = program is RpgProgram }
                             }.apply {
                                 if (errorIndicator != null) {
                                     interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
@@ -1402,19 +1405,25 @@ data class CallStmt(
                             .invoke(errorEvent)
                         null
                     }
-                paramValuesAtTheEnd?.forEachIndexed { index, value ->
+                paramValuesAtTheEnd?.forEachIndexed { index, returned ->
                     if (calledParams.size > index) {
                         val currentParam = calledParams[index]
+                        val paramType = targetProgramParams[index].type
                         val element = resultElements.getOrNull(index)
-                        if (element != null) {
-                            val elementType = (currentParam.result.referred!!.type as ArrayType).element
-                            interpreter.assign(element, coerce(value, elementType))
-                        } else {
-                            interpreter.assign(currentParam.result.referred!!, coerce(value, currentParam.result.referred!!.type))
-                        }
+                        val definition = currentParam.result.referred!!
+                        val value =
+                            if (element != null) {
+                                val elementType = (definition.type as ArrayType).element
+                                keepBytesAfterParameter(returned, paramType, ranAsRpg, { interpreter.eval(element) }, elementType)
+                                    .also { interpreter.assign(element, coerce(it, elementType)) }
+                            } else {
+                                keepBytesAfterParameter(returned, paramType, ranAsRpg, { interpreter[definition] }, definition.type)
+                                    .also { interpreter.assign(definition, coerce(it, definition.type)) }
+                            }
 
                         // If we also have a result field, assign to it
-                        currentParam.factor1?.let { interpreter.assign(it, value) }
+                        // a data structure is not shared between the two
+                        currentParam.factor1?.let { interpreter.assign(it, forFactor1(value, it.type())) }
                     }
                 }
             } finally {
@@ -3896,4 +3905,14 @@ data class CsqlEndStmt(
         get() = "SQL - END-EXEC"
 
     override fun execute(interpreter: InterpreterCore) {}
+}
+
+/** A data structure is not shared with factor 1, which keeps its own length: cut or padded, as on IBM i. */
+private fun forFactor1(
+    value: Value,
+    type: Type,
+): Value {
+    if (value !is DataStructValue || type !is DataStructureType) return value
+    // copyAs cuts or pads, and keeps the unlimited strings
+    return value.copyAs(type)
 }

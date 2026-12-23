@@ -1502,12 +1502,12 @@ data class DataStructValue(
             else -> false
         }
 
-    override fun copy() =
-        DataStructValue(value.toString()).apply {
-            unlimitedStringField.forEach { entry ->
-                this.unlimitedStringField[entry.key] = entry.value.copy()
-            }
-        }
+    override fun copy() = DataStructValue(value.toString()).also { it.takeUnlimitedFields(this) }
+
+    /** Copies the unlimited strings of [source], which are not in its bytes, over the ones with the same name. */
+    internal fun takeUnlimitedFields(source: DataStructValue) {
+        source.unlimitedStringField.forEach { entry -> unlimitedStringField[entry.key] = entry.value.copy() }
+    }
 
     /**
      * A new data structure of the given [type] with this content, cut or padded with blanks to its size.
