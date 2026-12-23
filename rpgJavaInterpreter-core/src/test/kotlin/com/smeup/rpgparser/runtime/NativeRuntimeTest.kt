@@ -5802,6 +5802,63 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * FOR on indexes the old runtime holds: a field of a data structure, a number of 21 digits, numbers a statement kept
+     * on the old runtime names (with ITER, LEAVE, DOWNTO and BY), one with decimals the loop changes: natively, each step
+     * as ForStmt.execute makes it on the symbol table.
+     */
+    @Test
+    fun forOnIndexesTheOldRuntimeHolds() =
+        keepingOnTheOldRuntime("runtime/NATIVE427", "KEPT") {
+            assertSameOutput("runtime/NATIVE427", listOf("1234 5", "2 4 6 8", "9 3 0", "3", "1.50 3.00 4.00"))
+            assertEquals(listOf("EvalStmt at line 44", "EvalStmt at line 54"), delegatedStatements("runtime/NATIVE427"))
+        }
+
+    /** A FOR whose index, held by the old runtime, gets a value too long for it: the same error on both runtimes. */
+    @Test
+    fun forIndexHeldByTheOldRuntimeTooLong() {
+        assertSameError("runtime/NATIVE428")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE428", failing = true))
+    }
+
+    /**
+     * OCCUR without an occurrence (the current one stays) and OCCUR in a procedure the old runtime runs: natively, as
+     * OccurStmt.execute moves the occurrence. The EVAL statements of POC into a field of a structure with occurrences
+     * stay on the old runtime (structures with occurrences, see docs/native_runtime.md).
+     */
+    @Test
+    fun occurWithoutValueAndInProceduresTheOldRuntimeRuns() =
+        keepingOnTheOldRuntime("runtime/NATIVE429", "CALLP") {
+            assertSameOutput("runtime/NATIVE429", listOf("22", "33", "22", "1"))
+            assertEquals(listOf("CallPStmt at line 30"), delegatedStatements("runtime/NATIVE429"))
+            assertEquals(mapOf("POC" to listOf("EvalStmt at line 45", "EvalStmt at line 48")), delegatedInProcedures("runtime/NATIVE429"))
+        }
+
+    /** OCCUR of a data structure without OCCURS: the same error on both runtimes, natively. */
+    @Test
+    fun occurWithoutOccurs() {
+        assertSameError("runtime/NATIVE430")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE430", failing = true))
+    }
+
+    /** SUBDUR of date literals and into result fields the statement declares: natively, as durationBetween gives it. */
+    @Test
+    fun subdurOfLiteralsIntoDefinedFields() {
+        assertSameOutput("runtime/NATIVE431", listOf("40208 30 -2 16", "1 37620"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE431"))
+    }
+
+    /**
+     * MOVE and MOVEL into elements of arrays of strings and numbers, of elements (of a data structure array too, and
+     * into an indicator), and MOVEL(P) of an unlimited string into an unlimited field: natively, as movel.kt moves them.
+     * `EVAL ARR(1) = A`, a structure into an element of a structure array, stays on the old runtime.
+     */
+    @Test
+    fun movesOfAndIntoElements() {
+        assertSameOutput("runtime/NATIVE432", listOf("aaa bcokx  34 34 -56", "ok on", "test"))
+        assertEquals(listOf("EvalStmt at line 31"), delegatedStatements("runtime/NATIVE432"))
+    }
+
+    /**
      * Runs [programName] natively and gives, for each procedure the native runtime compiles alone (one the old runtime
      * runs), the statements it hands whole to the old runtime.
      */

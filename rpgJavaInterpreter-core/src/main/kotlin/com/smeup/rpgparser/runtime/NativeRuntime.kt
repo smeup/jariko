@@ -2868,24 +2868,34 @@ private class Compilation(
     }
 
     /**
-     * SUBDUR of two dates or timestamps of the program, in the main program or in a procedure, into a numeric variable
-     * of the program (see [NativeSubDur]) or into a numeric local of the procedure (see [SubDurIntoLocal]); the
-     * minuend is the target when factor 1 is missing. Dates a procedure declares stay with the old runtime.
+     * SUBDUR of two dates or timestamps of the program, or of a literal (`D'1900-01-01'`, a StringLiteral the old
+     * runtime reads as a timestamp: asTimeStampForDuration), in the main program or in a procedure, into a numeric
+     * variable of the program or one the statement defines (`RES:*D 10 0`, see [NativeSubDur]) or into a numeric local
+     * of the procedure (see [SubDurIntoLocal]); the minuend is the target when factor 1 is missing. Dates a procedure
+     * declares stay with the old runtime.
      */
     private fun compileSubDur(stmt: SubDurStmt): NativeStmt? {
-        val minuend = programVariable(stmt.factor1 ?: stmt.target) ?: return null
-        val subtrahend = programVariable(stmt.factor2) ?: return null
-        if (!isDateLike(minuend.type) || !isDateLike(subtrahend.type)) return null
+        val minuend = subDurOperand(stmt.factor1 ?: stmt.target) ?: return null
+        val subtrahend = subDurOperand(stmt.factor2) ?: return null
         val ref = stmt.target as? DataRefExpr ?: return null
         val local = ref.variable.referred ?: return null
         if (scope?.canonical(local) != null) {
             if (local.type !is NumberType) return null
             return withBig { slotOf(ref) }?.let { SubDurIntoLocal(stmt, minuend, subtrahend, local, it) }
         }
-        val target = programVariable(ref) ?: return null
+        val target = programVariable(ref) ?: definedInMain(ref) ?: return null
         if (target.type !is NumberType) return null
         return NativeSubDur(stmt, minuend, subtrahend, target, slotIfAny(target))
     }
+
+    /** An operand of SUBDUR: a date or a timestamp of the program, read as the old runtime reads it, or a literal. */
+    private fun subDurOperand(expr: Expression): ValueExpr? =
+        if (expr is StringLiteral) {
+            // The old eval gives a new StringValue at every run: the same value, read only
+            ConstantValue(StringValue(expr.value))
+        } else {
+            programVariable(expr)?.takeIf { isDateLike(it.type) }?.let { OldValue(it) }
+        }
 
     private fun isDateLike(type: com.smeup.rpgparser.interpreter.Type?) = type is TimeStampType || type is DateType
 
@@ -4900,19 +4910,27 @@ private class Compilation(
         return container in interpreter.getGlobalSymbolTable()
     }
 
-    /** OCCUR with an occurrence and no result field: it moves the current occurrence of the data structure. */
+    /**
+     * OCCUR without a result field: with an occurrence it moves the current occurrence of the data structure, without
+     * one it does nothing (OccurStmt.execute only reads the structure). Of a structure of the program, also in a
+     * procedure the old runtime runs (see [isProgramDataOfAlone]). Of a data structure without OCCURS it fails as the
+     * old runtime fails (see [OccurNotSupported]).
+     */
     private fun compileOccur(stmt: OccurStmt): NativeStmt? {
         if (stmt.result != null || stmt.operationExtender != null) return null
-        val occurrence = compileInt(stmt.occurenceValue ?: return null) ?: return null
         val data = interpreter.dataDefinitionByName(stmt.dataStructure) as? DataDefinition ?: return null
-        if (data.type !is OccurableDataStructureType || data !in interpreter.getGlobalSymbolTable()) return null
+        if (data !in interpreter.getGlobalSymbolTable() && !isProgramDataOfAlone(data)) return null
+        if (data.type is DataStructureType) return OccurNotSupported(stmt)
+        if (data.type !is OccurableDataStructureType) return null
+        val value = stmt.occurenceValue ?: return Nop
+        val occurrence = compileInt(value) ?: return null
         return NativeOccur(stmt, data, occurrence, DelegatedStmt(stmt, null))
     }
 
     /** FOR: assigns the start, runs while the index has not passed the end (evaluated at every pass), then steps. */
     private fun compileFor(stmt: ForStmt): NativeStmt? {
         val init = stmt.init as? AssignmentExpr ?: return null
-        val index = (init.target as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
+        val index = (init.target as? DataRefExpr)?.let { intSlotOf(it) } ?: return compileOldFor(stmt, init)
         // Evaluated as the old runtime does: the start and the step once, the end before every iteration
         val start = compileIntWithCalls(init.value) ?: return null
         val end = compileIntWithCalls(stmt.endValue) ?: return null
@@ -4920,6 +4938,50 @@ private class Compilation(
         val body = repeated { compileBlock(stmt.body) }
         return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body, slots.keys[index]))
     }
+
+    /**
+     * FOR whose index the old runtime holds (a delegated statement of the loop names it, a field of a data structure, a
+     * number of more than 18 digits), in the main program: as ForStmt.execute runs it, on the value the symbol table
+     * holds. The start is assigned as the old assign of the AssignmentExpr assigns it (coerce), the step read once,
+     * then, while enterCondition of the index and of the end (evaluated before every pass) holds, the body runs and the
+     * index is incremented by the old increment (NumberValue.increment, then set: its check of the digits). The start
+     * `I = I + n` of the index itself, which the old assign turns into an increment, stays there.
+     */
+    private fun compileOldFor(
+        stmt: ForStmt,
+        init: AssignmentExpr,
+    ): NativeStmt? {
+        if (scope != null) return null
+        val ref = init.target as? DataRefExpr ?: return null
+        val data = ref.variable.referred ?: return null
+        if (data.type !is NumberType || data.const) return null
+        val held =
+            when (data) {
+                is DataDefinition -> programVariable(data)
+                is FieldDefinition -> programField(ref)
+                is InStatementDataDefinition -> definedInMain(ref)
+                else -> null
+            } ?: return null
+        val value = init.value
+        if (value is PlusExpr && value.right is IntLiteral && value.left.render() == ref.render()) return null
+        val start = forValue(value) ?: return null
+        val end = forValue(stmt.endValue) ?: return null
+        // eval(byValue).asInt(): its integer part
+        val step = compileIntWithCalls(stmt.byValue) ?: stmt.byValue.takeIf { !hasCalls(it) }?.let { compileIndex(it) } ?: return null
+        val body = repeated { compileBlock(stmt.body) }
+        val slot = slotIfAny(held)
+        val synced = if (slot >= 0) intArrayOf(slot) else IntArray(0)
+        return traced(stmt, OldForLoop(held, synced, start, end, step, stmt.downward, body))
+    }
+
+    /**
+     * The start or the end of a FOR as the old eval gives it: an integer computed natively (its calls run at every
+     * evaluation, see [compileIntWithCalls]), else a number of the old runtime as it reads it (see [compileOldValue]).
+     */
+    private fun forValue(expr: Expression): ValueExpr? =
+        compileIntWithCalls(expr)?.let { NumberValueExpr(it) } ?: expr.takeIf { !hasCalls(it) }?.let { compileOldValue(it) }
+
+    private fun hasCalls(expr: Expression) = expr.collectByType(FunctionCall::class.java).isNotEmpty()
 
     private fun compileExsr(
         stmt: ExecuteSubroutine,
@@ -6179,6 +6241,7 @@ private class Compilation(
         }
         if (extender == null) compileNumberMove(target, value, left)?.let { return it }
         if (target is QualifiedAccessExpr) return compileQualifiedMove(target, value, extender, left)
+        if (target is ArrayAccessExpr) return compileElementMove(target, value, extender, left)
         (target as? DataRefExpr)
             ?.let {
                 structureOf(
@@ -6188,11 +6251,46 @@ private class Compilation(
             }?.let { return compileStructureMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { fieldOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         (target as? DataRefExpr)?.let { oldScalarOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
+        (target as? DataRefExpr)?.let { oldUnlimitedOf(it) }?.let { return compileFieldMove(stmt, it, value, extender, left) }
         val slot = (target as? DataRefExpr)?.let { stringSlotOf(it) }
         if (slot != null && (value is StringLiteral || value is DataRefExpr)) {
             (compileStr(value) ?: structureStr(value, null))?.let { return MoveString(it, slot, left, extender != null) }
         }
         return (target as? DataRefExpr)?.let { compileSlotMove(stmt, it, value, extender, left) }
+    }
+
+    /**
+     * An element of an array the old runtime keeps (see [elementArrayOf], or of the program in a procedure the old
+     * runtime runs, see [aloneArrayOf]), read as the old eval reads it (see [ArrayElementExpr]); not with calls.
+     */
+    private fun elementValueOf(expr: ArrayAccessExpr): ValueExpr? {
+        if (hasCalls(expr)) return null
+        val data = elementArrayOf(expr.array) ?: aloneArrayOf(expr.array) ?: return null
+        val index = compileIndex(expr.index) ?: return null
+        return ArrayElementExpr(data, index, expr)
+    }
+
+    /**
+     * MOVE or MOVEL into an element of an array of numbers or strings the old runtime keeps (see [elementArrayOf], or
+     * of the program in a procedure the old runtime runs, see [aloneArrayOf]), of a source [moveSourceOf] reads: as
+     * movelFactorAsScalar and move do it into a scalar, the source, then the element (the array, then the index), the
+     * characters moved over it (moveString), then the element assigned as InternalInterpreter.assign assigns it (see
+     * [NumberElementAssign]: the array and the index read again). Not with calls, which could change the index.
+     */
+    private fun compileElementMove(
+        target: ArrayAccessExpr,
+        value: Expression,
+        extender: String?,
+        left: Boolean,
+    ): NativeStmt? {
+        if (hasCalls(target) || hasCalls(value)) return null
+        val data = elementArrayOf(target.array) ?: aloneArrayOf(target.array) ?: return null
+        val element = data.type.element
+        if (element !is NumberType && !isCharacters(element)) return null
+        val (source, sourceType) = moveSourceOf(value, element) ?: return null
+        val index = compileIndex(target.index) ?: return null
+        val moved = MovedValue(source, sourceType, ArrayElementExpr(data, index, target), element, left, extender != null)
+        return NumberElementAssign(data, data.type, index, moved, null)
     }
 
     /**
@@ -6239,7 +6337,8 @@ private class Compilation(
         if (target.indexExpression != null) return null
         val type = typeOrNull(value)
         if (type !is StringType && type !is NumberType) return null
-        val source = heldValueOf(value) ?: return null
+        // An element of an array the old runtime keeps (JCODFISD `MOVE SN(XC) *IN57`): as the old eval gives it
+        val source = heldValueOf(value) ?: (value as? ArrayAccessExpr)?.let { elementValueOf(it) } ?: return null
         return IndicatorMove(source, target.index, left, extender != null)
     }
 
@@ -6345,6 +6444,19 @@ private class Compilation(
     }
 
     /**
+     * An unlimited string of the program that only the old runtime holds (see [oldScalarOf]), a field of a data
+     * structure of the program too (see [isProgramField]): MOVE and MOVEL give it the characters of the source (movel
+     * and move of an UnlimitedStringType), assigned as the old runtime assigns them (see [FieldMove]).
+     */
+    private fun oldUnlimitedOf(ref: DataRefExpr): AbstractDataDefinition? {
+        val field = ref.variable.referred as? FieldDefinition
+        if (field != null) return field.takeIf { it.type is UnlimitedStringType && isProgramField(it) }
+        val data = programVariable(ref) ?: definedInMain(ref) ?: return null
+        if (data.const || data.type !is UnlimitedStringType) return null
+        return data.takeIf { slotIfAny(it) < 0 }
+    }
+
+    /**
      * MOVE or MOVEL of a string or number variable or literal into a string or numeric field of a data structure, or
      * into a number or string of the main program that only the old runtime holds (see [FieldMove]). A number source
      * the old runtime holds is read as it reads it, its value as it is (whose scale the digits moved follow).
@@ -6380,6 +6492,15 @@ private class Compilation(
             if (into !is StringType && into !is CharacterType && into !is NumberType) return null
             return ConstantValue(DecimalValue(value.value)) to (typeOrNull(value) ?: return null)
         }
+        // An element of an array the old runtime keeps, of numbers, strings or data structures (IBMI978C `MOVEL ARR(1)
+        // X`): the element the old eval gives (see [ArrayElementExpr]), moved by its type (valueToString)
+        if (value is ArrayAccessExpr) {
+            val type = typeOrNull(value) ?: return null
+            if (type !is NumberType && !isCharacters(type) && type !is DataStructureType) return null
+            // A structure only into a string or a number, which read it as the old runtime does (valueToString)
+            if (type is DataStructureType && (into == null || (!isCharacters(into) && into !is NumberType))) return null
+            return elementValueOf(value)?.let { it to type }
+        }
         if (value !is StringLiteral && value !is DataRefExpr && value !is IntLiteral) return null
         val sourceType = typeOrNull(value) ?: return null
         val source: ValueExpr =
@@ -6393,6 +6514,13 @@ private class Compilation(
                         ?: (value as? DataRefExpr)?.let { oldScalarOf(it) }?.let { OldValue(it) }
                 // A whole data structure: valueToString gives its characters, as of a string
                 is DataStructureType -> structureStr(value, null)?.let { StrValueExpr(it) }
+                // An unlimited string of the program, a field of a structure too, into a field or a variable: the value
+                // the old runtime holds
+                is UnlimitedStringType ->
+                    (value as? DataRefExpr)?.takeIf { into != null }?.let { ref ->
+                        (ref.variable.referred as? FieldDefinition)?.takeIf { isProgramField(it) }?.let { OldValue(it) }
+                            ?: heldValueOf(ref)
+                    }
                 is DateType ->
                     if (into is NumberType || into is StringType || into is CharacterType) {
                         (value as? DataRefExpr)?.let { programVariable(it) }?.let { DateChars(OldValue(it), attributes, into) }
@@ -8888,14 +9016,14 @@ private class DiffOf(
 /** SUBDUR: durationBetween of the two values, as %DIFF computes it, assigned as the old runtime assigns it. */
 private class NativeSubDur(
     val stmt: SubDurStmt,
-    val minuend: AbstractDataDefinition,
-    val subtrahend: AbstractDataDefinition,
+    val minuend: ValueExpr,
+    val subtrahend: ValueExpr,
     val target: AbstractDataDefinition,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val v1 = oldValueOf(f, minuend)
-        val v2 = oldValueOf(f, subtrahend)
+        val v1 = minuend.value(f)
+        val v2 = subtrahend.value(f)
         assignThroughOld(f, target, slot, durationBetween(v1, v2, stmt.durationCode))
         return NORMAL
     }
@@ -8908,14 +9036,14 @@ private class NativeSubDur(
  */
 private class SubDurIntoLocal(
     val stmt: SubDurStmt,
-    val minuend: AbstractDataDefinition,
-    val subtrahend: AbstractDataDefinition,
+    val minuend: ValueExpr,
+    val subtrahend: ValueExpr,
     val local: AbstractDataDefinition,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val v1 = oldValueOf(f, minuend)
-        val v2 = oldValueOf(f, subtrahend)
+        val v1 = minuend.value(f)
+        val v2 = subtrahend.value(f)
         storeInLocal(f, local, slot, durationBetween(v1, v2, stmt.durationCode))
         return NORMAL
     }
@@ -11983,6 +12111,26 @@ private class FieldMove(
 }
 
 /**
+ * What a MOVE or MOVEL of [source] gives over [current], the value of a target of [targetType], as [FieldMove]
+ * computes it: the source, its characters (valueToString of [sourceType]) moved over those of the target (moveString).
+ */
+private class MovedValue(
+    val source: ValueExpr,
+    val sourceType: com.smeup.rpgparser.interpreter.Type,
+    val current: ValueExpr,
+    val targetType: com.smeup.rpgparser.interpreter.Type,
+    val left: Boolean,
+    val clear: Boolean,
+) : ValueExpr() {
+    override fun value(f: Frame): Value {
+        val value = source.value(f)
+        val valueToMove = valueToString(value, sourceType)
+        val negative = value is NumberValue && value.isNegative()
+        return moveString(valueToMove, current.value(f), targetType, left, clear, negative)
+    }
+}
+
+/**
  * The characters a MOVE or MOVEL of the date [date] reads moves into a target of [targetType], as
  * getStringOfValueBaseOfTarget gives them (dateCharsToMove: in the format of Factor 1, [attributes], or of the date,
  * only the digits into a number); a value that is no date fails as there (valueToString of a date).
@@ -12444,6 +12592,17 @@ private class NativeOccur(
         }
         return NORMAL
     }
+}
+
+/**
+ * OCCUR of a data structure without OCCURS: the old runtime's require fails (OccurStmt.execute), with its message (an
+ * error of the statement, see [Wrapped]).
+ */
+private class OccurNotSupported(
+    val stmt: OccurStmt,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int =
+        throw IllegalArgumentException("OCCUR not supported. ${stmt.dataStructure} must be a DS defined with OCCURS keyword")
 }
 
 /** CLEAR of a number: the old runtime stores zero as a DecimalValue, whatever the decimals of the variable. */
@@ -12992,6 +13151,40 @@ private class ForLoop(
             if (next > limit || next < low) refuseDigits(f, data, next, 0, f.decimal[index])
             f.longs[index] = next
             f.dirty[index] = true
+        }
+        return NORMAL
+    }
+}
+
+/**
+ * FOR on an index the old runtime holds (see compileOldFor): each step as ForStmt.execute makes it, on the symbol
+ * table; the slot of the index, if the native runtime holds one too ([synced]: a number with decimals), read again
+ * after the start and after each increment, and written to the symbol table before the increment (the body may
+ * change it natively).
+ */
+private class OldForLoop(
+    val data: AbstractDataDefinition,
+    val synced: IntArray,
+    val start: ValueExpr,
+    val end: ValueExpr,
+    val step: LongExpr,
+    val downward: Boolean,
+    val body: Array<NativeStmt>,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val interpreter = f.interpreter
+        interpreter.assign(data, start.value(f))
+        f.sync.load(f, synced)
+        val by = if (downward) -step.eval(f) else step.eval(f)
+        // The slot, if any, is written to the symbol table before each increment and read again after it: the
+        // symbol table holds the index at each test
+        while (interpreter.enterCondition(interpreter[data], end.value(f), downward)) {
+            val signal = execBlock(body, f)
+            if (signal == LEAVE) break
+            if (signal == RETURN) return RETURN
+            f.sync.flush(f, synced)
+            interpreter.increment(data, by)
+            f.sync.load(f, synced)
         }
         return NORMAL
     }

@@ -671,8 +671,8 @@ included):
 | 6 | `SETLL` | 19 | 78 | 100 | files |
 | 7 | `RETURN` | 12 (13 before NATIVE418-420, 14 before NATIVE417, 14 before NATIVE415-416, 19 before NATIVE411-414, 33 before NATIVE409-410, 66 before NATIVE403-408) | 14 (16, 18, 18, 23, 45, 99) | 75 | procedures that do not run natively, recursive calls (2 of the 14 in NATIVE415 and NATIVE420, on purpose) |
 | 8 | `DSPLY` | 1 (7 before NATIVE418-420, 12 before NATIVE415-416, 18) | 1 (15, 20, 29) | 70 | an unresolved name (ERROR15, on purpose) |
-| 9 | `MOVEL` | 4 (7 before NATIVE418-420, 10 before NATIVE415-416, 16 before NATIVE411-414, 31 before NATIVE403-408) | 4 (10, 16, 37, 58) | 147 | elements, unlimited strings, a procedure not native |
-| 10 | `MOVE` | 3 (6 before NATIVE411-414, 14 before NATIVE403-408) | 7 (26, 43) | 80 | elements (JCODFISD, PROOF), a procedure not native (NATIVE275) |
+| 9 | `MOVEL` | 1 (4 before NATIVE427-432, 7 before NATIVE418-420, 10 before NATIVE415-416, 16 before NATIVE411-414, 31 before NATIVE403-408) | 1 (4, 10, 16, 37, 58) | 147 | a procedure not native (NATIVE275, on purpose) |
+| 10 | `MOVE` | 1 (3 before NATIVE427-432, 6 before NATIVE411-414, 14 before NATIVE403-408) | 2 (7, 26, 43) | 80 | a procedure not native (NATIVE275, on purpose) |
 
 Then `Z-ADD` (13 programs), `SETGT` (13), `CLEAR` (13), `ADD` (9, arrays), `OPEN` (9), `READP` (9), `DOWxx` (9,
 unlimited strings). The places and programs are those of the count after NATIVE411-414 (the runs of the count
@@ -768,18 +768,29 @@ MUTE15_15, and MUTE15_07 in a procedure that does not run natively).
 | `RETURN` | of a variable, in a procedure the old runtime runs (number 11, 17; string 8, 9) | 19, 26 | 0 |
 | `RETURN` | of an expression in a procedure the old runtime runs (`a+b`, `pN * 2`, literals, `%ABS`, `%SCAN`, a call) | 22, 32 | 22, 32; at the next count (NATIVE409-410) 10, 13: string expressions (MUTE15_03, MU181003, NATIVE344/357/375), calls (NATIVE16/334/371), arrays and structures (IBMI927, NATIVE299/371), numbers the old runtime holds (NATIVE16/247/260) |
 | `RETURN` | in a procedure that does not run natively (recursion: NATIVE16 FACT, NATIVE334 RS, NATIVE415 RF; the procedures of the reasons table above; MUTE15_07 P_RxATP; MUDRNRAPU001135-1136 PR0), a call of a procedure the old runtime runs (NATIVE371 PMUL `D * PEL()`), NATIVE415 PO and NATIVE420 PB on purpose | 12, 14 | 12, 14 |
-| `MOVEL` | an element of a data structure array as source (IBMI978C `MOVEL ARR(1) X`), into an element indexed by a number a `Z-ADD` defines (MUDRNRAPU00267), an unlimited field into an unlimited field with (P) (MUDRNRAPU01101), in a procedure not native (NATIVE275) | 4, 4 | 4, 4 |
+| `MOVEL` | an element of a data structure array as source (IBMI978C `MOVEL ARR(1) X`), into an element indexed by a number a `Z-ADD` defines (MUDRNRAPU00267), an unlimited field into an unlimited field with (P) (MUDRNRAPU01101), in a procedure not native (NATIVE275) | 4, 4 | 1, 1 after NATIVE427-432 (NATIVE275, on purpose): elements as targets and sources and unlimited strings are native |
+| `MOVE` | into elements (JCODFISD `MOVE TN(Z) CX(XC)`, PROOF), of an element into an indicator (JCODFISD `MOVE SN(XC) *IN57`), in a procedure not native (NATIVE275) | 3, 7 | 1, 2 after NATIVE427-432 (NATIVE275) |
+| `FOR` | an index the old runtime holds: named by a statement it runs in the loop (MUDRNRAPU001128, whose `EVAL` of an array field of a structure with occurrences stays there; NATIVE83), a field of a data structure (T12_A03_P06), a number of 21 digits (X1X2110FIB) | 4, 5 | 0 after NATIVE427-428 |
+| `OCCUR` | without an occurrence (T40_A10_P07), of a data structure without `OCCURS` (STRUCT_09: the old runtime fails), in a procedure the old runtime runs (IBMI957 PO, NATIVE376 POCC) | 4, 4 | 0 after NATIVE429-430 |
+| `SUBDUR` | of a date literal (`D'1900-01-01'`: DAYOFWEEK, SUBDURTES2), into a result the statement defines (T04_A90_P05, 7 places) | 3, 9 | 0 after NATIVE431 |
 
-`RETURN` is left with the procedures that do not run natively: it goes when they do. The 7 `EVAL` places of
+`RETURN` is left with the procedures that do not run natively: it goes when they do. Counted again after NATIVE427-432
+(the counting build on the whole unit-test suite, 3742 tests): 971 places in 330 programs (1011 in 339 before); 37
+places went (5 `FOR`, 4 `OCCUR`, 9 `SUBDUR`, 3 `MOVEL`, 5 `MOVE`, and in JCODFISD and MUDRNRAPU00172 3 `DO`, 2
+`Z-ADD`, 2 `SUB`, 2 `LOOKUP`, 1 `ADD`, 1 `COMP`: their numbers were held by the old runtime because a `MOVE` into an
+element named them), 6 came (statements of the loops that now run natively, counted alone: 2 `EVAL` of MUDRNRAPU001128,
+a `CALL` of MUDRNRAPU00172; and 3 `EVAL` of NATIVE429 and NATIVE432 on purpose) and 9 places of `CALL` and `EVAL` that
+this run did not reach (MUTE programs, JD_001B, JD_002). The 7 `EVAL` places of
 NATIVE421-423 in procedures the old runtime runs and that have no loop stay on the old runtime at run time on
 purpose: a procedure without a native loop runs each statement once per call, so the native frame and the
 synchronizations of every call cost more than they save (8792a9eb8: ProcedureCallBenchmark 130 ms -> 118 ms per
 execution with the native runtime on, 114 ms off). Their statements have native forms (the compile succeeds and is
 then dropped), which is what deleting the old runtime needs; until then the rule stays. By programs the kinds left
-are now `CALL` (130 programs, 229 places), `EVAL` (130, 312), `CHAIN` (25, 40), `READ` (24, 79), `CALLP` (21, 59),
-`SETLL` (19, 78), `SETGT` (13, 48), `RETURN` (12, 14), then the file kinds `READP`, `OPEN`, `READE`, `CLOSE`, and
-`CLEAR` (5, 7), `FOR` (4, 5: an assignment as the start, `FOR I = X TO ...` of data the old runtime holds), `OCCUR` (4,
-4), `MOVEL` (4, 4), `Z-ADD` (3, 8), `MOVE` (3, 7), `SUBDUR` (3, 9).
+are now (after NATIVE427-432) `EVAL` (133 programs, 315 places), `CALL` (131, 223), `CHAIN` (25, 40), `READ` (24,
+79), `CALLP` (21, 59), `SETLL` (19, 78), `SETGT` (13, 48), `RETURN` (12, 14), then the file kinds `READP`, `OPEN`,
+`READE`, `CLOSE`, `WRITE`, `EXFMT`, `READPE`, and `CLEAR` (5, 7), `DIV`, `SCAN` and `CHECK` (3, 3 each), `ADD` (2, 6:
+JCODFISD, ZONEDARR01), `Z-ADD` (2, 6: array fields of structures with occurrences), `CABxx` (1, 3) and `COMP` (1, 2)
+of JCODFISD, `MOVE` (1, 2) and `MOVEL` (1, 1) of NATIVE275.
 
 ### Statements still handed to the old runtime (21 of 79)
 
@@ -946,6 +957,20 @@ main ones:
   the old runtime reads), an element of a string array, a string expression or a numeric element or expression the native runtime computes on the old values (sums, differences,
   products, negations and `%ABS` of variables, literals and elements: the value computed for its errors, then the
   digits of its result, issue #926): not with a division or a call;
+- `MOVE` and `MOVEL` into an element (NATIVE432) of an array of numbers or strings the old runtime keeps (of the
+  program in a procedure the old runtime runs too), of a source the other moves read or of an element: as movel.kt
+  moves into a scalar (the source, the element read, the characters moved over it, then the element assigned, the
+  array and the index read again); not with calls in the statement, nor into elements of indicators, dates or
+  structures. An element (of numbers, strings, or a data structure array into a string or a number: IBMI978C) as the
+  source of the other moves, into `*INxx` too; an unlimited string of the program (a field of a structure too) into
+  an unlimited one the old runtime holds, of an unlimited string into a field or a variable (MUDRNRAPU01101);
+- `FOR` (NATIVE427-428): an index the old runtime holds (named by a statement it runs in the loop, a field of a data
+  structure, a number of more than 18 digits, one with decimals), in the main program only, runs as ForStmt.execute
+  runs it on the symbol table (the old assign of the start, the step read once, enterCondition before each pass, the
+  old increment and its check of the digits); not in procedures, nor with a start `I = I + n` of the index itself;
+- `OCCUR` (NATIVE429-430): without a result field and without the error extender; without an occurrence it does
+  nothing, of a data structure without `OCCURS` it fails with the old runtime's message, in a procedure the old
+  runtime runs it moves the occurrence of a structure of the program;
 - `MOVE` and `MOVEL` into a whole array (NATIVE406): native into an array of numbers or strings of the program (not of
   a procedure), of an array of numbers or strings of the program or of a string or number variable or literal (into an
   array field of a data structure, of an array only); into `*INxx` (NATIVE407), of a variable of the main program (not
@@ -989,7 +1014,8 @@ main ones:
   string array (the value handed to the old runtime's assignment, which repeats the characters to the target);
 - `IN`, `OUT`: in procedures, of a name some procedure of the program declares (the old runtime looks the name up
   in the procedure, then in its callers); `SUBDUR` in a procedure of dates the procedure declares, or into anything but a number
-  of the program or one of its locals; `TIME` in a procedure into a local other than a number (into a number of a
+  of the program, one a statement of the main program defines (NATIVE431) or one of its locals; of operands other than
+  dates and timestamps of the program and literals (`D'...'`, the text the old runtime reads as a timestamp, NATIVE431); `TIME` in a procedure into a local other than a number (into a number of a
   length other than 6, 12 or 14 digits it is native, with the error of `timeValue`: NATIVE142); `RESET` in a procedure of a parameter, of `STATIC` data, of a field of a data structure of the program (in the
   main program native since NATIVE426, with an `INZ` value that is a literal or a figurative constant), or
   of a name the procedure declares otherwise than as a local (a field of one of its data structures): the old runtime
