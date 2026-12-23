@@ -134,6 +134,27 @@ open class Ibmi998Test : AbstractTest() {
         assertEquals(listOf("ABCDEFGHIJKLMNOPQRST"), source.outputOf(configuration = configuration))
     }
 
+    /** A call handler which gives back an unlimited string for a data structure parameter does not blank the rest of the caller's. */
+    @Test
+    fun issue998CallHandlerGivingUnlimitedTextForADataStructure() {
+        val source =
+            listOf(
+                "     D DSC             DS",
+                "     D  K                            20",
+                "     C                   EVAL      DSC = 'ABCDEFGHIJKLMNOPQRST'",
+                "     C                   CALL      'IBMI998F'",
+                "     C                   PARM      'R'           Mode              1",
+                "     C                   PARM                    DSC",
+                "     C                   PARM      '0123'        Chr               4",
+                "     C     K             DSPLY",
+                "     C                   SETON                                        LR",
+            ).joinToString("\n")
+        val configuration = Configuration()
+        configuration.options.callProgramHandler =
+            CallProgramHandler { _, _, params -> params.values.map { UnlimitedStringValue(it.asString().value) } }
+        assertEquals(listOf("ABCDEFGHIJKLMNOPQRST"), source.outputOf(configuration = configuration))
+    }
+
     /** Unlimited strings, which only jariko has, are not in the bytes: the ones the callee gave back are kept. */
     @Test
     fun issue998UnlimitedSubfieldChangedByTheCallee() {
@@ -188,5 +209,10 @@ open class Ibmi998Test : AbstractTest() {
         configuration.options.callProgramHandler =
             CallProgramHandler { _, _, params -> params.values.map { BlanksValue } }
         assertEquals(listOf("[" + " ".repeat(20) + "]"), source.outputOf(configuration = configuration))
+    }
+
+    @Test
+    fun issue998OccurrenceIntoVaryingArray() {
+        assertEquals(listOf("01 4 [two ]", "02 4 [two ]", "03 6 [abcdef]"), "IBMI998S".outputOf())
     }
 }
