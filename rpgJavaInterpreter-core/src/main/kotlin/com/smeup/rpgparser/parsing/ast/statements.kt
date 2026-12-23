@@ -741,6 +741,11 @@ abstract class AbstractReadEqualStmt(
     @Transient override val position: Position? = null,
 ) : Statement(position) {
     override fun execute(interpreter: InterpreterCore) {
+        executeRead(interpreter)
+    }
+
+    /** What [execute] does, giving the result of the read: the native runtime reads again only the fields it filled. */
+    open fun executeRead(interpreter: InterpreterCore): Result {
         val dbFile = interpreter.dbFile(name, this)
         val kList: List<String> =
             when (searchArg) {
@@ -762,6 +767,7 @@ abstract class AbstractReadEqualStmt(
         dbFile.infdsDataDefinition?.let { infdsDs ->
             interpreter.writeInfdsRrn(infdsDs, result.rrn)
         }
+        return result
     }
 
     abstract fun read(
@@ -783,6 +789,11 @@ abstract class AbstractReadStmt(
         get() = true
 
     override fun execute(interpreter: InterpreterCore) {
+        executeRead(interpreter)
+    }
+
+    /** What [execute] does, giving the result of the read: the native runtime reads again only the fields it filled. */
+    fun executeRead(interpreter: InterpreterCore): Result {
         val dbFile = interpreter.dbFile(name, this)
         val result = readOp(dbFile)
 
@@ -798,6 +809,7 @@ abstract class AbstractReadStmt(
         dbFile.infdsDataDefinition?.let { infdsDs ->
             interpreter.writeInfdsRrn(infdsDs, result.rrn)
         }
+        return result
     }
 
     abstract fun readOp(dbFile: DBFile): Result
@@ -893,11 +905,11 @@ data class ChainStmt(
     override val loggableEntityName: String
         get() = "CHAIN"
 
-    override fun execute(interpreter: InterpreterCore) {
-        super.execute(interpreter)
-        // %FOUND(file): the outcome of this CHAIN, kept by the file (verified on IBM i, jariko issue 918)
-        interpreter.dbFile(name, this).found = interpreter.getStatus().lastFound.get()
-    }
+    override fun executeRead(interpreter: InterpreterCore): Result =
+        super.executeRead(interpreter).also {
+            // %FOUND(file): the outcome of this CHAIN, kept by the file (verified on IBM i, jariko issue 918)
+            interpreter.dbFile(name, this).found = interpreter.getStatus().lastFound.get()
+        }
 
     override fun read(
         dbFile: DBFile,

@@ -214,6 +214,97 @@ old runtime:
   the old runtime too when it names data of the program with the name of data of that caller: there data is found by
   name, so the native procedure would reach the caller's own data, where the old runtime reaches the program's.
 
+### Files
+
+**How the old runtime runs them.** Every file statement is an AST node whose `execute` (in `parsing/ast/statements.kt`)
+calls the file layer: `interpreter.dbFile(name, stmt)` finds the `EnrichedDBFile` of the file or format name in the
+`DBFileMap` of the program (and records it as the last file used), a wrapper of the reload `DBFile` that adds the
+open/closed state, `%FOUND(file)`, the `CHAIN` cache and the record format names. The statements share four bases:
+
+- `AbstractReadEqualStmt` (`CHAIN`, `READE`, `READPE`): the key is built by `createKList` (a `KLIST`: the value of
+  each of its fields read from the symbol table by name and written as the database wants it, `asString` with the
+  type of the key field; a single value: the expression evaluated by the old runtime), the read is made, its HI, LO
+  and EQ indicators are set from the result, then `fillDataFrom` moves the record into the program: when it has a
+  record, `%FOUND` goes on and each field is assigned (`assign(data, StringValue(text))`, the data found by the name
+  the file gives the database field, a prefix or a rename applied), when it has none, `%FOUND` goes off and no field
+  changes. The INFDS gets the relative record number. `CHAIN` then copies `%FOUND` into `%FOUND(file)`.
+- `AbstractReadStmt` (`READ`, `READP`): the same without a key, and `%FOUND` is put back as it was (with a `SETLL` or
+  `SETGT` probe still pending: issue #918, #859). `%EOF` is the EQ indicator of the result.
+- `AbstractSetStmt` (`SETLL`, `SETGT`): the key, the positioning, the not-found and EQ indicators; `%FOUND` and
+  `%FOUND(file)` get a probe that queries the file only when one of them is read.
+- `AbstractStoreStmt` (`WRITE`, `UPDATE`, `DELETE`): every field of the file read by name into a record, then stored;
+  the `CHAIN` cache is cleared.
+- `OPEN` and `CLOSE` change the state of the file (with `(E)`, the error goes to `%ERROR`); `EXFMT` gives the fields of
+  a display record to the `onExfmt` callback with a snapshot of the interpreter and assigns what comes back; `READC`,
+  `UNLOCK` and `FEOD` do nothing, `EXCEPT` fails.
+
+The `CHAIN` cache (`ChainCacheFlag`, on by default) is in `EnrichedDBFile`: a key already read is answered from memory
+(even on a closed file, see the old runtime bugs) and replayed on reload when a sequential read follows.
+
+**When delegated**, a file statement writes to the symbol table every native variable it names (the fields of its
+record, of its `KLIST`, its key, its INFDS: see [Synchronization](#synchronization-with-the-symbol-table)), runs in the
+statement loop of the old runtime (`executeWithMute`: log line, conditioning indicators, MUTE annotations, error
+wrapping) and reads all of them back afterwards, a record read or not.
+
+**Natively** (`FileStmt`, since NATIVE457-459), the statement calls the same file layer, the very code of its execute
+(`executeRead` of the read statements returns the result it already had), without the statement loop: before it, the
+native variables it names are written to the symbol table (only those changed natively since the last copy); after
+it, only what it may have changed is read again: the fields of the record when it read one (nothing when the key was
+not found or at the end of the file), and its INFDS. Its errors get the position of the statement as before
+(`Wrapped`), its conditioning indicators are checked as before (`Conditioned`). What stays identical by
+construction: the order of the field moves (`fillDataFrom` itself), which fields are filled on not found (none), the
+indicators and the times `%FOUND`, `%FOUND(file)`, `%EOF`, `%EQUAL` change, the lazy probe of `SETLL`/`SETGT`, the
+cache and its replay, and the messages of the errors. Runs on the old runtime still: file statements of procedures
+(no symbol table for their locals), of a procedure the old runtime runs (compiled alone), statements with calls in
+their key, with MUTE annotations, whose data is not known (a file whose fields are not related to its data, a
+`KLIST` not found: all the variables are synchronized), and `EXFMT`, `EXCEPT`, `READC`, `UNLOCK`, `FEOD`, `CLEAR`
+of a record format. In a loop the variables a file statement names stay on the old runtime, as for a delegated one
+(nothing is copied at each record); outside loops they are held natively and copied as above.
+
+What native gains: no statement loop and no full read-back (a not-found `CHAIN` reads nothing back). The time of a
+file statement goes to the database: on a READ loop of 5000 records plus 20 000 `CHAIN` (hsqldb in memory, a scratch
+benchmark), native with `FileStmt` 2234 ms, native delegating them 2215 ms, old runtime 2209 ms (medians of 5,
+`CHAIN` cache off); with the cache on (the `CHAIN`s answered from memory) 23, 24 and 25 ms. No difference beyond the
+noise: the phase is needed for the deletion of the old runtime, not for speed.
+
+Risks: a field filled by the read that shares storage with another native variable (only the field is read back: as
+for a delegated statement); data placement in loops (kept on the old runtime: changing it moves the cost of each
+record into the frame); reload rules the tests reflect (a `READ` right after `READE` is refused by reload); the next
+steps (keys built from the slots, records decoded straight into them) replace old code that `fillDataFrom` and
+`createKList` share with the old runtime and need the same tests on every field type.
+
+**File statements left to the old runtime** in the unit tests (static places, counting build at de4547279, before
+`FileStmt`):
+
+| Statement | Programs | Places | Main / procedures | After NATIVE457-459 |
+|---|---|---|---|---|
+| `READ` | 24 | 79 | 75 / 4 | native in the main program |
+| `SETLL` | 19 | 78 | 76 / 2 | native in the main program |
+| `SETGT` | 13 | 48 | 47 / 1 | native in the main program |
+| `CHAIN` | 25 | 40 | 40 / 0 | native in the main program |
+| `READP` | 9 | 20 | 20 / 0 | native in the main program |
+| `READE` | 8 | 11 | 11 / 0 | native in the main program |
+| `OPEN` | 9 | 10 | 10 / 0 | native in the main program |
+| `CLOSE` | 7 | 8 | 8 / 0 | native in the main program |
+| `WRITE` | 4 | 6 | 6 / 0 | native in the main program |
+| `READPE` | 4 | 4 | 4 / 0 | native in the main program |
+| `EXFMT` | 4 | 4 | 4 / 0 | old runtime (display files, the `onExfmt` snapshot reads every variable) |
+| `UPDATE` | 1 | 1 | 1 / 0 | native in the main program |
+| `EXCEPT` | 1 | 1 | 1 / 0 | old runtime (not implemented: fails) |
+| `CLEAR` of record formats | 4 | 4 | | old runtime |
+| total | 58 | 314 | | |
+
+9 of the 58 programs run all on the old runtime anyway (nothing in them is held natively); the 7 places in
+procedures stay with their procedures. Not re-counted with the counting build after the port.
+
+**Order of the iterations of the files phase**: (1) done: `FileStmt` for the read, set, store, `OPEN` and `CLOSE`
+statements of the main program; (2) re-count with the counting build, and file statements of native procedures (a
+symbol table for the key and the fields they name, or keys and records moved to and from slots); (3) keys built from
+the slots and records decoded into them (no symbol table between), with tests on every field type (zoned, packed,
+binary, integer, varying, dates, prefixes, renames, `EXTNAME` structures over the record); (4) `CLEAR` of record
+formats; (5) `EXFMT` and display files (the snapshot); (6) the cache, INFDS and error indicators re-checked on the
+real sources (see [Beyond the test suite](#beyond-the-test-suite)).
+
 ## Fidelity rules
 
 The native runtime reproduces what the old runtime does, including behaviours that may look odd. Each one has a test
@@ -972,7 +1063,7 @@ programs), by why it stays:
 | Group | Places | Why it stays |
 |---|---|---|
 | `CALL` | 250 | by design: a called program may assign any variable of its caller (program stack), so the full synchronization is what the native runtime would do anyway (see above) |
-| file statements (`CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `OPEN`, `CLOSE`, `WRITE`, `UPDATE`, `EXCEPT`, `EXFMT`) and `CLEAR` of record formats (4) | about 315 | a later phase of its own (files, display files) |
+| file statements (`CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `OPEN`, `CLOSE`, `WRITE`, `UPDATE`, `EXCEPT`, `EXFMT`) and `CLEAR` of record formats (4) | about 315 | a later phase of its own (files, display files); since NATIVE457-459 native in the main program but `EXFMT`, `EXCEPT` and `CLEAR` of record formats (see [Files](#files)) |
 | `CALLP` | 59 | with the procedures they call (below), issue #957 (subfields passed by reference) and doped procedures, by design and on purpose |
 | `RETURN` | 14 | in procedures that do not run natively (recursion kept by tests, the procedures below) |
 | `EVAL`: calls of procedures that do not run natively, call order kept by tests, calls refused (doped or logged programs), `%CHAR` of calls | 80 | on purpose (the tests keep them there to check the other leg) and by design (doped and logged programs) |
@@ -994,7 +1085,7 @@ and about 11 single places. The next decision is the files phase, and the static
 | Group | Statements |
 |---|---|
 | Calls | `CALL` (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
-| Files and display files | `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `READC`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `UNLOCK`, `OPEN`, `CLOSE`, `FEOD`, `EXCEPT`, `EXFMT` (those on database files synchronize only the data they reach, see [Synchronization](#synchronization-with-the-symbol-table)) |
+| Files and display files | `READC`, `UNLOCK`, `FEOD`, `EXCEPT`, `EXFMT`; `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures, with calls in their key or with data not known (native in the main program since NATIVE457-459, see [Files](#files)) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
 ### Built-in functions still handed to the old runtime (3 of 39, and 3 in part)
@@ -1538,7 +1629,8 @@ same signatures. The contract tests check them.
    [native_runtime_perf_baseline.md](native_runtime_perf_baseline.md));
 3. dates and times, `DSPLY`, the remaining built-in functions;
 4. `CALL` and `CALLP`;
-5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed;
+5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed (started:
+   see [Files](#files));
 6. the hooks;
 7. then the phases of [Switch-over and rollback](#switch-over-and-rollback).
 

@@ -1388,18 +1388,37 @@ private class Compilation(
     private fun recordData(
         stmt: Statement,
         name: String,
+        infds: Boolean = true,
     ): Set<AbstractDataDefinition>? {
-        val files = stmt.getContainingCompilationUnit()?.fileDefinitions?.filter { it.fileType == FileType.DB } ?: return null
-        val matching = files.filter { it.name.equals(name, ignoreCase = true) || it.internalFormatName.equals(name, ignoreCase = true) }
         val data = HashSet<AbstractDataDefinition>()
-        for (file in matching.ifEmpty { files }) {
+        for (file in filesNamed(stmt, name) ?: return null) {
             val names = file.dataDefinitionNames()
             if (names.isEmpty()) return null
             // WRITE and UPDATE look the fields up by their name in the database
             for (field in names) interpreter.dataDefinitionByName(field)?.let { data += it }
-            file.infdsName?.let { infds -> interpreter.dataDefinitionByName(infds)?.let { data += it } }
+            if (infds) file.infdsName?.let { infdsName -> interpreter.dataDefinitionByName(infdsName)?.let { data += it } }
         }
         return data
+    }
+
+    /** The INFDS of the files [recordData] counts for [name]. */
+    private fun infdsData(
+        stmt: Statement,
+        name: String,
+    ): Set<AbstractDataDefinition> =
+        filesNamed(stmt, name)
+            .orEmpty()
+            .mapNotNull { file -> file.infdsName?.let { interpreter.dataDefinitionByName(it) } }
+            .toSet()
+
+    /** The database files of the file or format [name]: all of them when it matches none (see [recordData]). */
+    private fun filesNamed(
+        stmt: Statement,
+        name: String,
+    ): List<com.smeup.rpgparser.interpreter.FileDefinition>? {
+        val files = stmt.getContainingCompilationUnit()?.fileDefinitions?.filter { it.fileType == FileType.DB } ?: return null
+        val matching = files.filter { it.name.equals(name, ignoreCase = true) || it.internalFormatName.equals(name, ignoreCase = true) }
+        return matching.ifEmpty { files }
     }
 
     /** The KLIST statements of each compilation unit, for [kListData]. */
@@ -2811,8 +2830,35 @@ private class Compilation(
             is InStmt -> compileDataArea(stmt.dataReference) { data, slot -> NativeIn(stmt, data, slot) }
             is OutStmt -> compileDataArea(stmt.dataReference) { data, slot -> NativeOut(stmt, slot) }
             is SubDurStmt -> compileSubDur(stmt)
+            is AbstractReadEqualStmt, is AbstractReadStmt, is AbstractSetStmt, is AbstractStoreStmt, is OpenStmt, is CloseStmt ->
+                compileFileStmt(stmt)
             else -> null
         }
+
+    /**
+     * CHAIN, READ, READE, READP, READPE, SETLL, SETGT, WRITE, UPDATE, DELETE, OPEN and CLOSE of the main program (see
+     * [FileStmt]). Null in a procedure, which has no symbol table for the file layer to read and fill, when the
+     * statement has calls, and when the data it reaches is not known (see [fileData]): the old runtime runs it, with
+     * all the variables synchronized. Its data counts as named by a delegated statement, repeated in a loop: in a loop
+     * the variables it names stay on the old runtime, as before (nothing to synchronize at each record).
+     */
+    private fun compileFileStmt(stmt: Statement): NativeStmt? {
+        if (scope != null || rootProcedure != null) return null
+        if (stmt.collectByType(FunctionCall::class.java).isNotEmpty()) return null
+        val named = namedData(stmt, HashMap()) ?: return null
+        val name =
+            when (stmt) {
+                is AbstractReadEqualStmt -> stmt.name
+                is AbstractReadStmt -> stmt.name
+                else -> null
+            }
+        val record = if (name == null) emptySet() else recordData(stmt, name, infds = false) ?: return null
+        val infds = if (name == null) emptySet() else infdsData(stmt, name)
+        return FileStmt(stmt, named, record, infds).also {
+            delegated += it
+            if (repeatDepth > 0) repeatedDelegated += it
+        }
+    }
 
     /**
      * MONITOR: its body, and the first ON-ERROR whose codes match the status of an error of the body (see
@@ -10345,6 +10391,62 @@ private class DelegatedStmt(
             }
         if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
         return signal
+    }
+}
+
+/**
+ * A statement on a database file, run by the file layer of the old runtime (the DBFile of the statement, its key built
+ * and its record moved into the program as the statement's own execute does: see AbstractReadEqualStmt.executeRead),
+ * without the old statement loop. Before it, the native variables it names (the fields of its KLIST and of its record,
+ * its key, its INFDS) are written to the symbol table: the old runtime reads the key there, and the fields it does not
+ * fill stay as they are. After it, only what it may have changed is read again: the fields of the record when it read
+ * one ([record], not when the key was not found or at the end of the file) and its INFDS ([infds]). When it is
+ * delegated instead, every variable it names is read again.
+ */
+private class FileStmt(
+    val stmt: Statement,
+    override val named: Set<AbstractDataDefinition>,
+    val record: Set<AbstractDataDefinition>,
+    val infds: Set<AbstractDataDefinition>,
+) : NativeStmt(),
+    Delegation {
+    private var touched = IntArray(0)
+    private var filled = IntArray(0)
+    private var infdsSlots = IntArray(0)
+
+    override fun resolve(
+        slots: SlotMap,
+        synced: BooleanArray,
+    ) {
+        touched = named.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+        filled = record.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+        infdsSlots = infds.mapNotNull { slots[it] }.filter { synced[it] }.toIntArray()
+    }
+
+    override fun exec(f: Frame): Int {
+        f.sync.flush(f, touched)
+        val interpreter = f.interpreter
+        val read =
+            try {
+                when (stmt) {
+                    is AbstractReadEqualStmt -> !stmt.executeRead(interpreter).record.isEmpty()
+                    is AbstractReadStmt -> !stmt.executeRead(interpreter).record.isEmpty()
+                    else -> {
+                        stmt.execute(interpreter)
+                        false
+                    }
+                }
+            } catch (e: ControlFlowException) {
+                f.sync.load(f, touched)
+                throw e
+            } catch (e: InterpreterProgramStatusErrorException) {
+                // An error a MONITOR can catch: the program goes on with what the statement changed before it
+                f.sync.load(f, touched)
+                throw e
+            }
+        if (read) f.sync.load(f, filled)
+        f.sync.load(f, infdsSlots)
+        return NORMAL
     }
 }
 
