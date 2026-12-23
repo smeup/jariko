@@ -346,13 +346,11 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LookupExpr): Value =
         proxyLogging(expression) {
-            val array = expression.array.evalWith(this) as ArrayValue
-            val searched = expression.searchedValued.evalWith(this)
             lookup(
-                array = array,
+                array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
-                // *ON and *OFF are searched in a character array as *ALL'1' and *ALL'0'
-                searchedValue = searched.asOperandOf(expression.searchedValued, array.getElement(1)),
+                searchedValue = expression.searchedValued.evalWith(this),
+                searchedExpression = expression.searchedValued,
                 start = expression.start?.evalWith(this)?.asInt(),
                 length = expression.length?.evalWith(this)?.asInt(),
                 operator = ComparisonOperator.EQ,
@@ -365,6 +363,7 @@ class ExpressionEvaluation(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
+                searchedExpression = expression.searchedValue,
                 start = expression.start?.evalWith(this)?.asInt(),
                 length = expression.length?.evalWith(this)?.asInt(),
                 operator = ComparisonOperator.GT,
@@ -377,6 +376,7 @@ class ExpressionEvaluation(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
+                searchedExpression = expression.searchedValue,
                 start = expression.start?.evalWith(this)?.asInt(),
                 length = expression.length?.evalWith(this)?.asInt(),
                 operator = ComparisonOperator.GE,
@@ -389,6 +389,7 @@ class ExpressionEvaluation(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
+                searchedExpression = expression.searchedValue,
                 start = expression.start?.evalWith(this)?.asInt(),
                 length = expression.length?.evalWith(this)?.asInt(),
                 operator = ComparisonOperator.LT,
@@ -401,6 +402,7 @@ class ExpressionEvaluation(
                 array = expression.array.evalWith(this) as ArrayValue,
                 arrayType = expression.array.type() as ArrayType,
                 searchedValue = expression.searchedValue.evalWith(this),
+                searchedExpression = expression.searchedValue,
                 start = expression.start?.evalWith(this)?.asInt(),
                 length = expression.length?.evalWith(this)?.asInt(),
                 operator = ComparisonOperator.LE,
@@ -1316,6 +1318,17 @@ class ExpressionEvaluation(
         return bestCandidateIndex
     }
 
+    /** An element of a sorted array against the searched value: a figurative constant has the length of the element. */
+    private fun compareElement(
+        element: Value,
+        target: Value,
+    ): Int =
+        if (element is StringValue && target.isFigurativeConstant()) {
+            compare(element, target, localizationContext.charset)
+        } else {
+            element.compareTo(target)
+        }
+
     private fun lookupBinarySearch(
         values: List<Value>,
         target: Value,
@@ -1324,21 +1337,21 @@ class ExpressionEvaluation(
     ): Int =
         when (operator) {
             ComparisonOperator.LE ->
-                lookupBinarySearchWithComparator(values, { it <= target }, isAscending, true)
+                lookupBinarySearchWithComparator(values, { compareElement(it, target) <= 0 }, isAscending, true)
             ComparisonOperator.LT ->
-                lookupBinarySearchWithComparator(values, { it < target }, isAscending, true)
+                lookupBinarySearchWithComparator(values, { compareElement(it, target) < 0 }, isAscending, true)
             ComparisonOperator.GE ->
-                lookupBinarySearchWithComparator(values, { it >= target }, isAscending, false)
+                lookupBinarySearchWithComparator(values, { compareElement(it, target) >= 0 }, isAscending, false)
             ComparisonOperator.GT ->
-                lookupBinarySearchWithComparator(values, { it > target }, isAscending, false)
+                lookupBinarySearchWithComparator(values, { compareElement(it, target) > 0 }, isAscending, false)
             ComparisonOperator.EQ -> {
                 // the first element, in the order of the array, that is not before the target, if equal to it: the
                 // first of several equal elements, on ASCEND and DESCEND arrays (verified on IBM i, jariko issue 894)
                 val candidate =
                     if (isAscending) {
-                        lookupBinarySearchWithComparator(values, { it >= target }, true, false)
+                        lookupBinarySearchWithComparator(values, { compareElement(it, target) >= 0 }, true, false)
                     } else {
-                        lookupBinarySearchWithComparator(values, { it <= target }, false, true)
+                        lookupBinarySearchWithComparator(values, { compareElement(it, target) <= 0 }, false, true)
                     }
                 if (candidate != -1 && areEquals(values[candidate], target)) candidate else -1
             }
@@ -1349,6 +1362,7 @@ class ExpressionEvaluation(
         array: ArrayValue,
         arrayType: ArrayType,
         searchedValue: Value,
+        searchedExpression: Expression,
         start: IntValue?,
         length: IntValue?,
         operator: ComparisonOperator,
@@ -1370,11 +1384,14 @@ class ExpressionEvaluation(
         val upperBound = min(lowerBound + computedLength, arrayLength)
         val searchRange = array.elements().slice(lowerBound until upperBound)
 
+        // *ON and *OFF are searched in a character array as *ALL'1' and *ALL'0'
+        val target = searchedValue.asOperandOf(searchedExpression, array.getElement(1))
+
         val index =
             if (isSequenced) {
-                lookupBinarySearch(searchRange, searchedValue, operator, arrayType.ascend!!)
+                lookupBinarySearch(searchRange, target, operator, arrayType.ascend!!)
             } else {
-                lookupLinearSearch(searchRange, searchedValue)
+                lookupLinearSearch(searchRange, target)
             }
 
         val offsetIndex = if (index == -1) 0 else index + lowerBound + 1

@@ -84,8 +84,9 @@ private fun compareStringWith(
     figurative: Value,
     charset: Charset,
 ): Comparison {
+    // equal values, the most frequent case of a blank field, do not need the filled constant
+    if (equalsFigurative(string, figurative) == true) return EQUAL
     val length = string.value.length
-    if (length == 0) return EQUAL
     return when (figurative) {
         is BlanksValue -> stringComparison(string, StringValue(" ".repeat(length)), charset)
         is ZeroValue -> stringComparison(string, StringValue("0".repeat(length)), charset)
