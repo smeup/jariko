@@ -8,6 +8,7 @@
      DOut              S             30
      DQMode            S              2
      DQOut             S             10
+      * Receives the mode; no parameters: ends the program
      C     *ENTRY        PLIST
      C                   PARM                    Mode
      C                   PARM                    Out
@@ -15,6 +16,7 @@
      C                   SETON                                        LR
      C                   RETURN
      C                   ENDIF
+      * Q runs and stays active, then W fails dividing by zero
      C                   EVAL      QMode = 'OK'
      C                   CALL      PgmQ
      C                   PARM                    QMode

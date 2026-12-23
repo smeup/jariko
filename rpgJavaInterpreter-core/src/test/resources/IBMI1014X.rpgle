@@ -1,3 +1,4 @@
+      * J receives 1; P2 is set from Arr(J) on return
       * jariko #1014: failures while *ENTRY parameters are moved, and after
       * a CLOSE. J0: factor 2 fails at return. CF: closes and fails.
       * Run by Ibmi1014Test through IBMI1014N. RPG notes: see IBMI1014M and P;
@@ -22,14 +23,18 @@
      C                   SETON                                        LR
      C                   RETURN
      C                   ENDIF
+      * Counts the call: RUN=1 means the program started again
      C                   EVAL      NRun = NRun + 1
+      * J0: the return fails, Arr(0) does not exist
      C                   IF        Mode = 'J0'
      C                   EVAL      J = 0
      C                   ENDIF
+      * CF: closes the file, then fails
      C                   IF        Mode = 'CF'
      C                   CLOSE     P5FILE
      C                   EVAL      NRun = NRun / Zero
      C                   ENDIF
+      * Key read: K01 after a new start, CLO if left closed
      C                   IF        NOT %OPEN(P5FILE)
      C                   EVAL      Key = 'CLO'
      C                   ELSE

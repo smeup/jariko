@@ -241,7 +241,7 @@ class RpgProgram(
                     } catch (e: Throwable) {
                         // Also a failure while the parameters are returned ends the program. Not if it is a recursive
                         // call, which IBM i refuses: the outer call shares the variables and goes on
-                        if (MainExecutionContext.getProgramStack().count { it === this@RpgProgram } <= 1) {
+                        if (MainExecutionContext.getProgramStack().count { it == this@RpgProgram } <= 1) {
                             // An error while ending the program must not hide the one which made it fail
                             runCatching { interpreter.endAfterFailure() }.onFailure { e.addSuppressed(it) }
                         }

@@ -220,12 +220,19 @@ class MemorySliceMgr(
         memorySlices[memorySliceId] = memorySlice
         if (load) {
             val values = loadedValues.getOrPut(memorySliceId) { storage.load(memorySliceId) }
-            memorySlice.restoreProgramState(values)
-            values.forEach { nameToValue ->
-                if (nameToValue.key.startsWith('*')) return@forEach
-                getDataDefinition(nameToValue.key, symbolTable).let { dataDef ->
-                    initSymbolTableEntry.invoke(dataDef!!, nameToValue.value)
+            try {
+                memorySlice.restoreProgramState(values)
+                values.forEach { nameToValue ->
+                    if (nameToValue.key.startsWith('*')) return@forEach
+                    getDataDefinition(nameToValue.key, symbolTable).let { dataDef ->
+                        initSymbolTableEntry.invoke(dataDef!!, nameToValue.value)
+                    }
                 }
+            } catch (e: Throwable) {
+                // E.g. the program was changed: drop the state, or every following call would fail on it
+                memorySlices.remove(memorySliceId)
+                discardState(memorySliceId)
+                throw e
             }
         }
         return memorySlice

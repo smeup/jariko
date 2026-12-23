@@ -6,6 +6,7 @@
      DZero             S              5  0
      DMode             S              2
      DOut              S             10
+      * Receives the mode, returns Q=n; no parameters: ends the program
      C     *ENTRY        PLIST
      C                   PARM                    Mode
      C                   PARM                    Out
@@ -13,6 +14,7 @@
      C                   SETON                                        LR
      C                   RETURN
      C                   ENDIF
+      * Counts the call; FL fails, else RT keeps the program active
      C                   EVAL      NRun = NRun + 1
      C                   IF        Mode = 'FL'
      C                   EVAL      NRun = NRun / Zero
