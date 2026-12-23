@@ -342,6 +342,12 @@ private class FunctionInterpreter(
 
     override fun releaseIndicators() {}
 
+    /** The end of a procedure leaves the indicators of the program as they are. */
+    override fun clearStatelessIndicators() {}
+
+    /** RETURN only ends the procedure: it does not set RT. */
+    override fun onReturnStatement() {}
+
     override fun doSomethingAfterExecution() {
         super.doSomethingAfterExecution()
         MainExecutionContext.getAttributes()[staticMemorySliceId.getAttributeKey()]?.let {

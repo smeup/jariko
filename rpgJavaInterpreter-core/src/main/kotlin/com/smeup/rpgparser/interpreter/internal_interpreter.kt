@@ -1447,7 +1447,20 @@ open class InternalInterpreter(
             // if I exit in LR have to mark inzsrExecuted to false
             status.inzsrExecuted.set(false)
         }
+        clearStatelessIndicators()
+    }
+
+    /**
+     * Called when the interpreter has run: the indicators above 99 are not carried to the next activation. Procedures
+     * share the indicators of the program that called them, so they override it.
+     */
+    protected open fun clearStatelessIndicators() {
         getIndicators().clearStatelessIndicators()
+    }
+
+    /** RETURN ends a program as RT does, unless LR is on. */
+    override fun onReturnStatement() {
+        getIndicators()[IndicatorType.RT.name.toIndicatorKey()] = BooleanValue.TRUE
     }
 
     private fun execINZSR(compilationUnit: CompilationUnit) {
