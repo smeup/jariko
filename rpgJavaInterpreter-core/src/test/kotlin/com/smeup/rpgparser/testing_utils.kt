@@ -85,7 +85,9 @@ private val whiteListRegexp =
             // fully free-format sources are rejected (jariko issue 828)
             "FULLFREE.*|" +
             // its file is described by the test which runs it (jariko issue 1009)
-            "IBMI1009K.*",
+            "IBMI1009K.*|" +
+            // its file is described by the test which runs it (jariko issue 1014)
+            "IBMI1014P.*|IBMI1014X.*",
     )
 
 // All api declared not valid (compilation unit will not be validated before the inclusion)

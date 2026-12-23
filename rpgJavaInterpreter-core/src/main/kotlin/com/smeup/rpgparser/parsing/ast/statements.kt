@@ -1321,75 +1321,77 @@ data class CallStmt(
                 MainExecutionContext.getProgramStack().push(program)
             }
 
-            val paramValuesAtTheEnd =
-                try {
-                    interpreter.getSystemInterface().registerProgramExecutionStart(program, params)
-                    kotlin
-                        .run {
-                            val callProgramHandler = MainExecutionContext.getConfiguration().options.callProgramHandler
-                            // call program.execute only if callProgramHandler.handleCall do nothing
-                            callProgramHandler?.handleCall?.invoke(programToCall, interpreter.getSystemInterface(), params)
-                                ?: program.execute(interpreter.getSystemInterface(), params)
-                        }.apply {
-                            if (errorIndicator != null) {
-                                interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
+            // Also after an Error: the callers find themselves on top of the stack while they are ended
+            try {
+                val paramValuesAtTheEnd =
+                    try {
+                        interpreter.getSystemInterface().registerProgramExecutionStart(program, params)
+                        kotlin
+                            .run {
+                                val callProgramHandler = MainExecutionContext.getConfiguration().options.callProgramHandler
+                                // call program.execute only if callProgramHandler.handleCall do nothing
+                                callProgramHandler?.handleCall?.invoke(programToCall, interpreter.getSystemInterface(), params)
+                                    ?: program.execute(interpreter.getSystemInterface(), params)
+                            }.apply {
+                                if (errorIndicator != null) {
+                                    interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
+                                }
                             }
+                    } catch (e: Exception) {
+                        // Not for a recursive call: the slice is the one of the outer call, which goes on
+                        if (program is RpgProgram &&
+                            program.isInitialized &&
+                            MainExecutionContext.getProgramStack().count { it == program } <= 1
+                        ) {
+                            MainExecutionContext
+                                .getMemorySliceMgr()
+                                ?.remove(MemorySliceId(program.activationGroup.assignedName, programToCall))
                         }
-                } catch (e: Exception) {
-                    if (program is RpgProgram && program.isInitialized) {
+
+                        // TODO Catch a more specific exception?
+                        if (errorIndicator == null && operationExtender == null) {
+                            throw e
+                        }
+
+                        // another thread probably invoked thread cancel, so it should not be ignored!
+                        val rootCause = getRootCause(e)
+                        if (rootCause is InterruptedException) {
+                            // re-throw original exception to preserve information
+                            throw e
+                        }
+
+                        if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
+                        if (operationExtender != null) interpreter.getStatus().lastError.set(true)
+
+                        // If event is not in jariko runtime error stack it means the error originated externally
+                        // In this case we need to report it first.
+                        val errorEvent =
+                            popRuntimeErrorIfMatches(e) ?: run {
+                                interpreter.fireErrorEvent(e, position)
+                                popRuntimeErrorEvent()
+                            }
+
                         MainExecutionContext
-                            .getMemorySliceMgr()
-                            ?.remove(MemorySliceId(program.activationGroup.assignedName, programToCall))
+                            .getConfiguration()
+                            .jarikoCallback.onCallPgmError
+                            .invoke(errorEvent)
+                        null
                     }
+                paramValuesAtTheEnd?.forEachIndexed { index, value ->
+                    if (this.params.size > index) {
+                        val currentParam = this.params[index]
+                        interpreter.assign(currentParam.result.referred!!, coerce(value, currentParam.result.referred!!.type))
 
-                    // TODO Catch a more specific exception?
-                    if (errorIndicator == null && operationExtender == null) {
-                        if (program is RpgProgram) {
-                            MainExecutionContext.getProgramStack().pop()
-                            com.smeup.rpgparser.interpreter.sql.SqlManager
-                                .programEnded(program.name)
-                        }
-                        throw e
+                        // If we also have a result field, assign to it
+                        currentParam.factor1?.let { interpreter.assign(it, value) }
                     }
-
-                    // another thread probably invoked thread cancel, so it should not be ignored!
-                    val rootCause = getRootCause(e)
-                    if (rootCause is InterruptedException) {
-                        // re-throw original exception to preserve information
-                        throw e
-                    }
-
-                    if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
-                    if (operationExtender != null) interpreter.getStatus().lastError.set(true)
-
-                    // If event is not in jariko runtime error stack it means the error originated externally
-                    // In this case we need to report it first.
-                    val errorEvent =
-                        popRuntimeErrorIfMatches(e) ?: run {
-                            interpreter.fireErrorEvent(e, position)
-                            popRuntimeErrorEvent()
-                        }
-
-                    MainExecutionContext
-                        .getConfiguration()
-                        .jarikoCallback.onCallPgmError
-                        .invoke(errorEvent)
-                    null
                 }
-            paramValuesAtTheEnd?.forEachIndexed { index, value ->
-                if (this.params.size > index) {
-                    val currentParam = this.params[index]
-                    interpreter.assign(currentParam.result.referred!!, coerce(value, currentParam.result.referred!!.type))
-
-                    // If we also have a result field, assign to it
-                    currentParam.factor1?.let { interpreter.assign(it, value) }
+            } finally {
+                if (program is RpgProgram) {
+                    MainExecutionContext.getProgramStack().pop()
+                    com.smeup.rpgparser.interpreter.sql.SqlManager
+                        .programEnded(program.name)
                 }
-            }
-
-            if (program is RpgProgram) {
-                MainExecutionContext.getProgramStack().pop()
-                com.smeup.rpgparser.interpreter.sql.SqlManager
-                    .programEnded(program.name)
             }
         } catch (e: Exception) {
             throw e
