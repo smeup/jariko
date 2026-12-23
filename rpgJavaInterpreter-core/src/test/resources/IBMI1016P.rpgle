@@ -1,4 +1,3 @@
-      * Out, then one factor 1 for each parameter: fixed and variable indexes
       * jariko #1016: factor 1 of the *ENTRY parameters. Run by Ibmi1016Test
       * through IBMI1016M. A factor 1 is moved in parameter order, before
       * *INZSR. A call which omits such a parameter fails on IBM i (MCH3601).
@@ -17,6 +16,7 @@
      DP3               S              5  0
      DP4               S              3
      DP5               S              5  0
+      * Out, then one factor 1 for each parameter: fixed and variable indexes
      C     *ENTRY        PLIST
      C                   PARM                    Out
      C     Arr(2)        PARM                    P1

@@ -41,4 +41,22 @@ open class Ibmi1016Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1016M".outputOf())
     }
+
+    /** When factor 2 is moved and the element chosen, qualified names, and a PLIST used inside a procedure. */
+    @Test
+    fun issue1016MoveOrderAndQualifiedNames() {
+        val expected =
+            listOf(
+                "11 4/20/31",
+                "12 4/20/100",
+                "17 4/99/31",
+                "13 41",
+                "14 51",
+                "15 61",
+                "18 9",
+                "16 71",
+                "Y 0/0/11/3/11",
+            )
+        assertEquals(expected, "IBMI1016X".outputOf())
+    }
 }
