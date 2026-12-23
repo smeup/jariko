@@ -3,8 +3,8 @@
       * indicator), and MOVEL(P) of an unlimited string into an unlimited
       * field. Run by NativeRuntimeTest.movesOfAndIntoElements, which
       * expects the same output on both runtimes and no statement left to
-      * the old one but the first EVAL (a structure into an element of a
-      * structure array).
+      * the old one (the first EVAL, a structure into an element of a
+      * structure array, is native since NATIVE455).
       *
       * RPG notes: fixed format; D = declarations (DS = data structure,
       * its fields below it; QUALIFIED DIM(2) = an array of 2 structures,

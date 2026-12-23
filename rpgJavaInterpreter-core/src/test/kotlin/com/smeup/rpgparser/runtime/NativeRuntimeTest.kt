@@ -4588,18 +4588,20 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** DO *HIVAL whose index has decimals: the same output on both runtimes. */
     @Test
-    fun doHivalDecimalIndex() =
+    fun doHivalDecimalIndex() {
         assertSameOutput(
             "runtime/NATIVE343",
             listOf("D: 1.50 2.50 3.50 4.50", "D=4.50"),
         )
+        // The DO with an index with decimals is native since NATIVE451
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE343"))
+    }
 
     /**
      * CONST parameters, passed as VALUE ones: numbers converted to the type of the parameter (zoned, integer, more
      * decimals, into an integer), strings cut or padded (fixed and varying), fields, elements, expressions, literals
      * and calls as arguments, recursion, CALLP of a procedure without a value, mixed with a VALUE parameter, and a call
-     * from PNN (on the old runtime with the hook). A CONST parameter read by a statement the native runtime does not
-     * take as a read (CAT) leaves its procedure to the old runtime. The test also runs it keeping CALLP inside
+     * from PNN (on the old runtime with the hook). A CONST parameter read by CAT (PCT) runs natively too. The test also runs it keeping CALLP inside
      * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
      * calls the procedures, as before CALLP inside procedures was native.
      */
@@ -4618,7 +4620,8 @@ open class NativeRuntimeTest : AbstractTest() {
                     "|HELLOX||Q    |",
                 ),
             )
-            assertEquals(listOf("EvalStmt at line 112", "EvalStmt at line 113"), delegatedStatements("runtime/NATIVE344"))
+            // PCT, whose CONST parameter CAT reads, runs natively since NATIVE451: only the call of PNN is left
+            assertEquals(listOf("EvalStmt at line 113"), delegatedStatements("runtime/NATIVE344"))
         }
         // Natively since a CALLP inside a procedure is native
         assertSameOutput(
@@ -4632,7 +4635,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "|HELLOX||Q    |",
             ),
         )
-        assertEquals(listOf("EvalStmt at line 112"), delegatedStatements("runtime/NATIVE344"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE344"))
     }
 
     /** A procedure assigning its CONST parameter: the error of the old runtime, which runs it. */
@@ -5825,14 +5828,14 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * OCCUR without an occurrence (the current one stays) and OCCUR in a procedure the old runtime runs: natively, as
      * OccurStmt.execute moves the occurrence. The EVAL statements of POC into a field of a structure with occurrences
-     * stay on the old runtime (structures with occurrences, see docs/native_runtime.md).
+     * are native too since NATIVE451 (assigned through the procedure's interpreter, in the current occurrence).
      */
     @Test
     fun occurWithoutValueAndInProceduresTheOldRuntimeRuns() =
         keepingOnTheOldRuntime("runtime/NATIVE429", "CALLP") {
             assertSameOutput("runtime/NATIVE429", listOf("22", "33", "22", "1"))
             assertEquals(listOf("CallPStmt at line 30"), delegatedStatements("runtime/NATIVE429"))
-            assertEquals(mapOf("POC" to listOf("EvalStmt at line 45", "EvalStmt at line 48")), delegatedInProcedures("runtime/NATIVE429"))
+            assertEquals(mapOf("POC" to listOf()), delegatedInProcedures("runtime/NATIVE429"))
         }
 
     /** OCCUR of a data structure without OCCURS: the same error on both runtimes, natively. */
@@ -5852,12 +5855,12 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * MOVE and MOVEL into elements of arrays of strings and numbers, of elements (of a data structure array too, and
      * into an indicator), and MOVEL(P) of an unlimited string into an unlimited field: natively, as movel.kt moves them.
-     * `EVAL ARR(1) = A`, a structure into an element of a structure array, stays on the old runtime.
+     * `EVAL ARR(1) = A`, a structure into an element of a structure array, is native too since NATIVE455.
      */
     @Test
     fun movesOfAndIntoElements() {
         assertSameOutput("runtime/NATIVE432", listOf("aaa bcokx  34 34 -56", "ok on", "test"))
-        assertEquals(listOf("EvalStmt at line 31"), delegatedStatements("runtime/NATIVE432"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE432"))
     }
 
     /**
@@ -6047,6 +6050,57 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("1234567890123456.123456789", "1234567890123456789012345", "1234567890123456789.12 1234567890123456789.13", "err"),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE450"))
+    }
+
+    /**
+     * CAT with the number of blanks in a variable, *LOVAL and *HIVAL into a field of a data structure, *ON and *OFF into
+     * indicator elements, integers into string elements and %LEN into a long varying string, natively.
+     */
+    @Test
+    fun catBlanksAndConstants() {
+        assertSameOutput("runtime/NATIVE451", listOf("[RPG  IV     ] [RPG IV      ]", "L H", "I010 [12  ][2   ]", "3", "1"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE451"))
+    }
+
+    /** CAT with a negative number of blanks in a variable: the same error on both runtimes (the old one runs it). */
+    @Test
+    fun catNegativeBlanks() {
+        assertSameError("runtime/NATIVE452")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE452", failing = true))
+    }
+
+    /** `%LEN(V) = n` of a literal and of a variable, natively (the old runtime holds V). */
+    @Test
+    fun resizedStrings() {
+        assertSameOutput("runtime/NATIVE453", listOf("10 5 15"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE453"))
+    }
+
+    /**
+     * `S += x` of strings, %DIFF of date literals, %INT of a division, %EDITC Y of a decimal literal and the sum of two
+     * arrays of strings, natively.
+     */
+    @Test
+    fun stringPlusDiffIntAndEditcY() {
+        assertSameOutput("runtime/NATIVE454", listOf("[x <] [ab    ]", "40208", "3", "[12/34/56] [ 0/00/00]", "[A |B | C|zz]"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE454"))
+    }
+
+    /**
+     * Whole structures copied from and into one with occurrences (its current occurrence, issue #978), a structure
+     * into an element of an array of structures and %LOOKUPGT in an array field named by `DS.FIELD`, natively.
+     */
+    @Test
+    fun occurrenceCopies() {
+        assertSameOutput("runtime/NATIVE455", listOf("[o2 |o2 |o1 ]", "[aaa|bbb]", "3"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE455"))
+    }
+
+    /** %INT of a division by zero: the same error on both runtimes, natively. */
+    @Test
+    fun intOfDivisionByZero() {
+        assertSameError("runtime/NATIVE456")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE456", failing = true))
     }
 
     /** A data structure added to another (DSCHARS): the same error on both runtimes, natively. */

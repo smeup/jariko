@@ -952,6 +952,43 @@ default value; `%REALLOC` checks the references the old status keeps for the poi
 pointer type to hold the value; making them native would only call the same old code, with nothing to gain, as for
 the mock `EXEC SQL` statements.
 
+Counted again after NATIVE451-456 (3788 tests, the same 86 tests fail in the counting build): 773 places in 256
+programs (796 in 271 before); 23 places went and none came. Native since then: `CAT` with the number of blanks in a
+variable (T10_A70) and with a `CONST` parameter as a factor (NATIVE344 PCT, and the call of PCT), `DO` with an index
+with decimals (NATIVE343), `*LOVAL` and `*HIVAL` into a string field (IBMI959 2), `%LEN(V) = n` (T15_A80_P09 2),
+`*ON` into an indicator element (MUDRNRAPU00247), an integer into a string element (FUNCALLMUTABILITY), `%DIFF` of
+date literals (DIFFTEST2), `%INT` of a division (ERRCALLED), `%EDITC` Y of a decimal literal (T15_A50), `S += x` of
+strings (IBMI896), the sum of two arrays of strings (EVALARRAY3), whole structures from and into one with
+occurrences (IBMI978 2), a structure into an element of a structure array (IBMI978C, NATIVE432), `%LOOKUPGT` of an
+array field named by `DS.FIELD` (IBMI925), fields of a structure with occurrences in a procedure the old runtime
+runs (NATIVE429 2), and a field of a structure assigned in NATIVE350 PDM. The `EVAL` statements went from 83 programs
+(164 places) to 68 (145); the reason rows give 147 places in 70 programs (167 in 86): structures as values 3
+programs, 6 places, all on purpose (NATIVE261, NATIVE442, NATIVE447); `*LOVAL`/`*HIVAL` into fields and literals
+beyond 18 digits none; singles 8 (17 before).
+
+**End of the coverage phase.** What is left to the old runtime in the unit tests (static places, 773 in 256
+programs), by why it stays:
+
+| Group | Places | Why it stays |
+|---|---|---|
+| `CALL` | 250 | by design: a called program may assign any variable of its caller (program stack), so the full synchronization is what the native runtime would do anyway (see above) |
+| file statements (`CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `OPEN`, `CLOSE`, `WRITE`, `UPDATE`, `EXCEPT`, `EXFMT`) and `CLEAR` of record formats (4) | about 315 | a later phase of its own (files, display files) |
+| `CALLP` | 59 | with the procedures they call (below), issue #957 (subfields passed by reference) and doped procedures, by design and on purpose |
+| `RETURN` | 14 | in procedures that do not run natively (recursion kept by tests, the procedures below) |
+| `EVAL`: calls of procedures that do not run natively, call order kept by tests, calls refused (doped or logged programs), `%CHAR` of calls | 80 | on purpose (the tests keep them there to check the other leg) and by design (doped and logged programs) |
+| `EVAL` in procedures that do not run natively, fields of structures in native procedures (issue #957), structures kept by tests | 28 | on purpose: `CONST` parameters assigned (the old runtime fails), issue #957, NATIVE tests |
+| `EVAL`: X1X2110 and TRACETST1 | 19 | a test artifact (the structure the test puts in the symbol table) and a traced program |
+| pointers (`%ALLOC`, `%REALLOC`, `*NULL`) | 6 | by design: mock expressions, no pointer type to hold |
+| failures of the old runtime kept as they are: an indicator on the left of `+` (NATIVE339), the negation of an unlimited string (NEGATIONERR), assignments to constants (3 places of `EVAL`, `MOVE`, `ADD`), a string as an index (ERRORPGM), `*ALL'x'` into a varying string of a procedure (2), `DSPLY` of an unresolved name (ERROR15) | about 10 | on purpose: the old error is the expected result |
+| `IF`, `DOW` (NATIVE249, NATIVE359), `MOVE`, `MOVEL` (NATIVE275), `CLEAR` (NATIVE261, X1X2110 2) | 8 | on purpose in tests (call order, procedures kept on the old runtime) and the X1X2110 artifact |
+| SQL: `SQLSTATE` read in an `EVAL` (SQLEMB01), mock `EXEC SQL` | 1 (+ mocks) | the SQL phase |
+| real work left: `CHECK` and `CHECKR` with a number as the set of characters into an element (FUNCALLMUTABILITY 2), `%CHAR(%TRIM(%EDITC(...)))` (IBMI956), a numeric element into a string (MUDRNRAPU00239), `%TRIM` of `*ENTRY` `PARM` data (T10_A60_P09B), `%LEN` into a long varying string of a program with nothing native (MUDRNRAPU00291), `DSPLY` of `UDATE`, `UYEAR`, `UMONTH`, `UDAY` in an inline program (4) | about 11 | forms of their own, one place each: none is a port of size |
+
+The native runtime now covers everything in the unit tests but `CALL` (by design), files and SQL (later phases),
+the statements tests keep on the old runtime on purpose, the failures of the old runtime kept as expected results,
+and about 11 single places. The next decision is the files phase, and the static scan of real sources (see
+[Beyond the test suite](#beyond-the-test-suite)), which tells which of the single forms real programs use.
+
 ### Statements still handed to the old runtime (21 of 79)
 
 | Group | Statements |
@@ -978,7 +1015,9 @@ main ones:
   a number searched in a string array or a string in a numeric one (a starting index out of the array fails natively
   with status 00121, as in the old runtime);
 - `%LOOKUP` and `%LOOKUPxx`: in procedures, of an array the procedure declares; of array fields of data structures
-  with occurrences or declared as arrays; of a value other than a string or a number;
+  with occurrences or declared as arrays (an array field named by `DS.FIELD` is native since NATIVE455 for
+  `%LOOKUPxx` and `%LOOKUP` of numbers, read through its structure as the old eval of the QualifiedAccessExpr reads
+  it); of a value other than a string or a number;
 - `CLEAR`: data structures with occurrences in procedures, data structures declared as arrays, array fields of
   structures with occurrences or declared as arrays (an array a procedure declares, or an array parameter, is native
   since NATIVE394: *BLANKS, or empty varying strings, coerced to a new array, as `ClearStmt` assigns it), record
@@ -995,6 +1034,23 @@ main ones:
   arrays of different element types fail as there), then the old assign; not in procedures, nor a number with an
   array as the second addend (the old runtime fails); `ADD` into an element of an array field of 21 digits
   (ZONEDARR01: beyond a long, the element form does not compute big numbers);
+- `CAT`: of factors other than fixed-length string variables and literals, into anything but a fixed-length string
+  variable; a number of blanks that is not a literal is native since NATIVE451 in the main program (read as the old
+  runtime reads it, `asInt()`; a negative one hands the statement to the old runtime, which fails), not in
+  procedures; a `CONST` parameter read by `CAT` no longer holds its procedure on the old runtime (NATIVE344);
+- `EVAL %LEN(X) = n`: native since NATIVE453 (the length computed natively, then the old assign of the LenExpr,
+  which gives the string its new declared length); X stays with the old runtime (see above), and so does a length
+  the native runtime does not compute;
+- `EVAL`, native since NATIVE451-456 in these cases too: `*LOVAL` and `*HIVAL` into a string field of a data
+  structure (the old assign of the field, as for `*ALL'x'`); `*ON` and `*OFF` into an element of an indicator array
+  and an integer into an element of a string array (the old assign of the element); `%LEN` into a string of the main
+  program (its IntValue given to the old assign); `S += x` of strings (the assignment of `S + x`, a varying S keeping
+  its trailing blanks, issue #896); a whole structure from or into one with occurrences in the main program (its
+  current occurrence, copied as `copyDataStructure` copies it, issue #978); a structure into an element of an array
+  of structures (the old assign of the element); a number into a field of a structure of the program, with
+  occurrences too, in a procedure the old runtime runs (assigned through its interpreter); `%INT` of a division (on
+  the old values, `asInt()` of the DecimalValue, the old error for anything else); the sum of two arrays of strings
+  (plusValues element by element, then the old assign);
 - `EVAL %SUBST(S:start:length) = value` (NATIVE383-385): native into a string variable of the program or of a
   procedure (fixed or varying), a string field of a structure (of the program, `DS.FIELD`, a field of a local
   structure named alone) and an element of an array of strings, with a string value and start and length computed
@@ -1068,8 +1124,10 @@ main ones:
 - `%EDITC`: of a number the native runtime does not compute, of an expression the old runtime gives no type, with an
   edit code that is neither a literal nor a string the native runtime computes, and with the code `Y` (whose digits
   follow the scale of the value the old runtime computes) or a code that is not a literal (it may be `Y`) of anything
-  but a variable or an integer literal;
-- `%DIFF`: of anything but variables of the main program and `%TIMESTAMP`; `%TIMESTAMP` of anything but a string;
+  but a variable, an integer literal or a decimal literal (native since NATIVE454: the scale of its text, as the old
+  DecimalValue of the literal has it);
+- `%DIFF`: of anything but variables of the main program, `%TIMESTAMP` and literals (`D'2010-02-01'`, native since
+  NATIVE454: the StringValue the old eval gives, read by `durationBetween`); `%TIMESTAMP` of anything but a string;
   `EVAL` of a timestamp: of anything but `%TIMESTAMP`;
 - `%XFOOT`, `XFOOT`, `SORTA`: (of an array a procedure declares or of an array parameter they are native since
   NATIVE395: the old runtime's `xfoot` and `sortA` on the array the procedure holds; `%CHAR(%XFOOT(A))` gives the
@@ -1211,7 +1269,9 @@ main ones:
   or a string of the program compared with `*ZERO` since NATIVE435-437: the old compare fails there, "Cannot
   compare", natively the same compare); `MONITOR`
   with profiling annotations; `DO` with a `*LOVAL` limit (the old runtime fails) or whose index, declared in
-  the `DO`, the old runtime holds; a `DO` with a `*HIVAL` limit is native: the old runtime reads it as the largest
+  the `DO`, the old runtime holds (an index with decimals is native since NATIVE451: the start assigned as `EVAL`
+  assigns it, the integer part of the index compared with the limit, the old increment by 1); a `DO` with a `*HIVAL`
+  limit is native: the old runtime reads it as the largest
   long whatever the index type, so only LEAVE, GOTO, RETURN or the index too long for its type ends it;
 - indicator parameters (`N`, by reference or `VALUE`) and varying strings by reference are native: as the old
   runtime does, the procedure gets a copy of the argument (for an indicator a condition, or a string literal, `'1'`

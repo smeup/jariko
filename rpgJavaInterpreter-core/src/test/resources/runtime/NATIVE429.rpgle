@@ -5,9 +5,9 @@
       * runtime: POC then runs on the old runtime's procedure interpreter,
       * which hands its statements to the native runtime (compiled alone,
       * as a program, because it has a loop). The test expects the same
-      * output on both runtimes and no OCCUR left to the old one (the EVAL
-      * statements of POC into OF, a field of a structure with occurrences,
-      * stay there).
+      * output on both runtimes and no OCCUR left to the old one (nor the
+      * EVAL statements of POC into OF, a field of a structure with
+      * occurrences, since NATIVE451).
       *
       * RPG notes: fixed format; D = declarations (DS = data structure,
       * its fields below it; OCCURS(3) = 3 copies of it, OCCUR n = copy n

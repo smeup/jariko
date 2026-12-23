@@ -2,7 +2,7 @@
       * D (5 digits, 2 decimals) starts at 1.50 and grows by 1; the
       * loop is left when it passes 4. Run by
       * NativeRuntimeTest.doHivalDecimalIndex, which expects the same
-      * output on both runtimes.
+      * output on both runtimes and no statement left to the old one.
       *
       * RPG notes: fixed format; D = declarations (S = standalone
       * variable, 5 2 = zoned number of 5 digits, 2 decimals); C =
