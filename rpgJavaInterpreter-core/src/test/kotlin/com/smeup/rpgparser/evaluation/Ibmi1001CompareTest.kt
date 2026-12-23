@@ -200,4 +200,26 @@ open class Ibmi1001CompareTest : AbstractTest() {
             )
         assertEquals(expected, "IBMI1001H".outputOf())
     }
+
+    @Test
+    fun issue1001LookupOnSortedArrays() {
+        val expected =
+            listOf(
+                "T11  1 0 1 2 1",
+                "T21  4 3 4 5 4",
+                "T31  3 2 3 4 3",
+                "T41  5 4 5 0 5",
+                "T51  4 3 4 5 4",
+                "T61  0 5 5 0 0",
+                "T71  0 0 0 1 1",
+                "U11  5 0 5 4 5",
+                "U21  2 3 2 1 2",
+                "U31  3 4 3 2 3",
+                "U41  1 2 1 0 1",
+                "U51  2 3 2 1 2",
+                "U61  0 1 1 0 0",
+                "U71  0 0 0 5 5",
+            )
+        assertEquals(expected, "IBMI1001J".outputOf())
+    }
 }
