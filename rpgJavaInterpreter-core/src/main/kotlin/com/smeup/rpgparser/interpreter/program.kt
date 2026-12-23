@@ -219,7 +219,12 @@ class RpgProgram(
                     // set reinitialization to false because symboltable cleaning currently is handled directly
                     // in internal interpreter before exit
                     // todo i don't know whether parameter reinitialization has still sense
-                    interpreter.execute(this.cu, params, false, callerParams)
+                    try {
+                        interpreter.execute(this.cu, params, false, callerParams)
+                    } catch (e: Throwable) {
+                        interpreter.endAfterFailure()
+                        throw e
+                    }
                     configuration.jarikoCallback.onExitPgm(
                         name,
                         interpreter.getGlobalSymbolTable(),

@@ -188,6 +188,11 @@ class MemorySliceMgr(
         storage.use {
             if (ok) {
                 store()
+            } else if (discardedStates.isNotEmpty()) {
+                // The request failed: nothing is saved, but what belongs to a program which ended must go
+                storage.beginTrans()
+                dropDiscardedStates()
+                storage.commitTrans()
             }
         }
     }
@@ -227,6 +232,19 @@ class MemorySliceMgr(
             }
         }
         return memorySlice
+    }
+
+    /** Empties the stored state of the programs which ended, unless a later call left one to be kept. */
+    private fun dropDiscardedStates() {
+        discardedStates
+            .filter { memorySlices[it]?.persist != true }
+            .forEach {
+                val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
+                if (result.isFailure) {
+                    storage.rollbackTrans()
+                    throw RuntimeException(result.exceptionOrNull())
+                }
+            }
     }
 
     /**
@@ -274,16 +292,7 @@ class MemorySliceMgr(
                 throw RuntimeException(result.exceptionOrNull())
             }
         }
-        // Also the slices removed because a later call failed
-        discardedStates
-            .filter { memorySlices[it]?.persist != true }
-            .forEach {
-                val result = storage.runCatching { store(memorySliceId = it, values = emptyMap()) }
-                if (result.isFailure) {
-                    storage.rollbackTrans()
-                    throw RuntimeException(result.exceptionOrNull())
-                }
-            }
+        dropDiscardedStates()
         storage.commitTrans()
     }
 }

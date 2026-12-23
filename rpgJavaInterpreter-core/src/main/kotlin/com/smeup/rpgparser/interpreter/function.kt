@@ -314,10 +314,13 @@ private class FunctionInterpreter(
         // This is because the current state of memory slice will be persisted at the end of execution of
         // the main program
         if (isFirstExecution()) {
-            staticSymbolTable.restoreFromMemorySlice(
-                memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
-                memorySliceId = staticMemorySliceId,
-            )
+            val slice =
+                staticSymbolTable.restoreFromMemorySlice(
+                    memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
+                    memorySliceId = staticMemorySliceId,
+                )
+            // Static storage is kept whatever happens to the program, also when the procedure fails
+            slice?.persist = true
         }
         initializing = false
     }
@@ -347,13 +350,6 @@ private class FunctionInterpreter(
 
     /** RETURN only ends the procedure: it does not set RT. */
     override fun onReturnStatement() {}
-
-    override fun doSomethingAfterExecution() {
-        super.doSomethingAfterExecution()
-        MainExecutionContext.getAttributes()[staticMemorySliceId.getAttributeKey()]?.let {
-            (it as MemorySlice).persist = true
-        }
-    }
 
     private fun isFirstExecution(): Boolean = MainExecutionContext.getAttributes()[staticMemorySliceId.getAttributeKey()] == null
 }

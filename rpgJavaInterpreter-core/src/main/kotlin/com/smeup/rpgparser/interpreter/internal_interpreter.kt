@@ -1427,7 +1427,15 @@ open class InternalInterpreter(
     // could make failing RpgProgram.execute.
     // The failure depends on whether that the initialvalues are searched in symboltable
     open fun doSomethingAfterExecution() {
-        val exitingRT = isExitingInRTMode()
+        endExecution(exitingRT = isExitingInRTMode())
+    }
+
+    /** The program failed: it is ended whatever its indicators say, so that its next call starts it again. */
+    fun endAfterFailure() {
+        endExecution(exitingRT = false)
+    }
+
+    private fun endExecution(exitingRT: Boolean) {
         MainExecutionContext.getAttributes()[getMemorySliceId()?.getAttributeKey()]?.let {
             val slice = it as MemorySlice
             slice.persist = exitingRT
