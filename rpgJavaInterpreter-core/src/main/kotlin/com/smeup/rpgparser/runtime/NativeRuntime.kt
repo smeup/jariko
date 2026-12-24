@@ -15151,6 +15151,9 @@ private class NativeProcedure(
     private lateinit var initialStructures: Array<DataStructureType?>
     private lateinit var initialStorage: Array<String?>
 
+    /** For each local of [initialSlots] that is a data structure, the builder its new storage gets (see [newStorage]). */
+    private lateinit var initialKinds: IntArray
+
     /** For each local of [initialSlots] that is an array (see Compilation.isLocalArray), its type; null for the others. */
     private lateinit var initialArrays: Array<ArrayType?>
 
@@ -15166,6 +15169,11 @@ private class NativeProcedure(
         initial = initialValues.map { it.second }.toTypedArray()
         initialStructures = Array(initialValues.size) { initialValues[it].first.type as? DataStructureType }
         initialStorage = Array(initialValues.size) { (initialValues[it].second as? DataStructValue)?.value?.toString() }
+        initialKinds =
+            IntArray(initialValues.size) {
+                val type = initialStructures[it]
+                if (type == null) 0 else defaultBuilderKind(type, initialStorage[it]!!.length)
+            }
         initialArrays = Array(initialValues.size) { initialValues[it].first.type as? ArrayType }
         check(localSlots.none { synced[it] }) { "A local of $name is synchronized" }
     }
@@ -15189,10 +15197,9 @@ private class NativeProcedure(
         for (i in initialSlots.indices) {
             val type = initialStructures[i]
             // A data structure gets new storage at every call, as FunctionInterpreter gives it a copy of its initial
-            // value (DataStructValue.copy, through the template of initial values: a StringBuilderWrapper, without the
-            // configuration's builder callback)
+            // value (through the template of initial values, built by the configuration's builder callback)
             if (type != null) {
-                f.structures[initialSlots[i]] = DataStructValue(initialStorage[i]!!)
+                f.structures[initialSlots[i]] = DataStructValue(newStorage(f, initialStorage[i]!!, type, initialKinds[i]))
                 continue
             }
             // An array gets a new one, as InternalInterpreter.initialize gives it: its INZ, or its blank value,

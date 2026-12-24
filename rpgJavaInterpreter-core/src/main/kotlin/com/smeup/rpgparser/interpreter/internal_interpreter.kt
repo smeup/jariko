@@ -271,7 +271,7 @@ open class InternalInterpreter(
                         val initial = template[position]
                         // The type is compared because %LEN can change it, together with the INZ value, at run time
                         if (initial != null && initial.type === it.type && (passedNames.isEmpty() || it.upperCaseName !in passedNames)) {
-                            val value = initial.value.independentCopy()!!
+                            val value = initial.value.independentCopy(it.type)!!
                             symbolTable!!.putInitial(it, value)
                             if (it is DataDefinition) it.defaultValue = value.copy()
                             return@forEachIndexed
@@ -391,7 +391,7 @@ open class InternalInterpreter(
                         executeMutes(it.muteAnnotations, compilationUnit, "(data definition)")
                         if (recording != null && hasConstantInitialValue(it, compilationUnit, initialValues)) {
                             try {
-                                val initial = globalSymbolTable[it].independentCopy()
+                                val initial = globalSymbolTable[it].independentCopy(it.type)
                                 if (initial != null) recording[position] = InitialValue(it.type, initial)
                             } catch (exc: IllegalArgumentException) {
                                 // Not readable back: it keeps being initialized as above
@@ -574,18 +574,36 @@ open class InternalInterpreter(
 
     /**
      * A copy that shares nothing mutable with this value (a [StringValue] can be changed in place, and its
-     * [Value.copy] returns it as it is), or null if this kind of value has no such copy.
+     * [Value.copy] returns it as it is), or null if this kind of value has no such copy. [type] is the type of the
+     * data definition holding the value.
      */
-    private fun Value.independentCopy(): Value? =
+    private fun Value.independentCopy(type: Type): Value? =
         when (this) {
             is StringValue -> StringValue(value, varying)
             is IntValue, is DecimalValue, is BooleanValue -> this
-            // The copy of a data structure value loses its external length: it is used only when it is equal
-            is DataStructValue -> copy().takeIf { it == this }
-            is ConcreteArrayValue ->
-                ConcreteArrayValue(MutableList(elements.size) { elements[it].independentCopy() ?: return null }, elementType)
+            is DataStructValue -> dataStructureCopy(type)
+            is ConcreteArrayValue -> {
+                val elementType = (type as? ArrayType)?.element ?: return null
+                ConcreteArrayValue(
+                    MutableList(elements.size) { elements[it].independentCopy(elementType) ?: return null },
+                    this.elementType,
+                )
+            }
             else -> null
         }
+
+    /**
+     * A copy of this data structure built as [DataStructValue.blank] builds it, through the value builder the
+     * configuration chooses for [type], or null when the copy would differ from this value: its content, its
+     * length or its external length (which the copy does not keep).
+     */
+    private fun DataStructValue.dataStructureCopy(type: Type): DataStructValue? {
+        if (type !is DataStructureType) return null
+        val content = value.toString()
+        val copy = DataStructValue(content, type).also { it.takeUnlimitedFields(this) }
+        // equals does not compare the content of the two structures: it is compared here
+        return copy.takeIf { it == this && it.value.toString() == content }
+    }
 
     /**
      * Checks if the current `AbstractDataDefinition` instance is present in the parameter list (PList)

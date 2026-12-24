@@ -731,10 +731,6 @@ object DecimalFormatSymbolsRepository {
 private val decimalFormats =
     ThreadLocal.withInitial { java.util.IdentityHashMap<DecimalFormatSymbols, HashMap<String, DecimalFormat>>() }
 
-/**
- * A [DecimalFormat] for [pattern] and [symbols], built once per thread: building one parses the pattern, which cost
- * more than the formatting itself when %EDITC runs in a loop. The instance is shared: callers must only format with it.
- */
 private val POWERS_OF_TEN =
     LongArray(19).also { p ->
         p[0] = 1
@@ -767,6 +763,10 @@ internal fun plainDecimalFormat(
     }
 }
 
+/**
+ * A [DecimalFormat] for [pattern] and [symbols], built once per thread: building one parses the pattern, which cost
+ * more than the formatting itself when %EDITC runs in a loop. The instance is shared: callers must only format with it.
+ */
 private fun cachedDecimalFormat(
     pattern: String,
     symbols: DecimalFormatSymbols,

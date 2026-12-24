@@ -121,6 +121,27 @@ open class NativeRuntimeTest : AbstractTest() {
             listOf("ABCDEFGHIJ|AAA|HELLO|7|0", "1", "ABCDEFGHIJ|AAA|HELLO|7|0", "2"),
         ).also { assertEquals(listOf(), delegatedStatements("runtime/NATIVE07")) }
 
+    /**
+     * From the second call of a procedure its local data structure is copied from the initial-values template: the
+     * copy is still built by the value builder of the configuration, as the first call builds it.
+     */
+    @Test
+    fun templateCopyOfDataStructureUsesTheConfiguredBuilder() {
+        var built = 0
+        val output =
+            outputWithNativeRuntime("runtime/NATIVE07", on = false) { configuration ->
+                val default = configuration.jarikoCallback.createDataStructValueBuilder
+                configuration.jarikoCallback.createDataStructValueBuilder = { value, type ->
+                    // DS of NATIVE07: F1 (5 characters) and F2 (3 digits)
+                    if (type.size == 8) built++
+                    default(value, type)
+                }
+            }
+        assertEquals(listOf("ABCDEFGHIJ|AAA|HELLO|7|0", "1", "ABCDEFGHIJ|AAA|HELLO|7|0", "2"), output)
+        // First call: the DS and the copy recorded in the template; second call: the copy taken from the template
+        assertEquals(3, built, "every DS value of the two calls is built by the configured builder")
+    }
+
     /** DIV with and without (H), MVR, CLEAR, %REM and %DIV. */
     @Test
     fun divisionAndClear() =
