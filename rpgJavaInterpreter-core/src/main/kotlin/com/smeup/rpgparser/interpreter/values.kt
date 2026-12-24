@@ -1148,6 +1148,12 @@ object JulValue : Value {
     }
 }
 
+private fun NumberType.isEncodedInDataStructure(): Boolean =
+    isZonedOrPacked() ||
+        rpgType == RpgType.INTEGER.rpgType ||
+        rpgType == RpgType.UNSIGNED.rpgType ||
+        rpgType == RpgType.BINARY.rpgType
+
 /**
  * The container should always be a DS value
  * TODO: Serializable decorator is deactivated. See `ProjectedArrayValue to Json` test for reason.
@@ -1199,11 +1205,10 @@ class ProjectedArrayValue(
                     // A varying element keeps its length before its data, as a varying subfield of a data structure
                     elementType is StringType && elementType.hasLengthPrefix() ->
                         elementType.toLengthPrefixed(it.asString().value)
-                    // A zoned or packed element must be stored encoded (zoned: leading zeros, sign in the last digit;
-                    // packed: BCD, size/2+1 bytes): the plain digits would not be readable back (XFOOT, reading the whole
-                    // array...) and could be longer than the element (packed 20,6 is 11 bytes, its digits 20).
-                    elementType is NumberType &&
-                        (elementType.isZonedOrPacked() || elementType.rpgType == RpgType.BINARY.rpgType) ->
+                    // A numeric element must be stored encoded (zoned: leading zeros, sign in the last digit; packed: BCD,
+                    // size/2+1 bytes; integer, unsigned and binary: their bytes): the plain digits would not be readable
+                    // back and could be longer than the element (packed 20,6 is 11 bytes, its digits 20).
+                    elementType is NumberType && elementType.isEncodedInDataStructure() ->
                         elementType.toDataStructureValue(it)
                     it is DecimalValue -> it.asStringWithoutComma()
                     else -> it.asString()
@@ -1337,7 +1342,9 @@ class ProjectedArrayValue(
     override fun take(
         from: Int,
         to: Int,
-    ): ProjectedArrayValue = ProjectedArrayValue(container, field, startOffset = from * step, step, arrayLength = to)
+    ): ProjectedArrayValue =
+        // %SUBARR: the elements from index `from` (0 based) to `to` excluded, of this array wherever it starts
+        ProjectedArrayValue(container, field, startOffset = startOffset + from * step, step, arrayLength = to - from)
 
     private fun DecimalValue.asStringWithoutComma(): StringValue = StringValue(value.toPlainString().replace(".", ""))
 }

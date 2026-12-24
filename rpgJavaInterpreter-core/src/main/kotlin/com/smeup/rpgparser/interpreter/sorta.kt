@@ -20,6 +20,8 @@ package com.smeup.rpgparser.interpreter
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.EBCDICComparator
 
+private val STORED_IN_BINARY = listOf(RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType, RpgType.BINARY.rpgType)
+
 /**
  * The charset should be sort of system setting
  * Cp037    EBCDIC US
@@ -44,27 +46,20 @@ fun sortA(
         is ProjectedArrayValue -> {
             require(value.field.type is ArrayType)
 
-            val numOfElements = value.arrayLength
-            val elements: List<String> = value.container.value.chunked(value.step)
+            // SORTA of a subfield overlaid on a group array moves the whole element of the group: find the
+            // outermost array the subfield is overlaid on
+            val group =
+                generateSequence(value.field.overlayingOn as? FieldDefinition) { it.overlayingOn as? FieldDefinition }
+                    .lastOrNull { it.type is ArrayType }
+            // the position of the subfield in the group element; the value may start after the first element (%SUBARR)
+            val keyStart = group?.let { (value.field.startOffset - it.startOffset) % value.step } ?: 0
+            val base = value.startOffset - keyStart
+            val keyEnd = keyStart + value.field.elementSize()
+            val elements: List<String> =
+                value.container.value
+                    .substring(base, base + value.arrayLength * value.step)
+                    .chunked(value.step)
 
-            val start = value.startOffset / value.step
-            val end = (start + numOfElements).coerceAtMost(elements.size)
-
-            val elementsLeft = if (start > 0) elements.subList(0, start) else emptyList()
-            val elementsRight = if (end < elements.size) elements.subList(end, elements.size) else emptyList()
-
-            val elementsToCalculateSort: MutableList<String> =
-                elements
-                    .subList(start, end)
-                    .map {
-                        it.substring(
-                            value.field.calculatedStartOffset!!,
-                            value.field.calculatedEndOffset!!,
-                        )
-                    }.toMutableList()
-            // crete a map <Index, ValueToSort>
-            val indexesMap: Map<Int, String> = elementsToCalculateSort.mapIndexed { i, v -> i + 1 to v }.toMap()
-            // sort the map
             val descend: Boolean =
                 if (value.field.overlayingOn == null) {
                     value.field.descend
@@ -74,25 +69,16 @@ fun sortA(
             // sort using EBCDICComparator
             val elementType = (value.field.type as ArrayType).element
             val comparator: Comparator<String> =
-                if (elementType is NumberType && elementType.rpgType == RpgType.BINARY.rpgType) {
-                    // the bytes of a binary do not sort as its value
+                if (elementType is NumberType && elementType.rpgType in STORED_IN_BINARY) {
+                    // the bytes of an integer, unsigned or binary element do not sort as its value
                     val byValue = compareBy<String> { coerce(StringValue(it), elementType).asDecimal().value }
                     if (descend) byValue.reversed() else byValue
                 } else {
                     EBCDICComparator(descend)
                 }
-            val sortedValues = indexesMap.values.sortedWith(comparator)
-            val sortedMap =
-                indexesMap.entries
-                    .sortedBy { sortedValues.indexOf(it.value) }
-                    .associate { it.toPair() }
 
-            val sortedElementsToSort = sortedMap.keys.map { elements[start + it - 1] }
-
-            val resultList = elementsLeft + sortedElementsToSort + elementsRight
-
-            // return value
-            value.container.value.replaceAll(resultList.joinToString(""))
+            val sorted = elements.sortedWith(compareBy(comparator) { it.substring(keyStart, keyEnd) })
+            value.container.value.replace(base, base + value.arrayLength * value.step, sorted.joinToString(""))
         }
     }
 }
