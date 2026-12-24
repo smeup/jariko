@@ -33,6 +33,7 @@ import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.MemoryStorage
 import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.ProgramParam
+import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
 import com.smeup.rpgparser.jvminterop.JvmMockProgram
@@ -6217,6 +6218,80 @@ open class NativeRuntimeTest : AbstractTest() {
     fun callOfMissingProgram() {
         assertSameError("runtime/NATIVE474")
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE474", failing = true))
+    }
+
+    /**
+     * Calls that change their caller other than through the values given back (NATIVE475, run by NATIVE476): a Java program that, through
+     * the program stack, stores a number and a string of its caller, changes a fixed and a varying string in place,
+     * changes nothing, or does so and then fails (the call with an error indicator, left to the old runtime); a loop of
+     * calls of an RPG program in RT; a data structure and an array element passed. The native runtime reads again only
+     * what was stored or changed in place during the call (see Sync.loadChanged): the same output as the old runtime.
+     */
+    @Test
+    fun callsChangingTheCaller() {
+        val expected =
+            listOf(
+                "1 START TSTART VAR 0",
+                "1001 START TSTART VAR 0",
+                "1001 INPLACE TSTART VAR 0",
+                "1001 INPLACE SETBYJAVA VAR 0",
+                "1001 INPLACE SETBYJAVA VARIN 0",
+                "1004 LOOP SETBYJAVA VARIN 3",
+                "1",
+                "1004 FAILED SETBYJAVA VARIN 3",
+                "1",
+                "7 FAILED SETBYJAVA VARIN 3",
+                "XXX XXX ZZZ",
+                "8 FAILED SETBYJAVA VARIN 3",
+            )
+        assertEquals(expected, changingCallOutput(on = false), "old runtime")
+        assertEquals(expected, changingCallOutput(on = true), "native runtime")
+    }
+
+    /**
+     * NATIVE475, called by NATIVE476 so that it is on the program stack, with NATJ475, the Java program that changes
+     * its caller through the program stack (see above).
+     */
+    private fun changingCallOutput(on: Boolean): List<String> {
+        val configuration = Configuration()
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+        }
+        val doped =
+            JvmMockProgram("NATJ475", listOf(ProgramParam("MODE", NumberType(1, 0)))) { _, params ->
+                val mode = params["MODE"]!!.asInt().value
+                // The symbol table of the caller, NATIVE475, reached through the program stack as kokos does (a Java
+                // program is not pushed on it)
+                val table =
+                    MainExecutionContext
+                        .getProgramStack()
+                        .peek()
+                        .intepreterCore
+                        .getGlobalSymbolTable()
+                val a = table.dataDefinitionByName("A")!!
+                val s = table.dataDefinitionByName("S")!!
+                when (mode) {
+                    1L -> table[a] = DecimalValue(table[a].asDecimal().value + BigDecimal(1000))
+                    2L -> (table[s] as StringValue).value = "INPLACE   "
+                    3L -> table[table.dataDefinitionByName("T")!!] = StringValue("SETBYJAVA ")
+                    5L -> {
+                        (table[s] as StringValue).value = "FAILED    "
+                        error("NATJ475 fails")
+                    }
+                    6L -> {
+                        table[a] = DecimalValue(BigDecimal(7))
+                        error("NATJ475 fails")
+                    }
+                    7L -> (table[table.dataDefinitionByName("V")!!] as StringValue).value = "VARIN"
+                }
+                listOf(params["MODE"]!!)
+            }
+        val si =
+            ExtendedCollectorSystemInterface(
+                jvmMockPrograms = listOf(doped),
+            ).apply { programFinders += DummyProgramFinder("/runtime/") }
+        return outputOf("runtime/NATIVE476", si = si, configuration = configuration)
     }
 
     /**

@@ -158,6 +158,29 @@ program and in the database), the fields of its `KLIST` and its `INFDS`; when it
 data, or its `KLIST` is not found, all of them. A name matching no file of the program (the format name of a renamed
 file) counts the fields of all its database files. Callbacks, parameters and memory slices therefore see the same values as before.
 
+After a statement or a call that can reach all the data (a native `CALL`, or a delegated statement that synchronizes
+all of them), the frame reads again only what may have changed (`Sync.loadChanged`, since NATIVE475):
+
+- the variables **stored** in the symbol table of the program since the frame last read it all: while a frame runs,
+  the table records the data it stores (`SymbolTable.writes`, a `WriteLog`: `set`, `putInitial`; `clear` counts as
+  everything), the frame's own write-out excepted. The values the old runtime gives back after a call (`PARM`), what a
+  program called stores through the program stack, what a delegated statement assigns all go through there;
+- the strings **changed in place**: a `StringValue` is mutable and shared (the instance a `PARM` passes, `copy()` gives
+  the same instance), so for each string variable the frame keeps the instance the table held and the text and
+  varying flag it had when the frame last read or wrote it; any change in place replaces the text (a `String`), which
+  the frame sees by identity, without a lookup. Numbers and indicators are immutable values: they change only by a
+  store.
+
+Everything is read again (the old behavior) when the record is lost (more than 32 data stored, or the table cleared),
+after an error or a `LEAVESR` out of the statement, and in a frame that cannot know: one holding a variable that is
+not a variable of the program (a `STATIC` or a local of a procedure the old runtime runs), or a data structure or an
+array as a value (they change in their storage, which the table does not see), or when another frame already records
+the same table (a program running again inside itself). Fields of data structures, arrays and files have no slot: the
+native statements read them in the old storage. `EXPORT`/`IMPORT` data is not supported by jariko (only lexed), data
+areas are read and written by the `IN`/`OUT` statements of the program that names them, through the table. The one
+channel the record cannot see is a Java program that changes the table's map without `set` (`getValues()` is a
+read-only `Map`). The old runtime pays one test per store (the record is null when no frame watches).
+
 ### Procedures
 
 A procedure of the program runs natively when all of its statements do, with no fallback: there is no symbol table
@@ -410,7 +433,7 @@ A `CALL` is the last statement every program reaches that the native runtime sti
 the old runtime. This section measures what a native `CALL` would gain, then sets out how the call machinery leaves
 the old interpreter.
 
-**What a call costs** (2026-12-23, at 184380d89, scratch benchmark not committed: 100,000 calls in a `FOR` loop of a
+**What a call costs** (before NATIVE475; 2026-12-23, at 184380d89, scratch benchmark not committed: 100,000 calls in a `FOR` loop of a
 program that adds 1 to its one parameter and ends in RT, median of 5 warm runs, the programs found once):
 
 | Caller | Program called | Native off | Native on |
@@ -427,7 +450,20 @@ about 1.4 µs per call with 150 (every variable read again from the symbol table
 nothing by itself: what it can gain is not to read back what the call cannot have changed, which needs to know that
 nothing assigned the caller's variables during the call (a write counter of the symbol table, see the plan). With a
 real program finder the lookup, and in real programs the work of the program called, weigh more than all of this.
-The reason to move `CALL` is the deletion of the old runtime, not speed. (A first run of the benchmark took 85 µs per
+The reason to move `CALL` is the deletion of the old runtime, not speed.
+
+**After NATIVE475** (iteration 6, 2026-12-24, same benchmark, median of 5 warm runs, base and change alternated twice):
+the read-back reads only what was stored or changed in place (see [Synchronization](#synchronization-with-the-symbol-table)).
+
+| Caller | Program called | Native off (base / change) | Native on (base / change) |
+|---|---|---|---|
+| 3 variables | RPG, RT | 1.05 / 1.05 µs | 1.03 / 1.05 µs |
+| 3 + 150 variables | RPG, RT | 1.72 / 1.73 µs | 3.20 / 1.98 µs |
+| 3 + 150 variables | Java (doped) | 0.88 / 0.89 µs | 2.12 / 1.06 µs |
+| 3 + 150 variables, `CALL` with an error indicator (delegated) | RPG, RT | 1.70 / 1.72 µs | 3.24 / 2.00 µs |
+
+What is left over the old runtime with 150 variables, about 0.25 µs per call, is the write-out loop over every slot
+(only the changed ones are stored) and the identity test of each string. (A first run of the benchmark took 85 µs per
 call: the test system interface looks every call up in `SingletonRpgSystem` first, which fails and prints a stack
 trace; a test artifact, not jariko.)
 
@@ -464,7 +500,7 @@ runtime reads them); calls `Program.execute`; gives the values back by the old r
 status; around it, the trace of the call (`JarikoTraceKind.CallStmt`) and the errors given the line of the statement,
 as the old statement loop does. Every native variable is written to the symbol table before the call and read back
 after it, as for a delegated statement, because a program called can read and assign the variables of its caller
-through the program stack (kokos does).
+through the program stack (kokos does): since NATIVE475 only the stored and the changed in place are read back.
 
 **What stays identical**: the client API (`Program`, `SystemInterface.findProgram`, `JvmMockProgram`/doping,
 `callProgramHandler`, `onCallPgmError`, `registerProgramExecutionStart`, the program stack and the memory slices that
@@ -488,8 +524,8 @@ twice by the old runtime (the trace, then the call).
 4. `PARM` with factor 1 or factor 2, a result field the `PARM` defines, array elements and fields of data structures
    as results;
 5. calls in native procedures (the frame of the caller is the procedure's) and in procedures the old runtime runs;
-6. the read-back only when needed: a write counter of the global symbol table (set by `SymbolTable.set`, read before
-   and after the call), measured with the benchmark above before it is kept;
+6. (done, NATIVE475-476) the read-back only when needed: the stores recorded by the symbol table during the call and the
+   strings changed in place (see [Synchronization](#synchronization-with-the-symbol-table)), measured above;
 7. the activation without `InternalInterpreter`: what `RpgProgram.execute` and `InternalInterpreter.execute(cu, ...)`
    do around the main body, moved into the call module, for the deletion.
 
@@ -1274,7 +1310,7 @@ and about 11 single places. The next decision is the files phase, and the static
 
 | Group | Statements |
 |---|---|
-| Calls | `CALL` but for the forms of [Calls](#calls) iteration 1, native since NATIVE473 (a called program can assign any variable of its caller through the program stack, as kokos does: it keeps the full synchronization); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
+| Calls | `CALL` but for the forms of [Calls](#calls) iteration 1, native since NATIVE473 (a called program can assign any variable of its caller through the program stack, as kokos does: every variable is written out before the call; after it, since NATIVE475, only what was stored or changed in place is read back); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
 | Files and display files | `EXCEPT`; `EXFMT` and `CLEAR` of a record format in procedures (native in the main program since NATIVE471-472); `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures the old runtime runs, in procedures that may reach data of the same name as a local (of any procedure), with calls in their key or with data not known (native in the main program since NATIVE457-459, in native procedures since NATIVE463-464, see [Files](#files)); `READC`, `UNLOCK` and `FEOD` are native (NATIVE465: they only tell the mock statement callback) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 

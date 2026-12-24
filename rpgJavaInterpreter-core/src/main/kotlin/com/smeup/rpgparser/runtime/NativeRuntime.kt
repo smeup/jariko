@@ -85,6 +85,7 @@ import com.smeup.rpgparser.interpreter.TimeStampValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.interpreter.Visibility
+import com.smeup.rpgparser.interpreter.WriteLog
 import com.smeup.rpgparser.interpreter.ZeroValue
 import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.asValue
@@ -382,8 +383,25 @@ internal class Frame(
     hasBigSlots: Boolean = false,
     procedureCount: Int = 0,
     hasStructureSlots: Boolean = false,
+    tracked: Boolean = false,
 ) {
     val longs = LongArray(size)
+
+    /**
+     * The stores into the symbol table of the program since the frame last read it all (see Sync.loadChanged); null
+     * when the frame reads everything again after each call or statement left to the old runtime (see Sync.watch).
+     */
+    var writes: WriteLog? = null
+
+    /**
+     * For each string variable, the StringValue the symbol table held when the frame last read or wrote it, and the
+     * text and varying flag that value had then: a value changed in place (a parameter a called program changes, a
+     * value shared with another variable) gets another text, which the frame sees without a lookup. Null for a
+     * variable whose value is not known that way, which is always read again. Allocated only for a tracked frame.
+     */
+    val tableStrings: Array<StringValue?> = if (tracked) arrayOfNulls(size) else NO_STRINGS
+    val tableTexts: Array<String?> = if (tracked) arrayOfNulls(size) else NO_TEXTS
+    val tableVarying = BooleanArray(if (tracked) size else 0)
 
     /**
      * The value each data structure slot holds (null for the other slots): the DataStructValue of a data structure
@@ -554,6 +572,10 @@ private val NO_BIGS = arrayOfNulls<BigDecimal>(0)
 
 private val NO_STRUCTURES = arrayOfNulls<Value>(0)
 
+private val NO_STRINGS = arrayOfNulls<StringValue>(0)
+
+private val NO_TEXTS = arrayOfNulls<String>(0)
+
 /** The most digits whose scaled value always fits a long; a variable with more digits is a big one. */
 private const val LONG_DIGITS = 18
 
@@ -646,15 +668,30 @@ internal class NativeProgram(
      */
     fun run(interpreter: InternalInterpreter): Boolean {
         val sync = Sync(interpreter, slots, slotScales, bigSlots, synced)
-        val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots, procedureCount, hasStructureSlots)
+        val frame = Frame(slots.size, interpreter, sync, bufferCount, hasBigSlots, procedureCount, hasStructureSlots, trackable)
         if (!sync.loadFirst(frame)) return false
+        val watched = if (trackable) sync.watch(frame) else null
         try {
             if (jumps == null) execBlock(main, frame) else runWithJumps(frame, jumps)
         } finally {
             sync.flush(frame)
+            if (watched != null && watched.writes === frame.writes) watched.writes = null
         }
         return true
     }
+
+    /**
+     * Whether the frame can know what changed in the symbol table during a call (see Sync.loadChanged): every variable
+     * it synchronizes is a variable of the program (stored in its symbol table, not a STATIC of a procedure nor a local
+     * of a procedure the old runtime runs) held as a number, an indicator or a string; the data structures and
+     * arrays it holds as values may change in their storage, which the table does not see.
+     */
+    private val trackable =
+        slots.indices.any { synced[it] } &&
+            slots.indices.all {
+                !synced[it] ||
+                    (slots[it].scope.visibility == Visibility.Program && !slots[it].static && slotScales[it] != STRUCTURE_SCALE)
+            }
 }
 
 /** Copies values between the symbol table and the native frame. */
@@ -681,6 +718,7 @@ internal class Sync(
             val value = symbolTable[data]
             if (value is NullValue) return false
             loadValue(f, i, value)
+            if (slotScales[i] == STRING_SCALE) recordString(f, i, value)
         }
         return true
     }
@@ -688,6 +726,81 @@ internal class Sync(
     fun load(f: Frame) {
         val symbolTable = interpreter.getGlobalSymbolTable()
         for (i in slots.indices) if (synced[i]) loadSlot(f, symbolTable, i)
+        // Everything is read: what was stored before is known
+        f.writes?.reset()
+    }
+
+    /** The slot of each variable synchronized, by its data (equal by name, as the symbol table finds it). */
+    private val syncedSlots: HashMap<AbstractDataDefinition, Int> by lazy(LazyThreadSafetyMode.NONE) {
+        val map = HashMap<AbstractDataDefinition, Int>()
+        for (i in slots.indices) if (synced[i]) map[slots[i]] = i
+        map
+    }
+
+    /** The string variables synchronized. */
+    private val stringSlots: IntArray by lazy(LazyThreadSafetyMode.NONE) {
+        slots.indices.filter { synced[it] && slotScales[it] == STRING_SCALE }.toIntArray()
+    }
+
+    /**
+     * Starts recording what is stored in the symbol table of the program for [f] (see [loadChanged]); the table, or
+     * null when the frame cannot know it: the table is not a SymbolTable, or another frame records it already (a
+     * program that runs again inside itself on the same table), whose records then count the stores of this frame.
+     */
+    fun watch(f: Frame): SymbolTable? {
+        val table = interpreter.getGlobalSymbolTable().programSymbolTable as? SymbolTable ?: return null
+        if (table.writes != null) return null
+        val log = WriteLog()
+        f.writes = log
+        table.writes = log
+        return table
+    }
+
+    /**
+     * As [load], after everything was written to the symbol table ([flush]) and a statement or a call ran on the old
+     * runtime: reads again only what may have changed, the variables stored in the table since the frame last read it
+     * all and the strings whose value was changed in place (see [Frame.tableStrings]). Everything when the frame does
+     * not record the stores, or when they were too many to record.
+     */
+    fun loadChanged(f: Frame) {
+        val log = f.writes
+        if (log == null || log.lost) {
+            load(f)
+            return
+        }
+        val symbolTable = interpreter.getGlobalSymbolTable()
+        if (log.size > 0) {
+            val syncedSlots = syncedSlots
+            for (k in 0 until log.size) {
+                val slot = syncedSlots[log[k]] ?: continue
+                loadSlot(f, symbolTable, slot)
+            }
+        }
+        val strings = f.tableStrings
+        val texts = f.tableTexts
+        val varying = f.tableVarying
+        for (i in stringSlots) {
+            val value = strings[i]
+            if (value == null || value.value !== texts[i] || value.varying != varying[i]) loadSlot(f, symbolTable, i)
+        }
+        log.reset()
+    }
+
+    /** Notes that the symbol table holds [value] for string slot [i] (see [Frame.tableStrings]). */
+    private fun recordString(
+        f: Frame,
+        i: Int,
+        value: Value,
+    ) {
+        val strings = f.tableStrings
+        if (strings.isEmpty()) return
+        if (value is StringValue) {
+            strings[i] = value
+            f.tableTexts[i] = value.value
+            f.tableVarying[i] = value.varying
+        } else {
+            strings[i] = null
+        }
     }
 
     fun flush(f: Frame) {
@@ -722,7 +835,9 @@ internal class Sync(
         val data = slots[i]
         // STATIC data is stored at the first call of its procedure: until then its slot is not read
         if (data.static && data !in symbolTable.getStaticSymbolTable(data.scope.reference!!)) return
-        loadValue(f, i, symbolTable[data])
+        val value = symbolTable[data]
+        loadValue(f, i, value)
+        if (slotScales[i] == STRING_SCALE) recordString(f, i, value)
     }
 
     /** The decimals of slot [i]; -1 for a string. */
@@ -747,6 +862,8 @@ internal class Sync(
         }
         if (scale < 0) {
             loadString(f, i, value)
+            // Not known to be the value of the symbol table: see recordString
+            if (f.tableStrings.isNotEmpty()) f.tableStrings[i] = null
             return
         }
         if (bigSlots[i]) {
@@ -833,7 +950,21 @@ internal class Sync(
         i: Int,
     ) {
         if (f.dirty[i]) {
-            symbolTable[slots[i]] = valueOf(f, i)
+            val value = valueOf(f, i)
+            val writes = f.writes
+            if (writes == null) {
+                symbolTable[slots[i]] = value
+            } else {
+                // What the frame holds: not to be read again
+                writes.muted = true
+                try {
+                    symbolTable[slots[i]] = value
+                } finally {
+                    writes.muted = false
+                }
+                // The table keeps the instance stored (Value.forType gives a StringValue back as it is)
+                if (slotScales[i] == STRING_SCALE) recordString(f, i, value)
+            }
             f.dirty[i] = false
         }
     }
@@ -10630,7 +10761,7 @@ private class DelegatedStmt(
                 if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
                 throw e
             }
-        if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
+        if (touched == null) f.sync.loadChanged(f) else f.sync.load(f, touched)
         return signal
     }
 }
@@ -10668,7 +10799,7 @@ private class NativeCall(
             f.sync.load(f)
             throw e
         }
-        f.sync.load(f)
+        f.sync.loadChanged(f)
         return NORMAL
     }
 }
@@ -12546,6 +12677,9 @@ private class BooleanValueOf(
 
 /** The scale that marks an indicator variable (type N): its long is 1 or 0. */
 private const val BOOLEAN_SCALE = -2
+
+/** The scale of a string slot (see Compilation.scaleOf). */
+private const val STRING_SCALE = -1
 
 /** The scale of a slot that holds a data structure (see [Frame.structures]). */
 private const val STRUCTURE_SCALE = -3

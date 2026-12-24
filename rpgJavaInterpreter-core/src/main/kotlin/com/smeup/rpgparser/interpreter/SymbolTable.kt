@@ -37,6 +37,12 @@ class SymbolTable : ISymbolTable {
     internal var version = 0L
         private set
 
+    /**
+     * The data stored in this table while a native frame watches it (see WriteLog), so that after a call the frame
+     * reads again only what was stored; null while nothing watches, the old runtime's case: one test per store.
+     */
+    internal var writes: WriteLog? = null
+
     override operator fun contains(dataName: String): Boolean = dataDefinitionByName(dataName) != null
 
     override operator fun contains(data: AbstractDataDefinition): Boolean = data in values
@@ -154,6 +160,7 @@ class SymbolTable : ISymbolTable {
             // needed on the first assignment, so the common case does a single lookup
             val previous = values.put(data, value.forType(data.type))
             version++
+            writes?.stored(data)
             if (previous == null) {
                 if (data.name in names) {
                     values.remove(data)
@@ -176,6 +183,7 @@ class SymbolTable : ISymbolTable {
         val table = if (data.scope.visibility == Visibility.Program) programSymbolTable as SymbolTable else this
         val previous = table.values.put(data, value)
         table.version++
+        table.writes?.stored(data)
         if (previous == null) {
             if (data.name in table.names) {
                 table.values.remove(data)
@@ -198,6 +206,7 @@ class SymbolTable : ISymbolTable {
         values.clear()
         names.clear()
         version++
+        writes?.lose()
     }
 
     /**
@@ -302,3 +311,52 @@ class SymbolTable : ISymbolTable {
         throw IllegalArgumentException("Cannot find searchedValued for $dataName")
     }
 }
+
+/**
+ * The data stored in a [SymbolTable] since the last [reset], in the order of the stores: what a native frame must read
+ * again after a statement or a call the old runtime runs (see Sync.loadChanged in NativeRuntime.kt). Only the values
+ * the table holds are counted: a field written in the storage of its data structure, or a string value changed in
+ * place, is not. When more data is stored than it keeps, or the table is cleared, it is [lost]: everything must be
+ * read again.
+ */
+internal class WriteLog {
+    private val data = arrayOfNulls<AbstractDataDefinition>(WRITE_LOG_CAPACITY)
+
+    /** How many data it holds. */
+    var size = 0
+        private set
+
+    /** True when some stores were not kept: what it holds is not all that changed. */
+    var lost = false
+        private set
+
+    /** True while the frame writes its own values to the table: those are what the frame holds already. */
+    var muted = false
+
+    fun stored(data: AbstractDataDefinition) {
+        if (muted || lost) return
+        val size = size
+        // A variable assigned again and again (a counter) is kept once
+        if (size > 0 && this.data[size - 1] === data) return
+        if (size == WRITE_LOG_CAPACITY) {
+            lost = true
+            return
+        }
+        this.data[size] = data
+        this.size = size + 1
+    }
+
+    fun lose() {
+        lost = true
+    }
+
+    operator fun get(index: Int): AbstractDataDefinition = data[index]!!
+
+    fun reset() {
+        java.util.Arrays.fill(data, 0, size, null)
+        size = 0
+        lost = false
+    }
+}
+
+private const val WRITE_LOG_CAPACITY = 32
