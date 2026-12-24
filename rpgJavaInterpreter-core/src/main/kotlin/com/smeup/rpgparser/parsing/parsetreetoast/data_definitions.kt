@@ -1150,11 +1150,16 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
             } else {
                 // TODO handle initializations for any other variables type (es. 'Z' for timestamp)
                 when {
-                    // only a varying array needs a value here: blanks would be read as its lengths
+                    // blanks are not the initial value of every array: they would be read as the lengths of a varying one,
+                    // and as a number other than zero in an integer, unsigned or binary one (zoned and packed read zero)
                     arraySizeDeclared != null ->
-                        explicitElementType
-                            ?.takeIf { it is StringType && it.hasLengthPrefix() }
-                            ?.let { StringLiteral("", position = toPosition()) }
+                        when {
+                            explicitElementType is StringType && explicitElementType.hasLengthPrefix() ->
+                                StringLiteral("", position = toPosition())
+                            explicitElementType is NumberType && explicitElementType.isStoredInBinary() ->
+                                RealLiteral(BigDecimal.ZERO, position = toPosition())
+                            else -> null
+                        }
                     this.toTypeInfo().decimalPositions != null -> RealLiteral(BigDecimal.ZERO, position = toPosition())
                     else -> StringLiteral("", position = toPosition())
                 }
@@ -1180,6 +1185,9 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
         ascend = ascend,
     )
 }
+
+private fun NumberType.isStoredInBinary(): Boolean =
+    rpgType == RpgType.INTEGER.rpgType || rpgType == RpgType.UNSIGNED.rpgType || rpgType == RpgType.BINARY.rpgType
 
 fun RpgParser.Dcl_dsContext.declaredSize(): Int? =
     if (TO_POSITION().text.trim().isNotEmpty()) {
