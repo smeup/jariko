@@ -4383,11 +4383,11 @@ open class NativeRuntimeTest : AbstractTest() {
                 "0 .00 0 .000 0 .00 .0000000",
                 "0 0 0 0 0 0 0 0",
                 "99999 99999.99 999 99.999 7 9600515.13 99999999999999.9999999",
-                "57 14649 960051513 4123389851770370361 57 14649 960051513 960051513",
+                "57 14649 960051513 4123389851770370361 57 14649 960051513 4123389851770370361",
                 "12121 12121.21 121 12.121 7 8420849.13 12121212121212.1212121",
-                "49 12849 842084913 3616727162632090161 49 12849 842084913 842084913",
+                "49 12849 842084913 3616727162632090161 49 12849 842084913 3616727162632090161",
                 "7 7.00 58585 585858.585 7 7.00 7.0000000",
-                "88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792",
+                "88 22616 1482184792 6365935209750747224 88 22616 1482184792 6365935209750747224",
             ),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE318"))
@@ -5399,8 +5399,8 @@ open class NativeRuntimeTest : AbstractTest() {
         assertSameOutput(
             "runtime/NATIVE388",
             listOf(
-                "0 .00 0 4gv|2.75 101 1.50 c1  v12 2L1;4.25 201 2.50 c2  abcd4 3L2;9538976311 3|0.",
-                "0 .00 0 4gv|3.75 102 1.50 c1  v12 3L1;5.25 202 2.50 c2  abcd4 4L2;9538976311 3|0.",
+                "0 .00 0 4gv|2.75 101 1.50 c1  v12 2L1;4.25 201 2.50 c2  abcd4 3L2;97 3|0.",
+                "0 .00 0 4gv|3.75 102 1.50 c1  v12 3L1;5.25 202 2.50 c2  abcd4 4L2;97 3|0.",
                 "4 xyz1 0 [] 1 q",
             ),
         )
@@ -6313,6 +6313,58 @@ open class NativeRuntimeTest : AbstractTest() {
                 jvmMockPrograms = listOf(doped),
             ).apply { programFinders += DummyProgramFinder("/runtime/") }
         return outputOf("runtime/NATIVE476", si = si, configuration = configuration)
+    }
+
+    /**
+     * The IBM i programs of issue #1008 (integer, unsigned and binary subfields, mostly arrays, see Ibmi1008Test, which
+     * checks the old runtime against the IBM i output): the same output on the native runtime, and only the statements
+     * listed handed to the old runtime (SORTA and whole-array EVAL of a QUALIFIED DS.FIELD, a literal above a long).
+     */
+    @Test
+    fun integerAndUnsignedArrayFieldsOfIbmi1008() {
+        val delegated =
+            mapOf(
+                "IBMI1008" to listOf(),
+                "IBMI1008B" to
+                    listOf(58, 68, 77, 84, 91, 98, 201).map { "${if (it == 58) "SortAStmt" else "EvalStmt"} at line $it" },
+                "IBMI1008D" to listOf(),
+                "IBMI1008E" to listOf(151, 152, 157, 158).map { "EvalStmt at line $it" },
+                "IBMI1008F" to listOf(42, 53, 64, 75).map { "SortAStmt at line $it" },
+                "IBMI1008G" to listOf(),
+            )
+        for ((program, statements) in delegated) {
+            assertEquals(outputWithNativeRuntime(program, on = false), outputWithNativeRuntime(program, on = true), program)
+            assertEquals(statements, delegatedStatements(program), program)
+        }
+    }
+
+    /**
+     * Whole-array operations on integer and unsigned array fields of a data structure not at its start, natively (EVAL
+     * from and to an array, of a number, +=, *ZEROS, SORTA, %SUBARR, XFOOT, unsigned above 2**63; issue #1008).
+     */
+    @Test
+    fun integerArrayFieldsNotAtTheStart() {
+        assertSameOutput(
+            "runtime/NATIVE477",
+            listOf(
+                "W1 HHH 1 2 -3 ZZ",
+                "W2 1 2 -3",
+                "W3 5 5 5 ZZ",
+                "W4 6 6 6 ZZ",
+                "W5 12 12 12 ZZ",
+                "W6 0 0 0 ZZ",
+                "W7 -10 20 30 ZZ",
+                "W8 40",
+                "W9 65535 300 7",
+                "W10 65535 300 7",
+                "W11 307",
+                "W12 30 -10 20 ZZ",
+                "W13 -10 20 30 ZZ",
+                "W14 H 18446744073709551615 9223372036854775808",
+            ),
+        )
+        // the literal above a long is assigned by the old runtime
+        assertEquals(listOf("EvalStmt at line 104"), delegatedStatements("runtime/NATIVE477"))
     }
 
     /**

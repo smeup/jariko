@@ -32,7 +32,7 @@
       * Expected, with pK = 1 and then 2 (one line each; CA(K) keeps its
       * 3 characters, 'c1 '):
       * 0 .00 0 4gv|2.75 101 1.50 c1  v12 2L1;4.25 201 2.50 c2  abcd4
-      * 3L2;9538976311 3|0.
+      * 3L2;97 3|0.
       * (2.75/4.25 become 3.75/5.25, 101/201 become 102/202 and 2L1/3L2
       * become 3L1/4L2 with pK = 2)
      C                   EVAL      R = LDA(1)
@@ -58,10 +58,10 @@
       * shows them, then in a loop writes each kind of element (zoned ZA,
       * also by +=, packed PA, binary BA, fixed string CA, varying VA
       * from its own value, the fields of LL), a value longer than VA(2)
-      * (cut to 4) and IA(2) = 7, which the old runtime stores as its
-      * digits, not as an integer (issue #1008), so that it reads back
-      * 538976311. It shows them all, then RESET LD and shows ZA(2) and
-      * VA(1) again (zero and empty).
+      * (cut to 4) and IA(2) = 7, stored as an integer and read back as 7
+      * (issue #1008 fixed: before, its digits were stored as text and
+      * read back as 538976311). It shows them all, then RESET LD and
+      * shows ZA(2) and VA(1) again (zero and empty).
      PLDA              B
      DLDA              PI           120    VARYING
      DpK                              5  0 VALUE

@@ -11,6 +11,8 @@
       * runtimes.
       * B9 (9B 2) keeps its 2 decimals since issue #988 was fixed (before,
       * the old runtime read it as an integer of 9 digits: 999999999).
+      * U20 (20U 0) is read from all its 8 bytes since issue #1008 was fixed
+      * (before, from its first 4 only: as U10).
       *
       * RPG notes: fixed format; D lines declare data (S = a standalone
       * variable; the number before the type letter is its digits, the one
@@ -131,7 +133,8 @@
       * runtime refuses (an error).
       * Expected (a line too long goes on, indented):
       * 99999 99999.99 999 99.999 7 9600515.13 99999999999999.9999999
-      * 57 14649 960051513 4123389851770370361 57 14649 960051513 960051513
+      * 57 14649 960051513 4123389851770370361 57 14649 960051513
+      *   4123389851770370361
      C                   EXSR      SET7
      C                   EVAL      Z5 = *ALL'9'
      C                   EVAL      Z7 = *ALL'9'
@@ -152,7 +155,8 @@
       * runtime refuses (an error).
       * Expected (a line too long goes on, indented):
       * 12121 12121.21 121 12.121 7 8420849.13 12121212121212.1212121
-      * 49 12849 842084913 3616727162632090161 49 12849 842084913 842084913
+      * 49 12849 842084913 3616727162632090161 49 12849 842084913
+      *   3616727162632090161
      C                   EXSR      SET7
      C                   EVAL      Z5 = *ALL'12'
      C                   EVAL      Z7 = *ALL'12'
@@ -173,7 +177,8 @@
       * into Z5, Z7, B4, B9, Z21, which the old runtime refuses (an error).
       * Expected (a line too long goes on, indented):
       * 7 7.00 58585 585858.585 7 7.00 7.0000000
-      * 88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792
+      * 88 22616 1482184792 6365935209750747224 88 22616 1482184792
+      *   6365935209750747224
      C                   EXSR      SET7
      C                   EVAL      P5 = *ALL'X'
      C                   EVAL      P9 = *ALL'X'
