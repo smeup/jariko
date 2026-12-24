@@ -1,9 +1,11 @@
 # Native runtime
 
-The native runtime is a new way of running RPG programs in jariko. It is being developed on the branch
-`refactor/native-runtime`, behind the feature flag `jariko.features.NativeRuntimeFlag` (off by default). This
-document explains why it exists, how it works, how it is kept faithful to the existing interpreter, and what is left
-before it can replace it.
+The native runtime is a new way of running RPG programs in jariko. It is part of `develop`, behind the feature flag
+`jariko.features.NativeRuntimeFlag` (off by default). It was built on the branch `refactor/native-runtime`
+(December 2026); the work goes on in short branches from `develop`, in the same branches that fix the issues of the
+old runtime (see [Fixing issues in both runtimes](#fixing-issues-in-both-runtimes)). This document explains why it
+exists, how it works, how it is kept faithful to the existing interpreter, and what is left before it can replace it.
+The workflow for changing it is also packaged as the Claude Code skill `.claude/skills/native-runtime`.
 
 In this document, **old runtime** means the existing interpreter (`InternalInterpreter`), as it is on `develop`.
 
@@ -532,7 +534,8 @@ twice by the old runtime (the trace, then the call).
 ## Fidelity rules
 
 The native runtime reproduces what the old runtime does, including behaviours that may look odd. Each one has a test
-(see Verification). The main ones:
+(see Verification). When one of them is fixed, it is fixed in both runtimes at once (see
+[Fixing issues in both runtimes](#fixing-issues-in-both-runtimes)). The main ones:
 
 **Numbers**
 
@@ -774,18 +777,30 @@ How to read these numbers:
 To know what to expect on another machine, run the same commands there (see Verification) on `develop` and on the
 branch, with the flag on and off.
 
-## Keeping up with develop
+## Fixing issues in both runtimes
 
-Until the old runtime is deleted, `develop` keeps changing it. How the two stay aligned:
+Both runtimes are in `develop`, and until the old one is deleted every change of behaviour is made in both, in the
+same branch and the same pull request. The native runtime is never left behind for a later change.
 
-- **What is delegated needs nothing.** A statement the native runtime hands over runs the old code itself: a fix on
-  `develop` to `CHAIN`, say, reaches the native runtime with the merge of `develop` into this branch.
-- **What is native can drift**, when `develop` changes the behaviour the native code reproduces. Against that:
-  1. merge `develop` into the branch often (every week, or after each jariko release), so that each merge is small;
-  2. run the whole test suite with `NativeRuntimeFlag` on and off, in the CI as well: the test that comes with a fix
-     on `develop` fails on the native runtime when the native code still behaves the old way, and says what to port;
-  3. every native piece names, in its comment, the old function it reproduces (for example "as `lookUp` does it"):
-     after a merge, the commits of `develop` that touched those functions are the ones to review.
+- **An issue of the old runtime** (a difference from IBM i, usually reproduced by an `IbmiNNNTest` checked against
+  the IBM i output) is fixed in the old runtime, and in the same branch:
+  1. the IBM i test programs of the fix are also run on the native runtime (`assertSameOutput` in
+     `NativeRuntimeTest` on the same sources), with the statements handed to the old runtime asserted;
+  2. the native test expectations that recorded the old behaviour are updated, with the comments of their programs;
+  3. the native code that reproduces the old behaviour is changed. Where native calls the old helper itself
+     (`sortA`, `coerce`, `assign`, `movel`, ...), the fix reaches it with no native change: the commit says so (as
+     for #1008: only expectations and tests changed).
+- **A statement the native runtime hands over needs nothing**: it runs the old code, fix included.
+- **A difference from IBM i found while porting** is not fixed in the native runtime alone: native copies the old
+  behaviour, and the difference becomes an issue (summary, repro program, jariko output, expected IBM i output,
+  cause). Whoever fixes it applies the steps above. The ones found and not yet opened are listed in
+  [Known differences without an issue](#known-differences-without-an-issue).
+- **Every native piece names, in its comment, the old function it reproduces** (for example "as `lookUp` does
+  it"): a change to that function shows which native code to check.
+- **The CI runs the suite with the flag off and on** (`unit-test` and `unit-test-native-runtime`): a fix that makes the
+  two runtimes differ fails there.
+- **Branches start from `develop` and stay short**: merge the latest `develop` before opening the pull request and
+  run both suites.
 - **After the switch-over the rule turns round**: a change of behaviour goes into the native runtime first, and into
   the old one too only while it is kept as the way back.
 
@@ -1857,17 +1872,77 @@ same signatures. The contract tests check them.
 
 ### Order of the work
 
-1. control flow, indicators, data and strings: small statements, often in loops;
-2. data structures, the largest piece (its starting point, per performance test: times with the native runtime on
-   and off, the statements handed to the old runtime and the items to start with, is
+1. control flow, indicators, data and strings: small statements, often in loops (done, apart from the leftovers of
+   the [Coverage gap](#coverage-gap));
+2. data structures, the largest piece (done; its starting point, per performance test: times with the native runtime
+   on and off, the statements handed to the old runtime and the items to start with, is
    [native_runtime_perf_baseline.md](native_runtime_perf_baseline.md));
-3. dates and times, `DSPLY`, the remaining built-in functions;
-4. `CALL` and `CALLP`;
-5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed (started:
-   see [Files](#files));
-6. the hooks;
+3. dates and times, `DSPLY`, the remaining built-in functions (done, apart from the leftovers of the coverage gap);
+4. `CALL` and `CALLP` (in progress: see [Calls](#calls));
+5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed (files and
+   display files done, see [Files](#files); SQL not started);
+6. the hooks (not started);
 7. then the phases of [Switch-over and rollback](#switch-over-and-rollback).
 
 Before phase 1 of the switch-over, both are in place: the per-program list of programs that stay on the old runtime
 (`jariko.nativeRuntime.exclude`), and the CI job that runs the suite with the flag on (`unit-test-native-runtime` in
 `.github/workflows/unit-test.yml`) next to the one with the flag off.
+
+## Status and next work
+
+State when the branch `refactor/native-runtime` was merged into `develop` (December 2026, last commit 238c1f03b).
+Update this section with each change, so that whoever picks up the work starts from here.
+
+**Done**: the prototype; control flow, indicators, numbers, strings and the built-in functions (36 of 39 native,
+3 of them in part); data structures (DSPERF03-07 2.5-5.3 times faster with the native runtime, no data structure statement
+handed to the old runtime in any loop); the coverage phase (places handed to the old runtime on the test programs
+from 3474 to 773); files (`CHAIN`, `READ*`, `SETLL`/`SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`/`CLOSE`, `READC`,
+`UNLOCK`, `FEOD`, `CLEAR` of record formats, `EXFMT`; 4 of 354 file places left, all on purpose); `CALL` iterations 1
+(literal name, plain `PARM` variables) and 6 (read-back of only the changed variables: with 150 variables a call went
+from 3.4 to 2.0 microseconds, as fast as the old runtime).
+
+**Before the first change on a new machine**: measure a performance baseline there. Every time in this document
+was measured on one Apple M4 Pro; on a slower machine every duration is longer and more `MU* TIMEOUT` tests fail, on
+both runtimes (see [Results so far](#results-so-far)). Run the performance suite 3 times with the flag on and 3 with
+it off, alternated, on `develop`; record here the machine, the commit, the median times (the data structure tests
+apart from the others), the off/on ratio and the list of failing tests. That list becomes the known failures to
+compare with: a test is a regression only if it passed in the baseline of the same machine.
+
+**Next**, in this order unless an issue or a measurement says otherwise:
+
+1. `CALL` iterations 2-5 and 7 of [Calls](#calls): the call module shared by both runtimes (`ProgramCall`,
+   `CallerData`), then a name in a variable, the error indicator, `(E)`, named `PLIST`s, `PARM` with factors, calls in
+   procedures, the activation without `InternalInterpreter`. Iteration 2 is a refactoring of `CallStmt.execute`
+   (hot path): measure the old runtime before and after.
+2. `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (still handed to the old runtime in IBMI1008B/F:
+   `oldArrayOf` accepts only a plain variable).
+3. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).
+4. Embedded SQL (`ExecSqlStmt`, `CsqlTextStmt`, `CsqlEndStmt`) and the rest of the file closing status (data
+   structure subfields, dates and timestamps of records, INFDS, file statements of procedures).
+5. The hooks: logging, statement callbacks, copy blocks and profiling called by the native runtime itself.
+6. The work of [Beyond the test suite](#beyond-the-test-suite): a static scan of real sources, telemetry of the
+   statements handed over in production, differential runs. It should then set the order of the rest.
+7. The phases of [Switch-over and rollback](#switch-over-and-rollback).
+
+Open decisions:
+
+- A program in which the native runtime holds no variable, and a procedure without a native loop, run all on the old
+  runtime to save the synchronization (a speed choice, see `compile` in `NativeRuntime.kt`). Both rules must go
+  before the deletion; measure their cost when removing them.
+- `DataStructValue.equals` does not compare the content (#1043): fixing it changes every `==` between structures.
+
+## Known differences without an issue
+
+Differences between the old runtime and IBM i found while porting, which the native runtime copies, with no issue
+opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
+
+- A record field of type `B`, `I` or `U` of an externally described file gets the text the database gives decoded
+  as its storage bytes (`coerce` of a string: "12" into a 2-byte binary field reads 12849); IBM i reads the number.
+  NATIVE468-469.
+- A `DATE` field of a file cannot be read ("Converting String to DateType"), and a `TIMESTAMP` field is read only in
+  the RPG text form. NATIVE468-469.
+- `CLEAR` of a record format gives a varying field its full length of blanks; IBM i, as for `CLEAR` of the field
+  alone, gives it length 0. NATIVE471.
+
+Left without an issue on purpose, because the IBM i result is undefined: `DO *HIVAL` with an index that overflows
+(NATIVE341-342), and reading a `*NOPASS` parameter that was not passed (NATIVE355, NATIVE360).
