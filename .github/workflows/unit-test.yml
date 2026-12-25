@@ -16,7 +16,7 @@ jobs:
       with:
         java-version: 21
         distribution: zulu
-    - uses: gradle/actions/setup-gradle@v6.2.0
+    - uses: gradle/actions/setup-gradle@v6.5.0
     - name: Checking kotlin formatting
       run: ./gradlew ktlintCheck
     - name: Compiling and test
@@ -32,6 +32,6 @@ jobs:
       with:
         java-version: 21
         distribution: zulu
-    - uses: gradle/actions/setup-gradle@v6.2.0
+    - uses: gradle/actions/setup-gradle@v6.5.0
     - name: Compiling and test with the native runtime
       run: ./gradlew check -Djariko.features.NativeRuntimeFlag=true
