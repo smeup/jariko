@@ -100,6 +100,47 @@ sealed interface DataStructValueBuilder {
      */
     fun replaceAll(value: String): DataStructValueBuilder
 
+    /** The character at [index]: lets a reader decode a field in place, without cutting a substring. */
+    fun charAt(index: Int): Char
+
+    /** Sets the character at [index]: lets a writer encode a field in place, without building a string. */
+    fun setCharAt(
+        index: Int,
+        c: Char,
+    )
+
+    /**
+     * Copies the characters from [start] to [end] (excluded) into [dst] from [dstBegin], as
+     * [StringBuilder.getChars] does: lets a reader take the whole structure in bulk, without building a string.
+     */
+    fun getChars(
+        start: Int,
+        end: Int,
+        dst: CharArray,
+        dstBegin: Int,
+    )
+
+    /**
+     * Copies the characters of [src] from [srcBegin] to [srcEnd] (excluded) to the data structure string from
+     * [start], over the characters there: lets a writer store a field in bulk, without building a string.
+     */
+    fun setChars(
+        start: Int,
+        src: CharArray,
+        srcBegin: Int,
+        srcEnd: Int,
+    )
+
+    /**
+     * Sets the characters from [start] to [end] (excluded) to [c]: the blanks after the value of a short field. One
+     * character at a time: a long run of blanks is cheaper as one [replace] with a string of blanks.
+     */
+    fun fill(
+        start: Int,
+        end: Int,
+        c: Char,
+    )
+
     companion object {
         /**
          * Creates an instance of DataStructValueBuilder.
@@ -174,6 +215,44 @@ class StringBuilderWrapper(
         require(value.length <= sb.length) { "Value is longer than the initial wrapped value." }
         sb.clear().append(value)
         return this
+    }
+
+    override fun charAt(index: Int): Char = sb[index]
+
+    override fun setCharAt(
+        index: Int,
+        c: Char,
+    ) = sb.setCharAt(index, c)
+
+    override fun getChars(
+        start: Int,
+        end: Int,
+        dst: CharArray,
+        dstBegin: Int,
+    ) = sb.getChars(start, end, dst, dstBegin)
+
+    // StringBuilder.replace moves all the characters after the range (even when the length does not change), so a
+    // long structure is written one character at a time; a long run goes through a string, with one replace
+    override fun setChars(
+        start: Int,
+        src: CharArray,
+        srcBegin: Int,
+        srcEnd: Int,
+    ) {
+        val n = srcEnd - srcBegin
+        if (n <= SHORT_RUN) {
+            for (i in 0 until n) sb.setCharAt(start + i, src[srcBegin + i])
+        } else {
+            sb.replace(start, start + n, String(src, srcBegin, n))
+        }
+    }
+
+    override fun fill(
+        start: Int,
+        end: Int,
+        c: Char,
+    ) {
+        for (i in start until end) sb.setCharAt(i, c)
     }
 
     /**
@@ -341,6 +420,49 @@ class IndexedStringBuilder(
         return this
     }
 
+    override fun charAt(index: Int): Char = chunks[index / chunksSize][index % chunksSize]
+
+    override fun setCharAt(
+        index: Int,
+        c: Char,
+    ) = chunks[index / chunksSize].setCharAt(index % chunksSize, c)
+
+    override fun getChars(
+        start: Int,
+        end: Int,
+        dst: CharArray,
+        dstBegin: Int,
+    ) {
+        var from = start
+        var to = dstBegin
+        while (from < end) {
+            val chunk = chunks[from / chunksSize]
+            val offset = from % chunksSize
+            val n = minOf(chunk.length - offset, end - from)
+            chunk.getChars(offset, offset + n, dst, to)
+            from += n
+            to += n
+        }
+    }
+
+    // Not used where speed matters: the default builder makes an IndexedStringBuilder for structures of arrays only
+    override fun setChars(
+        start: Int,
+        src: CharArray,
+        srcBegin: Int,
+        srcEnd: Int,
+    ) {
+        for (i in 0 until srcEnd - srcBegin) setCharAt(start + i, src[srcBegin + i])
+    }
+
+    override fun fill(
+        start: Int,
+        end: Int,
+        c: Char,
+    ) {
+        for (i in start until end) setCharAt(i, c)
+    }
+
     override fun toString(): String = chunks.joinToString(separator = "") { it.toString() }
 }
 
@@ -400,6 +522,9 @@ object IndexedStringBuilderSerializer : KSerializer<IndexedStringBuilder> {
             )
         }
 }
+
+/** Up to this many characters [StringBuilderWrapper.setChars] writes one character at a time. */
+private const val SHORT_RUN = 64
 
 /**
  * Checks if the data structure type contains only array fields.

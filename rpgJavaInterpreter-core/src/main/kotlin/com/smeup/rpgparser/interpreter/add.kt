@@ -50,6 +50,18 @@ fun add(
         "$addendTwoValue should be a number"
     }
 
+    return addValues(addendOneValue, addendTwoValue, position)
+}
+
+/**
+ * The sum [add] gives of the values of its two addends, already checked: two arrays element by element (up to the
+ * shorter), a number added to each element of an array, or two numbers. Used by the native runtime too.
+ */
+internal fun addValues(
+    addendOneValue: Value,
+    addendTwoValue: Value,
+    position: Position? = null,
+): Value {
     if (addendOneValue is NumberValue && addendTwoValue is ArrayValue) {
         throw UnsupportedOperationException("Cannot add an Array to a Standalone. At: $position")
     }

@@ -47,6 +47,7 @@ def generatedMain = "generated-src/antlr/main"
 def generatedMainFile = file(generatedMain)
 
 def unlimitedStringTypeFlag = "jariko.features.UnlimitedStringTypeFlag"
+def nativeRuntimeFlag = "jariko.features.NativeRuntimeFlag"
 
 dependencies {
     antlr "org.antlr:antlr4:$antlrVersion"
@@ -180,6 +181,8 @@ task testCore(type: Test) {
 
 test {
     systemProperty unlimitedStringTypeFlag, System.getProperty(unlimitedStringTypeFlag)
+    // Forwarded only when set: an empty property would turn the flag off whatever the callback says
+    if (System.getProperty(nativeRuntimeFlag) != null) systemProperty nativeRuntimeFlag, System.getProperty(nativeRuntimeFlag)
     // Some RPG test sources/resources use non-ASCII characters (e.g. £) in file names.
     // The forked test JVM does not inherit LANG/LC_* from the Gradle daemon (this is
     // especially visible when the daemon is started by an IDE's build integration),
@@ -199,6 +202,8 @@ test {
 //gradlew testPerformance -DexportCsvFile="/some/file.csv"
 task testPerformance(type: Test) {
     systemProperty unlimitedStringTypeFlag, System.getProperty(unlimitedStringTypeFlag)
+    // Forwarded only when set: an empty property would turn the flag off whatever the callback says
+    if (System.getProperty(nativeRuntimeFlag) != null) systemProperty nativeRuntimeFlag, System.getProperty(nativeRuntimeFlag)
     systemProperty 'exportCsvFile', System.getProperty('exportCsvFile')
     maxHeapSize = "2048m"
     testLogging {
@@ -380,6 +385,8 @@ task compileAllMutes(type: JavaExec) {
 
 task compilePerformanceMutes(type: JavaExec) {
     systemProperty unlimitedStringTypeFlag, System.getProperty(unlimitedStringTypeFlag)
+    // Forwarded only when set: an empty property would turn the flag off whatever the callback says
+    if (System.getProperty(nativeRuntimeFlag) != null) systemProperty nativeRuntimeFlag, System.getProperty(nativeRuntimeFlag)
     enabled = System.getProperty('jariko.compilePerformanceMutes', 'true') == 'true'
     mainClass = "com.smeup.rpgparser.TestingUtils"
     classpath = sourceSets.test.runtimeClasspath

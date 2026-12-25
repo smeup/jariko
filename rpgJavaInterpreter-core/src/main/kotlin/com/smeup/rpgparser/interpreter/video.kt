@@ -84,6 +84,8 @@ internal fun copyDataDefinitionsIntoRecordFields(
 internal fun copyRecordFieldsIntoDataDefinitions(
     interpreter: InterpreterCore,
     response: OnExfmtResponse,
+    // The native runtime assigns the variables it holds itself
+    assign: (AbstractDataDefinition, Value) -> Unit = { data, value -> interpreter.assign(data, value) },
 ) {
     val symbolTable = interpreter.getGlobalSymbolTable()
 
@@ -91,6 +93,6 @@ internal fun copyRecordFieldsIntoDataDefinitions(
         val dataDefinition = symbolTable.dataDefinitionByName(field.key)
         dataDefinition ?: error("Data definition ${field.key} does not exists in symbol table")
 
-        interpreter.assign(dataDefinition, field.value)
+        assign(dataDefinition, field.value)
     }
 }

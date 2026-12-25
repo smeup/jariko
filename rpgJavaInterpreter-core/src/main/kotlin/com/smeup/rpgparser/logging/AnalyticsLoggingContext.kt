@@ -7,6 +7,7 @@ import com.smeup.rpgparser.interpreter.SymbolTableAction
 import kotlin.collections.getOrPut
 import kotlin.collections.set
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.nanoseconds
 
 /**
  * Object used to store metadata for ANALYTICS log channel.
@@ -15,7 +16,7 @@ import kotlin.time.Duration
 class AnalyticsLoggingContext {
     private val programUsageTable = ProgramUsageTable()
     private val programCalls = mutableMapOf<String, UsageMeasurement>()
-    private val subroutineCalls = mutableMapOf<String, UsageMeasurement>()
+    private val subroutineCalls = mutableMapOf<String, SubroutineUsage>()
     private var renderingTimeMeasurement = UsageMeasurement.new()
     private var interpretationTimeMeasurement = UsageMeasurement.new()
 
@@ -151,9 +152,14 @@ class AnalyticsLoggingContext {
         subroutine: String,
         time: Duration,
     ) {
-        val measurement = subroutineCalls.getOrPut(subroutine) { UsageMeasurement.new() }
-        subroutineCalls[subroutine] = measurement.hit(time)
+        subroutineUsage(subroutine).add(time.inWholeNanoseconds)
     }
+
+    /**
+     * What [recordSubroutine] adds to for [subroutine]: the native runtime keeps it, and adds to it at every run of the
+     * subroutine without looking it up again.
+     */
+    internal fun subroutineUsage(subroutine: String): SubroutineUsage = subroutineCalls.getOrPut(subroutine) { SubroutineUsage() }
 
     /**
      * Generate an ANALYTICS report based on currently collected metadata in the form
@@ -224,7 +230,7 @@ class AnalyticsLoggingContext {
     private fun generateSubroutineCallLogEntries(): Sequence<LazyLogEntry> =
         subroutineCalls.asSequence().map {
             val subroutineName = it.key
-            val duration = it.value.duration
+            val duration = it.value.nanos.nanoseconds
             val hit = it.value.hit
 
             val entry = LogEntry({ LogSourceData.UNKNOWN }, LogChannel.ANALYTICS.getPropertyName(), "EXSR CALL")
@@ -232,4 +238,18 @@ class AnalyticsLoggingContext {
                 "$subroutineName$sep${duration.inWholeMicroseconds}${sep}$hit"
             }
         }
+}
+
+/** The runs of a subroutine: how many, and their time added up (as the sum of their Durations, in nanoseconds). */
+internal class SubroutineUsage {
+    var hit = 0L
+        private set
+    var nanos = 0L
+        private set
+
+    /** One more run, of [nanos] nanoseconds. */
+    fun add(nanos: Long) {
+        hit++
+        this.nanos += nanos
+    }
 }

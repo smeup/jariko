@@ -49,23 +49,26 @@ class ArraySearchingParameters(
         if (ascend != null && (withRightIndicators.hi != null) != (withRightIndicators.lo != null)) {
             return lookupInSequence(valueToSearch, ascend)
         }
-        val searchedArray = arrayValue.elements()
+        // The elements are read in place: LOOKUP runs in loops, a copy of the array at every search costs more than
+        // the search
         val zeroBasedStartingIndex = oneBasedIndex - 1
-        val lastIndex = searchedArray.size - 1
+        val lastIndex = arrayValue.arrayLength() - 1
         val foundIndexes = FoundIndexes(-1, -1, -1)
 
-        val (indices, remainingIndices) =
-            if (withRightIndicators.lo != null) {
-                Pair(zeroBasedStartingIndex downTo 0, lastIndex downTo zeroBasedStartingIndex + 1)
-            } else {
-                Pair(zeroBasedStartingIndex..lastIndex, 0..zeroBasedStartingIndex - 1)
-            }
-        searchIn(indices, searchedArray, valueToSearch, foundIndexes)
+        if (withRightIndicators.lo != null) {
+            searchIn(zeroBasedStartingIndex, 0, -1, valueToSearch, foundIndexes)
+        } else {
+            searchIn(zeroBasedStartingIndex, lastIndex, 1, valueToSearch, foundIndexes)
+        }
         if (withRightIndicators.eq != null &&
             foundIndexes.eq == -1 &&
             (zeroBasedStartingIndex == 1 || zeroBasedStartingIndex == lastIndex)
         ) {
-            searchIn(remainingIndices, searchedArray, valueToSearch, foundIndexes)
+            if (withRightIndicators.lo != null) {
+                searchIn(lastIndex, zeroBasedStartingIndex + 1, -1, valueToSearch, foundIndexes)
+            } else {
+                searchIn(0, zeroBasedStartingIndex - 1, 1, valueToSearch, foundIndexes)
+            }
         }
         return if (!foundIndexes.found()) {
             NotFound
@@ -89,18 +92,18 @@ class ArraySearchingParameters(
         valueToSearch: Value,
         ascend: Boolean,
     ): LookupSearchResult {
-        val searchedArray = arrayValue.elements()
         val searchEq = withRightIndicators.eq != null
         val searchHi = withRightIndicators.hi != null
+        val wanted = if (searchHi) GREATER else SMALLER
+        // the side of the array where the wanted elements come first
+        val wantedFirst = ascend != searchHi
         var found = -1
-        for (i in oneBasedIndex - 1 until searchedArray.size) {
-            val comparison = compare(searchedArray[i], valueToSearch, charset)
+        // the elements are read in place, as in lookup
+        for (i in oneBasedIndex - 1 until arrayValue.arrayLength()) {
+            val comparison = compare(arrayValue.getElement(i + 1), valueToSearch, charset)
             if (comparison == EQUAL && searchEq) {
                 return FoundAtIndex(i + 1, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.TRUE)
             }
-            val wanted = if (searchHi) GREATER else SMALLER
-            // the side of the array where the wanted elements come first
-            val wantedFirst = ascend != searchHi
             if (wantedFirst) {
                 if (comparison != wanted) break
                 found = i
@@ -117,14 +120,17 @@ class ArraySearchingParameters(
         }
     }
 
+    /** Searches the zero-based indexes from [first] to [last] included, by [step] (1 or -1); none when [last] is before [first]. */
     private fun searchIn(
-        idx: IntProgression,
-        searchedArray: List<Value>,
+        first: Int,
+        last: Int,
+        step: Int,
         valueToSearch: Value,
         foundIndexes: FoundIndexes,
     ) {
-        for (i in idx) {
-            val comparison = compare(searchedArray[i], valueToSearch, charset)
+        var i = first
+        while (if (step > 0) i <= last else i >= last) {
+            val comparison = compare(arrayValue.getElement(i + 1), valueToSearch, charset)
             if (withRightIndicators.eq != null) {
                 if (comparison == EQUAL) {
                     foundIndexes.eq = i
@@ -143,6 +149,7 @@ class ArraySearchingParameters(
                     break
                 }
             }
+            i += step
         }
     }
 }

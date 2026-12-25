@@ -422,6 +422,21 @@ class IndexedStringBuilderTest {
         }
     }
 
+    /** getChars copies a range in bulk, across chunks too, to the offset of the destination asked for. */
+    @Test
+    fun getCharsCopiesRangesAcrossChunks() {
+        for (builder in listOf(IndexedStringBuilder("HelloWorld!", 3), StringBuilderWrapper("HelloWorld!"))) {
+            val all = CharArray(11)
+            builder.getChars(0, 11, all, 0)
+            assertEquals("HelloWorld!", String(all))
+            val part = CharArray(8) { '.' }
+            builder.getChars(2, 8, part, 1)
+            assertEquals(".lloWor.", String(part))
+            builder.getChars(4, 4, part, 0)
+            assertEquals(".lloWor.", String(part))
+        }
+    }
+
     @Test
     fun serializationWhenValueIsStringBuilderWrapper() {
         val dataStruct = DataStructValue(value = StringBuilderWrapper("HelloWorld"))
@@ -434,5 +449,43 @@ class IndexedStringBuilderTest {
         val dataStruct = DataStructValue(value = IndexedStringBuilder("HelloWorld", 5))
         val serialized = json.encodeToString(DataStructValue.serializer(), dataStruct)
         assertEquals(dataStruct, json.decodeFromString(DataStructValue.serializer(), serialized))
+    }
+}
+
+/** The bulk writes of a field in place: [DataStructValueBuilder.setChars] and [DataStructValueBuilder.fill]. */
+class DataStructValueBuilderBulkWriteTest {
+    private fun builders(value: String) = listOf(StringBuilderWrapper(value), IndexedStringBuilder(value, 4))
+
+    @Test
+    fun setCharsWritesOnlyTheRange() {
+        for (builder in builders("abcdefghij")) {
+            builder.setChars(3, "xXYZx".toCharArray(), 1, 4)
+            assertEquals("abcXYZghij", builder.toString(), builder::class.simpleName)
+        }
+    }
+
+    @Test
+    fun setCharsOfALongRunAcrossChunks() {
+        // more than 64 characters: StringBuilderWrapper writes them through one replace
+        val value = "-".repeat(100)
+        val src = CharArray(80) { 'a' + it % 26 }
+        for (builder in builders(".".repeat(110))) {
+            builder.setChars(5, src, 0, 80)
+            assertEquals(".".repeat(5) + String(src) + ".".repeat(25), builder.toString(), builder::class.simpleName)
+            builder.setChars(0, value.toCharArray(), 0, 0)
+            assertEquals(110, builder.toString().length)
+        }
+    }
+
+    @Test
+    fun fillSetsOnlyTheRange() {
+        for (builder in builders("abcdefghij")) {
+            builder.fill(2, 9, ' ')
+            assertEquals("ab       j", builder.toString(), builder::class.simpleName)
+            builder.fill(0, 1, '*')
+            assertEquals("*b       j", builder.toString(), builder::class.simpleName)
+            builder.fill(5, 5, '#')
+            assertEquals("*b       j", builder.toString(), builder::class.simpleName)
+        }
     }
 }

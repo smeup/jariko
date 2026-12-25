@@ -57,33 +57,45 @@ fun zadd(
         valueCoerced is NumberValue &&
             target.type() is NumberType &&
             interpreterCore.getSystemInterface().getFeaturesFactory().isZAddLegacyEnabled() -> {
-            val targetEntireDigits = (target.type() as NumberType).entireDigits
-            val targetDecimalDigits = (target.type() as NumberType).decimalDigits
-
-            val integerValueTruncated =
-                valueCoerced
-                    .asString()
-                    .value
-                    .substringBefore(".")
-                    .reversed()
-                    .secureSubstring(0, targetEntireDigits)
-                    .reversed()
-            val decimalValueTruncated =
-                if (valueCoerced is IntValue) {
-                    ""
-                } else {
-                    valueCoerced
-                        .asString()
-                        .value
-                        .substringAfter(".")
-                        .secureSubstring(0, targetDecimalDigits)
-                }
-            val stringValueTruncated = if (decimalValueTruncated.isNotBlank()) "$integerValueTruncated.$decimalValueTruncated" else integerValueTruncated
-
-            interpreterCore.assign(target, DecimalValue(BigDecimal(stringValueTruncated)))
+            interpreterCore.assign(target, legacyZAddValue(valueCoerced, target.type() as NumberType))
         }
         else -> interpreterCore.assign(target, valueCoerced.truncatedToIntegerDigitsOf(target.type()))
     }
+}
+
+/**
+ * The value Z-ADD assigns with ZAddLegacyFlag: the integer and the decimal digits of [value] (as its asString gives
+ * them) cut separately to those of [type], the high-order integer digits and the low-order decimal ones lost. Also
+ * used by the native runtime.
+ */
+internal fun legacyZAddValue(
+    value: NumberValue,
+    type: NumberType,
+): DecimalValue {
+    val targetEntireDigits = type.entireDigits
+    val targetDecimalDigits = type.decimalDigits
+
+    val integerValueTruncated =
+        value
+            .asString()
+            .value
+            .substringBefore(".")
+            .reversed()
+            .secureSubstring(0, targetEntireDigits)
+            .reversed()
+    val decimalValueTruncated =
+        if (value is IntValue) {
+            ""
+        } else {
+            value
+                .asString()
+                .value
+                .substringAfter(".")
+                .secureSubstring(0, targetDecimalDigits)
+        }
+    val stringValueTruncated =
+        if (decimalValueTruncated.isNotBlank()) "$integerValueTruncated.$decimalValueTruncated" else integerValueTruncated
+    return DecimalValue(BigDecimal(stringValueTruncated))
 }
 
 /**

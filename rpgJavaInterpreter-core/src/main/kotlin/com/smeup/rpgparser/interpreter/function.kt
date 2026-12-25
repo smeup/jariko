@@ -276,6 +276,37 @@ private fun getProcedureUnit(functionName: String): CompilationUnit =
         it.procedureName == functionName
     }
 
+private val staticMemorySliceKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/** The context attribute of the memory slice of the static data of [procedureName], built once per name. */
+private fun staticMemorySliceKey(procedureName: String): String =
+    staticMemorySliceKeys.computeIfAbsent(procedureName) {
+        MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$it.static").getAttributeKey()
+    }
+
+/**
+ * What a call on FunctionInterpreter does to the static data of [procedureName] before running it, for a call the
+ * native runtime makes: the data not stored yet gets [initialValues] (its INZ), then, at the first execution, the
+ * memory slice of the static data is restored, to be persisted.
+ */
+internal fun prepareStaticData(
+    procedureName: String,
+    initialValues: Map<AbstractDataDefinition, Value>,
+    globalSymbolTable: ISymbolTable,
+) {
+    val staticSymbolTable = globalSymbolTable.getStaticSymbolTable(procedureName)
+    initialValues.forEach { (data, value) -> if (!staticSymbolTable.contains(data.name)) globalSymbolTable[data] = value }
+    if (MainExecutionContext.getAttributes()[staticMemorySliceKey(procedureName)] == null) {
+        val slice =
+            staticSymbolTable.restoreFromMemorySlice(
+                memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
+                memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$procedureName.static"),
+            )
+        // Static storage is kept whatever happens to the program, also when the procedure fails
+        slice?.persist = true
+    }
+}
+
 private class FunctionInterpreter(
     systemInterface: SystemInterface,
     private val procedureName: String,
@@ -284,18 +315,19 @@ private class FunctionInterpreter(
 
     private val staticSymbolTable = getGlobalSymbolTable().getStaticSymbolTable(procedureName)
 
-    private val staticMemorySliceId =
-        MemorySliceId(
-            activationGroup = "*STATIC",
-            programName = functionName,
-        )
-
     private val functionName: String get() = "FunctionInterpreter.$procedureName.static"
 
-    override fun getMemorySliceId(): MemorySliceId? {
-        val memorySliceId = super.getMemorySliceId()
-        return memorySliceId?.copy(programName = "${memorySliceId.programName}.$procedureName")
-    }
+    /** The context attribute of the memory slice of the static variables, built once per procedure name */
+    private val staticMemorySliceKey =
+        staticMemorySliceKeys.computeIfAbsent(procedureName) {
+            MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$it.static").getAttributeKey()
+        }
+
+    /**
+     * No memory slice: [getMemorySliceMgr] is null, so the symbol table of a call is never stored or restored, and an
+     * id would only be built, at every call, to look up an attribute that is never set
+     * */
+    override fun getMemorySliceId(): MemorySliceId? = null
 
     override fun getInterpretationContext(): InterpretationContext =
         object : InterpretationContext {
@@ -334,7 +366,7 @@ private class FunctionInterpreter(
             val slice =
                 staticSymbolTable.restoreFromMemorySlice(
                     memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
-                    memorySliceId = staticMemorySliceId,
+                    memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = functionName),
                 )
             // Static storage is kept whatever happens to the program, also when the procedure fails
             slice?.persist = true
@@ -368,5 +400,5 @@ private class FunctionInterpreter(
     /** RETURN only ends the procedure: it does not set RT. */
     override fun onReturnStatement() {}
 
-    private fun isFirstExecution(): Boolean = MainExecutionContext.getAttributes()[staticMemorySliceId.getAttributeKey()] == null
+    private fun isFirstExecution(): Boolean = MainExecutionContext.getAttributes()[staticMemorySliceKey] == null
 }

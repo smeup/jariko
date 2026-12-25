@@ -187,14 +187,16 @@ fun movelFactorAsScalar(
             interpreterCore.assign(target, arrayValue)
         }
         else -> {
-            val targetValue = interpreterCore.eval(target)
-            val valueToApplyMove: String = valueToString(targetValue, target.type())
             return interpreterCore.assign(
                 target,
-                stringToValue(
-                    movel(source.charsFor(target.type()), valueToApplyMove, target.type(), operationExtender != null),
+                moveString(
+                    valueToMove,
+                    interpreterCore.eval(target),
                     target.type(),
-                ).withSignOfMove(source, targetValue, isMove = false, targetLength = valueToApplyMove.length),
+                    left = true,
+                    clear = operationExtender != null,
+                    negative = source.negative,
+                ),
             )
         }
     }
@@ -240,19 +242,47 @@ fun move(
             }
             return interpreterCore.assign(target, arrayValue)
         } else {
-            val targetValue = interpreterCore.eval(target)
-            val valueToApplyMove: String = valueToString(targetValue, target.type())
             return interpreterCore.assign(
                 target,
-                stringToValue(
-                    move(source.charsFor(target.type()), valueToApplyMove, target.type(), operationExtender != null),
+                moveString(
+                    valueToMove,
+                    interpreterCore.eval(target),
                     target.type(),
-                ).withSignOfMove(source, targetValue, isMove = true, targetLength = valueToApplyMove.length),
+                    left = false,
+                    clear = operationExtender != null,
+                    negative = source.negative,
+                ),
             )
         }
     } else {
         return interpreterCore.assign(target, figurativeConstantFor(target, value, interpreterCore))
     }
+}
+
+/**
+ * The value a MOVE ([left] false) or a MOVEL of a scalar gives a target of [targetType] that holds [current]:
+ * [valueToMove], the digits or characters of the source, written over the right (MOVE) or the left (MOVEL) of the
+ * string of the target, cleared first when [clear] (the P extender), then converted back to the target type. A
+ * [negative] source moves its sign as RPG does (see charsFor and withSignOfMove).
+ */
+fun moveString(
+    valueToMove: String,
+    current: Value,
+    targetType: Type,
+    left: Boolean,
+    clear: Boolean,
+    negative: Boolean = false,
+): Value {
+    val source = MoveSource(valueToMove, negative)
+    val valueToApplyMove: String = valueToString(current, targetType)
+    val chars = source.charsFor(targetType)
+    val moved =
+        if (left) {
+            movel(chars, valueToApplyMove, targetType, clear)
+        } else {
+            move(chars, valueToApplyMove, targetType, clear)
+        }
+    return stringToValue(moved, targetType).withSignOfMove(source, current, isMove = !left, targetLength = valueToApplyMove.length)
 }
 
 /**
@@ -283,7 +313,7 @@ private fun figurativeConstantFor(
 }
 
 /** A varying string with the length of `current`, filled with the figurative constant. */
-private fun fillCurrentLength(
+internal fun fillCurrentLength(
     figurative: Value,
     current: Value,
 ): Value {
@@ -345,7 +375,7 @@ private fun getStringOfValueBaseOfTarget(
  * The characters of a date moved by MOVE/MOVEL: in the format given by factor 1 (*ISO, *JUL) or in the one of the
  * date, and, into a number, only its digits: 2024-12-31 gives 20241231 and 24/366 gives 24366.
  */
-private fun dateCharsToMove(
+internal fun dateCharsToMove(
     date: DateValue,
     dataAttributes: Expression?,
     targetType: Type,
@@ -433,7 +463,7 @@ private fun move(
         valueToMove.substring(valueToMove.length - valueToApplyMove.length)
     }
 
-private fun valueToString(
+internal fun valueToString(
     value: Value,
     type: Type,
 ): String {
@@ -589,22 +619,39 @@ private fun moveIntoDateOrTimestamp(
     val sourceIsTemporal = sourceType is DateType || sourceType is TimeStampType
     val targetType = target.type()
     if (targetType is DateType && (sourceIsTemporal || !temporalSourceOnly)) {
-        val source = interpreterCore.eval(value)
-        val date =
-            when (source) {
-                is DateValue -> source.localDate()
-                is TimeStampValue -> source.localDate
-                else -> dateOfDigits(source, dataAttributes, targetType.format)
-            }
-        return interpreterCore.assign(target, DateValue(date.asMillisOfDateType(), targetType.format))
+        return interpreterCore.assign(target, dateMovedInto(interpreterCore.eval(value), dataAttributes, targetType.format))
     }
     if (targetType is TimeStampType && sourceType is DateType) {
         val source = interpreterCore.eval(value) as DateValue
-        val current = interpreterCore.eval(target) as TimeStampValue
-        return interpreterCore.assign(target, TimeStampValue(LocalDateTime.of(source.localDate(), current.value.toLocalTime())))
+        return interpreterCore.assign(target, timeStampWithDateOf(source, interpreterCore.eval(target) as TimeStampValue))
     }
     return null
 }
+
+/**
+ * The date that MOVE (and MOVEL of a date or a timestamp) gives a date of [targetFormat]: the date of a date or a
+ * timestamp, or the one the digits of a number or a string give in the format of Factor 1 ([dataAttributes]) or else
+ * of the target.
+ */
+internal fun dateMovedInto(
+    source: Value,
+    dataAttributes: Expression?,
+    targetFormat: DateFormat,
+): DateValue {
+    val date =
+        when (source) {
+            is DateValue -> source.localDate()
+            is TimeStampValue -> source.localDate
+            else -> dateOfDigits(source, dataAttributes, targetFormat)
+        }
+    return DateValue(date.asMillisOfDateType(), targetFormat)
+}
+
+/** MOVE or MOVEL of the date [source] into a timestamp that holds [current]: its date replaced, its time kept. */
+internal fun timeStampWithDateOf(
+    source: DateValue,
+    current: TimeStampValue,
+): TimeStampValue = TimeStampValue(LocalDateTime.of(source.localDate(), current.value.toLocalTime()))
 
 private fun DateValue.localDate(): LocalDate {
     val date = Date(value)

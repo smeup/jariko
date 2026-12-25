@@ -337,26 +337,73 @@ fun Expression.createKList(
     if (type() is KListType) {
         interpreter.toSearchValues(this, fileMetadata)
     } else {
-        when (val value = interpreter.eval(this)) {
-            is StartValValue, is EndValValue -> throw NotImplementedError("$value constant not yet supported.")
-            else -> {
-                val accessFieldType = fileMetadata.accessFieldsType.firstOrNull()
-                listOf(
-                    if (accessFieldType != null) {
-                        value.asString(accessFieldType)
-                    } else {
-                        // Unkeyed (arrival-sequence) file: this is a CHAIN/READE/READPE/SETLL/SETGT
-                        // by Relative Record Number, not by key - there is no field type to coerce
-                        // against, so stringify the raw value directly (RRN is always numeric).
-                        // *HIVAL has no string form: as an RRN it means "past the last record", so it
-                        // becomes the highest RRN (HiValValue.asInt()). Verified on IBM i for SETGT/SETLL.
-                        // *LOVAL is not valid as factor 1 on an unkeyed file (RNF7055): not handled.
-                        if (value is HiValValue) value.asInt().value.toString() else value.asString().value
-                    },
-                )
-            }
+        searchValuesOf(interpreter.eval(this), fileMetadata)
+    }
+
+/** The keyList of a search argument that is not a KLIST, whose value is [value] (see [createKList]). */
+fun searchValuesOf(
+    value: Value,
+    fileMetadata: FileMetadata,
+): List<String> =
+    when (value) {
+        is StartValValue, is EndValValue -> throw NotImplementedError("$value constant not yet supported.")
+        else -> {
+            val accessFieldType = fileMetadata.accessFieldsType.firstOrNull()
+            listOf(
+                if (accessFieldType != null) {
+                    value.asString(accessFieldType)
+                } else {
+                    // Unkeyed (arrival-sequence) file: this is a CHAIN/READE/READPE/SETLL/SETGT
+                    // by Relative Record Number, not by key - there is no field type to coerce
+                    // against, so stringify the raw value directly (RRN is always numeric).
+                    // *HIVAL has no string form: as an RRN it means "past the last record", so it
+                    // becomes the highest RRN (HiValValue.asInt()). Verified on IBM i for SETGT/SETLL.
+                    // *LOVAL is not valid as factor 1 on an unkeyed file (RNF7055): not handled.
+                    if (value is HiValValue) value.asInt().value.toString() else value.asString().value
+                },
+            )
         }
     }
+
+/**
+ * The keyList of a KLIST whose fields are [names]: the value of each field, [valueOf] its name, as the type of the key
+ * field of the file at its position (see [InterpreterCore.toSearchValues]).
+ */
+inline fun kListSearchValues(
+    names: List<String>,
+    fileMetadata: FileMetadata,
+    valueOf: (String) -> Value,
+): List<String> =
+    names.mapIndexed { index, name ->
+        valueOf(name).asString(fileMetadata.accessFieldsType[index])
+    }
+
+/**
+ * How a file statement builds its key, reads the fields it stores and moves a record it read into the program, in
+ * place of the old runtime (the symbol table, see AbstractReadEqualStmt.executeRead): the native runtime holds some of
+ * those variables itself, and gives them with the conversions of the old runtime (see NativeRuntime, FileStmt).
+ */
+interface FileFields {
+    /** The keyList of [searchArg], as [createKList] gives it. */
+    fun keyOf(
+        searchArg: Expression,
+        fileMetadata: FileMetadata,
+        interpreter: InterpreterCore,
+    ): List<String>
+
+    /** [record] moved into the program, as [InterpreterCore.fillDataFrom] does. */
+    fun fill(
+        dbFile: EnrichedDBFile,
+        record: Record,
+        interpreter: InterpreterCore,
+    )
+
+    /** The value of [data], as `interpreter[data]` gives it. */
+    fun valueOf(
+        data: AbstractDataDefinition,
+        interpreter: InterpreterCore,
+    ): Value
+}
 
 /**
  * Validate the result. For now do nothing

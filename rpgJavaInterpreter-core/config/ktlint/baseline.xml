@@ -198,14 +198,14 @@
         <error line="3" column="1" source="standard:no-wildcard-imports" />
     </file>
     <file name="src/main/kotlin/com/smeup/rpgparser/logging/AnalyticsLoggingContext.kt">
-        <error line="28" column="1" source="standard:no-consecutive-comments" />
-        <error line="33" column="1" source="standard:no-consecutive-comments" />
-        <error line="38" column="1" source="standard:no-consecutive-comments" />
-        <error line="43" column="1" source="standard:no-consecutive-comments" />
-        <error line="48" column="1" source="standard:no-consecutive-comments" />
-        <error line="53" column="1" source="standard:no-consecutive-comments" />
-        <error line="126" column="1" source="standard:no-consecutive-comments" />
-        <error line="133" column="1" source="standard:no-consecutive-comments" />
+        <error line="29" column="1" source="standard:no-consecutive-comments" />
+        <error line="34" column="1" source="standard:no-consecutive-comments" />
+        <error line="39" column="1" source="standard:no-consecutive-comments" />
+        <error line="44" column="1" source="standard:no-consecutive-comments" />
+        <error line="49" column="1" source="standard:no-consecutive-comments" />
+        <error line="54" column="1" source="standard:no-consecutive-comments" />
+        <error line="127" column="1" source="standard:no-consecutive-comments" />
+        <error line="134" column="1" source="standard:no-consecutive-comments" />
     </file>
     <file name="src/main/kotlin/com/smeup/rpgparser/logging/ProgramUsageTable.kt">
         <error line="7" column="1" source="standard:no-wildcard-imports" />

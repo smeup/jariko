@@ -172,9 +172,15 @@ enum class FeatureFlag(
      * Default on
      */
     EmbeddedSqlFlag(on = true),
+
+    /** Runs the statements it supports on native values (experimental, see com.smeup.rpgparser.runtime). */
+    NativeRuntimeFlag(on = false),
     ;
 
-    fun getPropertyName() = "jariko.features.$name"
+    // Built once: isOn runs while interpreting (at every procedure call, for instance)
+    private val propertyName = "jariko.features.$name"
+
+    fun getPropertyName() = propertyName
 
     /**
      * @return true if the system property [getPropertyName] is set to "1" "on" or "true" or
@@ -186,13 +192,8 @@ enum class FeatureFlag(
                 .getConfiguration()
                 .jarikoCallback.featureFlagIsOn
                 .invoke(this)
-        val property = System.getProperty(getPropertyName(), isOn.toString())
-        return property.lowercase().matches(ON_PATTERN)
-    }
-
-    private companion object {
-        // Compiled once: isOn runs while interpreting.
-        val ON_PATTERN = Regex("1|on|true")
+        val property = System.getProperty(propertyName) ?: return isOn
+        return property == "1" || property.equals("on", ignoreCase = true) || property.equals("true", ignoreCase = true)
     }
 }
 

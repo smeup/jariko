@@ -25,6 +25,7 @@ import org.junit.Test
 import org.junit.experimental.categories.Category
 import java.time.Duration
 import java.util.*
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
@@ -115,5 +116,39 @@ open class DSPerformanceTest : AbstractTest() {
             durationNotUseIndexedStringBuilder / durationUseIndexedStringBuilder >= 10,
             "Duration with useIndexedStringBuilder=false must be at least 10 times greater than duration with useIndexedStringBuilder=true",
         )
+    }
+
+    /**
+     * DSPERF03 to DSPERF07 measure data structures the way business programs use them (see
+     * docs/native_runtime_perf_baseline.md). Each displays a checksum, the same on both runtimes.
+     */
+    @Test
+    @Category(PerformanceTest::class)
+    fun executeDSPERF03() {
+        assertEquals(listOf("7650000 64387500.00 300 A7/8"), "DSPERF03".outputOf())
+    }
+
+    @Test
+    @Category(PerformanceTest::class)
+    fun executeDSPERF04() {
+        assertEquals(listOf("946951200 150000 3300 0000012D12       005"), "DSPERF04".outputOf())
+    }
+
+    @Test
+    @Category(PerformanceTest::class)
+    fun executeDSPERF05() {
+        assertEquals(listOf("616499856 300000 K0        202601090002035"), "DSPERF05".outputOf())
+    }
+
+    @Test
+    @Category(PerformanceTest::class)
+    fun executeDSPERF06() {
+        assertEquals(listOf("300604524 66600 O77 2"), "DSPERF06".outputOf())
+    }
+
+    @Test
+    @Category(PerformanceTest::class)
+    fun executeDSPERF07() {
+        assertEquals(listOf("1275000.00 60000 .50 SMALL"), "DSPERF07".outputOf())
     }
 }
