@@ -6417,6 +6417,224 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * The output of [programName] of runtime/, whose procedures call programs, followed by the errors reported; the
+     * causes of its failure instead of the output when it is [failing]. Without traces, which make the native runtime
+     * leave the calls of procedures to the old one, unless [traced]. NATJ478 changes its parameters in place, NATJ486
+     * the program that calls it (see NATIVE486).
+     */
+    private fun procedureCallOutput(
+        programName: String,
+        on: Boolean,
+        initialValues: Map<String, Value> = mapOf(),
+        failing: Boolean = false,
+        traced: Boolean = false,
+    ): List<String> {
+        val events = mutableListOf<String>()
+        val configuration = Configuration()
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+        }
+        if (traced) {
+            configuration.jarikoCallback.acceptJarikoTrace =
+                { it.kind == JarikoTraceKind.CallStmt || it.kind == JarikoTraceKind.FunctionCall }
+            configuration.jarikoCallback.startJarikoTrace = { events += "start ${it.description}" }
+            configuration.jarikoCallback.finishJarikoTrace = { events += "finish" }
+        }
+        configuration.jarikoCallback.onError = { events += "error at line ${it.absoluteLine}: ${it.error.message}" }
+        configuration.jarikoCallback.onCallPgmError = { events += "failed call at line ${it.absoluteLine}: ${it.error.message}" }
+        val structure = DataStructureType(listOf(FieldType("DS1", StringType(10, false))), 10)
+        val changingInPlace =
+            JvmMockProgram("NATJ478", listOf(ProgramParam("DS", structure), ProgramParam("S", StringType(10, false)))) { _, params ->
+                (params["DS"] as DataStructValue).setSubstring(0, 10, StringValue("INPLACE   "))
+                (params["S"] as StringValue).value = "INPLACE   "
+                listOf()
+            }
+        val changingItsCaller =
+            JvmMockProgram("NATJ486", listOf(ProgramParam("MODE", NumberType(1, 0)))) { _, params ->
+                val table =
+                    MainExecutionContext
+                        .getProgramStack()
+                        .peek()
+                        .intepreterCore
+                        .getGlobalSymbolTable()
+                val g = table.dataDefinitionByName("G")!!
+                val s = table.dataDefinitionByName("S")!!
+                val added = { n: Long -> table[g] = DecimalValue(table[g].asDecimal().value + BigDecimal(n)) }
+                when (params["MODE"]!!.asInt().value) {
+                    1L -> added(1000)
+                    2L -> (table[s] as StringValue).value = "INPLACE   "
+                    3L -> table[table.dataDefinitionByName("T")!!] = StringValue("SETBYJAVA ")
+                    4L -> (table[table.dataDefinitionByName("DS")!!] as DataStructValue).setSubstring(10, 17, StringValue("0000044"))
+                    5L -> {
+                        (table[s] as StringValue).value = "FAILED    "
+                        error("NATJ486 fails")
+                    }
+                    6L -> {
+                        table[g] = DecimalValue(BigDecimal(7))
+                        error("NATJ486 fails")
+                    }
+                    8L -> {
+                        added(500)
+                        throw ProgramStatusCode.ERROR_CALLING_PROGRAM.toThrowable(position = null)
+                    }
+                }
+                listOf(params["MODE"]!!)
+            }
+        val si =
+            ExtendedCollectorSystemInterface(
+                jvmMockPrograms = listOf(changingInPlace, changingItsCaller),
+            ).apply { programFinders += DummyProgramFinder("/runtime/") }
+        val run = { outputOf("runtime/$programName", initialValues = initialValues, si = si, configuration = configuration) }
+        return (if (failing) causes(assertFails { run() }) else run()) + events
+    }
+
+    /**
+     * What the native runtime leaves to the old one when [run] runs, by program or procedure compiled ("" for the
+     * program [program], the procedures by name): a procedure is there only when the old runtime runs it (null when
+     * all of it), as the native ones run inside their program.
+     */
+    private fun leftToTheOldRuntime(
+        program: String,
+        run: () -> Unit,
+    ): Map<String, List<String>?> {
+        val source = javaClass.getResource("/runtime/$program.rpgle")!!.readText()
+        val first = source.lines().indexOfFirst { it.startsWith("     C ") } + 1
+        val left = sortedMapOf<String, List<String>?>()
+        NativeRuntime.compiled = { cu, statements ->
+            val statementsLeft = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
+            val name = cu.procedureName
+            if (name != null) {
+                left[name] = statementsLeft
+            } else if (cu.main.stmts
+                    .firstOrNull()
+                    ?.position
+                    ?.start
+                    ?.line == first
+            ) {
+                left[""] = statementsLeft
+            }
+        }
+        try {
+            run()
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        return left
+    }
+
+    /**
+     * CALL in procedures (NATIVE485): the parameters by value, CONST and by reference, the locals (structures, arrays
+     * and elements too) and the variables of the program passed, factor 1 and 2, a result the PARM defines, PLISTs, a
+     * recursive procedure, STATIC data, calls that fail with an indicator, %ERROR or a MONITOR. All run natively in
+     * the frame of the program, but the statement that reads a variable before a call that may change it; the same
+     * output, errors and failed calls also with every CALL on the old runtime, and with the traces.
+     */
+    @Test
+    fun callsInProcedures() {
+        val recursive = listOf("NATC473C0 2 20 0", "NATC473C1 102 20 22", "NATC473C2 202 20 144", "NATC473C3 302 20 366", "2 688")
+        val structures = listOf("3 DSCHANGED 5 107 E         LAST", "3 8 12 6")
+        val errors = listOf("7 E 1", "7 98 ON", "7 97 49 LOCAL", "7 CAUGHT 60", "7 DIVIDED 60", "7 OK 61 CHANGED")
+        val expected =
+            listOf("1 22 CHANGED   20", "1 LOOP 40") + recursive + structures + structures +
+                listOf("4 2 1 1", "5 63 33", "6 34 CHANGED   6 71CHANGED") + errors + errors +
+                listOf("7 MAIN 61 AGAIN", "7 NO ERROR", "8 6", "8 8", "9 NATC473C", "10 20 7", "11 ON")
+        val old = procedureCallOutput("NATIVE485", on = false)
+        assertEquals(expected, old.take(expected.size), "old runtime")
+        assertEquals(2, old.count { it.startsWith("failed call at line 16: Program NATC479A") }, "failed calls")
+        assertEquals(old, procedureCallOutput("NATIVE485", on = true), "native runtime")
+        assertEquals(
+            mapOf("" to listOf("EvalStmt at line 57"), "SCALARS" to null),
+            leftToTheOldRuntime("NATIVE485") { procedureCallOutput("NATIVE485", on = true) },
+        )
+        keepingOnTheOldRuntime("runtime/NATIVE485", " CALL ") {
+            assertEquals(old, procedureCallOutput("NATIVE485", on = true), "calls on the old runtime")
+        }
+        assertEquals(
+            procedureCallOutput("NATIVE485", on = false, traced = true),
+            procedureCallOutput("NATIVE485", on = true, traced = true),
+            "with traces",
+        )
+    }
+
+    /**
+     * Procedures that call a program which changes the variables of theirs through the program stack (NATIVE486, called
+     * by NATIVE487): the procedure and the main program see the changes, in place too, also after a failure handled; a
+     * string passed by reference and changed in place meanwhile gets the parameter back. A procedure with a loop that
+     * the old runtime runs (a statement of it is kept there) makes its CALL natively too.
+     */
+    @Test
+    fun callsInProceduresChangingTheProgram() {
+        val java = "SETBYJAVA"
+        val failed = List(2) { listOf("error at line 146: NATJ486 fails", "failed call at line 146: NATJ486 fails") }.flatten()
+        val expected =
+            listOf("CHANGE   1001 START     TSTART    3 0", "CHANGE   1001 INPLACE   TSTART    3 1") +
+                listOf("CHANGE   1001 INPLACE   $java 3 1", "CHANGE   1001 INPLACE   $java 44 1") +
+                listOf("MAIN 1   1001 INPLACE   $java 44 1", "CHANGE   2001 INPLACE   $java 44 1", "2 2002") +
+                listOf("CHANGE   3001 INPLACE   $java 44 2002", "2 2002") +
+                listOf("2 3002") +
+                listOf("A 11 8 8", "2 4") +
+                listOf("FAILING  4001 FAILED    $java 44 4", "MAIN 3   4001 FAILED    $java 44 4") +
+                listOf("FAILING  7 FAILED    $java 44 4", "MAIN 3   7 FAILED    $java 44 4") +
+                listOf("CAUGHT   507 FAILED    $java 44 8", "MAIN 3   507 FAILED    $java 44 8") +
+                listOf("BYREF REF", "MAIN 4   507 REF       $java 44 1") +
+                listOf("BYREF REF", "MAIN 4   507 REF       $java 44 1") +
+                listOf("MAIN 4   507 REF       $java 44 1", "BYREF REF") +
+                listOf("MAIN 4   1507 REF       $java 44 1", "MAIN 4   1507 INPLACE   REF       44 1", "5 INPLACE   LOCAL") +
+                listOf("MAIN 6   4507 INPLACE   REF       44 14") + failed
+        val old = procedureCallOutput("NATIVE487", on = false)
+        assertEquals(expected, old, "old runtime")
+        assertEquals(old, procedureCallOutput("NATIVE487", on = true), "native runtime")
+        val left = { leftToTheOldRuntime("NATIVE486") { procedureCallOutput("NATIVE487", on = true) } }
+        // Only the statements that read, before a call, what it changes, and the procedures they call
+        val before = listOf("EvalStmt at line 61", "EvalStmt at line 67", "EvalStmt at line 71")
+        // ADD: of NATC484A, which has such a statement too
+        val procedures = listOf("ADD", "CHANGE", "OUTER", "QUIET", "SHARING", "SHOW")
+        val handed = mapOf<String, List<String>?>("" to before) + procedures.associateWith { null }
+        assertEquals(handed, left())
+        keepingOnTheOldRuntime("runtime/NATIVE486", "KEPT = L") {
+            assertEquals(old, procedureCallOutput("NATIVE487", on = true), "a procedure on the old runtime")
+            assertEquals(
+                handed + mapOf("" to before + "EvalStmt at line 101", "LOOPS" to listOf("EvalStmt at line 216")),
+                left(),
+            )
+        }
+        keepingOnTheOldRuntime("runtime/NATIVE486", " CALL ") {
+            assertEquals(old, procedureCallOutput("NATIVE487", on = true), "calls on the old runtime")
+        }
+    }
+
+    /**
+     * Calls in procedures that fail, or that stay on the old runtime with their reason (NATIVE488, one procedure for each
+     * MODE): the same outcome, causes and errors reported. The last one is native, but the statement reading a field of
+     * a local structure that holds the storage of one of the program, which the call after it changes, is not.
+     */
+    @Test
+    fun callsInProceduresLeftToTheOldRuntime() {
+        val succeeding =
+            mapOf(
+                3 to listOf("G 2 6"),
+                7 to listOf("G 4 6"),
+                9 to listOf("G 6 6"),
+                14 to listOf("G 1 6"),
+                15 to listOf("A 17 11 11", "G 27 16"),
+            )
+        val left = ((1..8) + 14 + 15).map { "CallPStmt at line ${36 + 2 * it}" }
+        for (mode in 1..15) {
+            val run = { on: Boolean ->
+                val values = mapOf("MODE" to IntValue(mode.toLong()))
+                procedureCallOutput("NATIVE488", on, values, failing = mode !in succeeding)
+            }
+            val old = run(false)
+            succeeding[mode]?.let { assertEquals(it, old, "mode $mode, old runtime") }
+            var native = listOf<String>()
+            val leftNow = leftToTheOldRuntime("NATIVE488") { native = run(true) }
+            assertEquals(old, native, "mode $mode, native runtime")
+            assertEquals(left, leftNow[""], "mode $mode, statements left")
+        }
+    }
+
+    /**
      * What the host sees of the calls of NATIVE473, step by step (see ProgramCall): the name of the program in
      * execution, its parameters and the program on top of the stack when the call handler is asked, then the name of the
      * caller again after the call. NATJ473 is here a program that gives back null, as one written in Java can: its

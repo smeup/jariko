@@ -88,20 +88,7 @@ open class RpgFunction(
         params: List<FunctionValue>,
         interpreterStatus: InterpreterStatus,
     ): Value {
-        val interpreter =
-            FunctionInterpreter(
-                systemInterface = systemInterface,
-                procedureName = compilationUnit.procedureName!!,
-            ).apply {
-                getStatus().indicators = interpreterStatus.indicators
-                getStatus().klists = interpreterStatus.klists
-                getStatus().dbFileMap = interpreterStatus.dbFileMap
-                getStatus().lastDBFile = interpreterStatus.lastDBFile
-                getStatus().displayFiles = interpreterStatus.displayFiles
-                getStatus().lastFound = interpreterStatus.lastFound
-
-                getGlobalSymbolTable().parentSymbolTable = interpreterStatus.symbolTable
-            }
+        val interpreter = procedureInterpreter(systemInterface, compilationUnit.procedureName!!, interpreterStatus)
 
         // values passed to function in format argumentName to argumentValue
         // every argumentName will be a variable scoped function
@@ -306,6 +293,26 @@ internal fun prepareStaticData(
         slice?.persist = true
     }
 }
+
+/**
+ * An interpreter that runs the procedure [procedureName]: its symbol table has the data of the procedure only, and it
+ * shares with the caller, whose status is [callerStatus], the indicators and the status of the files. Not %ERROR.
+ */
+internal fun procedureInterpreter(
+    systemInterface: SystemInterface,
+    procedureName: String,
+    callerStatus: InterpreterStatus,
+): InternalInterpreter =
+    FunctionInterpreter(systemInterface = systemInterface, procedureName = procedureName).apply {
+        val status = getStatus()
+        status.indicators = callerStatus.indicators
+        status.klists = callerStatus.klists
+        status.dbFileMap = callerStatus.dbFileMap
+        status.lastDBFile = callerStatus.lastDBFile
+        status.displayFiles = callerStatus.displayFiles
+        status.lastFound = callerStatus.lastFound
+        getGlobalSymbolTable().parentSymbolTable = callerStatus.symbolTable
+    }
 
 private class FunctionInterpreter(
     systemInterface: SystemInterface,
