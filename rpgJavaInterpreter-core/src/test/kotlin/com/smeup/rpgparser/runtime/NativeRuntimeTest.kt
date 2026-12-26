@@ -5254,14 +5254,14 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * Data structure subfields passed by reference (fixed, varying, numeric, qualified, of an OCCURS structure), by CALLP
      * and in expressions, from the main program and from a procedure: the copy goes back into the structure when the
-     * procedure changed it, a direct change through the name of the subfield is kept otherwise (issue #957). Natively
-     * but for the calls of POCC, whose OCCUR keeps it on the old runtime.
+     * procedure changed it, a direct change through the name of the subfield is kept otherwise (issue #957). All
+     * natively, POCC too, which makes another occurrence current during the call.
      */
     @Test
     fun subfieldArguments() {
         val expected = listOf("new   |xyz|3|2.50", "new |11", "21 5", "dir   |par", "36 12", "new   |5.00|13")
         assertSameOutput("runtime/NATIVE376", expected)
-        assertEquals(listOf("CallPStmt at line 57", "CallPStmt at line 67"), delegatedStatements("runtime/NATIVE376"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE376"))
     }
 
     /**
@@ -5318,13 +5318,50 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE499", failing = true))
     }
 
-    /** The program that verified issue #957 on IBM i: its calls run natively but those of procedures with an OCCUR. */
+    /** The program that verified issue #957 on IBM i: all its calls run natively. */
     @Test
     fun fieldsByReferenceOfIbmi957() {
         val old = outputWithNativeRuntime("IBMI957", on = false)
         assertEquals("A01 11.75", old.first())
         assertEquals(old, outputWithNativeRuntime("IBMI957", on = true))
-        assertEquals(listOf("CallPStmt at line 159"), delegatedStatements("IBMI957"))
+        assertEquals(listOf(), delegatedStatements("IBMI957"))
+    }
+
+    /**
+     * OCCUR in procedures (NATIVE501), natively: the occurrence the whole program then sees, one that does not exist
+     * with and without the indicator, a data structure without OCCURS, a number beyond an Int. On the old runtime: a
+     * field read before a call that changes the occurrence, a number with decimals, a data structure whose name another
+     * procedure declares too (the old runtime finds the data of the caller).
+     */
+    @Test
+    fun occurInProcedures() {
+        fun mode(value: Long) = mapOf("MODE" to IntValue(value))
+        val expected = listOf("20 20", "60", "40", "none 10", "none 10", "there 30", "60 20", "11")
+        for (on in listOf(false, true)) {
+            assertEquals(expected, outputWithNativeRuntime("runtime/NATIVE501", on, initialValues = mode(0)), "native runtime $on")
+        }
+        val errors =
+            listOf(
+                "ArrayIndexOutOfBoundsException: occurrence value: 4 cannot be greater than occurs: 3",
+                "IllegalArgumentException: OCCUR not supported. PLAIN must be a DS defined with OCCURS keyword",
+                "NumberFormatException: For input string: \"9999999999\"",
+                "IllegalArgumentException: DecimalValue(value=2.00) must be an occurrence or a reference to",
+                "IllegalArgumentException: Cannot find searched value for DataDefinition(name=H1,",
+            )
+        errors.forEachIndexed { i, error ->
+            val (old, native) =
+                listOf(false, true).map { on ->
+                    causes(assertFails { outputWithNativeRuntime("runtime/NATIVE501", on, initialValues = mode(i + 1L)) })
+                }
+            assertTrue(old.last().startsWith(error), "mode ${i + 1}: ${old.last()}")
+            assertEquals(old, native, "mode ${i + 1}")
+        }
+        assertEquals(
+            listOf("EvalStmt at line 52", "CallPStmt at line 76", "CallPStmt at line 92", "CallPStmt at line 94"),
+            delegatedStatementsOf("runtime/NATIVE501") {
+                outputWithNativeRuntime("runtime/NATIVE501", on = true, initialValues = mode(0))
+            },
+        )
     }
 
     /**

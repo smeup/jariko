@@ -1848,8 +1848,10 @@ private class Compilation(
                 // RESET names its data by name: one of its locals, or else a variable of the program (see programResetData)
                 is ResetStmt -> if (node.name.uppercase() !in upperLocals) named += programResetData(procedure, node.name) ?: return null
                 // IN and OUT name their variable by name too: one of the program, when no procedure declares that name
-                is InStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
-                is OutStmt -> named += dataAreaData(procedure, node.dataReference) ?: return null
+                is InStmt -> named += programDataByName(procedure, node.dataReference) ?: return null
+                is OutStmt -> named += programDataByName(procedure, node.dataReference) ?: return null
+                // OCCUR names its data structure by name too: another occurrence current changes what its fields read
+                is OccurStmt -> named += programDataByName(procedure, node.dataStructure) ?: return null
                 // CALLP is the evaluation of its call, whose data is found as for a call in an EVAL (not with an error
                 // indicator, which it sets)
                 is Statement ->
@@ -1894,10 +1896,10 @@ private class Compilation(
     }
 
     /**
-     * The variable of the program IN or OUT of [procedure] names; null when a procedure of the program declares that
-     * name (the old runtime may find it in a caller).
+     * The variable of the program that a statement of [procedure] names by [name] (IN, OUT, OCCUR); null when a
+     * procedure of the program declares that name (the old runtime may find it in a caller).
      */
-    private fun dataAreaData(
+    private fun programDataByName(
         procedure: CompilationUnit,
         name: String,
     ): AbstractDataDefinition? {
@@ -6121,18 +6123,21 @@ private class Compilation(
     /**
      * OCCUR without a result field: with an occurrence it moves the current occurrence of the data structure, without
      * one it does nothing (OccurStmt.execute only reads the structure). Of a structure of the program, also in a
-     * procedure the old runtime runs (see [isProgramDataOfAlone]). Of a data structure without OCCURS it fails as the
+     * procedure the old runtime runs (see [isProgramDataOfAlone]), and in a native procedure when no procedure of the
+     * program declares data of that name (see [programDataByName]). Of a data structure without OCCURS it fails as the
      * old runtime fails (see [OccurNotSupported]).
      */
     private fun compileOccur(stmt: OccurStmt): NativeStmt? {
         if (stmt.result != null || stmt.operationExtender != null) return null
+        val procedure = scope?.procedure?.function?.compilationUnit
+        if (procedure != null && programDataByName(procedure, stmt.dataStructure) == null) return null
         val data = interpreter.dataDefinitionByName(stmt.dataStructure) as? DataDefinition ?: return null
         if (data !in interpreter.getGlobalSymbolTable() && !isProgramDataOfAlone(data)) return null
         if (data.type is DataStructureType) return OccurNotSupported(stmt)
         if (data.type !is OccurableDataStructureType) return null
         val value = stmt.occurenceValue ?: return Nop
         val occurrence = compileInt(value) ?: return null
-        return NativeOccur(stmt, data, occurrence, DelegatedStmt(stmt, null, blocks))
+        return NativeOccur(stmt, data, occurrence)
     }
 
     /** FOR: assigns the start, runs while the index has not passed the end (evaluated at every pass), then steps. */
@@ -14760,24 +14765,17 @@ private class FieldAssign(
 
 /**
  * OCCUR: the occurrence of the data structure becomes the value, as in the old runtime (with the error indicator, if
- * any, set when it is out of range); a value that is not an Int runs on the old runtime, which reports the error.
+ * any, set when it is out of range); one beyond an Int fails as the old runtime fails, which reads it from its text.
  */
 private class NativeOccur(
-    override val stmt: OccurStmt,
+    val stmt: OccurStmt,
     val data: DataDefinition,
     val occurrence: LongExpr,
-    val fallback: DelegatedStmt,
-) : NativeStmt(),
-    ReportsOwnErrors {
+) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val ds = f.structureOf(data) as? OccurableDataStructValue ?: return fallback.exec(f)
-        try {
-            val v = occurrence.eval(f)
-            if (v < Int.MIN_VALUE || v > Int.MAX_VALUE) return fallback.exec(f)
-            ds.pos(v.toInt(), f.interpreter, stmt.errorIndicator)
-        } catch (t: Throwable) {
-            throw f.statementError(stmt, t)
-        }
+        val ds = f.structureOf(data) as OccurableDataStructValue
+        val v = occurrence.eval(f)
+        ds.pos(if (v < Int.MIN_VALUE || v > Int.MAX_VALUE) v.toString().toInt() else v.toInt(), f.interpreter, stmt.errorIndicator)
         return NORMAL
     }
 }

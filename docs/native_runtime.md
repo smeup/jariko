@@ -1539,6 +1539,24 @@ programs), by why it stays:
 
 Since then `SORTA` and whole-array `EVAL` of `DS.FIELD` are native: of the test programs that existed before, 11 places
 went (IBMI1008B 7, IBMI1008F 4) and none came.
+Then fields of data structures passed by reference and `OCCUR` in procedures (NATIVE498-501): of the test programs
+that existed before, 34 places of main programs went (IBMI957 21, NATIVE376 10, NATIVE350 2, NATIVE262 1) and none
+came, and 5 procedures more run natively (PL and PO of IBMI957, PIN and POCC of NATIVE376, POC of NATIVE429).
+IBMI957, NATIVE350 and NATIVE376 now run with nothing on the old runtime.
+
+The procedures left on the old runtime (65 of 888 in the unit tests as they were before NATIVE498, not counting those
+a test keeps there with a hook), by what holds their `CALLP`, `RETURN` or another statement:
+
+| Reason | Where |
+|---|---|
+| **a port of its own**: unqualified array fields of a local structure (`CLEAR $JAXATP_A`, `$JAXATP_A(NATP)`) and `RETURN` of the structure, in P_RxATP of the £JAX_PC1 copy | JD_003, JD_003_alt, MUTE15_07-15 |
+| P_RxSPL of the same copy (`CLEAR DOVE 1` defines its variable, `DO *HIVAL`): reason not looked into | the same programs |
+| a procedure with a value that can end without `RETURN` | NATIVE249 DIVR, NATIVE362 PNOELSE, NATIVE363 PLAST |
+| a `CONST` parameter assigned (the old runtime fails) | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE345, NATIVE488 |
+| file statements in procedures | NATIVE464, NATIVE489 |
+| the order of the arguments, on purpose | NATIVE261, NATIVE368, NATIVE369, NATIVE372, NATIVE375, NATIVE392, NATIVE486, NATIVE488 |
+| calls of procedures the old runtime runs, a `STATIC` array, a varying array with `INZ`, `RESET` of a parameter, on purpose | NATIVE371, NATIVE377, NATIVE379, NATIVE410, NATIVE415, NATIVE417, NATIVE420, NATIVE494, NATIVE497 |
+| doped procedures, by design | DOPED_PROC, DOPED_PROC2, DOPED_PROC3, PERF_PROC_2, IBMI998T |
 
 The native runtime now covers everything in the unit tests but `CALL` (by design), files and SQL (later phases),
 the statements tests keep on the old runtime on purpose, the failures of the old runtime kept as expected results,
@@ -1759,8 +1777,10 @@ main ones:
   runs it on the symbol table (the old assign of the start, the step read once, enterCondition before each pass, the
   old increment and its check of the digits); not in procedures, nor with a start `I = I + n` of the index itself;
 - `OCCUR` (NATIVE429-430): without a result field and without the error extender; without an occurrence it does
-  nothing, of a data structure without `OCCURS` it fails with the old runtime's message, in a procedure the old
-  runtime runs it moves the occurrence of a structure of the program;
+  nothing, of a data structure without `OCCURS` it fails with the old runtime's message, in a procedure it
+  moves the occurrence of a structure of the program (NATIVE501), for all the program; not of one whose name a
+  procedure of the program declares too (the old runtime may find the data of the caller), nor with an occurrence
+  that has decimals (the old runtime fails);
 - `MOVE` and `MOVEL` into a whole array (NATIVE406): native into an array of numbers or strings of the program (not of
   a procedure), of an array of numbers or strings of the program or of a string or number variable or literal (into an
   array field of a data structure, of an array only); into `*INxx` (NATIVE407), of a variable of the main program (not
@@ -2166,7 +2186,8 @@ variable, the error indicator, `(E)`, named `PLIST`s), 4 (every form of `PARM`),
 faster than before), 6 (read-back of only the changed variables: with 150 variables a call went from 3.4 to 2.0 microseconds, as fast as the old runtime)
 and 7 (the activation module `ProgramActivation`, shared by both runtimes);
 `%ERROR` of a procedure after `OPEN(E)` and `CLOSE(E)` (NATIVE489), programs that call themselves (NATIVE490), `RESET` in
-a program run again (NATIVE494), and `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (NATIVE495-497).
+a program run again (NATIVE494), `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (NATIVE495-497), and fields
+of data structures passed by reference and `OCCUR` in procedures (NATIVE498-501).
 
 **Before the first change on a new machine**: measure a performance baseline there. Every time in this document
 was measured on one Apple M4 Pro; on a slower machine every duration is longer and more `MU* TIMEOUT` tests fail, on
@@ -2177,7 +2198,8 @@ compare with: a test is a regression only if it passed in the baseline of the sa
 
 **Next**, in this order unless an issue or a measurement says otherwise:
 
-1. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).
+1. The procedures still run by the old runtime (table at the end of the [Coverage gap](#coverage-gap)): first
+   P_RxATP and P_RxSPL of £JAX_PC1, which production programs copy, then the procedures that can end without `RETURN`.
 2. `*INZSR` run natively (see [The activation of a program](#the-activation-of-a-program)).
 3. Embedded SQL (`ExecSqlStmt`, `CsqlTextStmt`, `CsqlEndStmt`) and the rest of the file closing status (data
    structure subfields, dates and timestamps of records, INFDS, file statements of procedures).
