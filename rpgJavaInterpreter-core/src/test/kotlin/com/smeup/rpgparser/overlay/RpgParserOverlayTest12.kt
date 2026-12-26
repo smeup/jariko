@@ -139,7 +139,8 @@ open class RpgParserOverlayTest12 : AbstractTest() {
         assertEquals(8, ds0019.size)
 
         val ds0020 = ds.getFieldByName("DS0020")
-        assertEquals(NumberType(19, 0, RpgType.UNSIGNED), ds0020.type)
+        // 8 bytes unsigned hold 18446744073709551615, 20 digits (verified on IBM i, jariko issue 1003)
+        assertEquals(NumberType(20, 0, RpgType.UNSIGNED), ds0020.type)
         assertEquals(8, ds0020.size)
         assertEquals(206, ds.type.elementSize())
         assertEquals(206, ds.elementSize())

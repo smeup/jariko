@@ -3388,9 +3388,16 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE273"))
     }
 
-    /** MOVE *ALL'xy' into a number its repeated characters overflow: the same error on both runtimes. */
+    /** MOVE *ALL'xy' into a number: the digits of the EBCDIC codes of its characters, as on IBM i (issue #1003). */
     @Test
-    fun figurativeConstantMovedIntoShortNumber() = assertSameError("runtime/NATIVE274")
+    fun figurativeConstantMovedIntoShortNumber() = assertSameOutput("runtime/NATIVE274", listOf("78787.87"))
+
+    /** *HIVAL into a 20U 0 and *ALL'12' into a 4B 0, which the old runtime refused: as on IBM i (issue #1003). */
+    @Test
+    fun figurativeConstantsBeyondTheOldLimits() {
+        assertSameOutput("runtime/NATIVE322", listOf("18446744073709551615"))
+        assertSameOutput("runtime/NATIVE323", listOf("1212"))
+    }
 
     /**
      * MOVE and MOVEL of *BLANKS, *ZEROS, *HIVAL, *LOVAL and *ALL'x' into whole arrays and array elements (string,
@@ -4380,7 +4387,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * EVAL of *HIVAL, *LOVAL, *ZEROS, *BLANKS and *ALL'x' into numbers of every type (zoned, packed, binary, integer,
      * unsigned, with decimals, one of 21 digits): the value the old runtime coerces the constant to, computed once by
-     * its own functions, bugs included (*ALL'x' repeated to the size in bytes, then decoded: 999 in a packed 5 0).
+     * its own functions.
      */
     @Test
     fun figurativeConstantsEvalIntoNumbers() {
@@ -4395,12 +4402,10 @@ open class NativeRuntimeTest : AbstractTest() {
                 "0 0 0 0 0 0 0 0",
                 "0 .00 0 .000 0 .00 .0000000",
                 "0 0 0 0 0 0 0 0",
-                "99999 99999.99 999 99.999 7 9600515.13 99999999999999.9999999",
-                "57 14649 960051513 4123389851770370361 57 14649 960051513 4123389851770370361",
-                "12121 12121.21 121 12.121 7 8420849.13 12121212121212.1212121",
-                "49 12849 842084913 3616727162632090161 49 12849 842084913 3616727162632090161",
-                "7 7.00 58585 585858.585 7 7.00 7.0000000",
-                "88 22616 1482184792 6365935209750747224 88 22616 1482184792 6365935209750747224",
+                "99999 99999.99 99999 999999.999 7 9999999.99 99999999999999.9999999",
+                "99 9999 999999999 999999999999999999 99 9999 999999999 9999999999999999999",
+                "12121 12121.21 12121 121212.121 7 1212121.21 12121212121212.1212121",
+                "121 12121 1212121212 1212121212121212121 121 12121 1212121212 121212121212121212",
             ),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE318"))
@@ -4431,7 +4436,13 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun figurativeConstantsZAddMoveIntoNumbers() {
         val eval = outputWithNativeRuntime("runtime/NATIVE318", on = false)
-        assertSameOutput("runtime/NATIVE319", eval + eval + eval)
+        // MOVE and MOVEL also accept *ALL'X': the digit of the EBCDIC code of 'X' is 7
+        val letters =
+            listOf(
+                "7 7.00 77777 777777.777 7 7.00 7.0000000",
+                "77 7777 777777777 7777777777777777777 77 7777 777777777 7777777777777777777",
+            )
+        assertSameOutput("runtime/NATIVE319", eval + eval + letters + eval + letters)
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE319"))
     }
 
@@ -4446,19 +4457,19 @@ open class NativeRuntimeTest : AbstractTest() {
                 "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
                 "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
                 "0 .00 0 0 .000 0 .00 0",
-                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999",
                 "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
                 "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
                 "0 .00 0 0 .000 0 .00 0",
-                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999",
                 "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
                 "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
                 "0 .00 0 0 .000 0 .00 0",
-                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999",
                 "99999 99999.99 2147483647 99999 999999.999 99999 99999.99 2147483647",
                 "-99999 -99999.99 -2147483648 -99999 -999999.999 -99999 -99999.99 -2147483648",
                 "0 .00 0 0 .000 0 .00 0",
-                "99999 99.99 960051513 99999 99.999 99999 99.99 960051513",
+                "99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999",
                 "99999 -9999999998.99999 99999999999999.9999999",
                 ".0000000",
                 "7.00000 7.0000000 7",
@@ -4479,7 +4490,7 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun figurativeConstantRefused() {
-        for (program in listOf("NATIVE321", "NATIVE322", "NATIVE323")) {
+        for (program in listOf("NATIVE321")) {
             assertSameError("runtime/$program")
             assertEquals(emptyList(), delegatedStatements("runtime/$program", failing = true), program)
         }
