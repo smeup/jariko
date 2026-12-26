@@ -10,8 +10,8 @@
       * 1 stores 1000 more in A, 2 changes the value of S in place,
       * 3 stores 'SETBYJAVA' in T, 4 changes nothing, 5 changes S in place
       * and fails, 6 stores 7 in A and fails, 7 changes the varying V in
-      * place. CALL 'NAME' with 99 in the indicator columns: when the
-      * program fails, 99 is set on and the program goes on.
+      * place, 8 is told at its call. CALL 'NAME' with 99 in the indicator
+      * columns: when the program fails, 99 is set on and this one goes on.
      D A               S              7  0 INZ(1)
      D S               S             10    INZ('START')
      D T               S             10    INZ('TSTART')
@@ -58,7 +58,7 @@
      C                   PARM                    K
      C                   ENDFOR
      C                   EXSR      SHOW
-      * Failing calls (left to the old runtime for their indicator): S
+      * Failing calls (the test also keeps them on the old runtime): S
       * changed in place and A stored before the failure stay changed
      C                   EVAL      MODE = 5
      C                   CALL      'NATJ475'                            99
@@ -71,9 +71,10 @@
      C                   PARM                    MODE
      C     *IN99         DSPLY
      C                   EXSR      SHOW
-      * A data structure passed whole and an array element (left to the
-      * old runtime): NATC475B and NATC475C fill them with X and Z.
-      * Expected XXX XXX and ZZZ, then A again 1 more
+      * A data structure passed whole and an array element (the test also
+      * leaves these calls to the old runtime): NATC475B and NATC475C
+      * fill them with X and Z. Expected XXX XXX and ZZZ, then A again 1
+      * more
      C                   CALL      'NATC475B'
      C                   PARM                    DS1
      C                   CALL      'NATC475C'
@@ -81,6 +82,18 @@
      C                   EVAL      A = A + 1
      C                   EVAL      Msg = DSA + ' ' + DSB + ' ' + ARR(2)
      C     Msg           DSPLY
+     C                   EXSR      SHOW
+      * A failing call with neither an indicator nor (E), in a MONITOR
+      * (try/catch): with MODE 8 NATJ475 stores 500 in A, then fails with
+      * an error ON-ERROR catches. The 500 is seen: expected 510 CAUGHT
+     C                   EVAL      MODE = 8
+     C                   MONITOR
+     C                   CALL      'NATJ475'
+     C                   PARM                    MODE
+     C                   ON-ERROR
+     C                   EVAL      A = A + 10
+     C                   EVAL      S = 'CAUGHT'
+     C                   ENDMON
      C                   EXSR      SHOW
      C                   SETON                                        LR
       * SHOW shows A, S, T, V and K on one line

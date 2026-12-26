@@ -709,7 +709,7 @@ class ExpressionEvaluation(
                                 FunctionValue(
                                     variableName = it.variable.name,
                                     value = it.evalWith(this),
-                                    definition = it.variable.referred as? FieldDefinition,
+                                    definition = it.variable.referred?.neededToGiveBack(),
                                 )
                             it is QualifiedAccessExpr && it.container is DataRefExpr ->
                                 FunctionValue(

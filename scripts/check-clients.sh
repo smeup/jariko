@@ -37,8 +37,12 @@ fresh_clone() { # fresh_clone <sibling-repo>: clone of its origin/develop into $
     echo "   $repo at $(git -C "$WORK/$repo" log --oneline -1)"
 }
 
+# The snapshots of an earlier run would hide the current ones (reload) or stand in for a jariko that no longer builds
+rm -rf "$M2/io/github/smeup"
+
 step "jariko: publish to $M2"
 run jariko "$JARIKO" ./gradlew -q publishToMavenLocal -Dmaven.repo.local="$M2"
+[[ $status -eq 0 ]] || { echo "   clients not tested: there is no jariko to test them with"; exit $status; }
 
 step "jardis: build and test"
 fresh_clone jardis && run jardis "$WORK/jardis/jardis-server" "${MVN[@]}" install

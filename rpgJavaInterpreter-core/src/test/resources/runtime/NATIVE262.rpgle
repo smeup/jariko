@@ -13,9 +13,9 @@
       * adds 100 to X and sets its parameter to X; RR adds 1 to its
       * parameter and copies X to Y (the X before the copy back);
       * TW adds 1 to its first and 10 to its second parameter, both
-      * by reference. Stay on the old runtime: SS (a string the
-      * procedure reads), FR (a field by reference the procedure
-      * writes), FV (a field by value, F2 written over F1) is native.
+      * by reference. SS (a string the procedure reads) stays on the
+      * old runtime; FR (a field by reference the procedure writes) and
+      * FV (a field by value, F2 written over F1) are native.
       * RP has its own X and calls AR with it (on the old runtime when the test
       * keeps its CALLP of NOP there).
       *
@@ -78,10 +78,10 @@
      C                   EVAL      R = %CHAR(F1)
      C     R             DSPLY
       * On the old runtime: SS (S + S: ABAB and the 8 blanks of S,
-      * which the VARYING R keeps, issue #896), FR (F1 = 114 + 100
-      * written by FR; its parameter, unchanged, does not come back.
-      * A changed one would go back into DS1, issue #957: a field
-      * passed by reference stays on the old runtime)
+      * which the VARYING R keeps, issue #896). Native: FR (F1 = 114 +
+      * 100 written by FR; its parameter, unchanged, does not come
+      * back. A changed one would go back into DS1, issue #957: see
+      * NATIVE376 and NATIVE498)
      C                   CALLP     SS(S)
      C                   CALLP     FR(F1)
      C                   EVAL      R = R + ' ' + %CHAR(F1)

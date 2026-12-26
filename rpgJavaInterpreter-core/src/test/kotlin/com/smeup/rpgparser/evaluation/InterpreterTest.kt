@@ -3373,4 +3373,51 @@ Test 6
     fun executePACKEDARR03() {
         assertEquals(listOf("-4889.810000", "4852.830000", "-1.000000"), "PACKEDARR03".outputOf())
     }
+
+    /**
+     * STATIC data of a procedure passed by reference gets the value the called procedure gave its parameter: variables of
+     * every type, arrays, data structures and their fields; a variable of the same name of the program or of a caller
+     * is not touched. The expected output is the one of IBM i 7.5.
+     */
+    @Test
+    fun executeSTATICREF() {
+        val expected =
+            listOf(
+                "num 8",
+                "num 99",
+                "num 11",
+                "num 12",
+                "num 143",
+                "num 15",
+                "other 51",
+                "num 16",
+                "num 187",
+                "num 19",
+                "caller 2",
+                "num 20",
+                "num 231",
+                "num 23",
+                "conv 4",
+                "conv 5",
+                "loop 5",
+                "rec 4",
+                "rec 4",
+                "rec 4",
+                "rec 7",
+                "rec 7",
+                "[xyzde][ab#      ][v+]",
+                "[xyzde][ab##     ][v++]",
+                "on",
+                "off",
+                "1 0 10",
+                "2 0 20",
+                "1 *",
+                "1 [xyz ] 10",
+                "1 10 2",
+                "occ 1",
+                "occ 0",
+                "main 100",
+            )
+        assertEquals(expected, "STATICREF".outputOf())
+    }
 }

@@ -37,10 +37,32 @@ Read first, every time:
    a later PR. If the native side shares the old helper (for example `sortA`,
    `coerce`, `assign`), the fix reaches it by itself: then only expectations and
    tests change, and the commit says so.
-4. **A new difference from IBM i found while porting** is not fixed silently in native
-   alone: native copies the old behaviour, and the difference becomes a GitHub issue
-   (summary, repro program, jariko output, expected IBM i output, cause). Whoever
-   fixes the issue applies rule 3.
+4. **A possible bug of the old runtime found while porting is fixed, once IBM i proves
+   it.** The migration does not only copy the old runtime: it also corrects it. An
+   expected value from the documentation, from an issue or from reasoning is a
+   hypothesis; only the output of the real IBM i is a proof.
+   1. Reproduce it in jariko with a small fixed-format program, and search the issues
+      (`gh issue list --state all --search ...`): if someone is assigned to it, leave
+      it to them.
+   2. Run the same program on IBM i with the `ibmi-run-rpg` skill, with every case the
+      fix would touch (types, varying, overlays, OCCURS, negative values), not only the
+      one found. The skill is not in this repository: it is available when the session
+      works in a workspace that has jariko as a subproject (`.claude/skills` of the
+      workspace). If its connection is closed, ask the user to open it.
+   3. **IBM i proves the bug**: fix it in both runtimes, in the migration branch (rule
+      3): a commit with the failing test, whose expected values are the IBM i output
+      as it is (`IbmiNNNTest` and its `IBMINNN.rpgle`, run on both runtimes), then a
+      commit with the fix. If there is an issue, the fix commit names it.
+   4. **IBM i does what jariko does**: change nothing, and say so on the issue if there
+      is one. If IBM i gives a third result, that one is the expected value.
+   5. **The skill or the connection is not available, or the case cannot run there**:
+      ask the user what to do, showing the repro program, the jariko output and the
+      expected one, marked "not verified on IBM i". Do not fix it, copy it or open an
+      issue by your own choice. A worker that cannot ask puts it in its report, and the
+      main session asks. Until the answer, leave the statement on the old runtime.
+
+   Never fix it in native alone. Opening or commenting an issue and pushing still need
+   the approval of the user.
 5. **The client API does not change.** jardis and kokos-sdk-java-rpgle use jariko as a
    library: the contract tests (`contract/ClientApiContractTest`,
    `MemorySliceContractTest`) and `scripts/check-clients.sh` must pass.
@@ -143,7 +165,8 @@ Then, for each change:
    instead of rewriting conversions.
 3. Write the test program first and take the expected output from the old runtime
    (no `-D` property).
-4. Port, then mutation-check.
+4. Port, then mutation-check. A possible bug of the old runtime met on the way
+   follows rule 4: proved on IBM i, it is fixed in the same branch, in its own commits.
 5. Run the checks above; update `docs/native_runtime.md` (the section of the feature,
    the coverage tables if counts changed, "Status and next work").
 6. One commit per item, conventional message (`feat(native): ...`,

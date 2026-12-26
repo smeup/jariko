@@ -1276,12 +1276,11 @@ data class CallStmt(
     override val loggableEntityName: String
         get() = "CALL"
 
-    /** The parameters of the PLIST the CALL names, or the PARM which follow it. */
-    private val calledParams: List<PlistParam> by lazy {
-        plistName?.let { name ->
-            requireNotNull(ancestor(CompilationUnit::class.java)?.namedPlist(name)) { "PLIST $name not found" }.params
-        } ?: params
-    }
+    /**
+     * What the CALL does, shared by both runtimes. Not serialized (a delegated property), nor visited as a child node
+     * (it is not public).
+     */
+    internal val programCall: ProgramCall by lazy { ProgramCall(this) }
 
     init {
         require(operationExtender.isNullOrErrorExtender()) {
@@ -1289,214 +1288,12 @@ data class CallStmt(
         }
     }
 
-    private val hasElementResults: Boolean by lazy { calledParams.any { it.resultExpression != null } }
-
-    private fun PlistParam.elementOfResult(interpreter: InterpreterCore): ArrayAccessExpr? =
-        (resultExpression as? ArrayAccessExpr)?.let {
-            it.copy(index = IntLiteral(interpreter.eval(it.index).asInt().value, it.index.position))
-        }
-
-    /** The result field without the data structure which qualifies it. */
-    private fun PlistParam.resultFieldName() = result.name.substring(result.name.indexOf(".") + 1)
-
     override fun dataDefinition(): List<InStatementDataDefinition> =
         params.mapNotNull {
             it.dataDefinition
         }
 
-    override fun execute(interpreter: InterpreterCore) {
-        val callerProgramName = MainExecutionContext.getExecutionProgramName()
-        val programToCall =
-            interpreter
-                .eval(expression)
-                .asString()
-                .value
-                .trim()
-        MainExecutionContext.setExecutionProgramName(programToCall)
-
-        val start = System.nanoTime()
-        try {
-            val program: Program?
-            if (operationExtender != null) interpreter.getStatus().lastError.set(false)
-            try {
-                program = interpreter.getSystemInterface().findProgram(programToCall)
-                if (errorIndicator != null) {
-                    interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
-                }
-            } catch (e: Exception) {
-                if (errorIndicator == null && operationExtender == null) throw buildProgramNotFoundException(programToCall)
-                if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
-                if (operationExtender != null) interpreter.getStatus().lastError.set(true)
-                return
-            }
-
-            program ?: throw buildProgramNotFoundException(programToCall)
-
-            // Ignore exceeding params
-            val targetProgramParams = program.params()
-            val passedParams = calledParams.take(targetProgramParams.size)
-
-            // As on IBM i, first every factor 2 is moved to its result, in parameter order
-            passedParams.forEach {
-                val element = it.elementOfResult(interpreter)
-                if (element != null) {
-                    it.initializationValue?.let { value -> interpreter.assign(element, interpreter.eval(value)) }
-                } else if (it.dataDefinition != null) {
-                    // handle declaration of new variable
-                    if (it.dataDefinition.initializationValue != null) {
-                        if (!interpreter.exists(it.result.name)) {
-                            interpreter.assign(
-                                it.dataDefinition,
-                                interpreter.eval(it.dataDefinition.initializationValue),
-                            )
-                        } else {
-                            interpreter.assign(
-                                interpreter.dataDefinitionByName(it.result.name) ?: it.result.referred!!,
-                                interpreter.eval(it.dataDefinition.initializationValue),
-                            )
-                        }
-                    } else {
-                        if (!interpreter.exists(it.result.name)) {
-                            interpreter.assign(it.dataDefinition, interpreter.eval(BlanksRefExpr(it.position)))
-                        }
-                    }
-                } else {
-                    // handle initialization value without declaration of new variables
-                    // change the value of parameter with initialization value
-                    if (it.initializationValue != null) {
-                        interpreter.assign(
-                            interpreter.dataDefinitionByName(it.result.name) ?: it.result.referred!!,
-                            interpreter.eval(it.initializationValue),
-                        )
-                    }
-                }
-            }
-
-            // Then the elements to pass are chosen: they are passed by reference, so a later change of an index does
-            // not change them
-            val resultElements =
-                if (hasElementResults) passedParams.map { it.elementOfResult(interpreter) } else emptyList()
-            val params =
-                passedParams
-                    .mapIndexed { index, it ->
-                        if (it.result.name
-                                .split(".")
-                                .size > 2
-                        ) {
-                            throw NotImplementedError("Is not implemented a DS access with more of one dot, like ${it.result.name}.")
-                        }
-                        val element = resultElements.getOrNull(index)
-                        val passed = if (element != null) interpreter.eval(element) else interpreter[it.resultFieldName()]
-                        targetProgramParams[index].name to coerce(passed, targetProgramParams[index].type)
-                    }.toMap(LinkedHashMap())
-
-            // Pushed only now, right before the callee actually runs: everything above this point (resolving the
-            // program, binding its PARM literals into the caller's own variables) still executes as the caller, so
-            // pushing earlier would make the callee appear as the active program - e.g. in MainExecutionContext-stack
-            // -driven logging (see LogSourceData.fromNode) - for statements that are still logically the caller's.
-            // RpgProgram.execute() requires the stack's top to be this program by the time it runs (see its own
-            // doc comment), which this still satisfies.
-            if (program is RpgProgram) {
-                MainExecutionContext.getProgramStack().push(program)
-            }
-
-            // Also after an Error: the callers find themselves on top of the stack while they are ended
-            try {
-                // Only an RPG program changes exactly the bytes of the parameters it declares: a Java one, or a call handler,
-                // may give back more
-                var ranAsRpg = false
-                val paramValuesAtTheEnd =
-                    try {
-                        interpreter.getSystemInterface().registerProgramExecutionStart(program, params)
-                        kotlin
-                            .run {
-                                val callProgramHandler = MainExecutionContext.getConfiguration().options.callProgramHandler
-                                // call program.execute only if callProgramHandler.handleCall do nothing
-                                callProgramHandler?.handleCall?.invoke(programToCall, interpreter.getSystemInterface(), params)
-                                    ?: program.execute(interpreter.getSystemInterface(), params).also { ranAsRpg = program is RpgProgram }
-                            }.apply {
-                                if (errorIndicator != null) {
-                                    interpreter.getIndicators()[errorIndicator] = BooleanValue.FALSE
-                                }
-                            }
-                    } catch (e: Exception) {
-                        // Not for a recursive call: the slice is the one of the outer call, which goes on
-                        if (program is RpgProgram &&
-                            program.isInitialized &&
-                            MainExecutionContext.getProgramStack().count { it == program } <= 1
-                        ) {
-                            MainExecutionContext
-                                .getMemorySliceMgr()
-                                ?.remove(MemorySliceId(program.activationGroup.assignedName, programToCall))
-                        }
-
-                        // TODO Catch a more specific exception?
-                        if (errorIndicator == null && operationExtender == null) {
-                            throw e
-                        }
-
-                        // another thread probably invoked thread cancel, so it should not be ignored!
-                        val rootCause = getRootCause(e)
-                        if (rootCause is InterruptedException) {
-                            // re-throw original exception to preserve information
-                            throw e
-                        }
-
-                        if (errorIndicator != null) interpreter.getIndicators()[errorIndicator] = BooleanValue.TRUE
-                        if (operationExtender != null) interpreter.getStatus().lastError.set(true)
-
-                        // If event is not in jariko runtime error stack it means the error originated externally
-                        // In this case we need to report it first.
-                        val errorEvent =
-                            popRuntimeErrorIfMatches(e) ?: run {
-                                interpreter.fireErrorEvent(e, position)
-                                popRuntimeErrorEvent()
-                            }
-
-                        MainExecutionContext
-                            .getConfiguration()
-                            .jarikoCallback.onCallPgmError
-                            .invoke(errorEvent)
-                        null
-                    }
-                paramValuesAtTheEnd?.forEachIndexed { index, returned ->
-                    if (calledParams.size > index) {
-                        val currentParam = calledParams[index]
-                        val paramType = targetProgramParams[index].type
-                        val element = resultElements.getOrNull(index)
-                        val definition = currentParam.result.referred!!
-                        val value =
-                            if (element != null) {
-                                val elementType = (definition.type as ArrayType).element
-                                keepBytesAfterParameter(returned, paramType, ranAsRpg, { interpreter.eval(element) }, elementType)
-                                    .also { interpreter.assign(element, coerce(it, elementType)) }
-                            } else {
-                                keepBytesAfterParameter(returned, paramType, ranAsRpg, { interpreter[definition] }, definition.type)
-                                    .also { interpreter.assign(definition, coerce(it, definition.type)) }
-                            }
-
-                        // If we also have a result field, assign to it
-                        // a data structure is not shared between the two
-                        currentParam.factor1?.let { interpreter.assign(it, forFactor1(value, it.type())) }
-                    }
-                }
-            } finally {
-                if (program is RpgProgram) {
-                    MainExecutionContext.getProgramStack().pop()
-                    com.smeup.rpgparser.interpreter.sql.SqlManager
-                        .programEnded(program.name)
-                }
-            }
-        } catch (e: Exception) {
-            throw e
-        } finally {
-            MainExecutionContext.setExecutionProgramName(callerProgramName)
-            MainExecutionContext.getAnalyticsLoggingContext()?.let {
-                val elapsed = System.nanoTime() - start
-                it.recordCall(programToCall, elapsed.nanoseconds)
-            }
-        }
-    }
+    override fun execute(interpreter: InterpreterCore) = programCall.execute(SymbolTableCaller(interpreter))
 
     override fun getStatementLogRenderer(
         source: LogSourceProvider,
@@ -1514,17 +1311,6 @@ data class CallStmt(
             "${this.loggableEntityName}$sep${expression.render()}"
         }
     }
-
-    /**
-     * Build a program not found exception for a called program.
-     * @param programName The name of the program we are attempting to call.
-     */
-    private fun buildProgramNotFoundException(programName: String) =
-        ProgramStatusCode.ERROR_CALLING_PROGRAM.toThrowable(
-            additionalInformation = "Could not find program $programName",
-            statement = this,
-            position = position,
-        )
 }
 
 @Serializable
@@ -3981,13 +3767,3 @@ fun timeValue(
         }
         else -> throw UnsupportedOperationException("TIME Statement only supports Timestamp or Integer data type")
     }
-
-/** A data structure is not shared with factor 1, which keeps its own length: cut or padded, as on IBM i. */
-private fun forFactor1(
-    value: Value,
-    type: Type,
-): Value {
-    if (value !is DataStructValue || type !is DataStructureType) return value
-    // copyAs cuts or pads, and keeps the unlimited strings
-    return value.copyAs(type)
-}

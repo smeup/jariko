@@ -18,21 +18,13 @@
 package com.smeup.rpgparser.interpreter
 
 import com.smeup.dbnative.file.Record
-import com.smeup.rpgparser.execution.ErrorEvent
-import com.smeup.rpgparser.execution.ErrorEventSource
 import com.smeup.rpgparser.execution.MainExecutionContext
-import com.smeup.rpgparser.logging.ProgramUsageType
 import com.smeup.rpgparser.parsing.ast.*
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator.*
-import com.smeup.rpgparser.parsing.facade.dumpSource
-import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.parsing.parsetreetoast.error
 import com.smeup.rpgparser.parsing.parsetreetoast.resolveAndValidate
 import com.smeup.rpgparser.parsing.parsetreetoast.todo
 import com.smeup.rpgparser.utils.ComparisonOperator.*
-import com.smeup.rpgparser.utils.chunkAs
-import com.smeup.rpgparser.utils.getContainingCompilationUnit
-import com.smeup.rpgparser.utils.resizeTo
 import com.strumenta.kolasu.model.Position
 import com.strumenta.kolasu.model.ReferenceByName
 import com.strumenta.kolasu.model.ancestor
@@ -94,6 +86,10 @@ open class InternalInterpreter(
     private val loggingContext = InterpreterLoggingContext()
 
     private val expressionEvaluation = ExpressionEvaluation(systemInterface, localizationContext, status)
+
+    /** What happens around the main body (see [ProgramActivation]): this interpreter runs its statements. */
+    internal val activation =
+        ProgramActivation(systemInterface, configuration, globalSymbolTable, status, loggingContext, RuntimeOfInterpreter())
 
     override fun renderLog(producer: () -> LazyLogEntry?) = loggingContext.renderLog(producer)
 
@@ -218,457 +214,26 @@ open class InternalInterpreter(
         type: Type,
     ): Value = if (value is IntValue && type is NumberType && type.decimalDigits == 0) value else coerce(value, type)
 
-    private fun initialize(
-        compilationUnit: CompilationUnit,
-        initialValues: Map<String, Value>,
-        reinitialization: Boolean = true,
-    ) {
-        val callback = configuration.jarikoCallback
-        val initTrace = JarikoTrace(JarikoTraceKind.SymbolTable, "INIT")
-        val logSourceProducer = { LogSourceData.fromNode(compilationUnit) }
-
-        // Captured once, before globalSymbolTable is possibly populated below, so the LOAD block further down
-        // can reuse the same decision: a program re-entered with reinitialization == false and a non-empty
-        // table already holds authoritative in-memory state, so reloading from storage would overwrite it with
-        // stale data (nothing can have been persisted mid-request, since store() only runs once at request end).
-        val needsReinitialization = reinitialization || globalSymbolTable.isEmpty()
-
-        callback.traceBlock(initTrace) {
-            val start = System.nanoTime()
-
-            renderLog { LazyLogEntry.produceInformational(logSourceProducer, "SYMTBLINI", "START") }
-            renderLog { LazyLogEntry.produceStatement(logSourceProducer, "SYMTBLINI", "START") }
-
-            // TODO verify if these values should be reinitialised or not
-            compilationUnit.fileDefinitions.filter { it.fileType == FileType.DB }.forEach {
-                status.dbFileMap.add(it, compilationUnit)
-            }
-
-            var index = 0
-            // Assigning initial values received from outside and consider INZ clauses
-            if (needsReinitialization) {
-                beforeInitialization()
-                // Logging must see every assignment: the template, which skips them, is only used when it is off
-                val symbolTable = globalSymbolTable as? SymbolTable
-                val template =
-                    if (symbolTable == null || loggingContext.logsEnabled || MainExecutionContext.isLoggingEnabled) {
-                        null
-                    } else {
-                        compilationUnit.initialValuesTemplate
-                    }
-                val recording =
-                    if (compilationUnit.initialValuesTemplate == null && compilationUnit.compileTimeArrays.isEmpty()) {
-                        arrayOfNulls<InitialValue>(compilationUnit.allDataDefinitions.size)
-                    } else {
-                        null
-                    }
-                // The passed values are looked up by name once, instead of once per data definition: the template is
-                // not used for them. A comparison ignoring case can only send more definitions to the full path
-                val passedNames =
-                    if (template == null || initialValues.isEmpty()) emptyList() else initialValues.keys.map { it.uppercase() }
-                compilationUnit.allDataDefinitions.forEachIndexed { position, it ->
-                    if (template != null) {
-                        val initial = template[position]
-                        // The type is compared because %LEN can change it, together with the INZ value, at run time
-                        if (initial != null && initial.type === it.type && (passedNames.isEmpty() || it.upperCaseName !in passedNames)) {
-                            val value = initial.value.independentCopy(it.type)!!
-                            symbolTable!!.putInitial(it, value)
-                            if (it is DataDefinition) it.defaultValue = value.copy()
-                            return@forEachIndexed
-                        }
-                    }
-                    var value: Value? = null
-                    when (it) {
-                        is DataDefinition -> {
-                            // A single lookup in the case-insensitive map: this runs for every data definition at
-                            // every call of a program or procedure
-                            val passedValue = initialValues[it.name]
-                            value =
-                                when {
-                                    passedValue != null -> {
-                                        val initialValue = passedValue
-                                        if (InterpreterConfiguration.enableRuntimeChecksOnAssignement) {
-                                            require(initialValue.assignableTo(it.type)) {
-                                                "Initial value for ${it.name} is not compatible. Passed $initialValue, type: ${it.type}"
-                                            }
-                                        }
-                                        initialValue
-                                    }
-                                /*
-                                 * In accord to documentation (see https://www.ibm.com/docs/en/i/7.5?topic=codes-plist-identify-parameter-list):
-                                 *  when control transfers to called program, at the beginning, the contents of the Result field is placed in
-                                 *  the Factor 1 field.
-                                 */
-                                    it.isInPlist(compilationUnit) -> {
-                                        val resultName = it.getResultNameByFactor1(compilationUnit)
-                                        if (resultName == null || initialValues[resultName] is NullValue) {
-                                            blankValue(it)
-                                        } else {
-                                            initialValues[resultName]
-                                        }
-                                    }
-
-                                    it.initializationValue != null -> eval(it.initializationValue)
-                                    it.isCompileTimeArray() ->
-                                        toArrayValue(
-                                            compilationUnit.compileTimeArray(index++),
-                                            (it.type as ArrayType),
-                                        )
-
-                                    else -> blankValue(it)
-                                }
-                            if (passedValue == null && !it.ignoreFieldValues) {
-                                it.fields.forEach { field ->
-                                    if (field.initializationValue != null) {
-                                        val fieldValue = initialFieldValue(eval(field.initializationValue), field.type)
-                                        when (value) {
-                                            is DataStructValue -> value.set(field, fieldValue)
-                                            is OccurableDataStructValue -> value.initializeField(field, fieldValue)
-                                            else ->
-                                                // an array of data structures: its array subfields are left as they are
-                                                if (value !is ArrayValue || field.type !is ArrayType) {
-                                                    throw RuntimeException("Expected value to be a DataStructure")
-                                                }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        is FieldDefinition -> {
-                            if (it.isCompileTimeArray()) {
-                                value =
-                                    toArrayValue(
-                                        compilationUnit.compileTimeArray(index++),
-                                        (it.type as ArrayType),
-                                    )
-                            }
-                        }
-                        is InStatementDataDefinition -> {
-                            value =
-                                if (it.parent is PlistParam) {
-                                    when (it.name) {
-                                        in initialValues ->
-                                            initialValues[it.name]
-                                                ?: throw RuntimeException("Initial values for ${it.name} not found")
-
-                                        else ->
-                                            if ((it.parent as PlistParam).dataDefinition().isNotEmpty()) {
-                                                it.type.blank()
-                                            } else {
-                                                null
-                                            }
-                                    }
-                                } else {
-                                    // TODO check this during the process of revision of DB access
-                                    if (it.type is KListType) null else it.type.blank()
-                                }
-                        }
-                    }
-                    // Fix issue on CTDATA (without compile-time arrays the lookup can never match: skip it)
-                    val ctdata =
-                        if (compilationUnit.compileTimeArrays.isEmpty()) null else compilationUnit.compileTimeArray(it.name)
-                    if (ctdata != null && ctdata.name == it.name) {
-                        value =
-                            toArrayValue(
-                                compilationUnit.compileTimeArray(it.name),
-                                (it.type as ArrayType),
-                            )
-                        set(it, value)
-                    }
-
-                    if (value != null) {
-                        set(it, coerce(value, it.type))
-                        if (it is DataDefinition) {
-                            try {
-                                val tmpValue = globalSymbolTable[it]
-                                if (tmpValue !is NullValue) {
-                                    it.defaultValue = tmpValue.copy()
-                                }
-                            } catch (exc: IllegalArgumentException) {
-                                it.defaultValue = null
-                            }
-                        }
-                        executeMutes(it.muteAnnotations, compilationUnit, "(data definition)")
-                        if (recording != null && hasConstantInitialValue(it, compilationUnit, initialValues)) {
-                            try {
-                                val initial = globalSymbolTable[it].independentCopy(it.type)
-                                if (initial != null) recording[position] = InitialValue(it.type, initial)
-                            } catch (exc: IllegalArgumentException) {
-                                // Not readable back: it keeps being initialized as above
-                            }
-                        }
-                    }
-                }
-                if (recording != null) compilationUnit.initialValuesTemplate = recording
-            } else {
-                initialValues.forEach { iv ->
-                    val def = compilationUnit.allDataDefinitions.find { it.name.equals(iv.key, ignoreCase = true) }!!
-                    set(def, coerce(iv.value, def.type))
-                }
-            }
-
-            val initElapsed = (System.nanoTime() - start).nanoseconds
-
-            renderLog { LazyLogEntry.produceInformational(logSourceProducer, "SYMTBLINI", "END") }
-            renderLog { LazyLogEntry.produceStatement(logSourceProducer, "SYMTBLINI", "END") }
-            renderLog {
-                LazyLogEntry.producePerformanceAndUpdateAnalytics(
-                    logSourceProducer,
-                    ProgramUsageType.SymbolTable,
-                    SymbolTableAction.INIT.name,
-                    initElapsed,
-                )
-            }
-        }
-
-        // The memory slice is always (re-)associated with this request's MemorySliceMgr, whether or not the
-        // physical storage load runs - association is what makes doSomethingAfterExecution find the slice
-        // again and mark it persist-worthy for the batched store() at the end of the request. Only the
-        // physical load+overwrite (load = needsReinitialization) is skipped when the table already holds
-        // this program's authoritative in-memory state (re-entered within the same request, not cleared).
-        val loadTrace = JarikoTrace(JarikoTraceKind.SymbolTable, "LOAD")
-        callback.traceBlock(loadTrace) {
-            renderLog { LazyLogEntry.produceInformational(logSourceProducer, "SYMTBLLOAD", "START") }
-            renderLog { LazyLogEntry.produceStatement(logSourceProducer, "SYMTBLLOAD", "START") }
-
-            val loadElapsed =
-                measureNanoTime {
-                    afterInitialization(initialValues = initialValues, load = needsReinitialization)
-                }.nanoseconds
-
-            renderLog { LazyLogEntry.produceInformational(logSourceProducer, "SYMTBLLOAD", "END") }
-            renderLog { LazyLogEntry.produceStatement(logSourceProducer, "SYMTBLLOAD", "END") }
-            renderLog {
-                LazyLogEntry.producePerformanceAndUpdateAnalytics(
-                    logSourceProducer,
-                    ProgramUsageType.SymbolTable,
-                    SymbolTableAction.LOAD.name,
-                    loadElapsed,
-                )
-            }
-        }
-
-        // *PARMS must always reflect the current invocation's parameter list, whether or not the LOAD
-        // step above physically reloaded this call (e.g. it may carry a stale count from the previous call
-        // otherwise).
-        refreshParmsKeywordFields(compilationUnit)
-
-        // *ENTRY PLIST parameters must likewise reflect the current invocation's arguments: the LOAD
-        // step above may have restored them from the previous call within the same activation group.
-        refreshEntryPlistParams(compilationUnit, initialValues)
-        assignEntryPlistElements(compilationUnit, initialValues)
-    }
-
-    /**
-     * Moves the parameters to the array elements used as factor 1, before `*INZSR`, as on IBM i: an index may be
-     * received by a previous parameter. The plain fields are all moved before: an index received by a following
-     * parameter is already the new one, while on IBM i it is still the old one.
-     */
-    private fun assignEntryPlistElements(
-        compilationUnit: CompilationUnit,
-        initialValues: Map<String, Value>,
-    ) {
-        compilationUnit.entryPlistParamsWithElementAsFactor1.forEach { param ->
-            val received = initialValues[param.result.name]
-            if (received != null && received !is NullValue) {
-                assign(param.factor1!!, get(param.result.name))
-            }
-        }
-    }
-
-    /**
-     * Re-evaluates DS fields initialized with the `*PARMS` keyword, overriding any stale value
-     * that activation-group memory-slice restoration may have just applied to them.
-     */
-    private fun refreshParmsKeywordFields(compilationUnit: CompilationUnit) {
-        compilationUnit.parmsKeywordFields.forEach { (ds, field) ->
-            val fieldValue = coerce(eval(field.initializationValue as ParmsExpr), field.type)
-            when (val value = get(ds.name)) {
-                is DataStructValue -> value.set(field, fieldValue)
-                is OccurableDataStructValue -> value.initializeField(field, fieldValue)
-                else -> Unit
-            }
-        }
-    }
-
-    /**
-     * Re-applies the current invocation's argument values to the data definitions listed in the
-     * program's `*ENTRY` PLIST, overriding any stale value that activation-group memory-slice
-     * restoration ([afterInitialization]) may have just applied to them.
-     *
-     * Counterpart of [refreshParmsKeywordFields]: the assignment of `initialValues` to `*ENTRY`
-     * PLIST parameters in [initialize] only runs on a full reinitialization, so when the program
-     * is re-entered within the same request the parameters would otherwise keep the previous
-     * call's values. Parameters absent from the current call are intentionally left untouched
-     * (an unpassed `*ENTRY` parameter retains its value).
-     */
-    private fun refreshEntryPlistParams(
-        compilationUnit: CompilationUnit,
-        initialValues: Map<String, Value>,
-    ) {
-        if (compilationUnit.entryPlist == null) return
-        compilationUnit.allDataDefinitions
-            .filter { it.isInPlist(compilationUnit) }
-            .forEach { dataDefinition ->
-                val value =
-                    when {
-                        dataDefinition.name in initialValues -> initialValues[dataDefinition.name]
-                        else -> {
-                            val resultName = dataDefinition.getResultNameByFactor1(compilationUnit)
-                            if (resultName != null) initialValues[resultName] else null
-                        }
-                    }
-                if (value != null && value !is NullValue) {
-                    set(dataDefinition, coerce(value, dataDefinition.type))
-                }
-            }
-    }
-
-    /**
-     * Retrieves the result name associated with the current `AbstractDataDefinition` instance
-     * from the parameter list (PList) of the specified `CompilationUnit`.
-     *
-     * This function searches the PList for the first parameter where `factor1` is of type `DataRefExpr`
-     * and its variable name matches the name of the current `AbstractDataDefinition` (case-insensitively).
-     * If such a parameter is found, its associated result name is returned.
-     *
-     * @param compilationUnit the compilation unit whose entry PList is to be checked
-     * @return the result name associated with the matching parameter, or `null` if no match is found
-     */
-    private fun AbstractDataDefinition.getResultNameByFactor1(compilationUnit: CompilationUnit): String? {
-        val resultName =
-            compilationUnit.entryPlistResultNameByFactor1[this.name.uppercase()]
-        return resultName
-    }
-
-    /**
-     * True if [data] gets the same initial value at every run: it is not static, not a parameter, not a
-     * compile-time array, has no MUTE annotation, and its INZ values (its own and its fields') are literals.
-     */
-    private fun hasConstantInitialValue(
-        data: AbstractDataDefinition,
-        compilationUnit: CompilationUnit,
-        initialValues: Map<String, Value>,
-    ): Boolean {
-        if (data.static || data.basedOn != null || data.muteAnnotations.isNotEmpty() || initialValues[data.name] != null) return false
-        return when (data) {
-            is DataDefinition ->
-                !data.isCompileTimeArray() &&
-                    !data.isInPlist(compilationUnit) &&
-                    data.initializationValue.isLiteral() &&
-                    data.fields.all { it.initializationValue.isLiteral() }
-            is InStatementDataDefinition -> data.parent !is PlistParam
-            else -> false
-        }
-    }
-
-    private fun Expression?.isLiteral() =
-        this == null ||
-            this is IntLiteral ||
-            this is RealLiteral ||
-            this is StringLiteral ||
-            this is BlanksRefExpr ||
-            this is ZeroExpr ||
-            this is HiValExpr ||
-            this is LowValExpr
-
-    /**
-     * A copy that shares nothing mutable with this value (a [StringValue] can be changed in place, and its
-     * [Value.copy] returns it as it is), or null if this kind of value has no such copy. [type] is the type of the
-     * data definition holding the value.
-     */
-    private fun Value.independentCopy(type: Type): Value? =
-        when (this) {
-            is StringValue -> StringValue(value, varying)
-            is IntValue, is DecimalValue, is BooleanValue -> this
-            is DataStructValue -> dataStructureCopy(type)
-            is ConcreteArrayValue -> {
-                val elementType = (type as? ArrayType)?.element ?: return null
-                ConcreteArrayValue(
-                    MutableList(elements.size) { elements[it].independentCopy(elementType) ?: return null },
-                    this.elementType,
-                )
-            }
-            else -> null
-        }
-
-    /**
-     * A copy of this data structure built as [DataStructValue.blank] builds it, through the value builder the
-     * configuration chooses for [type], or null when the copy would differ from this value: its content, its
-     * length or its external length (which the copy does not keep).
-     */
-    private fun DataStructValue.dataStructureCopy(type: Type): DataStructValue? {
-        if (type !is DataStructureType) return null
-        val content = value.toString()
-        val copy = DataStructValue(content, type).also { it.takeUnlimitedFields(this) }
-        // equals does not compare the content of the two structures: it is compared here
-        return copy.takeIf { it == this && it.value.toString() == content }
-    }
-
-    /**
-     * Checks if the current `AbstractDataDefinition` instance is present in the parameter list (PList)
-     * of the specified `CompilationUnit`.
-     *
-     * This function evaluates whether the `AbstractDataDefinition` matches any parameter in the PList
-     * by comparing their names (case-insensitively). Parameters in the PList are filtered to include
-     * only those with a `factor1` of type `DataRefExpr`.
-     *
-     * @param compilationUnit the compilation unit whose entry PList is to be checked
-     * @return `true` if the `AbstractDataDefinition` is present in the PList, otherwise `false`
-     */
-    private fun AbstractDataDefinition.isInPlist(compilationUnit: CompilationUnit) =
-        compilationUnit.entryPlistResultNameByFactor1.let { it.isNotEmpty() && it.containsKey(this.name.uppercase()) }
-
-    private fun toArrayValue(
-        compileTimeArray: CompileTimeArray,
-        arrayType: ArrayType,
-    ): Value {
-        // It is not clear why the compileTimeRecordsPerLine on the array type is null
-        // probably it is an error during the ast processing.
-        // as workaround, if null assumes the number of lines in the compile compileTimeArray
-        // as value for compileTimeRecordsPerLine
-        val lines = arrayType.compileTimeRecordsPerLine ?: compileTimeArray.lines.size
-        val l: MutableList<Value> =
-            compileTimeArray.lines
-                .chunkAs(lines, arrayType.element.size)
-                .map {
-                    // force rpgle to zoned if is number type
-                    val elementType =
-                        if (arrayType.element is NumberType) {
-                            arrayType.element.copy(rpgType = RpgType.ZONED.rpgType)
-                        } else {
-                            arrayType.element
-                        }
-                    coerce(StringValue(it), elementType)
-                }.resizeTo(arrayType.nElements, arrayType.element.blank())
-                .toMutableList()
-
-        return ConcreteArrayValue(l, arrayType.element)
-    }
-
     fun simplyInitialize(
         compilationUnit: CompilationUnit,
         initialValues: Map<String, Value>,
     ) {
-        initialize(compilationUnit, initialValues)
+        activation.initialize(compilationUnit, initialValues)
     }
 
-    private fun configureLogHandlers() {
-        // The handlers are stateless and already built once per execution context: rebuilding them at every
-        // program/function call (configureLog + log4j channel setup) is pure overhead on the hot path.
-        loggingContext.logHandlers =
-            if (MainExecutionContext.isCreated()) {
-                MainExecutionContext.logHandlers
-            } else {
-                systemInterface.getAllLogHandlers()
-            }
-    }
+    fun execute(
+        compilationUnit: CompilationUnit,
+        initialValues: Map<String, Value>,
+        reinitialization: Boolean = true,
+        callerParams: Map<String, Value> = initialValues,
+    ) = activation.execute(compilationUnit, initialValues, reinitialization, callerParams)
 
     /**
      * Execute a [MainBody]
      * @param main The [MainBody]
+     * @return what ended it before its last statement, a RETURN or a failure (see [ActivationRuntime.runMain])
      */
-    private fun execute(main: MainBody) {
+    private fun execute(main: MainBody): Throwable? {
         // Execute the main body
         var throwable =
             kotlin
@@ -701,73 +266,7 @@ open class InternalInterpreter(
                     }.exceptionOrNull()
         }
 
-        // Deal with non GOTO exceptions
-        throwable?.let {
-            when (it) {
-                // If we got a non-caught interpreter error (missing MONITOR), convert it to a RuntimeException
-                is InterpreterProgramStatusErrorException ->
-                    throw RuntimeException(it.statement!!.errorDescription(it), it).fireErrorEvent(it.position)
-                // If the GOTO-flow threw a different exception, dispatch it to the parent flow
-                else -> throw it
-            }
-        }
-    }
-
-    fun execute(
-        compilationUnit: CompilationUnit,
-        initialValues: Map<String, Value>,
-        reinitialization: Boolean = true,
-        callerParams: Map<String, Value> = initialValues,
-    ) {
-        kotlin
-            .runCatching {
-                configureLogHandlers()
-
-                status.dataAreas = compilationUnit.getRelevantDataAreas()
-                status.displayFiles = compilationUnit.displayFiles
-                status.callerParams = callerParams.size
-                status.params = initialValues.size
-                if (resetIndicators) {
-                    getIndicators().keys.removeIf { it in IndicatorType.Predefined.range }
-                    resetIndicators = false
-                }
-                initialize(compilationUnit, caseInsensitiveMap(initialValues), reinitialization)
-                execINZSR(compilationUnit)
-                if (compilationUnit.minTimeOut == null) {
-                    execute(compilationUnit.main)
-                } else {
-                    val elapsed =
-                        measureNanoTime {
-                            execute(compilationUnit.main)
-                        }.nanoseconds
-
-                    if (elapsed.inWholeMilliseconds > compilationUnit.minTimeOut!!) {
-                        throw InterpreterTimeoutException(
-                            getInterpretationContext().currentProgramName,
-                            elapsed.inWholeMilliseconds,
-                            compilationUnit.minTimeOut!!,
-                        )
-                    }
-                }
-            }.onFailure {
-                if (it is ReturnException) {
-                    status.returnValue = it.returnValue
-                } else {
-                    if (!MainExecutionContext.getProgramStack().isEmpty()) {
-                        MainExecutionContext.getProgramStack().peek().cu.source?.apply {
-                            System.err.println(it.message)
-                            System.err.println(this.dumpSource())
-                        }
-                    }
-                    throw it
-                }
-            }
-    }
-
-    private fun caseInsensitiveMap(aMap: Map<String, Value>): Map<String, Value> {
-        val result = TreeMap<String, Value>(String.CASE_INSENSITIVE_ORDER)
-        result.putAll(aMap)
-        return result
+        return throwable
     }
 
     override fun execute(statements: List<Statement>) = executeAt(statements, 0)
@@ -826,7 +325,7 @@ open class InternalInterpreter(
         throwable: Throwable,
         position: Position?,
     ) {
-        throwable.fireErrorEvent(position)
+        throwable.fireErrorEvent(position, configuration)
     }
 
     @Deprecated(message = "No longer used")
@@ -885,11 +384,14 @@ open class InternalInterpreter(
             }
             is IllegalArgumentException ->
                 if (!t.toString().contains(statement.position.line())) {
-                    IllegalArgumentException(statement.errorDescription(t, programName), t).fireErrorEvent(statement.position)
+                    IllegalArgumentException(
+                        statement.errorDescription(t, programName),
+                        t,
+                    ).fireErrorEvent(statement.position, configuration)
                 } else {
                     t
                 }
-            else -> RuntimeException(statement.errorDescription(t, programName), t).fireErrorEvent(statement.position)
+            else -> RuntimeException(statement.errorDescription(t, programName), t).fireErrorEvent(statement.position, configuration)
         }
 
     /**
@@ -901,18 +403,8 @@ open class InternalInterpreter(
         t: Throwable,
         programName: String,
     ): Throwable {
-        val failure =
-            if (t is InterpreterProgramStatusErrorException) {
-                RuntimeException(t.statement!!.errorDescription(t, programName), t).fireErrorEvent(t.position)
-            } else {
-                t
-            }
-        if (!MainExecutionContext.getProgramStack().isEmpty()) {
-            MainExecutionContext.getProgramStack().peek().cu.source?.apply {
-                System.err.println(failure.message)
-                System.err.println(this.dumpSource())
-            }
-        }
+        val failure = if (t is InterpreterProgramStatusErrorException) uncaughtStatusError(t, programName, configuration) else t
+        reportOnStandardError(failure)
         return failure
     }
 
@@ -925,14 +417,6 @@ open class InternalInterpreter(
             !configuration.options.mustInvokeOnStatementCallback() &&
             !configuration.options.mustCreateCopyBlocks() &&
             FeatureFlag.NativeRuntimeFlag.isOn()
-
-    private fun Throwable.fireErrorEvent(position: Position?): Throwable {
-        val errorEvent =
-            ErrorEvent(this, ErrorEventSource.Interpreter, position?.start?.line, position?.relative()?.second)
-        errorEvent.pushRuntimeErrorEvent()
-        configuration.jarikoCallback.onError.invoke(errorEvent)
-        return this
-    }
 
     // I use a chain of names, so I am sure that this attribute name depends on program stack too
     private fun prevStmtAttributeMame(): String =
@@ -1559,40 +1043,7 @@ open class InternalInterpreter(
             EXP_ASSIGNMENT -> assignEachElement(target, eval(ExpExpr(target, value, target.position)))
         }
 
-    private fun blankValue(
-        dataDefinition: DataDefinition,
-        forceElement: Boolean = false,
-    ): Value {
-        if (forceElement) TODO()
-        return when (dataDefinition.type) {
-            is DataStructureType -> createBlankFor(dataDefinition)
-            is OccurableDataStructureType ->
-                if (dataDefinition is DataDefinition && dataDefinition.inz) createBlankFor(dataDefinition) else dataDefinition.type.blank()
-            else -> dataDefinition.type.blank()
-        }
-    }
-
-    private fun getActivationGroupAssignedName(): String? {
-        // for some reason, the run with mute annotation do not use RpgProgram.execute then, for now,
-        // i need test whether programstack is empty or not
-        return when {
-            MainExecutionContext.getProgramStack().isEmpty() -> null
-            else -> {
-                val associatedActivationGroup = MainExecutionContext.getProgramStack().peek()?.activationGroup
-                val activationGroup = associatedActivationGroup?.assignedName
-                return configuration.jarikoCallback.getActivationGroup
-                    .invoke(
-                        getInterpretationContext().currentProgramName,
-                        associatedActivationGroup,
-                    )?.assignedName ?: activationGroup
-            }
-        }
-    }
-
-    open fun getMemorySliceId(): MemorySliceId? =
-        getActivationGroupAssignedName()?.let {
-            MemorySliceId(activationGroup = it, getInterpretationContext().currentProgramName)
-        }
+    open fun getMemorySliceId(): MemorySliceId? = activation.memorySliceIdOfProgram()
 
     /**
      * @return an instance of MemorySliceMgr, return null to disable serialization/deserialization
@@ -1613,26 +1064,7 @@ open class InternalInterpreter(
         initialValues: Map<String, Value>,
         load: Boolean = true,
     ) {
-        val slice = globalSymbolTable.restoreFromMemorySlice(getMemorySliceId(), getMemorySliceMgr(), initialValues, load)
-        slice?.let {
-            if (it.inzsrExecuted) status.inzsrExecuted.set(true)
-            it.indicators.forEach { key -> getIndicators()[key] = BooleanValue.TRUE }
-            status.klists.putAll(it.klists)
-        }
-    }
-
-    private fun isExitingInRTMode(): Boolean {
-        // LR indicator 'ON' means stateless, doesn't matter if RT is 'ON' too, LR wins!
-        // RT indicator 'ON' means statefull (ONLY if LR indicator is 'OFF', as described above)
-
-        val isLROn = getIndicators()[IndicatorType.LR.name.toIndicatorKey()]?.value
-        val isRTOn = getIndicators()[IndicatorType.RT.name.toIndicatorKey()]?.value ?: false
-
-        val exitRT = isRTOn && (isLROn == null || !isLROn)
-
-        return configuration.jarikoCallback.exitInRT.invoke(
-            getInterpretationContext().currentProgramName,
-        ) ?: exitRT
+        activation.restoreState(initialValues, load)
     }
 
     /**
@@ -1643,49 +1075,13 @@ open class InternalInterpreter(
         status.dbFileMap.resetForNewActivation()
     }
 
-    // Set when the program ends without keeping its state: its numbered indicators are off at the next activation.
-    // They are not removed at once, as the caller of the interpreter may still read them.
-    private var resetIndicators = false
-
     /** Procedures share the indicators of the program that called them, so they override it. */
     protected open fun releaseIndicators() {
-        resetIndicators = true
+        activation.resetIndicatorsAtNextRun()
     }
 
-    // I had to introduce this function, which will be called from external, because symbol table cleaning before exits
-    // could make failing RpgProgram.execute.
-    // The failure depends on whether that the initialvalues are searched in symboltable
-    open fun doSomethingAfterExecution() {
-        endExecution(exitingRT = isExitingInRTMode())
-    }
-
-    /** The program failed: it is ended whatever its indicators say, so that its next call starts it again. */
-    fun endAfterFailure() {
-        endExecution(exitingRT = false)
-    }
-
-    private fun endExecution(exitingRT: Boolean) {
-        MainExecutionContext.getAttributes()[getMemorySliceId()?.getAttributeKey()]?.let {
-            val slice = it as MemorySlice
-            slice.persist = exitingRT
-            slice.inzsrExecuted = status.inzsrExecuted.get()
-            slice.indicators =
-                getIndicators().filter { (key, value) -> key in IndicatorType.Predefined.range && value.value }.keys.toList()
-            slice.klists = HashMap(status.klists)
-            if (!exitingRT) {
-                getMemorySliceMgr()?.discardState(slice.memorySliceId)
-            }
-        }
-        if (!exitingRT) {
-            globalSymbolTable.clear()
-            // files are closed at exit: the next activation of this program finds them at their first record
-            releaseFiles()
-            releaseIndicators()
-            // if I exit in LR have to mark inzsrExecuted to false
-            status.inzsrExecuted.set(false)
-        }
-        clearStatelessIndicators()
-    }
+    /** To be called after [execute], once the parameters to give back are read (see [ProgramActivation.end]). */
+    open fun doSomethingAfterExecution() = activation.end()
 
     /**
      * Called when the interpreter has run: the indicators above 99 are not carried to the next activation. Procedures
@@ -1698,22 +1094,6 @@ open class InternalInterpreter(
     /** RETURN ends a program as RT does, unless LR is on. */
     override fun onReturnStatement() {
         getIndicators()[IndicatorType.RT.name.toIndicatorKey()] = BooleanValue.TRUE
-    }
-
-    private fun execINZSR(compilationUnit: CompilationUnit) {
-        if (!status.inzsrExecuted.get()) {
-            val name = "*INZSR"
-            status.inzsrExecuted.set(true)
-            compilationUnit.subroutines
-                .firstOrNull { subroutine ->
-                    subroutine.name.equals(other = name, ignoreCase = true)
-                }?.let { subroutine ->
-                    ExecuteSubroutine(
-                        subroutine = ReferenceByName(name, subroutine),
-                        position = subroutine.position,
-                    ).execute(this)
-                }
-        }
     }
 
     /**
@@ -1750,38 +1130,58 @@ open class InternalInterpreter(
         trace?.let { callback.traceBlock(it) { internalExecute() } } ?: internalExecute()
     }
 
-    /**
-     * Produce the error description associated to this statement
-     */
-    private fun Statement.errorDescription(
-        throwable: Throwable,
-        programName: String = getInterpretationContext().currentProgramName,
-    ): String {
-        val source = this.position!!.relative().second
-        return "Program $programName - " +
-            "Issue executing ${this.javaClass.simpleName} at absolute line ${this.position!!.start.line} " +
-            "of $source.\n${throwable.message}"
-    }
-
-    private fun CompilationUnit.getRelevantDataAreas(): Map<String, String> {
-        if (this.isProcedure) return this.getContainingCompilationUnit()!!.getRelevantDataAreas()
-        return this.dataAreas
-    }
-
     override fun onInterpretationEnd() {
         loggingContext.emitAnalyticsReport()
     }
-}
 
-// Each element of a varying array gets the value as it is: coercing the string to the array would pad them
-internal fun initialFieldValue(
-    value: Value,
-    type: Type,
-): Value =
-    if (value is StringValue && type is ArrayType && type.element is StringType && type.element.hasLengthPrefix()) {
-        createArrayValue(type.element, type.nElements) {
-            StringValue(value.value.take(type.element.length), varying = true)
+    /** This interpreter as its activation sees it, the methods a procedure overrides included. */
+    private inner class RuntimeOfInterpreter : ActivationRuntime {
+        override val programName: String get() = getInterpretationContext().currentProgramName
+
+        override fun eval(expression: Expression): Value = this@InternalInterpreter.eval(expression)
+
+        override fun store(
+            data: AbstractDataDefinition,
+            value: Value,
+        ) = set(data, value)
+
+        override fun assign(
+            target: AssignableExpression,
+            value: Value,
+        ) {
+            this@InternalInterpreter.assign(target, value)
         }
-    } else {
-        coerce(value, type)
+
+        override fun executeMutes(
+            annotations: MutableList<MuteAnnotation>,
+            compilationUnit: CompilationUnit,
+            line: String,
+        ) = this@InternalInterpreter.executeMutes(annotations, compilationUnit, line)
+
+        override fun runInzsr(subroutine: Subroutine) =
+            ExecuteSubroutine(
+                subroutine = ReferenceByName("*INZSR", subroutine),
+                position = subroutine.position,
+            ).execute(this@InternalInterpreter)
+
+        override fun runMain(main: MainBody): Throwable? = execute(main)
+
+        override fun beforeInitialization() = this@InternalInterpreter.beforeInitialization()
+
+        override fun afterInitialization(
+            initialValues: Map<String, Value>,
+            load: Boolean,
+        ) = this@InternalInterpreter.afterInitialization(initialValues, load)
+
+        override val memorySliceId: MemorySliceId? get() = getMemorySliceId()
+
+        override val memorySliceMgr: MemorySliceMgr? get() = getMemorySliceMgr()
+
+        override fun releaseFilesAndIndicators() {
+            releaseFiles()
+            releaseIndicators()
+        }
+
+        override fun clearStatelessIndicators() = this@InternalInterpreter.clearStatelessIndicators()
     }
+}

@@ -166,6 +166,8 @@ class RpgProgram(
                         },
                     )
 
+                    val activation = interpreter.activation
+
                     for (pv in params) {
                         val expectedType = params().find { it.name == pv.key }!!.type
                         val coercedValue = coerce(pv.value, expectedType)
@@ -220,7 +222,7 @@ class RpgProgram(
                     // in internal interpreter before exit
                     // todo i don't know whether parameter reinitialization has still sense
                     try {
-                        interpreter.execute(this.cu, params, false, callerParams)
+                        activation.execute(this.cu, params, reinitialization = false, callerParams)
                         configuration.jarikoCallback.onExitPgm(
                             name,
                             interpreter.getGlobalSymbolTable(),
@@ -243,13 +245,13 @@ class RpgProgram(
                         // call, which IBM i refuses: the outer call shares the variables and goes on
                         if (MainExecutionContext.getProgramStack().count { it == this@RpgProgram } <= 1) {
                             // An error while ending the program must not hide the one which made it fail
-                            runCatching { interpreter.endAfterFailure() }.onFailure { e.addSuppressed(it) }
+                            runCatching { activation.endAfterFailure() }.onFailure { e.addSuppressed(it) }
                         }
                         throw e
                     }
 
                     // here clear symbol table if needed
-                    interpreter.doSomethingAfterExecution()
+                    activation.end()
                 }.nanoseconds
             if (MainExecutionContext.isLoggingEnabled) {
                 logHandlers.renderLog(LazyLogEntry.produceStatement(logSource, "INTERPRETATION", "END"))

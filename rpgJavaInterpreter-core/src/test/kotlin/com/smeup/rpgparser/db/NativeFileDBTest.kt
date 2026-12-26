@@ -133,7 +133,8 @@ open class NativeFileDBTest : AbstractTest() {
         var compiled = false
         var delegated: List<String>? = null
         NativeRuntime.compiled = { cu, statements ->
-            if (cu.procedureName == null) {
+            // The first program compiled is the caller, before it calls the others
+            if (cu.procedureName == null && !compiled) {
                 compiled = true
                 delegated = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
             }
@@ -213,6 +214,36 @@ open class NativeFileDBTest : AbstractTest() {
     fun fileStatementsInProceduresLeftToTheOldRuntime() {
         assertSameOutput("db/NATIVE464", listOf("1 ABC1 PROGRAM", "0 1"))
         assertEquals(listOf("EvalStmt at line 26", "EvalStmt at line 37"), delegatedStatements("db/NATIVE464"))
+    }
+
+    /**
+     * %ERROR after OPEN(E), CLOSE(E) and CALL(E) in procedures (NATIVE489): each running procedure has its own, off when
+     * it starts, and leaves the one of the main program and of the procedure that calls it as they are; also nested,
+     * recursive, in a loop, not read, and in a procedure the old runtime runs (POLD).
+     */
+    @Test
+    fun errorOfFilesInProcedures() {
+        val program = "db/NATIVE489"
+        assertSameOutput(
+            program,
+            listOf("1 0 1", "2 1", "3 1 0", "4 1 0", "5 0", "6 1 0", "7 1010 0", "8 0110 0", "8 0110 0", "9 101 0") +
+                listOf("10 2 0", "11 110 0", "12 0 1 0", "13 1 1", "14 0 1", "15 01 1", "15 01 0"),
+        )
+        // The call of POLD, and the expression that reads %ERROR before the call of PFAIL (run then by the old runtime)
+        assertEquals(listOf("EvalStmt at line 75", "EvalStmt at line 80"), delegatedStatements(program))
+        assertEquals(setOf("PFAIL", "POLD"), proceduresOfTheOldRuntime(program))
+    }
+
+    /** The procedures of [programName] the old runtime runs: they are compiled alone, the native ones in the program. */
+    private fun proceduresOfTheOldRuntime(programName: String): Set<String> {
+        val names = mutableSetOf<String>()
+        NativeRuntime.compiled = { cu, _ -> cu.procedureName?.let { names += it } }
+        try {
+            output(programName, native = true)
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        return names
     }
 
     /** FEOD and UNLOCK, in a loop and out of it: native, the mock statement callback told as many times. */

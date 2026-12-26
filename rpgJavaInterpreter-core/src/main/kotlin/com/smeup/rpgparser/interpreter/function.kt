@@ -46,7 +46,10 @@ data class FunctionValue(
     val variableName: String? = null,
     var value: Value,
     override val position: Position? = null,
-    /** The subfield passed, when it is one of a data structure: the name is not enough to find an OCCURS one */
+    /**
+     * The variable passed, when its name is not enough to find it: a subfield of a data structure (with OCCURS), or
+     * STATIC data of a procedure, which is not in the symbol table of the call
+     */
     val definition: AbstractDataDefinition? = null,
     /** The data structure of a subfield passed as DS.SUBFIELD: with LIKEDS the subfield alone is the one of the model */
     val dataStructure: AbstractDataDefinition? = null,
@@ -88,20 +91,7 @@ open class RpgFunction(
         params: List<FunctionValue>,
         interpreterStatus: InterpreterStatus,
     ): Value {
-        val interpreter =
-            FunctionInterpreter(
-                systemInterface = systemInterface,
-                procedureName = compilationUnit.procedureName!!,
-            ).apply {
-                getStatus().indicators = interpreterStatus.indicators
-                getStatus().klists = interpreterStatus.klists
-                getStatus().dbFileMap = interpreterStatus.dbFileMap
-                getStatus().lastDBFile = interpreterStatus.lastDBFile
-                getStatus().displayFiles = interpreterStatus.displayFiles
-                getStatus().lastFound = interpreterStatus.lastFound
-
-                getGlobalSymbolTable().parentSymbolTable = interpreterStatus.symbolTable
-            }
+        val interpreter = procedureInterpreter(systemInterface, compilationUnit.procedureName!!, interpreterStatus)
 
         // values passed to function in format argumentName to argumentValue
         // every argumentName will be a variable scoped function
@@ -211,21 +201,17 @@ class FunctionWrapper(
                         val field = functionValue.definition as? FieldDefinition
                         if (field != null) {
                             // written into the data structure, as EVAL does: the symbol table holds only the structure
-                            val container = interpreterStatus.symbolTable[functionValue.dataStructureOf(field)]
-                            val target =
-                                if (container is OccurableDataStructValue) container[occurrences[index]!!] else container as DataStructValue
-                            val returned =
-                                keepBytesAfterParameter(
-                                    functionValue.value,
-                                    functionParam.type,
-                                    function is RpgFunction,
-                                    // read now: the procedure may have changed the field itself
-                                    { target[field] },
-                                    field.type,
-                                )
-                            target.set(field, coerce(returned, field.type))
+                            giveBackToField(
+                                interpreterStatus.symbolTable[functionValue.dataStructureOf(field)],
+                                occurrences[index],
+                                field,
+                                functionValue.value,
+                                functionParam.type,
+                                function is RpgFunction,
+                            )
                         } else {
-                            val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
+                            val callerDefinition =
+                                functionValue.definition ?: interpreterStatus.symbolTable.dataDefinitionByName(this)!!
                             // The caller variable and the prototype parameter may have different types
                             // (e.g. an unlimited string passed where the parameter is declared as a fixed
                             // VARYING string). Coerce the value back to the caller variable type so that
@@ -247,6 +233,24 @@ class FunctionWrapper(
     }
 }
 
+/**
+ * Writes the [value] a parameter of [paramType] has at the end of a call into the [field] passed by reference, of the
+ * data structure [container] or of its [occurrence] current at the call. [fromRpg]: the function called is an RPG one.
+ */
+internal fun giveBackToField(
+    container: Value,
+    occurrence: Int?,
+    field: FieldDefinition,
+    value: Value,
+    paramType: Type,
+    fromRpg: Boolean,
+) {
+    val target = if (container is OccurableDataStructValue) container[occurrence!!] else container as DataStructValue
+    // the current value is read now: the procedure may have changed the field itself
+    val returned = keepBytesAfterParameter(value, paramType, fromRpg, { target[field] }, field.type)
+    target.set(field, coerce(returned, field.type))
+}
+
 private fun FunctionValue.dataStructureOf(field: FieldDefinition): AbstractDataDefinition = dataStructure ?: field.container
 
 // The occurrence of the OCCURS data structure the subfield passed belongs to, if it is one of such a structure
@@ -254,6 +258,12 @@ private fun FunctionValue.currentOccurrence(symbolTable: ISymbolTable): Int? {
     val field = definition as? FieldDefinition ?: return null
     return (symbolTable[dataStructureOf(field)] as? OccurableDataStructValue)?.occurrence
 }
+
+/**
+ * This variable, when a parameter passed by reference needs it to give its value back (see [FunctionValue.definition]);
+ * null when the name is enough.
+ */
+internal fun AbstractDataDefinition.neededToGiveBack(): AbstractDataDefinition? = takeIf { it is FieldDefinition || it.static }
 
 fun CompilationUnit.getFunctionParams(): List<FunctionParam> {
     val arguments = mutableListOf<FunctionParam>()
@@ -306,6 +316,26 @@ internal fun prepareStaticData(
         slice?.persist = true
     }
 }
+
+/**
+ * An interpreter that runs the procedure [procedureName]: its symbol table has the data of the procedure only, and it
+ * shares with the caller, whose status is [callerStatus], the indicators and the status of the files. Not %ERROR.
+ */
+internal fun procedureInterpreter(
+    systemInterface: SystemInterface,
+    procedureName: String,
+    callerStatus: InterpreterStatus,
+): InternalInterpreter =
+    FunctionInterpreter(systemInterface = systemInterface, procedureName = procedureName).apply {
+        val status = getStatus()
+        status.indicators = callerStatus.indicators
+        status.klists = callerStatus.klists
+        status.dbFileMap = callerStatus.dbFileMap
+        status.lastDBFile = callerStatus.lastDBFile
+        status.displayFiles = callerStatus.displayFiles
+        status.lastFound = callerStatus.lastFound
+        getGlobalSymbolTable().parentSymbolTable = callerStatus.symbolTable
+    }
 
 private class FunctionInterpreter(
     systemInterface: SystemInterface,
