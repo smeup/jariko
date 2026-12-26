@@ -695,22 +695,12 @@ internal fun RpgParser.Dcl_dsContext.type(
             null
         }
     val fieldTypes: List<FieldType> = fieldsList.fields.map { it.toFieldType() }
+    // the subfields without OVERLAY and the ones overlaying the data structure name make its length; the ones
+    // overlaying a subfield are inside it
     val calculatedElementSize =
         fieldsList.fields
             .map {
-                if (it.overlayInfo == null) {
-                    if (it.arraySizeDeclared == null) {
-                        it.endOffset!!
-                    } else {
-                        if (it.explicitStartOffset != null && it.explicitEndOffset != null) {
-                            it.endOffset!!
-                        } else {
-                            it.startOffset!! + (it.elementSize!! * it.arraySizeDeclared!!)
-                        }
-                    }
-                } else {
-                    0
-                }
+                if (it.overlayInfo == null || it.overlayInfo.targetFieldName == this.name) it.endOfAllElements() else 0
             }.maxOrNull()
     val elementSize =
         explicitSize
@@ -1196,6 +1186,14 @@ fun RpgParser.Dcl_dsContext.declaredSize(): Int? =
         null
     }
 
+/** The offset of the first byte after the subfield, counting all its elements if it is an array. */
+private fun FieldInfo.endOfAllElements(): Int =
+    if (arraySizeDeclared == null || (explicitStartOffset != null && explicitEndOffset != null)) {
+        endOffset!!
+    } else {
+        startOffset!! + (elementSize!! * arraySizeDeclared!!)
+    }
+
 class FieldsList(
     val fields: List<FieldInfo>,
 ) {
@@ -1273,7 +1271,7 @@ class FieldsList(
 
     private fun considerOverlaysSecondRound(dataDefinitionName: String) {
         // var nextOffset: Long = 0L
-        // how far the subfields overlaying the data structure name arrive: *NEXT starts from there
+        // how far the previous subfields of the data structure arrive: *NEXT on its name starts from there
         var furthestEnd = 0
         fields.forEach {
             // Size of the data struct field
@@ -1298,10 +1296,11 @@ class FieldsList(
                     if (it.endOffset == null && it.elementSize != null) {
                         it.endOffset = (it.startOffset!! + it.elementSize!!)
                     }
-                    // endOffset is the end of the first element only
-                    val elements = it.arraySizeDeclaredOnThisField ?: 1
-                    furthestEnd = maxOf(furthestEnd, it.startOffset!! + (it.endOffset!! - it.startOffset!!) * elements)
+                    furthestEnd = maxOf(furthestEnd, it.endOfAllElements())
                 }
+            } else if (it.startOffset != null && it.endOffset != null) {
+                // a subfield without OVERLAY; the ones whose offsets are not known yet are not counted
+                furthestEnd = maxOf(furthestEnd, it.endOfAllElements())
             }
         }
     }
