@@ -958,7 +958,8 @@ internal fun RpgParser.Parm_fixedContext.calculateExplicitElementType(
                 1 -> NumberType(3, 0, rpgCodeType)
                 2 -> NumberType(5, 0, rpgCodeType)
                 4 -> NumberType(10, 0, rpgCodeType)
-                8 -> NumberType(19, 0, rpgCodeType)
+                // the largest value has 19 digits when signed, 20 when unsigned (18446744073709551615)
+                8 -> NumberType(if (rpgCodeType == RpgType.UNSIGNED.rpgType) 20 else 19, 0, rpgCodeType)
                 else -> NumberType(elementSize - decimalPositions!!, decimalPositions, rpgCodeType)
             }
         }

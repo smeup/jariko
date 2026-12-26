@@ -171,8 +171,7 @@ private fun coerceString(
                     }
                     type.rpgType == RpgType.ZONED.rpgType -> {
                         if (!value.isBlank()) {
-                            val intValue = decodeFromZoned(value.value.trim(), type.numberOfDigits, type.decimalDigits)
-                            IntValue(intValue.longValueExact())
+                            wholeNumber(decodeFromZoned(value.value.trim(), type.numberOfDigits, type.decimalDigits))
                         } else {
                             DecimalValue(BigDecimal.ZERO)
                         }
@@ -186,8 +185,7 @@ private fun coerceString(
                                 // A Packed could end with a char. Consider MUDRNRAPU00115.
                                 // Trim only the blank padding: the last byte of a packed with an odd number of digits can be a
                                 // whitespace character (0x0D, 0x1D, 0x1F: digit 0/1 + sign nibble) that must not be removed.
-                                val packedValue = decodeFromPacked(withoutPadding, type.numberOfDigits, type.decimalDigits)
-                                IntValue(packedValue.longValueExact())
+                                wholeNumber(decodeFromPacked(withoutPadding, type.numberOfDigits, type.decimalDigits))
                             }
                         } else {
                             IntValue(0)
@@ -519,6 +517,10 @@ fun Value.hiValue(): Value =
 /** The number without decimals [value]: an IntValue, or a DecimalValue when it does not fit a Long. */
 private fun wholeNumber(value: BigInteger): NumberValue =
     if (value.bitLength() < Long.SIZE_BITS) IntValue(value.toLong()) else DecimalValue(BigDecimal(value))
+
+/** The number without decimals [value], read from the bytes of a field: 18 digits always fit a Long. */
+private fun wholeNumber(value: BigDecimal): NumberValue =
+    if (value.precision() <= 18) IntValue(value.longValueExact()) else wholeNumber(value.toBigIntegerExact())
 
 /**
  * The value of *ALL'x' in a number: [chars] repeated to the digits of the field, decimals included. An integer or
