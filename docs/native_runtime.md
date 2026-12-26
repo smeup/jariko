@@ -546,10 +546,54 @@ table, through the program stack, so the variables have to be written there befo
 assigned there in any case: reading the parameters from the slots would save nothing, and for a data structure it
 could pass another instance (see the risks). It can come when nothing else reads the symbol table of the caller.
 `PLIST`/`PARM` stay data: `*ENTRY` is read by `RpgProgram.params()` and the activation; a named `PLIST` by
-`ProgramCall.calledParams`. The activation itself (`RpgProgram.execute` and `InternalInterpreter.execute(cu, ...)`:
-the symbol table of the program, the parameters, `*INZSR`, the indicators kept or cleared by RT and LR, #1009/#1014)
-is the same for both runtimes; with the old statement loop gone, only what runs the main body changes (it is already
-the native runtime whenever it can).
+`ProgramCall.calledParams`. The activation itself is the same for both runtimes, and since iteration 7 a module of its
+own (see below).
+
+**The activation** (iteration 7). `RpgProgram.execute` checks the parameters, gives the program its activation group and
+calls the host (`onEnterPgm`, `onExitPgm`); between those, everything around the main body is done by
+`ProgramActivation` (`interpreter/ProgramActivation.kt`, internal), which was in `InternalInterpreter`, in the same
+order:
+
+1. `execute`: the log handlers, the status (data areas, display files, number of parameters), the numbered indicators
+   put off when the run before ended without keeping its state; the files opened, the variables given their initial
+   values and the parameters (trace `INIT`); the memory slice associated and, when the variables are new, loaded (trace
+   `LOAD`), with `*INZSR` as run, the indicators and the KLISTs; `*PARMS` and the parameters again, over what was
+   loaded; `*INZSR`; the main body, with the `MU* TIMEOUT` check; a status error of the main body no `MONITOR` caught
+   made a `RuntimeException` and reported to the host;
+2. `end`, after the parameters to give back are read: RT or LR, or what the host says (`exitInRT`); the slice marked
+   to be stored or its state dropped; without RT the variables, the files, the indicators and `*INZSR` start again;
+   `endAfterFailure` does the same whatever the indicators say.
+
+It works on the symbol table, the status, the configuration and the logs, which stay after the deletion, and reaches
+the runtime of the program through one interface, `ActivationRuntime`. Its one implementation is in
+`InternalInterpreter` (`RuntimeOfInterpreter`), because both runtimes still run a program on an interpreter; the public
+methods of `InternalInterpreter` (`execute(cu, ...)`, `simplyInitialize`, `doSomethingAfterExecution` and the ones
+`FunctionInterpreter` overrides) are kept and call the activation. What the interface holds is the remainder: see
+[The activation of a program](#the-activation-of-a-program) in the checklist. What the host sees, step by step, is
+pinned by `interpreter/ProgramActivationTest` on both runtimes (NATIVE491, NATC493A-D, the steps in
+`runtime/NATIVE491-steps.txt`, written on the code before the change): ends with RT and LR, failures in `*INZSR`, in the
+body and in the parameters, recursion, a restored slice, the kinds of activation group, a program run by the host.
+
+Known difference, older than this iteration and not fixed: the native `RESET` of a variable of the program
+(`programReset`) reads its default value once, when the statement is compiled, while the activation sets it again at
+every run. In a program run again with another parameter, `RESET` of a variable that receives it (`*ENTRY` factor 1,
+NATC493E) gives the value of the first run; the old runtime gives the one of the run.
+
+What ends the main body is given back by `runMain`, not thrown: with the old statement loop a `RETURN` is an exception,
+and one more throw through the new methods cost 8% of a `CALL` (about 0.08 µs) in the benchmark. As it is, no
+measurable slowdown (2026-12-26, base f3ff30e95, same benchmark, base and change alternated twice, medians of 20 warm
+runs, first / second pair):
+
+| Caller; program called | Native off, base | change | Native on, base | change |
+|---|---|---|---|---|
+| 3 variables; RPG, RT | 1.01 / 1.01 µs | 1.02 / 1.03 µs | 1.05 / 1.06 µs | 1.05 / 1.05 µs |
+| 3 + 150 variables; RPG, RT | 1.93 / 2.03 µs | 2.00 / 2.00 µs | 1.59 / 1.62 µs | 1.60 / 1.64 µs |
+| 3 variables; Java | 0.16 / 0.16 µs | 0.16 / 0.16 µs | 0.15 / 0.16 µs | 0.16 / 0.16 µs |
+| 3 + 150 variables; Java | 1.02 / 1.13 µs | 1.11 / 1.10 µs | 0.81 / 0.73 µs | 0.70 / 0.71 µs |
+| 3 variables; RPG, LR | 1.15 / 1.16 µs | 1.07 / 1.08 µs | 1.18 / 1.18 µs | 1.09 / 1.10 µs |
+| 3 + 150 variables; RPG, LR | 2.06 / 2.19 µs | 2.11 / 2.06 µs | 1.85 / 1.77 µs | 1.63 / 1.65 µs |
+| 3 variables; RPG with 150 variables, RT | 1.41 / 1.45 µs | 1.37 / 1.36 µs | 1.45 / 1.47 µs | 1.35 / 1.36 µs |
+| in a procedure; RPG, RT | 1.97 / 2.02 µs | 1.84 / 1.83 µs | 1.25 / 1.28 µs | 1.17 / 1.08 µs |
 
 **What the native `CALL` does**: resolves the program as above; builds the parameter list (values read where the old
 runtime reads them); calls `Program.execute`; gives the values back by the old rules; sets the error indicator and the
@@ -644,8 +688,8 @@ the call), on both runtimes.
 5. (done, NATIVE485-488) calls in native procedures and in procedures the old runtime runs: see above;
 6. (done, NATIVE475-476) the read-back only when needed: the stores recorded by the symbol table during the call and the
    strings changed in place (see [Synchronization](#synchronization-with-the-symbol-table)), measured above;
-7. the activation without `InternalInterpreter`: what `RpgProgram.execute` and `InternalInterpreter.execute(cu, ...)`
-   do around the main body, moved into the call module, for the deletion.
+7. (done, NATIVE491) the activation out of `InternalInterpreter`: `ProgramActivation`, on both runtimes, see above. What
+   it still asks to the interpreter is in the [checklist](#the-activation-of-a-program).
 
 **Why every form of `PARM` is safe** (iteration 4). `ProgramCall` reads and writes the operands in the symbol table,
 between a full write-out of the frame and `Sync.loadChanged`, exactly as when the `CALL` is delegated:
@@ -2019,6 +2063,40 @@ main ones:
 - **Unlimited strings** (type `0`), which stay in the old runtime's symbol table: an `EVAL` into one is native, the
   statements that read one are not.
 
+### The activation of a program
+
+`ProgramActivation` (see [Calls](#calls)) does not know the old interpreter, but the old interpreter still does for it
+what `ActivationRuntime` lists. The native runtime, which starts only at the main body (`NativeRuntime.executeMain`),
+needs before the deletion:
+
+- **`*INZSR`** (`runInzsr`): its statements always run on the old statement loop, also when all of them are native in a
+  subroutine called by `EXSR`. The coverage counts above do not show it, since they count the main body and the
+  procedures;
+- **the expressions of the declarations** (`eval`): `INZ` values (the literal ones at the first run only, then they are
+  copied), `*PARMS`, and in `RpgProgram.execute` factor 2 of the `*ENTRY PLIST` when the program ends;
+- **the assignments of the activation** (`store`, `assign`): the initial value or the parameter into the symbol table,
+  subfields included, and an array element as factor 1 of the `*ENTRY PLIST`;
+- **the MUTE annotations** of the data definitions (`executeMutes`), as those of the statements (see [Hooks](#hooks));
+- **the main body** (`runMain`): the call of `NativeRuntime.executeMain`, the statement loop when it gives false, the
+  top-level `GOTO` of that loop. Only the first stays.
+
+The other members (`beforeInitialization`, `afterInitialization`, `memorySliceId`, `memorySliceMgr`,
+`releaseFilesAndIndicators`, `clearStatelessIndicators`) are there for the procedures the old runtime runs, which
+override them in `FunctionInterpreter`: when every procedure is native, `ProgramActivation` can do the program's part
+itself and they go.
+
+Not part of the activation, but what else keeps an `InternalInterpreter` for each program:
+
+- `RpgProgram` creates it and gives it to the host (`onInterpreterCreation`, `getIntepreterCore`, as `InterpreterCore`:
+  jardis reads and assigns variables and indicators with it), so something must go on implementing `InterpreterCore`;
+- the native runtime takes from it the symbol table, the status (indicators, files, `%FOUND`, `%ERROR`, KLISTs), the
+  assignments with their coercions and logs (`assign`, `increment`, `assignedValue`), the file layer (`dbFile`,
+  `fillDataFrom`, INFDS), the errors of the statements (`statementError`, `procedureFailure`), the expressions and
+  statements it delegates (`eval`, `execute`, `executeUnwrappedAt`), and an interpreter of the procedure for a `CALL`
+  in a procedure (`procedureInterpreter`);
+- the MUTE runner (`mute/muterunner.kt`) and some tests create one and run a `CompilationUnit` on it, without a
+  `RpgProgram`.
+
 ### Hooks
 
 The native runtime steps aside whenever something observes each statement: logging, statement callbacks (the
@@ -2039,7 +2117,7 @@ same signatures. The contract tests check them.
    on and off, the statements handed to the old runtime and the items to start with, is
    [native_runtime_perf_baseline.md](native_runtime_perf_baseline.md));
 3. dates and times, `DSPLY`, the remaining built-in functions (done, apart from the leftovers of the coverage gap);
-4. `CALL` and `CALLP` (in progress: see [Calls](#calls));
+4. `CALL` (done but for the forms [Calls](#calls) lists) and `CALLP` (in progress);
 5. files, display files and SQL, whose time goes to the database: needed for the deletion, not for speed (files and
    display files done, see [Files](#files); SQL not started);
 6. the hooks (not started);
@@ -2062,7 +2140,8 @@ handed to the old runtime in any loop); the coverage phase (places handed to the
 `UNLOCK`, `FEOD`, `CLEAR` of record formats, `EXFMT`; 4 of 354 file places left, all on purpose); `CALL` iterations 1
 (literal name, plain `PARM` variables), 2 (the call module `ProgramCall`, shared by both runtimes), 3 (a name in a
 variable, the error indicator, `(E)`, named `PLIST`s), 4 (every form of `PARM`), 5 (in procedures: 1.2 to 1.7 times
-faster than before) and 6 (read-back of only the changed variables: with 150 variables a call went from 3.4 to 2.0 microseconds, as fast as the old runtime);
+faster than before), 6 (read-back of only the changed variables: with 150 variables a call went from 3.4 to 2.0 microseconds, as fast as the old runtime)
+and 7 (the activation module `ProgramActivation`, shared by both runtimes);
 `%ERROR` of a procedure after `OPEN(E)` and `CLOSE(E)` (NATIVE489), and programs that call themselves (NATIVE490).
 
 **Before the first change on a new machine**: measure a performance baseline there. Every time in this document
@@ -2074,10 +2153,10 @@ compare with: a test is a regression only if it passed in the baseline of the sa
 
 **Next**, in this order unless an issue or a measurement says otherwise:
 
-1. `CALL` iteration 7 of [Calls](#calls): the activation without `InternalInterpreter`.
-2. `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (still handed to the old runtime in IBMI1008B/F:
+1. `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (still handed to the old runtime in IBMI1008B/F:
    `oldArrayOf` accepts only a plain variable).
-3. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).
+2. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).
+3. `*INZSR` run natively (see [The activation of a program](#the-activation-of-a-program)).
 4. Embedded SQL (`ExecSqlStmt`, `CsqlTextStmt`, `CsqlEndStmt`) and the rest of the file closing status (data
    structure subfields, dates and timestamps of records, INFDS, file statements of procedures).
 5. The hooks: logging, statement callbacks, copy blocks and profiling called by the native runtime itself.

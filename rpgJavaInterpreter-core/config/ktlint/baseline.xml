@@ -87,10 +87,10 @@
     </file>
     <file name="src/main/kotlin/com/smeup/rpgparser/interpreter/internal_interpreter.kt">
         <error line="1" column="1" source="standard:filename" />
-        <error line="25" column="1" source="standard:no-wildcard-imports" />
-        <error line="26" column="1" source="standard:no-wildcard-imports" />
-        <error line="32" column="1" source="standard:no-wildcard-imports" />
-        <error line="39" column="1" source="standard:no-wildcard-imports" />
+        <error line="22" column="1" source="standard:no-wildcard-imports" />
+        <error line="23" column="1" source="standard:no-wildcard-imports" />
+        <error line="27" column="1" source="standard:no-wildcard-imports" />
+        <error line="31" column="1" source="standard:no-wildcard-imports" />
         <error line="1327" column="141" source="standard:max-line-length" />
     </file>
     <file name="src/main/kotlin/com/smeup/rpgparser/interpreter/interpretation_utils.kt">

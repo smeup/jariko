@@ -1,0 +1,1310 @@
+What the host sees of the activation of the programs NATIVE491 and NATC493A-D, one section for each test of
+interpreter/ProgramActivationTest, which says how to read it and how to write it again.
+
+== calls ending with RT and LR
+request NATIVE491 [PGM=NATC493A  , MODES=RTRTLRRT            , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[13] INITS=[1] MODE=[LR] OUT=[LR RUNS=13 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display LR RUNS=13 INZSR=1 50=1
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+
+== state restored by another request
+request NATIVE491 [PGM=NATC493A  , MODES=RT                  , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+request NATIVE491 [PGM=NATC493A  , MODES=RTLR                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[13] INITS=[1] MODE=[LR] OUT=[LR RUNS=13 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display LR RUNS=13 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[LR] OUT=[LR RUNS=13 INZSR=1 50=1] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A:
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+request NATIVE491 [PGM=NATC493A  , MODES=RT                  , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+
+== programs kept by the host
+request NATIVE491 [PGM=NATC493A  , MODES=RT                  , HOW=RT]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[RT]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATIVE491: *INZSR=1
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=RT]
+request NATIVE491 [PGM=NATC493A  , MODES=RT                  , HOW=RT]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+enter NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[RT]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1] HOW=[RT]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATIVE491: *INZSR=1
+storage store *DFTACTGRP/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=RT]
+
+== activation groups
+request NATIVE491 [PGM=NATC493B  , MODES=RTRT                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493B
+trace RpgProgram Execute NATC493B
+interpreter created, variables:
+enter NATC493B, stack NATIVE491>NATC493B, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493B? NamedActivationGroup NAT493
+storage load NAT493/NATC493B:
+trace end
+exit NATC493B, stack NATIVE491>NATC493B, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493B keep its state?
+group of NATC493B? NamedActivationGroup NAT493
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+trace CallStmt NATC493B
+trace RpgProgram Execute NATC493B
+enter NATC493B, stack NATIVE491>NATC493B, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493B? NamedActivationGroup NAT493
+trace end
+exit NATC493B, stack NATIVE491>NATC493B, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493B keep its state?
+group of NATC493B? NamedActivationGroup NAT493
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store NAT493/NATC493B: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493B, MODES=, HOW=LR]
+request NATIVE491 [PGM=NATC493C  , MODES=RTRT                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493C
+trace RpgProgram Execute NATC493C
+interpreter created, variables:
+enter NATC493C, stack NATIVE491>NATC493C, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493C? NewActivationGroup (id)
+storage load (id)/NATC493C:
+trace end
+exit NATC493C, stack NATIVE491>NATC493C, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493C keep its state?
+group of NATC493C? NewActivationGroup (id)
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+trace CallStmt NATC493C
+trace RpgProgram Execute NATC493C
+enter NATC493C, stack NATIVE491>NATC493C, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493C? NewActivationGroup (id)
+trace end
+exit NATC493C, stack NATIVE491>NATC493C, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493C keep its state?
+group of NATC493C? NewActivationGroup (id)
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store (id)/NATC493C: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493C, MODES=, HOW=LR]
+request NATIVE491 [PGM=NATC493D  , MODES=RTRT                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493D
+trace RpgProgram Execute NATC493D
+interpreter created, variables:
+enter NATC493D, stack NATIVE491>NATC493D, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493D? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493D:
+trace end
+exit NATC493D, stack NATIVE491>NATC493D, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493D keep its state?
+group of NATC493D? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+trace CallStmt NATC493D
+trace RpgProgram Execute NATC493D
+enter NATC493D, stack NATIVE491>NATC493D, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493D? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493D, stack NATIVE491>NATC493D, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493D keep its state?
+group of NATC493D? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493D: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493D, MODES=, HOW=LR]
+request NATC493B [MODE=RT, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493B
+interpreter created, variables:
+enter NATC493B, stack NATC493B, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493B? NamedActivationGroup NAT493
+storage load NAT493/NATC493B: RUNS=12 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493B, stack NATC493B, variables: RUNS=[13] INITS=[1] MODE=[RT] OUT=[RT RUNS=13 INZSR=1 50=1]
+does NATC493B keep its state?
+group of NATC493B? NamedActivationGroup NAT493
+trace end
+trace end
+storage begin
+storage store NAT493/NATC493B: RUNS=13 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=13 INZSR=1 50=1]
+request NATC493C [MODE=RT, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493C
+interpreter created, variables:
+enter NATC493C, stack NATC493C, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493C? NewActivationGroup (id)
+storage load (id)/NATC493C:
+trace end
+exit NATC493C, stack NATC493C, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493C keep its state?
+group of NATC493C? NewActivationGroup (id)
+trace end
+trace end
+storage begin
+storage store (id)/NATC493C: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=11 INZSR=1 50=0]
+request NATC493D [MODE=RT, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493D
+interpreter created, variables:
+enter NATC493D, stack NATC493D, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493D? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493D: RUNS=12 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493D, stack NATC493D, variables: RUNS=[13] INITS=[1] MODE=[RT] OUT=[RT RUNS=13 INZSR=1 50=1]
+does NATC493D keep its state?
+group of NATC493D? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493D: RUNS=13 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=13 INZSR=1 50=1]
+
+== activation group and exit decided by the host
+request NATIVE491 [PGM=NATC493A  , MODES=LRRT                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load HOST/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load HOST/NATC493A:
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[LR] OUT=[LR RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display LR RUNS=11 INZSR=1 50=0
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[LR] OUT=[LR RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store HOST/NATIVE491: *INZSR=1
+storage store HOST/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+request NATIVE491 [PGM=NATC493A  , MODES=RTRT                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load HOST/NATIVE491: *INZSR=1
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load HOST/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[13] INITS=[1] MODE=[RT] OUT=[RT RUNS=13 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=13 INZSR=1 50=1
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store HOST/NATC493A:
+storage store HOST/NATIVE491:
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+
+== failures caught by the caller
+request NATIVE491 [PGM=NATC493A  , MODES=RTFBRTLRFIRT        , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+error at line 28: Program NATC493A - Issue executing EvalStmt at absolute line 28 Divide by zero - v1: IntValue(value=12), v2: IntValue(value=0)
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+failed call at line 28, stack NATIVE491>NATC493A: Program NATC493A - Issue executing EvalStmt at absolute line 28 Divide by zero - v1: IntValue(value=12), v2: IntValue(value=0)
+trace end
+display FB FAILED
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[LR] OUT=[LR RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display LR RUNS=12 INZSR=1 50=1
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+error at line 25: Divide by zero - v1: IntValue(value=1), v2: IntValue(value=0)
+failed call at line 25, stack NATIVE491>NATC493A: Divide by zero - v1: IntValue(value=1), v2: IntValue(value=0)
+trace end
+display FI FAILED
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+
+== failure of the caller
+request NATIVE491 [PGM=NATC493A  , MODES=RT                  , HOW=RT]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[RT]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATIVE491: *INZSR=1
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=RT]
+request NATIVE491 [PGM=NATC493A  , MODES=RT                  , HOW=FB]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491: *INZSR=1
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+error at line 34: Program NATIVE491 - Issue executing EvalStmt at absolute line 34 Divide by zero - v1: IntValue(value=1), v2: IntValue(value=0)
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage store *DFTACTGRP/NATIVE491:
+storage commit
+storage close
+failure RuntimeException: Program NATIVE491 - Issue executing EvalStmt at absolute line 34 Divide by zero - v1: IntValue(value=1), v2: IntValue(value=0)
+failure InterpreterProgramStatusErrorException: Divide by zero - v1: IntValue(value=1), v2: IntValue(value=0)
+request NATIVE491 [PGM=NATC493A  , MODES=RT                  , HOW=RT]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[13] INITS=[1] MODE=[RT] OUT=[RT RUNS=13 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=13 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=13 INZSR=1 50=1] HOW=[RT]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATIVE491: *INZSR=1
+storage store *DFTACTGRP/NATC493A: RUNS=13 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=RT]
+
+== recursion
+request NATIVE491 [PGM=NATC493A  , MODES=RCRT                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RC] OUT=[RC RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=12 INZSR=1 50=1
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[13] INITS=[1] MODE=[RT] OUT=[RT RUNS=13 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=13 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=13 INZSR=1 50=1] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=13 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+request NATIVE491 [PGM=NATC493A  , MODES=RLRT                , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A: RUNS=13 INITS=1 *INZSR=1 *IN=50
+trace end
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A>NATC493A, variables: RUNS=[14] INITS=[1] MODE=[RL] OUT=[RL RUNS=14 INZSR=1 50=1]
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A>NATC493A, variables: RUNS=[15] INITS=[1] MODE=[LR] OUT=[LR RUNS=15 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+error at line 40: Program NATC493A - Issue executing IfStmt at absolute line 40 Cannot find searched value for DataDefinition(name=MODE, type=StringType(length=2, varying=false), fields=[], initializationValue=null, inz=false, position=Position(start=Line 9, Column 5, end=Line 9, Column 81), const=false, paramPassedBy=Reference, paramOptions=[], defaultValue=StringValue[2](RL), basedOn=null, static=false, fromFile=false, ignoreFieldValues=false)
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+failed call at line 40, stack NATIVE491>NATC493A: Program NATC493A - Issue executing IfStmt at absolute line 40 Cannot find searched value for DataDefinition(name=MODE, type=StringType(length=2, varying=false), fields=[], initializationValue=null, inz=false, position=Position(start=Line 9, Column 5, end=Line 9, Column 81), const=false, paramPassedBy=Reference, paramOptions=[], defaultValue=StringValue[2](RL), basedOn=null, static=false, fromFile=false, ignoreFieldValues=false)
+trace end
+display RL FAILED
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+trace end
+trace end
+display RT RUNS=11 INZSR=1 50=0
+exit NATIVE491, stack NATIVE491, variables: MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
+
+== run by the host
+request NATC493A [MODE=RT, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=11 INZSR=1 50=0]
+request NATC493A [MODE=RT, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493A, stack NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=12 INZSR=1 50=1]
+request NATC493A [MODE=LR, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493A, stack NATC493A, variables: RUNS=[13] INITS=[1] MODE=[LR] OUT=[LR RUNS=13 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A:
+storage commit
+storage close
+result [MODE=LR, OUT=LR RUNS=13 INZSR=1 50=1]
+request NATC493A [MODE=FI, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage commit
+storage close
+failure InterpreterProgramStatusErrorException: Divide by zero - v1: IntValue(value=1), v2: IntValue(value=0)
+request NATC493A [MODE=FB, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+error at line 28: Program NATC493A - Issue executing EvalStmt at absolute line 28 Divide by zero - v1: IntValue(value=11), v2: IntValue(value=0)
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage commit
+storage close
+failure RuntimeException: Program NATC493A - Issue executing EvalStmt at absolute line 28 Divide by zero - v1: IntValue(value=11), v2: IntValue(value=0)
+failure InterpreterProgramStatusErrorException: Divide by zero - v1: IntValue(value=11), v2: IntValue(value=0)
+request NATC493A [MODE=RT, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=11 INZSR=1 50=0]
+
+== parameters of the host
+request NATC493A [MODE=RT]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+trace end
+exit NATC493A, stack NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=11 INZSR=1 50=0]
+request NATC493A [MODE=RT, OUT=                                        , MORE=X]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+trace end
+trace end
+storage begin
+storage commit
+storage close
+failure IllegalArgumentException: Expected params: MODE, OUT
+request NATC493A [MODE=RT, OTHER=X]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+trace end
+trace end
+storage begin
+storage commit
+storage close
+failure IllegalArgumentException: Expected params: MODE, OUT
+request NATC473A [X=1, Y=, K=1]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC473A
+interpreter created, variables:
+trace end
+trace end
+storage begin
+storage commit
+storage close
+failure NotImplementedError: An operation is not implemented: Converting BooleanValue to NumberType(entireDigits=7, decimalDigits=0, rpgType=)
+request NATC493A [MODE=RT, OUT=                                        ]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATC493A
+interpreter created, variables:
+enter NATC493A, stack NATC493A, variables:
+trace SymbolTable INIT
+trace end
+trace SymbolTable LOAD
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A: RUNS=11 INITS=1 *INZSR=1 *IN=50
+trace end
+exit NATC493A, stack NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? NamedActivationGroup *DFTACTGRP
+trace end
+trace end
+storage begin
+storage store *DFTACTGRP/NATC493A: RUNS=12 INITS=1 *INZSR=1 *IN=50
+storage commit
+storage close
+result [MODE=RT, OUT=RT RUNS=12 INZSR=1 50=1]
+
+== logs
+request NATIVE491 [PGM=NATC493A  , MODES=RTRTLR              , HOW=LR]
+storage open
+trace MainExecutionContext
+trace RpgProgram Execute NATIVE491
+log statement NATIVE491 START INTERPRETATION
+interpreter created, variables:
+enter NATIVE491, stack NATIVE491, variables:
+trace SymbolTable INIT
+log statement NATIVE491 START SYMTBLINI
+log data MODES = RTRTLR               was: N/D
+log data MODE =    was: N/D
+log statement NATIVE491 END SYMTBLINI
+trace end
+trace SymbolTable LOAD
+log statement NATIVE491 START SYMTBLLOAD
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATIVE491:
+log statement NATIVE491 END SYMTBLLOAD
+trace end
+log data MODE = RT was:
+log data MODES = RTLR                 was: RTRTLR
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+log statement NATC493A START INTERPRETATION
+interpreter created, variables:
+enter NATC493A, stack NATIVE491>NATC493A, variables:
+trace SymbolTable INIT
+log statement NATC493A START SYMTBLINI
+log data MODE = RT was: N/D
+log data RUNS = 10 was: N/D
+log statement NATC493A END SYMTBLINI
+trace end
+trace SymbolTable LOAD
+log statement NATC493A START SYMTBLLOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+storage load *DFTACTGRP/NATC493A:
+log statement NATC493A END SYMTBLLOAD
+trace end
+log data RUNS = 11 was: 10
+log data RUNS = 11 was: 10
+log data OUT = RT RUNS=11 INZSR=1 50=0                  was:
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+log statement NATC493A END INTERPRETATION
+trace end
+log data MODE = RT was: RT
+log data OUT = RT RUNS=11 INZSR=1 50=0                  was:
+trace end
+display RT RUNS=11 INZSR=1 50=0
+log data MODE = RT was: RT
+log data MODES = LR                   was: RTLR
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+log statement NATC493A START INTERPRETATION
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[11] INITS=[1] MODE=[RT] OUT=[RT RUNS=11 INZSR=1 50=0]
+trace SymbolTable INIT
+log statement NATC493A START SYMTBLINI
+log data MODE = RT was: RT
+log data OUT = RT RUNS=11 INZSR=1 50=0                  was: RT RUNS=11 INZSR=1 50=0
+log statement NATC493A END SYMTBLINI
+trace end
+trace SymbolTable LOAD
+log statement NATC493A START SYMTBLLOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+log statement NATC493A END SYMTBLLOAD
+trace end
+log data RUNS = 12 was: 11
+log data RUNS = 12 was: 11
+log data OUT = RT RUNS=12 INZSR=1 50=1                  was: RT RUNS=11 INZSR=1 50=0
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+log statement NATC493A END INTERPRETATION
+trace end
+log data MODE = RT was: RT
+log data OUT = RT RUNS=12 INZSR=1 50=1                  was: RT RUNS=11 INZSR=1 50=0
+trace end
+display RT RUNS=12 INZSR=1 50=1
+log data MODE = LR was: RT
+log data MODES =                      was: LR
+trace CallStmt NATC493A
+trace RpgProgram Execute NATC493A
+log statement NATC493A START INTERPRETATION
+enter NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[12] INITS=[1] MODE=[RT] OUT=[RT RUNS=12 INZSR=1 50=1]
+trace SymbolTable INIT
+log statement NATC493A START SYMTBLINI
+log data MODE = LR was: RT
+log data OUT = RT RUNS=12 INZSR=1 50=1                  was: RT RUNS=12 INZSR=1 50=1
+log statement NATC493A END SYMTBLINI
+trace end
+trace SymbolTable LOAD
+log statement NATC493A START SYMTBLLOAD
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+log statement NATC493A END SYMTBLLOAD
+trace end
+log data RUNS = 13 was: 12
+log data RUNS = 13 was: 12
+log data OUT = LR RUNS=13 INZSR=1 50=1                  was: RT RUNS=12 INZSR=1 50=1
+exit NATC493A, stack NATIVE491>NATC493A, variables: RUNS=[13] INITS=[1] MODE=[LR] OUT=[LR RUNS=13 INZSR=1 50=1]
+does NATC493A keep its state?
+group of NATC493A? CallerActivationGroup *DFTACTGRP
+log statement NATC493A END INTERPRETATION
+trace end
+log data MODE = LR was: LR
+log data OUT = LR RUNS=13 INZSR=1 50=1                  was: RT RUNS=12 INZSR=1 50=1
+trace end
+display LR RUNS=13 INZSR=1 50=1
+exit NATIVE491, stack NATIVE491, variables: MODE=[LR] OUT=[LR RUNS=13 INZSR=1 50=1] HOW=[LR]
+does NATIVE491 keep its state?
+group of NATIVE491? NamedActivationGroup *DFTACTGRP
+log statement NATIVE491 END INTERPRETATION
+trace end
+trace end
+storage begin
+storage commit
+storage close
+result [PGM=NATC493A, MODES=, HOW=LR]
