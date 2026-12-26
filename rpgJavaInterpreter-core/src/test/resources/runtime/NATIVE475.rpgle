@@ -71,9 +71,10 @@
      C                   PARM                    MODE
      C     *IN99         DSPLY
      C                   EXSR      SHOW
-      * A data structure passed whole and an array element (left to the
-      * old runtime): NATC475B and NATC475C fill them with X and Z.
-      * Expected XXX XXX and ZZZ, then A again 1 more
+      * A data structure passed whole and an array element (the test also
+      * leaves these calls to the old runtime): NATC475B and NATC475C
+      * fill them with X and Z. Expected XXX XXX and ZZZ, then A again 1
+      * more
      C                   CALL      'NATC475B'
      C                   PARM                    DS1
      C                   CALL      'NATC475C'

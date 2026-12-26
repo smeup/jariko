@@ -86,8 +86,8 @@
      C                   PARM                    N
      C                   PARM                    S
      C                   PARM                    C
-      * A PLIST with an array element (this call is left to the old
-      * runtime): NATC479A adds 1 to it. Expected 6
+      * A PLIST with an array element (the test also leaves this call to
+      * the old runtime): NATC479A adds 1 to it. Expected 6
      C                   EVAL      PGM = 'NATC479A'
      C                   CALL      PGM           PL2
      C                   EVAL      N = ARR(2)

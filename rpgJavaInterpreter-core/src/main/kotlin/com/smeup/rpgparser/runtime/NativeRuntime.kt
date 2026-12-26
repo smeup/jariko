@@ -257,7 +257,6 @@ import com.smeup.rpgparser.parsing.ast.OpenExpr
 import com.smeup.rpgparser.parsing.ast.OpenStmt
 import com.smeup.rpgparser.parsing.ast.OutStmt
 import com.smeup.rpgparser.parsing.ast.ParmsExpr
-import com.smeup.rpgparser.parsing.ast.PlistParam
 import com.smeup.rpgparser.parsing.ast.PlistStmt
 import com.smeup.rpgparser.parsing.ast.PlusExpr
 import com.smeup.rpgparser.parsing.ast.QualifiedAccessExpr
@@ -1102,9 +1101,10 @@ internal object NativeCompiler {
      * structure of the program that stands for all the structures it may share storage with (see
      * Compilation.storageOf): the old runtime passes a structure to a parameter as the value it holds. Found over the
      * whole program, its procedures included ([cu] may be one of them), whatever the statement runs: a structure given
-     * to a parameter that is a structure is in the group of the parameter. `EVAL DS1 = DS2` and `EVAL DS = P()` of a
-     * procedure returning a structure give the target a new copy (InternalInterpreter.copyDataStructure, issue #978):
-     * they share nothing.
+     * to a parameter that is a structure is in the group of the parameter, and factor 2 of a PARM in the one of its
+     * result, which gets its very value (SymbolTableCaller.moveFactor2, NATIVE483; factor 1 gets a copy).
+     * `EVAL DS1 = DS2` and `EVAL DS = P()` of a procedure returning a structure give the target a new copy
+     * (InternalInterpreter.copyDataStructure, issue #978): they share nothing.
      */
     private fun storageGroups(cu: CompilationUnit): Map<AbstractDataDefinition, AbstractDataDefinition> {
         val program = cu.getContainingCompilationUnit() ?: cu
@@ -1139,13 +1139,21 @@ internal object NativeCompiler {
         }
 
         fun structure(
-            expr: Expression?,
+            variable: ReferenceByName<AbstractDataDefinition>?,
             unit: CompilationUnit,
         ): AbstractDataDefinition? {
-            val ref = expr as? DataRefExpr ?: return null
-            val name = ref.variable.name.uppercase()
-            val data = ref.variable.referred ?: own[unit]?.get(name) ?: ofProgram[name]
+            val name = variable?.name?.uppercase() ?: return null
+            val data = variable.referred ?: own[unit]?.get(name) ?: ofProgram[name]
             return (data as? DataDefinition)?.takeIf { it.type is DataStructureType }
+        }
+
+        for (unit in units) {
+            for (stmt in statementsOf(unit)) {
+                for (param in (stmt as? CallStmt)?.params ?: (stmt as? PlistStmt)?.params ?: continue) {
+                    val moved = structure((param.factor2 as? DataRefExpr)?.variable, unit) ?: continue
+                    structure(param.result, unit)?.let { union(moved, it) }
+                }
+            }
         }
 
         val procedures = units.drop(1).associateBy { it.procedureName?.uppercase() }
@@ -1153,14 +1161,13 @@ internal object NativeCompiler {
         // of every expression of the program)
         val structureParameters =
             units.drop(1).any { unit -> unit.proceduresParamsDataDefinitions.orEmpty().any { it.type is DataStructureType } }
-        if (!structureParameters) return emptyMap()
-        for (unit in units) {
+        for (unit in if (structureParameters) units else emptyList()) {
             for (stmt in statementsOf(unit)) {
                 for (call in stmt.collectByType(FunctionCall::class.java)) {
                     val parameters = procedures[call.function.name.uppercase()]?.proceduresParamsDataDefinitions ?: continue
                     for (k in call.args.indices) {
                         val parameter = parameters.getOrNull(k)?.takeIf { it.type is DataStructureType } ?: continue
-                        structure(call.args[k], unit)?.let { union(it, parameter) }
+                        structure((call.args[k] as? DataRefExpr)?.variable, unit)?.let { union(it, parameter) }
                     }
                 }
             }
@@ -3032,26 +3039,18 @@ private class Compilation(
 
     /**
      * A CALL of the main program, whatever gives its name and handles its errors (an error indicator, the (E)
-     * extender), with no PARM or with PARM lines, its own or those of the PLIST it names, that pass plain variables (a
-     * result field only, of a standalone number, string or indicator): see [NativeCall]. The other forms of PARM
-     * (factor 1 or 2, a result field the PARM defines, an array element or a field of a data structure) and calls in
-     * procedures stay on the old runtime. A PLIST that does not exist is the error of [ProgramCall], once it has found
-     * the program.
+     * extender), and whatever its PARM lines are, its own or those of the PLIST it names: see [NativeCall]. The
+     * operands of a PARM (factor 1 and 2, a result it defines, an array element, a data structure, a field of one or
+     * an array) are read and written by [ProgramCall] in the symbol table, where every variable of the frame is
+     * written before it. Calls in procedures stay on the old runtime. A PLIST that does not exist is the error of
+     * [ProgramCall], once it has found the program.
      */
     private fun compileProgramCall(stmt: CallStmt): NativeStmt? {
         if (rootProcedure != null || scope != null) return null
-        if (stmt.programCall.declaredParams?.all { it.isPlainVariable() } == false) return null
         return NativeCall(stmt).also {
             delegated += it
             if (repeatDepth > 0) repeatedDelegated += it
         }
-    }
-
-    private fun PlistParam.isPlainVariable(): Boolean {
-        if (factor1 != null || factor2 != null || dataDefinition != null || initializationValue != null) return false
-        if (resultExpression != null || result.name.contains('.')) return false
-        val data = result.referred as? DataDefinition ?: return false
-        return data.type is NumberType || data.type is StringType || data.type is BooleanType
     }
 
     /**

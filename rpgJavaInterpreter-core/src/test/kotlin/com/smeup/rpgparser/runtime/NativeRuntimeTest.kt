@@ -6236,9 +6236,14 @@ open class NativeRuntimeTest : AbstractTest() {
                 (params["S"] as StringValue).value = "INPLACE   "
                 listOf()
             }
+        val failingInPlace =
+            JvmMockProgram("NATJ481", listOf(ProgramParam("DS", structure), ProgramParam("S", StringType(10, false)))) { _, params ->
+                (params["DS"] as DataStructValue).setSubstring(0, 10, StringValue("FAILED    "))
+                error("NATJ481 fails")
+            }
         val si =
             ExtendedCollectorSystemInterface(
-                jvmMockPrograms = listOf(doped, changingInPlace),
+                jvmMockPrograms = listOf(doped, changingInPlace, failingInPlace),
             ).apply { programFinders += DummyProgramFinder("/runtime/") }
         val run = { outputOf(programName, initialValues = initialValues, si = si, configuration = configuration) }
         return (if (failing) causes(assertFails { run() }) else run()) + traces
@@ -6268,8 +6273,8 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * CALL with the name of the program in a variable, an array element, a field of a data structure or a constant, a
      * name the program called changes, an error indicator and the (E) extender (a program not found, one that ends
-     * well, one that fails), a named PLIST, all run natively; only a PLIST with an array element is left to the old
-     * runtime. The same output, traces, errors and failed calls.
+     * well, one that fails), a named PLIST, all run natively, also when only the call with an array element in its
+     * PLIST, or every call, is left to the old runtime. The same output, traces, errors and failed calls.
      */
     @Test
     fun callsByNameInAVariable() {
@@ -6284,10 +6289,14 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(expected, old.take(expected.size), "old runtime")
         assertEquals(2, old.count { it.startsWith("failed call at line 16: Program NATC479A") }, "failed calls")
         assertEquals(old, callOutput("runtime/NATIVE479", on = true), "native runtime")
-        assertEquals(
-            listOf("CallStmt at line 92"),
-            delegatedStatementsOf("NATIVE479") { callOutput("runtime/NATIVE479", on = true) },
-        )
+        assertEquals(listOf(), delegatedStatementsOf("NATIVE479") { callOutput("runtime/NATIVE479", on = true) })
+        keepingOnTheOldRuntime("runtime/NATIVE479", "PGM           PL2") {
+            assertEquals(old, callOutput("runtime/NATIVE479", on = true), "one call on the old runtime")
+            assertEquals(
+                listOf("CallStmt at line 92"),
+                delegatedStatementsOf("NATIVE479") { callOutput("runtime/NATIVE479", on = true) },
+            )
+        }
         // Every call on the old runtime, between native statements
         keepingOnTheOldRuntime("runtime/NATIVE479", " CALL") {
             assertEquals(old, callOutput("runtime/NATIVE479", on = true), "calls on the old runtime")
@@ -6319,6 +6328,72 @@ open class NativeRuntimeTest : AbstractTest() {
             assertEquals(old, run(true), "mode $mode")
             assertEquals(listOf(), delegatedStatementsOf("NATIVE480") { run(true) }, "mode $mode")
         }
+    }
+
+    /**
+     * CALL with every form of PARM (NATIVE481), all run natively: factor 1 and factor 2, results the PARM defines, array
+     * elements whose index the program called or another PARM changes, whole arrays, data structures and their fields,
+     * in the PARM lines of the CALL or of the PLIST it names; calls that fail once factor 2 is moved, or in moving it.
+     * The same output, traces, errors and failed calls, also with every call on the old runtime.
+     */
+    @Test
+    fun callsWithEveryFormOfParm() {
+        val expected =
+            listOf("1 6 CHANGED FROMT", "2 8.00 CHANGED   !", "3 15 15", "4 0//0", "4 22/CHANGED/38") +
+                listOf("J 3 ARR 10 30 30", "J 4 ARR 30 20 30", "J 11 ARR 11 5 30") +
+                listOf("7 CHANGED   CHANGED   CHANGED   T3", "8 DSCHANGED 1230000 123 LAST 110") +
+                listOf("9 CHANGED 40 000 21 40", "9 16 16 CHANGED", "10 120 OCC2 101 OCC1") +
+                listOf("11 DSCHANGED 8 DSCHANGED 8", "11 DSCHANGED 0 DSCHANGED 51", "1") +
+                listOf("J 11 ARR 11 20 13", "13 13 CHANGED", "N 14 M 13 S CHANGED") +
+                listOf("N 49 M 0 S F2", "N 49 M 0 S F3", "J 3 ARR 10 20 49") +
+                listOf("16 INPLACE   F4", "16 FAILED    F5", "N 170 M 17 S CAUGHT", "start NATC479A")
+        val old = callOutput("runtime/NATIVE481", on = false)
+        assertEquals(expected, old.take(expected.size), "old runtime")
+        assertEquals(3, old.count { it.startsWith("failed call at line") }, "failed calls")
+        assertEquals(old, callOutput("runtime/NATIVE481", on = true), "native runtime")
+        assertEquals(listOf(), delegatedStatementsOf("NATIVE481") { callOutput("runtime/NATIVE481", on = true) })
+        // Every call on the old runtime, between native statements
+        keepingOnTheOldRuntime("runtime/NATIVE481", " CALL") {
+            assertEquals(old, callOutput("runtime/NATIVE481", on = true), "calls on the old runtime")
+        }
+    }
+
+    /**
+     * Calls whose PARM lines end their program (NATIVE482): an element out of the array as the result (with an error
+     * indicator too, which does not catch it), factor 2 or factor 1, a value that does not fit or is not a number, a
+     * program that fails, a field of a structure with OCCURS. The same error, traces and error events on both runtimes.
+     */
+    @Test
+    fun failuresOfCallsWithEveryFormOfParm() {
+        // The lines of the errors reported: the CALL, the one of NATC479A before it, the SELECT around it
+        val lines =
+            listOf(24, 27, 30).map { listOf(it) } +
+                listOf(listOf(33, 22), listOf(36), listOf(39), listOf(16, 42, 22), listOf(46), listOf(49, 22))
+        for (mode in 1..9) {
+            val run = { on: Boolean ->
+                callOutput("runtime/NATIVE482", on, mapOf("MODE" to IntValue(mode.toLong())), failing = true)
+            }
+            val old = run(false)
+            val reported =
+                old
+                    .filter { it.startsWith("error at line") }
+                    .map { it.removePrefix("error at line ").substringBefore(':').toInt() }
+            assertEquals(lines[mode - 1], reported, "mode $mode")
+            assertEquals(old, run(true), "mode $mode")
+            assertEquals(listOf(), delegatedStatementsOf("NATIVE482") { run(true) }, "mode $mode")
+        }
+    }
+
+    /**
+     * A data structure moved by factor 2 of a PARM shares its storage with the result: a call of a procedure that
+     * writes one is not run before the other is read (see NativeCompiler.storageGroups).
+     */
+    @Test
+    fun dataStructuresSharedByFactor2() {
+        val expected = listOf("21 13 13", "47 26 26", "start NATC481B")
+        val old = callOutput("runtime/NATIVE483", on = false)
+        assertEquals(expected, old.take(expected.size), "old runtime")
+        assertEquals(old, callOutput("runtime/NATIVE483", on = true), "native runtime")
     }
 
     /**
@@ -6446,6 +6521,12 @@ open class NativeRuntimeTest : AbstractTest() {
         // The failing calls handed to the old runtime, which reads the variables back too
         keepingOnTheOldRuntime("runtime/NATIVE475", "'NATJ475'                            99") {
             assertEquals(expected, changingCallOutput(on = true), "native runtime, failing calls on the old one")
+        }
+        // The calls that pass a data structure and an array element
+        for (called in listOf("'NATC475B'", "'NATC475C'")) {
+            keepingOnTheOldRuntime("runtime/NATIVE475", called) {
+                assertEquals(expected, changingCallOutput(on = true), "native runtime, $called on the old one")
+            }
         }
     }
 

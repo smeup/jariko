@@ -431,7 +431,7 @@ annotations and the hooks (see [Hooks](#hooks)).
 
 ### Calls
 
-A `CALL` is the last statement every program reaches that the native runtime still leaves, in part of its forms (see the
+A `CALL` is the last statement every program reaches that the native runtime still leaves, in procedures (see the
 iterations below), to the old runtime. This section measures what a native `CALL` would gain, then sets out how the
 call machinery leaves the old interpreter.
 
@@ -490,6 +490,16 @@ one; a name in a variable costs what a literal does, within the noise, although 
 | with an error indicator (delegated / native) | 1.74 / 1.76 µs | 2.05 / 2.05 µs |
 | with the name in a variable (delegated / native) | 1.78 / 1.81 µs | 2.06 / 2.09 µs |
 
+**With every form of `PARM`** (iteration 4, 2026-12-26, base df136e2f0, same benchmark, base and change alternated
+twice): no measurable change, for the same reason (the change was 2-4% slower in one pair of runs and equal in the
+other, with the native runtime off as well, where nothing changed).
+
+| Caller with 3 + 150 variables | Native off (base / change) | Native on (base / change) |
+|---|---|---|
+| `CALL` with a plain `PARM` | 1.75 / 1.78 µs | 2.01 / 2.07 µs |
+| factor 1 and factor 2 (delegated / native) | 1.78 / 1.83 µs | 2.09 / 2.12 µs |
+| an array element (delegated / native) | 1.78 / 1.83 µs | 2.08 / 2.10 µs |
+
 **What moves out of the old interpreter.** The call machinery is already mostly outside the statement loop: the `CALL`
 reaches the caller only through `CallerData` (below), and the program called runs through `Program.execute`, where an
 `RpgProgram` sets up its activation (activation group, `*ENTRY` parameters coerced into its symbol table, `*INZSR`,
@@ -535,8 +545,8 @@ as the old statement loop does. The name, unless it is a literal, is evaluated b
 just written, twice as the old statement loop does: for the trace, before it starts (so an index out of range fails
 with no trace, and an error indicator or `(E)` does not catch it), then for the call. The error indicator and `%ERROR`
 need nothing on the frame: indicators and the status live in the old runtime, where native code reads them. The `PARM`
-lines are the ones of the `CALL` or of the `PLIST` it names; a `PLIST` that does not exist fails as on the old runtime,
-after the lookup. Every native variable is written to the symbol table before the call and read back
+lines are the ones of the `CALL` or of the `PLIST` it names, of any form; a `PLIST` that does not exist fails as on the
+old runtime, after the lookup. Every native variable is written to the symbol table before the call and read back
 after it, as for a delegated statement, because a program called can read and assign the variables of its caller
 through the program stack (kokos does): since NATIVE475 only the stored and the changed in place are read back.
 
@@ -562,13 +572,34 @@ the call), on both runtimes.
 3. (done, NATIVE479-480) a name in a variable or in any other factor 2 (an array element, a field of a data
    structure, a constant), the error indicator and `(E)`, a named `PLIST` whose `PARM` lines are of the forms of
    iteration 1 (with another form in it, the whole `CALL` stays on the old runtime);
-4. `PARM` with factor 1 or factor 2, a result field the `PARM` defines, array elements and fields of data structures
-   as results;
+4. (done, NATIVE481-483) every form of `PARM`, in the lines of the `CALL` or of the `PLIST` it names: factor 1 and
+   factor 2, a result the `PARM` defines, array elements, whole arrays, data structures (with occurrences too) and
+   their fields. No form is left out: see below why each is read back;
 5. calls in native procedures (the frame of the caller is the procedure's) and in procedures the old runtime runs;
 6. (done, NATIVE475-476) the read-back only when needed: the stores recorded by the symbol table during the call and the
    strings changed in place (see [Synchronization](#synchronization-with-the-symbol-table)), measured above;
 7. the activation without `InternalInterpreter`: what `RpgProgram.execute` and `InternalInterpreter.execute(cu, ...)`
    do around the main body, moved into the call module, for the deletion.
+
+**Why every form of `PARM` is safe** (iteration 4). `ProgramCall` reads and writes the operands in the symbol table,
+between a full write-out of the frame and `Sync.loadChanged`, exactly as when the `CALL` is delegated:
+
+- a data structure, its fields and overlays, an array and its elements have no slot: native code reads them in the
+  storage of the old runtime, so a change in place is seen whoever makes it, also when the call fails. When a call
+  gives a data structure a new value the table's version changes, and `Frame.structureOf` reads it again;
+- a standalone number, string or indicator that receives factor 2, a value given back or factor 1 is stored through
+  `SymbolTable.set`, which the log records (a string changed in place is seen by identity). When the call fails with an
+  error indicator or `(E)`, the moves of factor 2 done before are in the log too; when a move raises a status error,
+  the whole frame is read again before a `MONITOR` goes on;
+- a variable the `PARM` defines is in the symbol table, blank or zero, since the program starts
+  (`InternalInterpreter.initialize`), so it has a slot as any other;
+- the element is chosen once, after all the moves of factor 2, and given back as that element: its index is read in the
+  symbol table, not in the frame.
+
+One thing depended on factor 2 elsewhere: a data structure moved to another one by factor 2 is the same instance
+afterwards (`coerce` gives it back as it is), so the two share their bytes. The checks of the order of procedure calls
+count them as one storage (`NativeCompiler.storageGroups`); before, `N = E2 + P(1)`, with P writing the other
+structure, gave another result than the old runtime, with a delegated `CALL` too (NATIVE483).
 
 ## Fidelity rules
 
@@ -1138,7 +1169,8 @@ it alone, as a program, when it has a native loop. The columns give programs and
 `CALL` (129 programs, 227 places): all of them, by design (since NATIVE473 the forms of [Calls](#calls) iteration 1,
 and since NATIVE479 those of iteration 3, run natively, without the old statement loop: counted on the unit tests before and after NATIVE479-480, in the
 programs that run natively 176 places in 63 programs were handed to the old runtime, 75 in 44 are left, and the
-places that run natively went from 47 to 163; 70 more places are in 42 programs that run whole on the old runtime). A called program can assign any variable of its caller through the
+places that run natively went from 47 to 163; 70 more places are in 42 programs that run whole on the old runtime; since NATIVE481 every form: see the re-count
+below). A called program can assign any variable of its caller through the
 program stack (kokos does), so a `CALL` writes all the slots to the symbol table before it and reads them all again
 after it, which is what the old runtime's statement does once delegated; a native `CALL` runs `ProgramCall`, as
 `CallStmt.execute` does (the name, `findProgram`, the `PARM` values read from the symbol table, the program stack, the
@@ -1148,6 +1180,12 @@ mostly doped programs), without `PARM` at all (43, 71), a name in a variable (`C
 their result field (`PARM ... 10`: 23, 42), `PARM` with factor 1 or factor 2 (17, 29), an error indicator (15, 19),
 the `(E)` extender (3, 4), and calls in procedures the old runtime runs (4, 4: MUTE15_08, MUTE15_10, MUTE15_15, and
 MUTE15_07 in a procedure that does not run natively).
+
+Re-count of `CALL` with NATIVE481-483 (counting build on the core suite with the flag on, before and after, without the
+programs whose calls the tests also keep on the old runtime): 99 places in 50 programs were handed to the old runtime in the main program, 5 in 2 are left, and
+the places that run natively went from 182 to 287 (11 of them in the new tests). The 5 places left carry a MUTE
+annotation, which keeps any statement on the old runtime (CALL_DIVIDE, FIZZBUZZTEST). Besides, 86 places are in 51 main programs that run whole on the old runtime, and 6 in procedures (IBMI1016X
+Run, MU181003 A10_PR03, MUTE15_07, MUTE15_08, MUTE15_10, MUTE15_15).
 
 | Kind | Reason | Before (programs, places) | After |
 |---|---|---|---|
@@ -1367,7 +1405,7 @@ and about 11 single places. The next decision is the files phase, and the static
 
 | Group | Statements |
 |---|---|
-| Calls | `CALL` in procedures, and in the main program with a `PARM` (its own or of the `PLIST` it names) that has factor 1 or 2, defines its result or passes a data structure, a field of one or an array (or its element); the rest of `CALL` is native since NATIVE473 and NATIVE479, see [Calls](#calls) (a called program can assign any variable of its caller through the program stack, as kokos does: every variable is written out before the call; after it, since NATIVE475, only what was stored or changed in place is read back); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
+| Calls | `CALL` in procedures; in the main program it is native, in all its forms, since NATIVE473, NATIVE479 and NATIVE481, see [Calls](#calls) (a called program can assign any variable of its caller through the program stack, as kokos does: every variable is written out before the call; after it, since NATIVE475, only what was stored or changed in place is read back); `CALLP` is native for RPG procedures, from the main program and from procedures (see below) |
 | Files and display files | `EXCEPT`; `EXFMT` and `CLEAR` of a record format in procedures (native in the main program since NATIVE471-472); `CHAIN`, `READ`, `READE`, `READP`, `READPE`, `SETLL`, `SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`, `CLOSE` only in procedures the old runtime runs, in procedures that may reach data of the same name as a local (of any procedure), with calls in their key or with data not known (native in the main program since NATIVE457-459, in native procedures since NATIVE463-464, see [Files](#files)); `READC`, `UNLOCK` and `FEOD` are native (NATIVE465: they only tell the mock statement callback) |
 | SQL | `EXEC SQL`, and the `/EXEC SQL` text and end lines |
 
@@ -1847,8 +1885,8 @@ main ones:
   structure but shorter than the longer storage `EVAL DS = string` of a longer string left failed with `(P)`; now the
   structure keeps its length, NATIVE306). The checks of the order
   of procedure calls see as one storage all the structures that may share it in the old runtime: a structure passed to
-  a parameter that is a structure and that parameter, wherever the program or one of its procedures does it, whether it
-  runs or not. `EVAL DS1 = DS2` and `EVAL DS1 = P()` of a procedure returning a structure (`RETURN DS2`) give a copy
+  a parameter that is a structure and that parameter, a structure that is factor 2 of a `PARM` and the result it is
+  moved to (NATIVE483), wherever the program or one of its procedures does it, whether it runs or not. `EVAL DS1 = DS2` and `EVAL DS1 = P()` of a procedure returning a structure (`RETURN DS2`) give a copy
   (issue #978) and share nothing: `Y = F1 + P(1)`, with `F1` a field of `DS1` and P writing a field of `DS2`, runs
   natively (NATIVE307, NATIVE308).
   Structures local to a native procedure (`QUALIFIED`, `LIKEDS` of a structure of the program, `INZ`; not `STATIC`,
@@ -1942,7 +1980,7 @@ handed to the old runtime in any loop); the coverage phase (places handed to the
 3474 to 773); files (`CHAIN`, `READ*`, `SETLL`/`SETGT`, `WRITE`, `UPDATE`, `DELETE`, `OPEN`/`CLOSE`, `READC`,
 `UNLOCK`, `FEOD`, `CLEAR` of record formats, `EXFMT`; 4 of 354 file places left, all on purpose); `CALL` iterations 1
 (literal name, plain `PARM` variables), 2 (the call module `ProgramCall`, shared by both runtimes), 3 (a name in a
-variable, the error indicator, `(E)`, named `PLIST`s) and 6 (read-back of
+variable, the error indicator, `(E)`, named `PLIST`s), 4 (every form of `PARM`) and 6 (read-back of
 only the changed variables: with 150 variables a call went from 3.4 to 2.0 microseconds, as fast as the old runtime).
 
 **Before the first change on a new machine**: measure a performance baseline there. Every time in this document
@@ -1954,10 +1992,9 @@ compare with: a test is a regression only if it passed in the baseline of the sa
 
 **Next**, in this order unless an issue or a measurement says otherwise:
 
-1. `CALL` iterations 4, 5 and 7 of [Calls](#calls): next is iteration 4, `PARM` with factor 1 or 2, a result field the
-   `PARM` defines, data structures, array elements and fields of data structures as results (`isPlainVariable` in
-   `NativeRuntime.kt` is the only refusal: `ProgramCall` already does all of them on the symbol table); then calls in
-   procedures, the activation without `InternalInterpreter`.
+1. `CALL` iterations 5 and 7 of [Calls](#calls): next is iteration 5, calls in procedures (the first line of
+   `compileProgramCall` in `NativeRuntime.kt` is the only refusal: in a native procedure the locals have no symbol
+   table for `ProgramCall` to read and write); then the activation without `InternalInterpreter`.
 2. `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (still handed to the old runtime in IBMI1008B/F:
    `oldArrayOf` accepts only a plain variable).
 3. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).
@@ -1987,6 +2024,15 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
   the RPG text form. NATIVE468-469.
 - `CLEAR` of a record format gives a varying field its full length of blanks; IBM i, as for `CLEAR` of the field
   alone, gives it length 0. NATIVE471.
+- `PARM` of a `CALL`, same code on both runtimes (`SymbolTableCaller`):
+  - a qualified field is looked up by its name alone: `PARM DS.F` passes the standalone variable `F`, or the field `F` of
+    the first structure that has one, when there is one, and the value given back goes to `DS.F`; IBM i passes `DS.F`.
+  - an unqualified field of a structure with `OCCURS` fails with a `ClassCastException` (NATIVE482, mode 9), and the
+    structure itself cannot be passed to a parameter that is a structure without `OCCURS`; IBM i passes the field of the
+    current occurrence, and the first occurrence of the structure.
+  - factor 2 that is a data structure is moved without a copy: the two structures then share their bytes, so what the
+    program called changes in the result is seen in factor 2 too (NATIVE481, NATIVE483); and a shorter one is not
+    padded: the result gets its length, and passing it to a longer parameter fails. IBM i copies, and pads with blanks.
 
 Left without an issue on purpose, because the IBM i result is undefined: `DO *HIVAL` with an index that overflows
 (NATIVE341-342), and reading a `*NOPASS` parameter that was not passed (NATIVE355, NATIVE360).
