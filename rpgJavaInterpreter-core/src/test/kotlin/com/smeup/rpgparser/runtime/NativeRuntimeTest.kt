@@ -38,6 +38,7 @@ import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.Program
 import com.smeup.rpgparser.interpreter.ProgramParam
 import com.smeup.rpgparser.interpreter.ProgramStatusCode
+import com.smeup.rpgparser.interpreter.RpgProgram
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.Value
@@ -6635,6 +6636,102 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Programs that call themselves (NATIVE490, which calls NATC490 and NATC491): the inner run shares the variables and,
+     * ending with LR, clears them, so the outer one goes on until it reads one not assigned again, in whatever statement,
+     * loop, subroutine or GOTO it is. The same output, statement that fails, causes, errors and traces: the program is
+     * handed over to the old runtime there (see Frame.handedOver).
+     */
+    @Test
+    fun programsThatCallThemselves() {
+        for ((mode, output, failsAt) in SELF_CALLS) {
+            val old = selfCallOutput(mode, on = false)
+            assertEquals(output, old.takeWhile { "Exception: Program" !in it && !it.startsWith("start ") }.joinToString("; "), "mode $mode")
+            assertEquals(failsAt, deepestFailure(old), "mode $mode")
+            assertEquals(old, selfCallOutput(mode, on = true), "mode $mode, native runtime")
+            // Without traces the calls of procedures are native too
+            val untraced = selfCallOutput(mode, on = false, traced = false)
+            assertEquals(untraced, selfCallOutput(mode, on = true, traced = false), "mode $mode, native runtime without traces")
+            // The calls, or the IF around them, handed to the old runtime
+            for (program in listOf("NATC490", "NATC491")) {
+                for (text in listOf(" CALL ", "IF        LEV = 1")) {
+                    keepingOnTheOldRuntime("runtime/$program", text) {
+                        assertEquals(old, selfCallOutput(mode, on = true), "mode $mode, $text of $program on the old runtime")
+                    }
+                }
+            }
+        }
+        assertEquals(mapOf<String, List<String>?>("" to listOf()), leftToTheOldRuntime("NATC490") { selfCallOutput(1, on = true) })
+    }
+
+    /**
+     * The one case that still differs: the program called again from a native procedure, whose locals the old runtime
+     * cannot go on with. The error is reported at the CALL, where the native runtime reads the variables again.
+     */
+    @Test
+    fun programThatCallsItselfInAProcedure() {
+        var old = listOf<String>()
+        // On the old runtime also when the system property turns the native one on: the two differ here
+        withExcluded("NATC491") { old = selfCallOutput(59, on = false, traced = false) }
+        assertEquals(listOf("INNER", "IN PROC", "4", "AFTER PROC"), old.take(4))
+        assertEquals("EvalStmt at line 127", deepestFailure(old))
+        val native = selfCallOutput(59, on = true, traced = false)
+        assertEquals("INNER", native[0])
+        assertEquals("CallStmt at line 212", deepestFailure(native))
+    }
+
+    /** The innermost statement the causes of a failure in [output] name (see [selfCallOutput]), null without one. */
+    private fun deepestFailure(output: List<String>): String? =
+        output
+            .takeWhile { !it.startsWith("start ") && !it.startsWith("error ") }
+            .lastOrNull { "Issue executing" in it }
+            ?.let { Regex("Issue executing (\\w+) at absolute line (\\d+)").findAll(it).last() }
+            ?.let { "${it.groupValues[1]} at line ${it.groupValues[2]}" }
+
+    /**
+     * What NATIVE490 shows when it calls a program that calls itself (case [mode]), the causes of its failure if it fails,
+     * and every trace, error and failed call the host sees, in their order.
+     */
+    private fun selfCallOutput(
+        mode: Int,
+        on: Boolean,
+        traced: Boolean = true,
+    ): List<String> {
+        val events = mutableListOf<String>()
+        val configuration = Configuration()
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+        }
+        if (traced) {
+            configuration.jarikoCallback.acceptJarikoTrace = { it.kind != JarikoTraceKind.Parsing }
+            configuration.jarikoCallback.startJarikoTrace = { events += "start ${it.kind} ${it.description}" }
+            configuration.jarikoCallback.finishJarikoTrace = { events += "finish" }
+        }
+        configuration.jarikoCallback.onError = { events += "error at line ${it.absoluteLine}: ${it.error.message}" }
+        configuration.jarikoCallback.onCallPgmError = { events += "failed call at line ${it.absoluteLine}: ${it.error.message}" }
+        // Calls NATC490 again, then fails with an error a MONITOR handles
+        val callingBack =
+            JvmMockProgram("NATJ490", listOf("MODE", "LEV").map { ProgramParam(it, NumberType(3, 0)) }) { system, params ->
+                val program = system.findProgram("NATC490") as RpgProgram
+                val stack = MainExecutionContext.getProgramStack()
+                stack.push(program)
+                try {
+                    program.execute(system, LinkedHashMap(params))
+                } finally {
+                    stack.pop()
+                }
+                throw ProgramStatusCode.ERROR_CALLING_PROGRAM.toThrowable(position = null)
+            }
+        val si =
+            ExtendedCollectorSystemInterface(
+                jvmMockPrograms = listOf(callingBack),
+            ).apply { programFinders += DummyProgramFinder("/runtime/") }
+        val values = mapOf("MODE" to IntValue(mode.toLong()))
+        val failure = runCatching { outputOf("runtime/NATIVE490", initialValues = values, si = si, configuration = configuration) }
+        return si.displayed.map { it.trimEnd() } + failure.exceptionOrNull()?.let { causes(it) }.orEmpty() + events
+    }
+
+    /**
      * What the host sees of the calls of NATIVE473, step by step (see ProgramCall): the name of the program in
      * execution, its parameters and the program on top of the stack when the call handler is asked, then the name of the
      * caller again after the call. NATJ473 is here a program that gives back null, as one written in Java can: its
@@ -6917,6 +7014,55 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     private companion object {
+        /** For each case of NATIVE490, what it shows and the statement it fails at (see programsThatCallThemselves). */
+        val SELF_CALLS =
+            listOf(
+                Triple(1, "2; GOES ON; END; 2", null),
+                Triple(2, "2; GOES ON", "EvalStmt at line 100"),
+                Triple(3, "2; 7; NEW; 14", "DisplayStmt at line 115"),
+                Triple(4, "2; IN IF; AFTER IF", "IfStmt at line 131"),
+                Triple(5, "PASS; 2; PASS; PASS; AFTER DO; END; 2", null),
+                Triple(6, "2; PASS", "DoStmt at line 149"),
+                Triple(7, "1; 2; 3; 4; 5; END; 2", null),
+                Triple(8, "9; 2; 4; END OF PASS; 2; END OF PASS; 0; END; 2", null),
+                Triple(9, "1; 2", "ForStmt at line 189"),
+                Triple(10, "1; 2; 2; 3; 4; 7; END; 7", null),
+                Triple(11, "2", "DowStmt at line 218"),
+                Triple(12, "1; 2; 2; 3; 4; END; 4", null),
+                Triple(13, "2; LEFT; END; 2", null),
+                Triple(14, "1; 2; 2; 3; 1; 2; 3", "DOWxxStmt at line 268"),
+                Triple(15, "1; 2; 2; 3", "DisplayStmt at line 284"),
+                Triple(16, "SUBR; 2; AFTER SUBR; SUBR; SUBR AGAIN; AFTER SUBR", "EvalStmt at line 293"),
+                Triple(17, "SUBR; 2; PASS; SUBR; SUBR AGAIN; PASS; SUBR; SUBR AGAIN; PASS; END; 2", null),
+                Triple(18, "2; CAUGHT; 2", "EvalStmt at line 315"),
+                Triple(19, "2; IN WHEN; AFTER SEL", "DisplayStmt at line 332"),
+                Triple(20, "INNER; 2; OUTER; INNER; INNER; OUTER; END; 2", null),
+                Triple(21, "PASS; 2; PASS; LEFT; END; 2", null),
+                Triple(22, "2; 3", "EvalStmt at line 367"),
+                Triple(23, "2; 3; LEVEL 2; LEVEL 1", "EvalStmt at line 376"),
+                Triple(24, "2; 3; GOES ON; FAILED", "EvalStmt at line 388"),
+                Triple(25, "2; 3", "EvalStmt at line 45"),
+                Triple(26, "1.00; 2; 3.25; 4.25; END; 2", null),
+                Triple(27, "1.00; 2; 3.25; 4.25; 5.25; END; 2", null),
+                Triple(28, "2; AGAIN", "EvalStmt at line 437"),
+                Triple(29, "2; 2", null),
+                Triple(30, "2; IterException: null", null),
+                Triple(31, "LeaveException: null", null),
+                Triple(32, "2; CAUGHT", "EvalStmt at line 468"),
+                Triple(51, "AGAIN; INNER; AGAIN; AFTER", "EvalStmt at line 39"),
+                Triple(52, "INNER; AFTER 52", "EvalStmt at line 46"),
+                Triple(53, "SUBR; INNER; SUBR; SUBR ENDS; AFTER 53; END; 2", null),
+                Triple(54, "INNER; 2", null),
+                Triple(55, "INNER; GOES ON", "EvalStmt at line 63"),
+                Triple(56, "INNER; IN LOOP; LeaveException: null", null),
+                Triple(57, "INNER; IN LOOP; IterException: null", null),
+                Triple(58, "PASS; INNER; PASS; 3; AFTER LOOPP", "EvalStmt at line 121"),
+                Triple(60, "ONCE; INNER; SUBR ENDS; AFTER 60; END; 2", null),
+                Triple(61, "ONCE; INNER; AFTER IF; END; 2", null),
+                Triple(62, "INNER; IN LOOP; LeaveException: null", null),
+                Triple(63, "INNER; IN LOOP; IterException: null", null),
+            )
+
         val EXPECTED_NATIVE473 =
             listOf(
                 "11 CHANGED 1",

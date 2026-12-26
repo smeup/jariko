@@ -143,6 +143,7 @@ import com.smeup.rpgparser.interpreter.traceBlock
 import com.smeup.rpgparser.interpreter.truncatedToIntegerDigitsOf
 import com.smeup.rpgparser.interpreter.type
 import com.smeup.rpgparser.interpreter.valueToString
+import com.smeup.rpgparser.interpreter.verify
 import com.smeup.rpgparser.interpreter.xfoot
 import com.smeup.rpgparser.logging.AnalyticsLoggingContext
 import com.smeup.rpgparser.logging.SubroutineUsage
@@ -296,6 +297,7 @@ import com.smeup.rpgparser.parsing.ast.UDayRefExpr
 import com.smeup.rpgparser.parsing.ast.UMonthRefExpr
 import com.smeup.rpgparser.parsing.ast.UYearRefExpr
 import com.smeup.rpgparser.parsing.ast.UnlockStmt
+import com.smeup.rpgparser.parsing.ast.UnwrappedStatementData
 import com.smeup.rpgparser.parsing.ast.WithRightIndicators
 import com.smeup.rpgparser.parsing.ast.XFootExpr
 import com.smeup.rpgparser.parsing.ast.XFootStmt
@@ -371,11 +373,24 @@ private const val ITER = 2
 /** RETURN in a native procedure: the procedure ends, its value is in its return slot. */
 private const val RETURN = 3
 
+/**
+ * The statement ended with variables of the program without a value (see [Frame.handedOver]): the old runtime runs what
+ * comes next in the block, and so in every statement around it.
+ */
+private const val HANDED_OVER = 4
+
+/** As [HANDED_OVER], but the statement was ended by a LEAVE or by an ITER: only a loop goes on. */
+private const val HANDED_OVER_LEAVE = 5
+private const val HANDED_OVER_ITER = 6
+
 /** A data structure as [Frame.structureOf] last read it: the [version] of the table holding it then, the [value]. */
 internal class StructureEntry {
     var version = -1L
     var value: Value? = null
 }
+
+/** The statements each block of a program was compiled from, by the identity of the block. */
+internal typealias BlockSources = IdentityHashMap<Array<NativeStmt>, List<Statement>>
 
 /** The native values of a program activation while its main body runs, with the interpreter running it. */
 internal class Frame(
@@ -389,6 +404,35 @@ internal class Frame(
     tracked: Boolean = false,
 ) {
     val longs = LongArray(size)
+
+    /**
+     * True once a CALL has left variables of the program without a value: the program was called again while it runs
+     * (it calls itself, directly or not), and the inner run, which shares the symbol table, cleared it as it ended with
+     * LR. For the old runtime a variable then has a value only once it is assigned again, and only reading one without
+     * it fails. The frame cannot hold that, so from there on the old runtime runs the program, on the symbol table, where
+     * every value of the frame was written before the CALL: see [execBlock], [Jumps.runFrom] and [goOnWithLoop].
+     */
+    val handedOver get() = blocks != null
+
+    /** Once the program is [handedOver], the statements each of its blocks was compiled from; null before. */
+    var blocks: BlockSources? = null
+
+    /** [stmts] run by the old runtime, once the program is [handedOver]: the signal for the statements around them. */
+    fun runOnOld(stmts: List<Statement>): Int = signalOfOld { interpreter.execute(stmts) }
+
+    /** The signal for what [run] does on the old runtime, once the program is [handedOver]. */
+    inline fun signalOfOld(run: () -> Unit): Int =
+        try {
+            run()
+            HANDED_OVER
+        } catch (e: LeaveException) {
+            HANDED_OVER_LEAVE
+        } catch (e: IterException) {
+            HANDED_OVER_ITER
+        }
+
+    /** The signal of a statement that ends normally. */
+    fun ended(): Int = if (handedOver) HANDED_OVER else NORMAL
 
     /**
      * The stores into the symbol table of the program since the frame last read it all (see Sync.loadChanged); null
@@ -671,6 +715,14 @@ internal class NativeProgram(
         }
     }
 
+    /** A LEAVE or an ITER of a subroutine called out of a loop: the exception of the old runtime. */
+    private fun leaveMain(signal: Int) {
+        when (signal) {
+            LEAVE, HANDED_OVER_LEAVE -> throw LeaveException()
+            ITER, HANDED_OVER_ITER -> throw IterException()
+        }
+    }
+
     /**
      * Runs the program; false, before running anything, when a variable it holds has no value (a parameter not
      * passed): the old runtime reports the error where the program reads it.
@@ -681,7 +733,12 @@ internal class NativeProgram(
         if (!sync.loadFirst(frame)) return false
         val watched = if (trackable) sync.watch(frame) else null
         try {
-            if (jumps == null) execBlock(main, frame) else runWithJumps(frame, jumps)
+            if (jumps == null) {
+                val signal = execBlock(main, frame)
+                if (signal != NORMAL) leaveMain(signal)
+            } else {
+                runWithJumps(frame, jumps)
+            }
         } finally {
             sync.flush(frame)
             if (watched != null && watched.writes === frame.writes) watched.writes = null
@@ -793,6 +850,26 @@ internal class Sync(
             if (value == null || value.value !== texts[i] || value.varying != varying[i]) loadSlot(f, symbolTable, i)
         }
         log.reset()
+    }
+
+    /**
+     * [loadChanged] ([load] when not [onlyChanged]) after a statement or a call of the main program that can run any
+     * program: false, and the program is handed over to the old runtime (see [Frame.handedOver]), when a variable no
+     * longer has a value in the symbol table.
+     */
+    fun loadOrHandOver(
+        f: Frame,
+        onlyChanged: Boolean,
+        blocks: BlockSources,
+    ): Boolean {
+        try {
+            if (onlyChanged) loadChanged(f) else load(f)
+            return true
+        } catch (e: IllegalArgumentException) {
+            // What SymbolTable gives for a variable without a value; a table cleared is always read whole
+            f.blocks = blocks
+            return false
+        }
     }
 
     /** Notes that the symbol table holds [value] for string slot [i] (see [Frame.tableStrings]). */
@@ -1024,9 +1101,83 @@ private fun execBlock(
     if (Thread.currentThread().isInterrupted) throw InterruptedException()
     for (s in stmts) {
         val signal = s.exec(f)
-        if (signal != NORMAL) return signal
+        if (signal != NORMAL) return if (signal == HANDED_OVER) goOnWithBlock(stmts, s, f) else signal
     }
     return NORMAL
+}
+
+/** What follows [last] in the block [stmts], on the old runtime, once the program is handed over (see [Frame.handedOver]). */
+private fun goOnWithBlock(
+    stmts: Array<NativeStmt>,
+    last: NativeStmt,
+    f: Frame,
+): Int {
+    var next = 0
+    for (s in stmts) {
+        next += if (s is CopyRun) s.size else 1
+        if (s === last) break
+    }
+    val source = f.blocks!![stmts]!!
+    return f.runOnOld(source.subList(next, source.size))
+}
+
+/** The condition of a DOWxx or DOUxx, as their execute tests it. */
+private fun holds(
+    interpreter: InternalInterpreter,
+    operator: ComparisonOperator,
+    factor1: Expression,
+    factor2: Expression,
+) = operator.verify(factor1, factor2, interpreter, interpreter.getLocalizationContext().charset).isVerified
+
+/** The block [stmts] from its start, on the runtime the program is on (see [Frame.handedOver]). */
+private fun startBlock(
+    stmts: Array<NativeStmt>,
+    f: Frame,
+): Int = if (f.handedOver && stmts.isNotEmpty()) f.runOnOld(f.blocks!![stmts]!!) else execBlock(stmts, f)
+
+/**
+ * What the loop [stmt] does after a pass that ended with [signal], once the program is handed over to the old runtime
+ * (see [Frame.handedOver]): the rest of the loop as its execute runs it. [state] is what the old runtime keeps of the
+ * loop out of the symbol table: the counter of a DO without an index, the step of a FOR.
+ */
+private fun goOnWithLoop(
+    stmt: Statement,
+    f: Frame,
+    signal: Int,
+    state: Long = 0,
+): Int {
+    if (signal == HANDED_OVER_LEAVE) return HANDED_OVER
+    val interpreter = f.interpreter
+
+    // Whether to go on: an ITER only ends the pass
+    fun pass(body: List<Statement>) = f.runOnOld(body) != HANDED_OVER_LEAVE
+
+    when (stmt) {
+        is DoStmt -> {
+            val end = interpreter.optimizedIntExpression(stmt.endLimit)
+            val index = stmt.index
+            if (index == null) {
+                var counter = state + 1
+                while (counter <= end() && pass(stmt.body)) counter++
+            } else {
+                do {
+                    interpreter.assign(index, PlusExpr(index, IntLiteral(1), stmt.position))
+                } while (interpreter.eval(index).asInt().value <= end() && pass(stmt.body))
+            }
+        }
+        is ForStmt -> {
+            val index = stmt.iterDataDefinition()
+            do {
+                interpreter.increment(index, state)
+            } while (interpreter.enterCondition(interpreter[index], interpreter.eval(stmt.endValue), stmt.downward) && pass(stmt.body))
+        }
+        is DowStmt -> while (interpreter.eval(stmt.endExpression).asBoolean().value && pass(stmt.body)) Unit
+        is DouStmt -> while (!interpreter.eval(stmt.endExpression).asBoolean().value && pass(stmt.body)) Unit
+        is DOWxxStmt -> while (holds(interpreter, stmt.comparisonOperator, stmt.factor1, stmt.factor2) && pass(stmt.body)) Unit
+        is DOUxxStmt -> while (holds(interpreter, stmt.comparisonOperator, stmt.factor1, stmt.factor2) && pass(stmt.body)) Unit
+        else -> stmt.nodeError("Not a loop")
+    }
+    return HANDED_OVER
 }
 
 /**
@@ -1469,10 +1620,17 @@ private class Compilation(
             val stmt = data.statement
             if (stmt is TagStmt) tags.putIfAbsent(stmt.tag.lowercase(), index)
         }
-        return Jumps(natives, IntArray(unwrapped.size) { unwrapped[it].nextOperationOffset }, tags, main == null)
+        return Jumps(natives, IntArray(unwrapped.size) { unwrapped[it].nextOperationOffset }, tags, main == null, unwrapped)
     }
 
-    private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> = fused(stmts.map { compileStmt(it) })
+    private fun compileBlock(stmts: List<Statement>): Array<NativeStmt> =
+        fused(stmts.map { compileStmt(it) }).also { if (it.isNotEmpty()) blocks[it] = stmts }
+
+    /**
+     * What the old runtime runs when a statement hands the program over to it (see [Frame.handedOver]): the statements
+     * that can do it keep it.
+     */
+    private val blocks = BlockSources()
 
     /**
      * [natives] with each run of two or more consecutive [CopyVar] made one [CopyRun], which copies them in their
@@ -1526,7 +1684,7 @@ private class Compilation(
     private fun delegation(stmt: Statement): DelegatedStmt {
         val calls = HashMap<String, CompilationUnit>()
         val named = namedData(stmt, calls)
-        return DelegatedStmt(stmt, named, if (named == null) NO_CALLS else calls.map { CallGuard(it.key, it.value) }.toTypedArray())
+        return DelegatedStmt(stmt, named, blocks, if (named == null) NO_CALLS else calls.map { CallGuard(it.key, it.value) }.toTypedArray())
     }
 
     /**
@@ -3045,11 +3203,11 @@ private class Compilation(
             is DoStmt -> compileDo(stmt)
             is DowStmt ->
                 compileCondition(stmt.endExpression, loop = true)?.let { cond ->
-                    traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) }))
+                    traced(stmt, Dow(stmt, cond, repeated { compileBlock(stmt.body) }))
                 }
             is DouStmt ->
                 compileCondition(stmt.endExpression, loop = true)?.let { cond ->
-                    traced(stmt, Dou(cond, repeated { compileBlock(stmt.body) }))
+                    traced(stmt, Dou(stmt, cond, repeated { compileBlock(stmt.body) }))
                 }
             is LeaveStmt -> Signal(LEAVE)
             is IterStmt -> Signal(ITER)
@@ -3136,13 +3294,13 @@ private class Compilation(
      * [localsOfParms]).
      */
     private fun compileProgramCall(stmt: CallStmt): NativeStmt? {
-        val scope = scope ?: return NativeCall(stmt, null)
+        val scope = scope ?: return NativeCall(stmt, null, blocks)
         val params = stmt.programCall.declaredParams ?: return null
         val locals = localsOfParms(params) ?: return null
         val inName = localsNamed(stmt.expression) ?: return null
         val procedure = scope.procedure
         val data = (locals + inName).distinctBy { slots[it] }
-        return NativeCall(stmt, ProcedureCaller(procedure, data.toTypedArray(), IntArray(data.size) { slots[data[it]]!! }))
+        return NativeCall(stmt, ProcedureCaller(procedure, data.toTypedArray(), IntArray(data.size) { slots[data[it]]!! }), blocks)
     }
 
     /**
@@ -4153,7 +4311,7 @@ private class Compilation(
         target: AssignableExpression,
         value: StrExpr,
     ): NativeStmt {
-        val fallback = DelegatedStmt(stmt, null)
+        val fallback = DelegatedStmt(stmt, null, blocks)
         if (target is QualifiedAccessExpr) {
             val (ds, field) = qualifiedStringOf(target)!!
             fixedFieldStore(ds, field, value, qualified = true, structureSlot(ds))?.let { return it }
@@ -4287,7 +4445,7 @@ private class Compilation(
         val needle = compileStr(stmt.left) ?: return null
         val source = compileStr(stmt.right) ?: return null
         if (needle.mayFallback || source.mayFallback) return null
-        val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
+        val fallback = if (scope == null) DelegatedStmt(stmt, null, blocks) else null
         return NativeScan(stmt, needle, length, lengthExpr, source, start ?: 1, startExpr, target, fallback, array)
     }
 
@@ -4343,7 +4501,7 @@ private class Compilation(
         // A variable is completed with blanks to its size, which for a varying one counts its two bytes of length
         val padTo = (base as? DataRefExpr)?.size() ?: 0
         // In a procedure, which has no fallback, a start the old runtime rejects raises its error
-        val fallback = if (scope == null) DelegatedStmt(stmt, null) else null
+        val fallback = if (scope == null) DelegatedStmt(stmt, null, blocks) else null
         return NativeCheck(stmt, chars, value, padTo, start ?: 1, startExpr, target, reverse, fallback)
     }
 
@@ -4371,7 +4529,7 @@ private class Compilation(
                 ComparisonOperator.LT -> compareFactors(stmt.factor1, stmt.factor2) { c -> c >= 0 }
                 ComparisonOperator.LE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c > 0 }
             } ?: return null
-        return traced(stmt, Dou(until, repeated { compileBlock(stmt.body) }))
+        return traced(stmt, Dou(stmt, until, repeated { compileBlock(stmt.body) }))
     }
 
     /**
@@ -4593,7 +4751,7 @@ private class Compilation(
         // *BLANKS and the other figurative constants, *ON and *OFF: their values assigned as the old runtime assigns them
         unlimitedConstantOf(stmt)?.let { return OldAssign(stmt, targetRef.variable.referred!!, -1, it) }
         val value = withUnlimitedReads(stmt.expression) { compileStr(stmt.expression) } ?: return null
-        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
+        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null, blocks))
     }
 
     /**
@@ -4755,7 +4913,12 @@ private class Compilation(
                 AssignmentOperator.EXP_ASSIGNMENT -> compilePower(ExpExpr(targetRef, expression, targetRef.position)) ?: return null
                 else -> return null
             }.let { halfAdjusted(stmt, it, targetScale) }
-        if (isBigSlot(target)) return BigAssign(stmt, target, result, targetScale, DelegatedStmt(stmt, null), data = slots.keys[target])
+        if (isBigSlot(
+                target,
+            )
+        ) {
+            return BigAssign(stmt, target, result, targetScale, DelegatedStmt(stmt, null, blocks), data = slots.keys[target])
+        }
         return assign(target, result, targetScale)
     }
 
@@ -4793,9 +4956,9 @@ private class Compilation(
         }
         val start = (if (stmt.index == null) compileIntPart(stmt.startLimit) else compileInt(stmt.startLimit)) ?: return null
         val body = repeated { compileBlock(stmt.body) }
-        if (stmt.index == null) return traced(stmt, DoCount(start, end, body))
+        if (stmt.index == null) return traced(stmt, DoCount(stmt, start, end, body))
         val index = (stmt.index as? DataRefExpr)?.let { intSlotOf(it) } ?: return null
-        return traced(stmt, DoIndex(index, start, end, body, slots.keys[index]))
+        return traced(stmt, DoIndex(stmt, index, start, end, body, slots.keys[index]))
     }
 
     /**
@@ -4815,7 +4978,7 @@ private class Compilation(
         val scale = slotScale(index)
         val body = repeated { compileBlock(stmt.body) }
         val next = Increment(index, 1, scale, slots.keys[index])
-        return traced(stmt, DecimalIndexDo(start, IntPartOf(VarExpr(index, scale)), end, body, next))
+        return traced(stmt, DecimalIndexDo(stmt, start, IntPartOf(VarExpr(index, scale)), end, body, next))
     }
 
     /**
@@ -4837,7 +5000,7 @@ private class Compilation(
         val before = oldNumbersRead
         val start = withBig { compileWithOldNumbers(stmt.startLimit) }.also { oldNumbersRead = before } ?: return null
         val body = repeated { compileBlock(stmt.body) }
-        return traced(stmt, OldIndexDo(data, NumberValueExpr(start), IntPartOf(index), end, body))
+        return traced(stmt, OldIndexDo(stmt, data, NumberValueExpr(start), IntPartOf(index), end, body))
     }
 
     /**
@@ -4914,7 +5077,7 @@ private class Compilation(
                 slot,
                 build(l, r),
                 slotScale(slot),
-                DelegatedStmt(stmt, null),
+                DelegatedStmt(stmt, null, blocks),
                 digits != null && digits <= LONG_DIGITS,
                 slots.keys[slot],
                 truncates,
@@ -5000,7 +5163,7 @@ private class Compilation(
                 ComparisonOperator.LT -> compareFactors(stmt.factor1, stmt.factor2) { c -> c < 0 }
                 ComparisonOperator.LE -> compareFactors(stmt.factor1, stmt.factor2) { c -> c <= 0 }
             } ?: return null
-        return traced(stmt, Dow(cond, repeated { compileBlock(stmt.body) }))
+        return traced(stmt, Dow(stmt, cond, repeated { compileBlock(stmt.body) }))
     }
 
     /**
@@ -5061,7 +5224,7 @@ private class Compilation(
                 slot,
                 product,
                 type.decimalDigits,
-                DelegatedStmt(stmt, null),
+                DelegatedStmt(stmt, null, blocks),
                 type.entireDigits <= LONG_DIGITS,
                 slots.keys[slot],
             )
@@ -5158,7 +5321,7 @@ private class Compilation(
             stmt.halfAdjust,
             restSlot ?: -1,
             restType,
-            DelegatedStmt(stmt, null),
+            DelegatedStmt(stmt, null, blocks),
             fits = mvr == null && !stmt.halfAdjust && quotientFits(stmt.dividend, stmt.divisor, type),
             oldTarget = oldTarget,
             oldRest = oldRest,
@@ -5685,7 +5848,7 @@ private class Compilation(
         if (ds.type !is DataStructureType || ds.isArray() || ds.const || ds !in interpreter.getGlobalSymbolTable()) return null
         unlimitedConstantOf(stmt)?.let { return QualifiedFieldAssign(ds, field, it) }
         val value = withUnlimitedReads(stmt.expression) { compileStr(stmt.expression) } ?: return null
-        return StrToQualifiedField(stmt, ds, field, value, DelegatedStmt(stmt, null))
+        return StrToQualifiedField(stmt, ds, field, value, DelegatedStmt(stmt, null, blocks))
     }
 
     /**
@@ -5846,7 +6009,7 @@ private class Compilation(
         if (data.type !is OccurableDataStructureType) return null
         val value = stmt.occurenceValue ?: return Nop
         val occurrence = compileInt(value) ?: return null
-        return NativeOccur(stmt, data, occurrence, DelegatedStmt(stmt, null))
+        return NativeOccur(stmt, data, occurrence, DelegatedStmt(stmt, null, blocks))
     }
 
     /** FOR: assigns the start, runs while the index has not passed the end (evaluated at every pass), then steps. */
@@ -5858,7 +6021,7 @@ private class Compilation(
         val end = compileIntWithCalls(stmt.endValue) ?: return null
         val step = compileIntWithCalls(stmt.byValue) ?: return null
         val body = repeated { compileBlock(stmt.body) }
-        return traced(stmt, ForLoop(index, start, end, step, stmt.downward, body, slots.keys[index]))
+        return traced(stmt, ForLoop(stmt, index, start, end, step, stmt.downward, body, slots.keys[index]))
     }
 
     /**
@@ -5893,7 +6056,7 @@ private class Compilation(
         val body = repeated { compileBlock(stmt.body) }
         val slot = slotIfAny(held)
         val synced = if (slot >= 0) intArrayOf(slot) else IntArray(0)
-        return traced(stmt, OldForLoop(held, synced, start, end, step, stmt.downward, body))
+        return traced(stmt, OldForLoop(stmt, held, synced, start, end, step, stmt.downward, body))
     }
 
     /**
@@ -6692,7 +6855,7 @@ private class Compilation(
             } else {
                 withUnlimitedReads(expression) { compileStr(expression) } ?: structureStr(expression, type) ?: return null
             }
-        return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null))
+        return StrAssign(stmt, target, type.varying, value, DelegatedStmt(stmt, null, blocks))
     }
 
     /**
@@ -6902,7 +7065,7 @@ private class Compilation(
     ): NativeStmt? {
         val data = programVariable(targetRef) ?: return null
         if (data.const) return null
-        if (preset != null) return StrToField(stmt, targetRef, preset, DelegatedStmt(stmt, null))
+        if (preset != null) return StrToField(stmt, targetRef, preset, DelegatedStmt(stmt, null, blocks))
         // *ALL'x': the old runtime's own assign, which repeats the characters to the variable (coerce), varying or not
         if (stmt.expression is AllExpr) return allValueOf(stmt)?.let { OldAssign(stmt, data, -1, it) }
         // An integer (a literal, %ELEM): the old runtime's own assign of its IntValue (coerced to the string of its
@@ -6918,7 +7081,7 @@ private class Compilation(
         }
         val value =
             withUnlimitedReads(stmt.expression) { compileStr(stmt.expression) } ?: structureStr(stmt.expression, data.type) ?: return null
-        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
+        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null, blocks))
     }
 
     /**
@@ -7223,7 +7386,7 @@ private class Compilation(
         if (type != null && type !is StringType) return null
         val value = compileStr(expression) ?: return null
         if (targetSlot >= 0) return if (value.mayFallback) null else StrToLocalStructure(target, targetSlot, value)
-        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null))
+        return StrToField(stmt, targetRef, value, DelegatedStmt(stmt, null, blocks))
     }
 
     /**
@@ -7699,7 +7862,7 @@ private class Compilation(
             value,
             bufferCount++,
             scope != null || calls,
-            DelegatedStmt(stmt, null),
+            DelegatedStmt(stmt, null, blocks),
             if (calls) ArrayElementExpr(data, index, target) else null,
         )
     }
@@ -8359,7 +8522,7 @@ private class Compilation(
                     // an Int) hands the statement to the old runtime before anything changes, which fails there
                     val count = compileIntPart(b) ?: return null
                     if (scope != null) return null
-                    return NativeCat(left, right, target, -1, stmt.operationExtender != null, count, DelegatedStmt(stmt, null))
+                    return NativeCat(left, right, target, -1, stmt.operationExtender != null, count, DelegatedStmt(stmt, null, blocks))
                 }
             }
         return NativeCat(left, right, target, blanks, stmt.operationExtender != null)
@@ -10057,7 +10220,7 @@ private class Monitor(
             return execBlock(body, f)
         } catch (e: InterpreterProgramStatusErrorException) {
             for (k in codes.indices) {
-                if (codes[k].any { e.statusCode.matches(it) }) return execBlock(clauses[k], f)
+                if (codes[k].any { e.statusCode.matches(it) }) return startBlock(clauses[k], f)
             }
             throw e
         }
@@ -10633,6 +10796,8 @@ internal class Jumps(
     val tags: HashMap<String, Int>,
     /** Whether this is the main body: LEAVE and ITER out of a loop go on as the exceptions of the old runtime. */
     val isMain: Boolean,
+    /** The statements [stmts] were compiled from, which the old runtime runs once handed over (see [Frame.handedOver]). */
+    private val source: List<UnwrappedStatementData>,
 ) {
     /**
      * The last tag looked up, with its index: a GOTO throws the same exception, so the same tag string, at every pass
@@ -10653,20 +10818,32 @@ internal class Jumps(
         f: Frame,
     ): Int {
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        if (f.handedOver) return goOnFrom(index, f)
         var i = index
         while (i < stmts.size) {
             val signal = stmts[i].exec(f)
             if (signal != NORMAL) {
+                if (signal == HANDED_OVER) return goOnFrom(i + next[i] + 1, f)
                 if (!isMain) return signal
                 when (signal) {
-                    LEAVE -> throw LeaveException()
-                    ITER -> throw IterException()
+                    LEAVE, HANDED_OVER_LEAVE -> throw LeaveException()
+                    ITER, HANDED_OVER_ITER -> throw IterException()
                     else -> return signal
                 }
             }
             i += next[i] + 1
         }
         return NORMAL
+    }
+
+    /** The statements from [index] on, on the old runtime (see [Frame.handedOver]). */
+    private fun goOnFrom(
+        index: Int,
+        f: Frame,
+    ): Int {
+        if (!isMain) return f.signalOfOld { f.interpreter.executeUnwrappedAt(source, index) }
+        f.interpreter.executeUnwrappedAt(source, index)
+        return HANDED_OVER
     }
 }
 
@@ -10893,6 +11070,7 @@ private interface Delegation {
 private class DelegatedStmt(
     val stmt: Statement,
     override val named: Set<AbstractDataDefinition>?,
+    private val blocks: BlockSources,
     /** The procedures [named] counts on: when a call finds another function, every variable is synchronized. */
     val calls: Array<CallGuard> = NO_CALLS,
 ) : NativeStmt(),
@@ -10922,14 +11100,24 @@ private class DelegatedStmt(
                 ITER
             } catch (e: ControlFlowException) {
                 // LEAVESR and the like: the statement may have changed variables before it
-                if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
+                if (touched == null) f.sync.loadOrHandOver(f, onlyChanged = false, blocks) else f.sync.load(f, touched)
                 throw e
             } catch (e: InterpreterProgramStatusErrorException) {
                 // An error a MONITOR can catch: the program goes on with what the statement changed before it
-                if (touched == null) f.sync.load(f) else f.sync.load(f, touched)
+                if (touched == null) f.sync.loadOrHandOver(f, onlyChanged = false, blocks) else f.sync.load(f, touched)
                 throw e
             }
-        if (touched == null) f.sync.loadChanged(f) else f.sync.load(f, touched)
+        if (touched != null) {
+            f.sync.load(f, touched)
+        } else if (!f.sync.loadOrHandOver(f, onlyChanged = true, blocks)) {
+            return if (signal == LEAVE) {
+                HANDED_OVER_LEAVE
+            } else if (signal == ITER) {
+                HANDED_OVER_ITER
+            } else {
+                HANDED_OVER
+            }
+        }
         return signal
     }
 }
@@ -10949,6 +11137,7 @@ private class DelegatedStmt(
 private class NativeCall(
     val stmt: CallStmt,
     val procedure: ProcedureCaller?,
+    private val blocks: BlockSources,
 ) : NativeStmt() {
     private val call = stmt.programCall
 
@@ -10968,12 +11157,18 @@ private class NativeCall(
             throw e
         } catch (e: InterpreterProgramStatusErrorException) {
             // An error a MONITOR can catch: the program goes on with what the call gave back before it
-            f.sync.load(f)
-            procedure?.load(f)
+            if (procedure == null) {
+                f.sync.loadOrHandOver(f, onlyChanged = false, blocks)
+            } else {
+                f.sync.load(f)
+                procedure.load(f)
+            }
             throw e
         }
+        if (procedure == null) return if (f.sync.loadOrHandOver(f, onlyChanged = true, blocks)) NORMAL else HANDED_OVER
+        // The rest of a native procedure cannot be handed over: its locals are in the frame only
         f.sync.loadChanged(f)
-        procedure?.load(f)
+        procedure.load(f)
         return NORMAL
     }
 }
@@ -11584,6 +11779,9 @@ private class CopyVar(
 private class CopyRun(
     copies: List<CopyVar>,
 ) : NativeStmt() {
+    /** How many statements it runs. */
+    val size = copies.size
+
     private val slots = IntArray(copies.size) { copies[it].slot }
     private val sources = IntArray(copies.size) { copies[it].source }
     private val decimalTargets = BooleanArray(copies.size) { copies[it].decimalTarget }
@@ -14891,6 +15089,7 @@ private class Branches(
 
 /** DO without an index: runs the body while a counter from start reaches the end limit, evaluated at every pass. */
 private class DoCount(
+    val stmt: Statement,
     val start: LongExpr,
     val end: LongExpr,
     val body: Array<NativeStmt>,
@@ -14900,7 +15099,7 @@ private class DoCount(
         while (counter <= end.eval(f)) {
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            if (signal >= RETURN) return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal, counter)
             counter++
         }
         return NORMAL
@@ -14909,6 +15108,7 @@ private class DoCount(
 
 /** DO with an index: the index starts at start and grows by 1 after every pass, while it reaches the end limit. */
 private class DoIndex(
+    val stmt: Statement,
     val index: Int,
     val start: LongExpr,
     val end: LongExpr,
@@ -14928,7 +15128,7 @@ private class DoIndex(
         while (f.longs[index] <= end.eval(f)) {
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            if (signal >= RETURN) return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal)
             val next = Math.addExact(f.longs[index], 1L)
             if (next > limit) refuseDigits(f, data, next, 0, f.decimal[index])
             f.longs[index] = next
@@ -14944,6 +15144,7 @@ private class DoIndex(
  * increment of the index by 1 ([next]).
  */
 private class DecimalIndexDo(
+    val stmt: Statement,
     val start: NativeStmt,
     val index: LongExpr,
     val end: LongExpr,
@@ -14955,7 +15156,7 @@ private class DecimalIndexDo(
         while (index.eval(f) <= end.eval(f)) {
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            if (signal >= RETURN) return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal)
             next.exec(f)
         }
         return NORMAL
@@ -14968,6 +15169,7 @@ private class DecimalIndexDo(
  * the old increment of the index by 1.
  */
 private class OldIndexDo(
+    val stmt: Statement,
     val data: AbstractDataDefinition,
     val start: ValueExpr,
     val index: LongExpr,
@@ -14979,7 +15181,7 @@ private class OldIndexDo(
         while (index.eval(f) <= end.eval(f)) {
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            if (signal >= RETURN) return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal)
             f.interpreter.increment(data, 1)
         }
         return NORMAL
@@ -14988,6 +15190,7 @@ private class OldIndexDo(
 
 /** FOR: the index is compared with the end, evaluated at every pass; ITER goes on with the next step. */
 private class ForLoop(
+    val stmt: Statement,
     val index: Int,
     val start: LongExpr,
     val end: LongExpr,
@@ -15011,7 +15214,7 @@ private class ForLoop(
         while (if (downward) f.longs[index] >= end.eval(f) else f.longs[index] <= end.eval(f)) {
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            if (signal >= RETURN) return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal, by)
             val next = Math.addExact(f.longs[index], by)
             if (next > limit || next < low) refuseDigits(f, data, next, 0, f.decimal[index])
             f.longs[index] = next
@@ -15028,6 +15231,7 @@ private class ForLoop(
  * change it natively).
  */
 private class OldForLoop(
+    val stmt: Statement,
     val data: AbstractDataDefinition,
     val synced: IntArray,
     val start: ValueExpr,
@@ -15046,7 +15250,7 @@ private class OldForLoop(
         while (interpreter.enterCondition(interpreter[data], end.value(f), downward)) {
             val signal = execBlock(body, f)
             if (signal == LEAVE) break
-            if (signal == RETURN) return RETURN
+            if (signal >= RETURN) return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal, by)
             f.sync.flush(f, synced)
             interpreter.increment(data, by)
             f.sync.load(f, synced)
@@ -15057,6 +15261,7 @@ private class OldForLoop(
 
 /** DOW and DOWxx. As in the old runtime, an ITER ends the pass: the loop goes on with the test of its condition. */
 private class Dow(
+    val stmt: Statement,
     val condition: BoolExpr,
     val body: Array<NativeStmt>,
 ) : NativeStmt() {
@@ -15065,7 +15270,7 @@ private class Dow(
             val signal = execBlock(body, f)
             if (signal == NORMAL || signal == ITER) continue
             if (signal == LEAVE) break
-            return signal
+            return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal)
         }
         return NORMAL
     }
@@ -15073,6 +15278,7 @@ private class Dow(
 
 /** DOU and DOUxx: an ITER ends the pass as in [Dow], the condition is then tested. */
 private class Dou(
+    val stmt: Statement,
     val condition: BoolExpr,
     val body: Array<NativeStmt>,
 ) : NativeStmt() {
@@ -15081,7 +15287,7 @@ private class Dou(
             val signal = execBlock(body, f)
             if (signal == NORMAL || signal == ITER) continue
             if (signal == LEAVE) break
-            return signal
+            return if (signal == RETURN) RETURN else goOnWithLoop(stmt, f, signal)
         } while (!condition.eval(f))
         return NORMAL
     }
@@ -15133,7 +15339,7 @@ private class Exsr(
             return runWithJumps(f, jumps)
         } catch (e: LeaveSrException) {
             // LEAVESR ends the subroutine
-            return NORMAL
+            return f.ended()
         } finally {
             stack.pop()
             // As AnalyticsLoggingContext.recordSubroutine, without looking the subroutine up in its map at every run
@@ -15170,7 +15376,7 @@ private class Exsr(
             try {
                 return if (index < 0) execBlock(body.stmts, f) else jumps.runFrom(index, f)
             } catch (e: GotoException) {
-                if (e.tag.equals(body.tag, true)) return NORMAL
+                if (e.tag.equals(body.tag, true)) return f.ended()
                 // The old runtime finds the main body from the first statement: an empty subroutine has none
                 if (body.stmts.isNotEmpty() && body.main!!.indexOf(e.tag) >= 0) throw GotoTopLevelException(e.tag)
                 index = jumps.indexOf(e.tag)

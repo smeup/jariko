@@ -173,7 +173,8 @@ all of them), the frame reads again only what may have changed (`Sync.loadChange
   the frame sees by identity, without a lookup. Numbers and indicators are immutable values: they change only by a
   store.
 
-Everything is read again (the old behavior) when the record is lost (more than 32 data stored, or the table cleared),
+Everything is read again (the old behavior) when the record is lost (more than 32 data stored, or the table cleared:
+then the program may be handed over to the old runtime, see "A program that calls itself" in [Calls](#calls)),
 after an error or a `LEAVESR` out of the statement, and in a frame that cannot know: one holding a variable that is
 not a variable of the program (a `STATIC` or a local of a procedure the old runtime runs), or a data structure or an
 array as a value (they change in their storage, which the table does not see), or when another frame already records
@@ -561,6 +562,22 @@ lines are the ones of the `CALL` or of the `PLIST` it names, of any form; a `PLI
 old runtime, after the lookup. Every native variable is written to the symbol table before the call and read back
 after it, as for a delegated statement, because a program called can read and assign the variables of its caller
 through the program stack (kokos does): since NATIVE475 only the stored and the changed in place are read back.
+
+**A program that calls itself**, directly or not, runs again on the same interpreter and symbol table. When the inner
+run ends with LR it clears the table: for the old runtime the variables of the outer run then have no value until
+they are assigned again, and only the statement that reads one without a value fails, so a program that reads none
+ends well. A slot cannot say "no value", so when the read-back after the `CALL` (or after a delegated statement that can
+reach all the data) does not find a variable (`Sync.loadOrHandOver`), the frame is **handed over** (`Frame.handedOver`):
+the values were all written to the table before the call, and the old runtime runs the rest of the program from there.
+The statement gives back the signal `HANDED_OVER`; the block it is in runs its next statements with
+`InternalInterpreter.execute` (`BlockSources` keeps the statements of each block), the loop around it goes on
+as the `execute` of its statement does (`goOnWithLoop`: the counter of a `DO` or the step of a `FOR` is passed on), and so
+on up to the main body; a GOTO resumes with `executeUnwrappedAt`, a `MONITOR` runs its `ON-ERROR` there. Same output,
+errors, traces and events (NATIVE490, 44 cases). It costs a `CALL` nothing: the variables are looked for only after
+the read-back has failed, and the signals are tested only where a block or a pass did not end normally (100,000 calls,
+before and after: 105 and 105 ms, with 150 variables 163 and 161 ms; loops 99 and 99 ms). Not so in a
+native procedure, whose locals are in the frame only: there the error is still reported at the `CALL` (see
+[Known differences](#known-differences-without-an-issue)).
 
 **In a native procedure** (`ProcedureCaller`). On the old runtime the caller is the interpreter of the procedure, whose
 symbol table holds its locals and has the program's as its parent; the program called cannot see it, because the
@@ -2043,7 +2060,8 @@ handed to the old runtime in any loop); the coverage phase (places handed to the
 `UNLOCK`, `FEOD`, `CLEAR` of record formats, `EXFMT`; 4 of 354 file places left, all on purpose); `CALL` iterations 1
 (literal name, plain `PARM` variables), 2 (the call module `ProgramCall`, shared by both runtimes), 3 (a name in a
 variable, the error indicator, `(E)`, named `PLIST`s), 4 (every form of `PARM`), 5 (in procedures: 1.2 to 1.7 times
-faster than before) and 6 (read-back of only the changed variables: with 150 variables a call went from 3.4 to 2.0 microseconds, as fast as the old runtime).
+faster than before) and 6 (read-back of only the changed variables: with 150 variables a call went from 3.4 to 2.0 microseconds, as fast as the old runtime);
+`%ERROR` of a procedure after `OPEN(E)` and `CLOSE(E)` (NATIVE489), and programs that call themselves (NATIVE490).
 
 **Before the first change on a new machine**: measure a performance baseline there. Every time in this document
 was measured on one Apple M4 Pro; on a slower machine every duration is longer and more `MU* TIMEOUT` tests fail, on
@@ -2094,8 +2112,10 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
   naming a variable that a local of the procedure hides passes the local and gives back to the variable. IBM i passes
   the variable the name means where the `PARM` is. NATIVE488.
 - A program that calls itself, directly or not, runs on the same symbol table, which LR clears: the outer run fails when
-  it reads a variable again (the native runtime reads them right after the `CALL`, so it reports the `CALL` where the
-  old one may report a later statement). IBM i does not allow a recursive call of a program.
+  it reads a variable not assigned again. IBM i does not allow a recursive call of a program. The native runtime does the
+  same (NATIVE490, see [Calls](#calls)) but for one case: when the `CALL` is in a native procedure and leaves a variable
+  the native runtime holds without a value, the error is reported at that `CALL`, also when the old runtime fails later
+  or not at all.
 
 Left without an issue on purpose, because the IBM i result is undefined: `DO *HIVAL` with an index that overflows
 (NATIVE341-342), and reading a `*NOPASS` parameter that was not passed (NATIVE355, NATIVE360).
