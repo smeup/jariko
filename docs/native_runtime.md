@@ -608,11 +608,13 @@ The procedure stays on the old runtime when its `CALL` or `PLIST` has (NATIVE488
 
 - a result `DS.F`, a field of a data structure of the program, or a variable of the program that has the name of data
   some procedure declares: the old runtime looks the result up by its name, in the procedure and then in its caller,
-  and finds another variable or fails (#1047 for `DS.F`; the others in
-  [Known differences](#known-differences-without-an-issue));
-- a STATIC result, which fails on the old runtime, or a `CONST` parameter as the result, which it refuses to assign;
+  and finds another variable or fails, where IBM i passes the variable the name means where the `PARM` is (#1047, not
+  fixed);
+- a STATIC result, which the old runtime does not find (#1047, not fixed), or a `CONST` parameter as the result,
+  which it refuses to assign;
 - a local that has no slot: a data structure with occurrences (#1048) and the types a native procedure does not hold;
-- a `PLIST` of the main program naming a variable a local hides, or a `PLIST` that does not exist.
+- a `PLIST` of the main program naming a variable a local hides (see
+  [Known differences](#known-differences-without-an-issue)), or a `PLIST` that does not exist.
 
 **What stays identical**: the client API (`Program`, `SystemInterface.findProgram`, `JvmMockProgram`/doping,
 `callProgramHandler`, `onCallPgmError`, `registerProgramExecutionStart`, the program stack and the memory slices that
@@ -2106,11 +2108,9 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
   the result of a `PARM`; and two structures of the caller for which the program gives back the same one (its factor 2).
   Related to #1049, which is about factor 2 of the `PARM` of a `CALL`.
 
-- The result of a `PARM` in a procedure is looked up by name at run time: a STATIC variable of the procedure and a field
-  of a data structure of the program are not found (the `CALL` fails); a variable of the program is found as the local
-  of that name of the calling procedure (the `CALL` fails, or passes another variable). A `PLIST` of the main program
-  naming a variable that a local of the procedure hides passes the local and gives back to the variable. IBM i passes
-  the variable the name means where the `PARM` is. NATIVE488.
+- A `PLIST` of the main program naming a variable that a local of the procedure hides, used by a `CALL` in that
+  procedure, passes the local and gives back to the variable. IBM i passes the variable the name means where the
+  `PARM` is. NATIVE488.
 - A program that calls itself, directly or not, runs on the same symbol table, which LR clears: the outer run fails when
   it reads a variable not assigned again. IBM i does not allow a recursive call of a program. The native runtime does the
   same (NATIVE490, see [Calls](#calls)) but for one case: when the `CALL` is in a native procedure and leaves a variable
