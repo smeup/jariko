@@ -210,12 +210,14 @@ internal class ProgramCall(
 
     private val hasErrorExtender = stmt.operationExtender != null
 
-    /** The parameters of the PLIST the CALL names, or the PARM which follow it. */
-    private val calledParams: List<PlistParam> by lazy {
-        stmt.plistName?.let { name ->
-            requireNotNull(stmt.ancestor(CompilationUnit::class.java)?.namedPlist(name)) { "PLIST $name not found" }.params
-        } ?: stmt.params
+    /** The parameters of the PLIST the CALL names (null when there is no such PLIST), or the PARM which follow it. */
+    val declaredParams: List<PlistParam>? by lazy {
+        val name = stmt.plistName
+        if (name == null) stmt.params else stmt.ancestor(CompilationUnit::class.java)?.namedPlist(name)?.params
     }
+
+    private val calledParams: List<PlistParam>
+        get() = requireNotNull(declaredParams) { "PLIST ${stmt.plistName} not found" }
 
     private val hasElementResults: Boolean by lazy { calledParams.any { it.resultExpression != null } }
 

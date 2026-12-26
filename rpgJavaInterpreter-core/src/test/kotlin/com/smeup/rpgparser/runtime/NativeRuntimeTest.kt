@@ -37,6 +37,7 @@ import com.smeup.rpgparser.interpreter.MemoryStorage
 import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.Program
 import com.smeup.rpgparser.interpreter.ProgramParam
+import com.smeup.rpgparser.interpreter.ProgramStatusCode
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.Value
@@ -4918,7 +4919,12 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun noPassLiteralArguments() {
         assertSameOutput("smeup/MUDRNRAPU00268", listOf("ok"))
-        assertEquals(listOf("CallStmt at line 26"), delegatedStatements("smeup/MUDRNRAPU00268"))
+        assertEquals(listOf(), delegatedStatements("smeup/MUDRNRAPU00268"))
+        // The same after a failed call made by the old runtime
+        keepingOnTheOldRuntime("smeup/MUDRNRAPU00268", "'ERRORPGM'") {
+            assertSameOutput("smeup/MUDRNRAPU00268", listOf("ok"))
+            assertEquals(listOf("CallStmt at line 26"), delegatedStatements("smeup/MUDRNRAPU00268"))
+        }
     }
 
     /**
@@ -6197,12 +6203,16 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * The output of [programName], which calls the programs NATC473A-D of runtime/ and the Java programs NATJ473 (it adds
-     * 100 to its parameter) and NATJ478 (it changes its parameters in place and gives nothing back), followed by the traces of the calls and of the programs called.
+     * The output of [programName], which calls the programs NATC473A-D, NATC479A and NATC479B of runtime/ and the Java
+     * programs NATJ473 (it adds 100 to its parameter) and NATJ478 (it changes its parameters in place and gives nothing
+     * back), followed by the traces of the calls and of the programs called, with the errors reported and the calls
+     * failed among them; when it is [failing], the causes of its failure instead of the output.
      */
     private fun callOutput(
         programName: String,
         on: Boolean,
+        initialValues: Map<String, Value> = mapOf(),
+        failing: Boolean = false,
     ): List<String> {
         val traces = mutableListOf<String>()
         val configuration = Configuration()
@@ -6213,6 +6223,8 @@ open class NativeRuntimeTest : AbstractTest() {
         configuration.jarikoCallback.acceptJarikoTrace = { it.kind == JarikoTraceKind.CallStmt || it.kind == JarikoTraceKind.RpgProgram }
         configuration.jarikoCallback.startJarikoTrace = { traces += "start ${it.description}" }
         configuration.jarikoCallback.finishJarikoTrace = { traces += "finish" }
+        configuration.jarikoCallback.onError = { traces += "error at line ${it.absoluteLine}: ${it.error.message}" }
+        configuration.jarikoCallback.onCallPgmError = { traces += "failed call at line ${it.absoluteLine}: ${it.error.message}" }
         val doped =
             JvmMockProgram("NATJ473", listOf(ProgramParam("X", NumberType(7, 0)))) { _, params ->
                 listOf(DecimalValue(params["X"]!!.asDecimal().value + BigDecimal(100)))
@@ -6228,22 +6240,85 @@ open class NativeRuntimeTest : AbstractTest() {
             ExtendedCollectorSystemInterface(
                 jvmMockPrograms = listOf(doped, changingInPlace),
             ).apply { programFinders += DummyProgramFinder("/runtime/") }
-        return outputOf(programName, si = si, configuration = configuration) + traces
+        val run = { outputOf(programName, initialValues = initialValues, si = si, configuration = configuration) }
+        return (if (failing) causes(assertFails { run() }) else run()) + traces
     }
 
     /**
      * CALL by a literal name with PARM lines of plain variables or with no PARM, run natively: the parameters changed by
      * the program called, a program ending in RT called twice (its counter kept) and one ending in LR, more and fewer
-     * parameters than its *ENTRY PLIST, a Java program, the traces; only the call with an error indicator is left to
-     * the old runtime.
+     * parameters than its *ENTRY PLIST, a Java program, the traces, a program not found with an error indicator. The
+     * same with that last call kept on the old runtime.
      */
     @Test
     fun callsOfLiteralNames() {
         val expected = EXPECTED_NATIVE473
         assertEquals(expected, callOutput("runtime/NATIVE473", on = false), "old runtime")
         assertEquals(expected, callOutput("runtime/NATIVE473", on = true), "native runtime")
-        // Compiled before the first call, which fails here: the programs called are not found without callOutput
-        assertEquals(listOf("CallStmt at line 63"), delegatedStatements("runtime/NATIVE473", failing = true))
+        assertEquals(listOf(), delegatedStatementsOf("NATIVE473") { callOutput("runtime/NATIVE473", on = true) })
+        keepingOnTheOldRuntime("runtime/NATIVE473", "'NATNOPGM'") {
+            assertEquals(expected, callOutput("runtime/NATIVE473", on = true), "native runtime, last call on the old one")
+            assertEquals(
+                listOf("CallStmt at line 63"),
+                delegatedStatementsOf("NATIVE473") { callOutput("runtime/NATIVE473", on = true) },
+            )
+        }
+    }
+
+    /**
+     * CALL with the name of the program in a variable, an array element, a field of a data structure or a constant, a
+     * name the program called changes, an error indicator and the (E) extender (a program not found, one that ends
+     * well, one that fails), a named PLIST, all run natively; only a PLIST with an array element is left to the old
+     * runtime. The same output, traces, errors and failed calls.
+     */
+    @Test
+    fun callsByNameInAVariable() {
+        val expected =
+            listOf("11 CHANGED 1", "12 CHANGED 1", "13 CHANGED 2") +
+                listOf("14 CHANGED 3", "15 CHANGED 1", "C CALLED") +
+                listOf("C CALLED", "NATC473C") +
+                listOf("ON", "15 IND 1", "OFF", "16 CHANGED 1", "ON", "49 FAILS 1") +
+                listOf("ERROR", "49 FAILS 1", "OK", "21 CHANGED 1", "ERROR", "49 FAILS 1") +
+                listOf("50 CHANGED 4", "51 CHANGED 1", "6 CHANGED 1", "7 CAUGHT 1", "8 CAUGHT 2 1", "start NATC473A")
+        val old = callOutput("runtime/NATIVE479", on = false)
+        assertEquals(expected, old.take(expected.size), "old runtime")
+        assertEquals(2, old.count { it.startsWith("failed call at line 16: Program NATC479A") }, "failed calls")
+        assertEquals(old, callOutput("runtime/NATIVE479", on = true), "native runtime")
+        assertEquals(
+            listOf("CallStmt at line 92"),
+            delegatedStatementsOf("NATIVE479") { callOutput("runtime/NATIVE479", on = true) },
+        )
+        // Every call on the old runtime, between native statements
+        keepingOnTheOldRuntime("runtime/NATIVE479", " CALL") {
+            assertEquals(old, callOutput("runtime/NATIVE479", on = true), "calls on the old runtime")
+        }
+    }
+
+    /**
+     * Calls that end their program (NATIVE480): a program not found by the name in a variable, a name in an array element
+     * out of range (evaluated for the trace, before it starts: an error indicator does not catch it), a program that
+     * fails, a PLIST that does not exist. The same error, the same traces and error events on both runtimes.
+     */
+    @Test
+    fun failuresOfCallsByNameInAVariable() {
+        // The lines of the errors reported: the one of NATC479A, the CALL and the SELECT around it
+        val lines = listOf(listOf(21), listOf(24), listOf(16, 27, 18), listOf(31, 18), listOf(33))
+        for (mode in 1..5) {
+            val run = { on: Boolean ->
+                callOutput("runtime/NATIVE480", on, mapOf("MODE" to IntValue(mode.toLong())), failing = true)
+            }
+            val old = run(false)
+            val reported =
+                old
+                    .filter {
+                        it.startsWith(
+                            "error at line",
+                        )
+                    }.map { it.removePrefix("error at line ").substringBefore(':').toInt() }
+            assertEquals(lines[mode - 1], reported, "mode $mode")
+            assertEquals(old, run(true), "mode $mode")
+            assertEquals(listOf(), delegatedStatementsOf("NATIVE480") { run(true) }, "mode $mode")
+        }
     }
 
     /**
@@ -6340,7 +6415,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * Calls that change their caller other than through the values given back (NATIVE475, run by NATIVE476): a Java program that, through
      * the program stack, stores a number and a string of its caller, changes a fixed and a varying string in place,
-     * changes nothing, or does so and then fails (the call with an error indicator, left to the old runtime); a loop of
+     * changes nothing, or does so and then fails (the call with an error indicator); a loop of
      * calls of an RPG program in RT; a data structure and an array element passed. The native runtime reads again only
      * what was stored or changed in place during the call (see Sync.loadChanged): the same output as the old runtime.
      */
@@ -6360,6 +6435,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "7 FAILED SETBYJAVA VARIN 3",
                 "XXX XXX ZZZ",
                 "8 FAILED SETBYJAVA VARIN 3",
+                "510 CAUGHT SETBYJAVA VARIN 3",
                 "error NATJ475 fails at line 64",
                 "failed call NATJ475 fails at line 64",
                 "error NATJ475 fails at line 70",
@@ -6367,6 +6443,10 @@ open class NativeRuntimeTest : AbstractTest() {
             )
         assertEquals(expected, changingCallOutput(on = false), "old runtime")
         assertEquals(expected, changingCallOutput(on = true), "native runtime")
+        // The failing calls handed to the old runtime, which reads the variables back too
+        keepingOnTheOldRuntime("runtime/NATIVE475", "'NATJ475'                            99") {
+            assertEquals(expected, changingCallOutput(on = true), "native runtime, failing calls on the old one")
+        }
     }
 
     /**
@@ -6409,6 +6489,10 @@ open class NativeRuntimeTest : AbstractTest() {
                         error("NATJ475 fails")
                     }
                     7L -> (table[table.dataDefinitionByName("V")!!] as StringValue).value = "VARIN"
+                    8L -> {
+                        table[a] = DecimalValue(BigDecimal(500))
+                        throw ProgramStatusCode.ERROR_CALLING_PROGRAM.toThrowable(position = null)
+                    }
                 }
                 listOf(params["MODE"]!!)
             }
@@ -6479,16 +6563,8 @@ open class NativeRuntimeTest : AbstractTest() {
         programName: String,
         configure: (Configuration) -> Unit = {},
         failing: Boolean = false,
-    ): List<String>? {
-        var compiled = false
-        var delegated: List<String>? = null
-        NativeRuntime.compiled = { cu, statements ->
-            if (cu.procedureName == null) {
-                compiled = true
-                delegated = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
-            }
-        }
-        try {
+    ): List<String>? =
+        delegatedStatementsOf(programName) {
             if (failing) {
                 assertFails {
                     outputWithNativeRuntime(programName, on = true, configure = configure)
@@ -6496,6 +6572,24 @@ open class NativeRuntimeTest : AbstractTest() {
             } else {
                 outputWithNativeRuntime(programName, on = true, configure = configure)
             }
+        }
+
+    /** The statements [programName] hands to the old runtime when [run] runs it: not those of the programs it calls. */
+    private fun delegatedStatementsOf(
+        programName: String,
+        run: () -> Unit,
+    ): List<String>? {
+        var compiled = false
+        var delegated: List<String>? = null
+        NativeRuntime.compiled = { cu, statements ->
+            // The first program compiled is the caller, before it calls the others
+            if (cu.procedureName == null && !compiled) {
+                compiled = true
+                delegated = statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }
+            }
+        }
+        try {
+            run()
         } finally {
             NativeRuntime.compiled = null
         }

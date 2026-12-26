@@ -1,9 +1,9 @@
       * NATIVE473: calls of programs by a literal name, with PARM lines
       * that pass plain variables or with no PARM, which the native
-      * runtime runs without the old statement loop; a call with an error
-      * indicator, which it leaves to the old runtime. Run by
-      * NativeRuntimeTest.callsOfLiteralNames (the same output with the
-      * native runtime on and off).
+      * runtime runs without the old statement loop, also one with an
+      * error indicator. Run by NativeRuntimeTest.callsOfLiteralNames (the
+      * same output with the native runtime on and off, and with the call
+      * with the error indicator kept on the old runtime).
       * RPG notes: fixed format, D = declarations, C = code. CALL 'NAME'
       * calls the program NAME; the PARM lines under it pass the variables
       * of their result column by reference: what the called program
@@ -59,7 +59,7 @@
      C                   PARM                    N
      C                   EXSR      SHOW
       * A program that does not exist, with the error indicator 99: the
-      * call is skipped and 99 is set on (left to the old runtime)
+      * call is skipped and 99 is set on
      C                   CALL      'NATNOPGM'                           99
      C                   PARM                    N
      C     *IN99         DSPLY

@@ -3031,17 +3031,17 @@ private class Compilation(
         }
 
     /**
-     * A CALL of the main program by a literal name, with no PARM or with PARM lines that pass plain variables (a
-     * result field only, of a standalone number, string or indicator): see [NativeCall]. The other forms (a name in a
-     * variable, a named PLIST, factor 1 or 2, a result field the PARM defines, an array element or a field of a data
-     * structure, an error indicator, the (E) extender) and calls in procedures stay on the old runtime.
+     * A CALL of the main program, whatever gives its name and handles its errors (an error indicator, the (E)
+     * extender), with no PARM or with PARM lines, its own or those of the PLIST it names, that pass plain variables (a
+     * result field only, of a standalone number, string or indicator): see [NativeCall]. The other forms of PARM
+     * (factor 1 or 2, a result field the PARM defines, an array element or a field of a data structure) and calls in
+     * procedures stay on the old runtime. A PLIST that does not exist is the error of [ProgramCall], once it has found
+     * the program.
      */
     private fun compileProgramCall(stmt: CallStmt): NativeStmt? {
         if (rootProcedure != null || scope != null) return null
-        val name = stmt.expression as? StringLiteral ?: return null
-        if (stmt.plistName != null || stmt.errorIndicator != null || stmt.operationExtender != null) return null
-        if (!stmt.params.all { it.isPlainVariable() }) return null
-        return NativeCall(stmt, JarikoTrace(JarikoTraceKind.CallStmt, name.value.trim())).also {
+        if (stmt.programCall.declaredParams?.all { it.isPlainVariable() } == false) return null
+        return NativeCall(stmt).also {
             delegated += it
             if (repeatDepth > 0) repeatedDelegated += it
         }
@@ -10771,17 +10771,22 @@ private class DelegatedStmt(
  * A CALL run without the old statement loop (see compileProgramCall): around it what InternalInterpreter.execute does
  * for a CallStmt when the native runtime may run (no logging, no statement callback, no copy blocks, no annotations):
  * the trace of the call, then [ProgramCall], the call module both runtimes share, which finds the program, passes the
- * PARM variables, runs it and gives the values back. A called program can read and assign any variable of its caller
- * through the program stack, so, as when the statement is delegated, every native variable is written to the symbol
- * table before the call and read again after it. For the same reason the caller is a [SymbolTableCaller], not the
- * frame: the values passed are already there, and the values given back must be.
+ * PARM variables, runs it, gives the values back and sets the error indicator and %ERROR (which native code reads in
+ * the old runtime: the frame has no copy of them). A name that is not a literal is evaluated twice, by the old
+ * runtime: for the trace, before it starts (see toTracePoint), then for the call. A called program can read and assign
+ * any variable of its caller through the program stack, so, as when the statement is delegated, every native variable
+ * is written to the symbol table before the call and read again after it. For the same reason the caller is a
+ * [SymbolTableCaller], not the frame: the values passed are already there, and the values given back must be.
  */
 private class NativeCall(
     val stmt: CallStmt,
-    val trace: JarikoTrace,
 ) : NativeStmt(),
     Delegation {
     private val call = stmt.programCall
+
+    /** The trace of a call by a literal name; null when the name is evaluated at each call. */
+    private val literalTrace =
+        (stmt.expression as? StringLiteral)?.let { JarikoTrace(JarikoTraceKind.CallStmt, it.value.trim()) }
 
     override val named: Set<AbstractDataDefinition>? get() = null
 
@@ -10795,6 +10800,7 @@ private class NativeCall(
         val interpreter = f.interpreter
         val caller = SymbolTableCaller(interpreter)
         try {
+            val trace = literalTrace ?: JarikoTrace(JarikoTraceKind.CallStmt, caller.programName(stmt.expression))
             interpreter.getConfiguration().jarikoCallback.traceBlock(trace) { call.execute(caller) }
         } catch (e: ControlFlowException) {
             f.sync.load(f)
