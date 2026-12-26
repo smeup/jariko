@@ -198,19 +198,14 @@ class FunctionWrapper(
                         val field = functionValue.definition as? FieldDefinition
                         if (field != null) {
                             // written into the data structure, as EVAL does: the symbol table holds only the structure
-                            val container = interpreterStatus.symbolTable[functionValue.dataStructureOf(field)]
-                            val target =
-                                if (container is OccurableDataStructValue) container[occurrences[index]!!] else container as DataStructValue
-                            val returned =
-                                keepBytesAfterParameter(
-                                    functionValue.value,
-                                    functionParam.type,
-                                    function is RpgFunction,
-                                    // read now: the procedure may have changed the field itself
-                                    { target[field] },
-                                    field.type,
-                                )
-                            target.set(field, coerce(returned, field.type))
+                            giveBackToField(
+                                interpreterStatus.symbolTable[functionValue.dataStructureOf(field)],
+                                occurrences[index],
+                                field,
+                                functionValue.value,
+                                functionParam.type,
+                                function is RpgFunction,
+                            )
                         } else {
                             val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
                             // The caller variable and the prototype parameter may have different types
@@ -232,6 +227,24 @@ class FunctionWrapper(
             }
         }
     }
+}
+
+/**
+ * Writes the [value] a parameter of [paramType] has at the end of a call into the [field] passed by reference, of the
+ * data structure [container] or of its [occurrence] current at the call. [fromRpg]: the function called is an RPG one.
+ */
+internal fun giveBackToField(
+    container: Value,
+    occurrence: Int?,
+    field: FieldDefinition,
+    value: Value,
+    paramType: Type,
+    fromRpg: Boolean,
+) {
+    val target = if (container is OccurableDataStructValue) container[occurrence!!] else container as DataStructValue
+    // the current value is read now: the procedure may have changed the field itself
+    val returned = keepBytesAfterParameter(value, paramType, fromRpg, { target[field] }, field.type)
+    target.set(field, coerce(returned, field.type))
 }
 
 private fun FunctionValue.dataStructureOf(field: FieldDefinition): AbstractDataDefinition = dataStructure ?: field.container

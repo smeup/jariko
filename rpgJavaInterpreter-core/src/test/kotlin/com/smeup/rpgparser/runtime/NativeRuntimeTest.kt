@@ -31,6 +31,8 @@ import com.smeup.rpgparser.interpreter.DataStructureType
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FeatureFlag
 import com.smeup.rpgparser.interpreter.FieldType
+import com.smeup.rpgparser.interpreter.Function
+import com.smeup.rpgparser.interpreter.ISymbolTable
 import com.smeup.rpgparser.interpreter.IndexedStringBuilder
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
@@ -39,6 +41,7 @@ import com.smeup.rpgparser.interpreter.NumberType
 import com.smeup.rpgparser.interpreter.Program
 import com.smeup.rpgparser.interpreter.ProgramParam
 import com.smeup.rpgparser.interpreter.ProgramStatusCode
+import com.smeup.rpgparser.interpreter.RpgFunction
 import com.smeup.rpgparser.interpreter.RpgProgram
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
@@ -3056,7 +3059,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * CALLP of a procedure that reads or changes the number passed to it (by value, or by reference: the parameter
      * comes back only when it changed, over what the procedure wrote to the variable; the same variable passed twice),
-     * natively. A string the procedure reads, a field by reference over storage the procedure writes stay on the old
+     * natively, as a field by reference over storage the procedure writes. A string the procedure reads stays on the old
      * runtime; a CALLP from a procedure with its own X (RP) is native. The test also runs it keeping CALLP inside
      * procedures on the old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime
      * calls the procedures, as before CALLP inside procedures was native.
@@ -3067,13 +3070,13 @@ open class NativeRuntimeTest : AbstractTest() {
         keepingCallPInProceduresOnTheOldRuntime {
             assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB         214", "51 322"))
             assertEquals(
-                listOf("CallPStmt at line 85", "CallPStmt at line 86", "CallPStmt at line 91"),
+                listOf("CallPStmt at line 85", "CallPStmt at line 91"),
                 delegatedStatements("runtime/NATIVE262"),
             )
         }
         // Natively since a CALLP inside a procedure is native
         assertSameOutput("runtime/NATIVE262", listOf("10 11 111 211 211 212 222", "114", "ABAB         214", "51 322"))
-        assertEquals(listOf("CallPStmt at line 85", "CallPStmt at line 86"), delegatedStatements("runtime/NATIVE262"))
+        assertEquals(listOf("CallPStmt at line 85"), delegatedStatements("runtime/NATIVE262"))
     }
 
     /**
@@ -4758,7 +4761,7 @@ open class NativeRuntimeTest : AbstractTest() {
             expected,
             outputWithNativeRuntime("runtime/NATIVE350", on = true) { it.jarikoCallback.onEnterFunction = { _, _, _ -> } },
         )
-        assertEquals(listOf("CallPStmt at line 45", "CallPStmt at line 51"), delegatedStatements("runtime/NATIVE350"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE350"))
     }
 
     /** An array given back that does not fit the array passed: the same error on both runtimes, natively. */
@@ -5251,28 +5254,133 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * Data structure subfields passed by reference (fixed, varying, numeric, qualified, of an OCCURS structure), by CALLP
      * and in expressions, from the main program and from a procedure: the copy goes back into the structure when the
-     * procedure changed it, a direct change through the name of the subfield is kept otherwise (issue #957). The calls
-     * stay on the old runtime, and so does the procedure making them.
+     * procedure changed it, a direct change through the name of the subfield is kept otherwise (issue #957). Natively
+     * but for the calls of POCC, whose OCCUR keeps it on the old runtime.
      */
     @Test
     fun subfieldArguments() {
         val expected = listOf("new   |xyz|3|2.50", "new |11", "21 5", "dir   |par", "36 12", "new   |5.00|13")
         assertSameOutput("runtime/NATIVE376", expected)
-        assertEquals(
+        assertEquals(listOf("CallPStmt at line 57", "CallPStmt at line 67"), delegatedStatements("runtime/NATIVE376"))
+    }
+
+    /**
+     * Fields of data structures passed by reference: every type, parameters of other types and lengths, overlaid fields,
+     * a structure given new storage by the procedure, occurrences, arrays, `DS.FIELD`, fields of structures local to a
+     * procedure, recursion; all natively, but a field read before a call that changes it and a structure passed with a field of it. The calls a callback on
+     * procedure calls hands to the old runtime give the values back the same way, and so do those that find another
+     * function than the one compiled, from the main program and from a native procedure.
+     */
+    @Test
+    fun fieldsByReference() {
+        val expected =
             listOf(
-                "CallPStmt at line 47",
-                "CallPStmt at line 48",
-                "CallPStmt at line 49",
-                "CallPStmt at line 56",
-                "CallPStmt at line 57",
-                "CallPStmt at line 67",
-                "CallPStmt at line 76",
-                "CallPStmt at line 78",
-                "EvalStmt at line 83",
-                "CallPStmt at line 87",
-            ),
-            delegatedStatements("runtime/NATIVE376"),
+                "2.50 3.50 5 6",
+                "2.00 3.00",
+                "xyzdef|zd",
+                "xyzdef|v+|26",
+                "on",
+                "12ZZef|",
+                "4.00 second",
+                "77.00",
+                "1 1xyz 05",
+                "9 0",
+                "21 5",
+                "0 0",
+                "22",
+                "70",
+                "54",
+                "6long  |",
+                "10",
+                "abcdef",
+                "123xyz",
+                "6long  5",
+                "2.00xyz  9 5|00200xyz  000005000 11",
+                "60",
+                "78.00 xyz  22 10 671 61",
+            )
+        assertSameOutput("runtime/NATIVE498", expected)
+        assertEquals(
+            listOf("EvalStmt at line 188", "EvalStmt at line 198", "EvalStmt at line 203", "EvalStmt at line 205"),
+            delegatedStatements("runtime/NATIVE498"),
         )
+        assertEquals(
+            expected,
+            outputWithNativeRuntime("runtime/NATIVE498", on = true) { it.jarikoCallback.onEnterFunction = { _, _, _ -> } },
+        )
+        assertEquals(expected, outputCallingOtherFunctions("runtime/NATIVE498", setOf("LOCALS", "GLOBALS", "REC")))
+    }
+
+    /** A field with more digits than the parameter it is passed to by reference: the same error, after a native call. */
+    @Test
+    fun fieldTooLongForItsParameter() {
+        assertSameError("runtime/NATIVE499")
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE499", failing = true))
+    }
+
+    /** The program that verified issue #957 on IBM i: its calls run natively but those of procedures with an OCCUR. */
+    @Test
+    fun fieldsByReferenceOfIbmi957() {
+        val old = outputWithNativeRuntime("IBMI957", on = false)
+        assertEquals("A01 11.75", old.first())
+        assertEquals(old, outputWithNativeRuntime("IBMI957", on = true))
+        assertEquals(listOf("CallPStmt at line 159"), delegatedStatements("IBMI957"))
+    }
+
+    /**
+     * STATIC data of a procedure passed by reference (NATIVE500): the old runtime does not find it to give it its value
+     * back, so a call that changes it fails; natively too, in a procedure without loops and in one compiled alone.
+     */
+    @Test
+    fun staticDataByReference() {
+        fun run(
+            mode: Long,
+            on: Boolean,
+        ): List<String> {
+            val si = ExtendedCollectorSystemInterface()
+            val error =
+                assertFails { outputWithNativeRuntime("runtime/NATIVE500", on, initialValues = mapOf("MODE" to IntValue(mode)), si = si) }
+            return si.displayed + causes(error)
+        }
+        for ((mode, shown) in listOf(1L to listOf("7"), 2L to listOf("71", "72", "73"))) {
+            val old = run(mode, on = false)
+            assertEquals(shown, old.take(shown.size), "mode $mode, old runtime")
+            assertEquals("NullPointerException: null", old.last(), "mode $mode, old runtime")
+            assertEquals(old, run(mode, on = true), "mode $mode, native runtime")
+        }
+    }
+
+    /**
+     * Values passed by reference in calls that native procedures make, when the system interface gives another function
+     * than the one compiled, so that the old runtime makes the call: the locals and parameters passed (numbers, strings,
+     * indicators, arrays) get their values back all the same.
+     */
+    @Test
+    fun callsOfOtherFunctionsInProcedures() {
+        for ((program, compiled) in OTHER_FUNCTIONS) {
+            assertEquals(outputWithNativeRuntime(program, on = false), outputCallingOtherFunctions(program, compiled), program)
+        }
+    }
+
+    /**
+     * The output of [programName] on the native runtime with a system interface that gives a new function at every call
+     * but for the procedures [compiled]: the native runtime runs only these.
+     */
+    private fun outputCallingOtherFunctions(
+        programName: String,
+        compiled: Set<String>,
+    ): List<String> {
+        val si =
+            object : ExtendedCollectorSystemInterface() {
+                override fun findFunction(
+                    globalSymbolTable: ISymbolTable,
+                    name: String,
+                ): Function? {
+                    val function = super.findFunction(globalSymbolTable, name)
+                    return if (name.uppercase() in compiled) function else RpgFunction((function as RpgFunction).compilationUnit)
+                }
+            }
+        return outputWithNativeRuntime(programName, on = true, si = si)
     }
 
     /** An error in a procedure called by CALLP from a procedure, after it wrote its parameters: the same error, natively. */
@@ -7187,6 +7295,14 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     private companion object {
+        /** Programs whose procedures call others, with the ones that stay native (see callsOfOtherFunctionsInProcedures). */
+        val OTHER_FUNCTIONS =
+            listOf(
+                "runtime/NATIVE368" to setOf("PLOC", "PPAR", "PGLB", "PREC", "PSTR", "PUSEI", "PDS", "PRS"),
+                "runtime/NATIVE369" to setOf("PLOC", "PPAR", "PGLB", "PREC", "PSELF"),
+                "runtime/NATIVE372" to setOf("PLOC", "PPAR", "PGLB", "PARR", "PNOP", "PREC", "PNEST"),
+            )
+
         /** For each case of NATIVE490, what it shows and the statement it fails at (see programsThatCallThemselves). */
         val SELF_CALLS =
             listOf(

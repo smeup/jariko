@@ -1155,7 +1155,7 @@ procedures of 32 programs do not run natively, by what holds them:
 | 2 | a `CONST` parameter assigned (the old runtime fails) | 5 | APIPGM5, PROCEDURE4, PROCEDURE_Q, NATIVE344, NATIVE345 |
 | 3 | an argument read before a call that changes it, or of another type (on purpose in the tests) | 5 | NATIVE368 (2), NATIVE369, NATIVE372, NATIVE375 |
 | 4 | a call of a procedure that does not run natively (held by another reason of this table) | 2 (3 before NATIVE393) | NATIVE371 PUSE, NATIVE372 PCALLS |
-| 5 | a subfield of a data structure of the program passed by reference (issue #957, on purpose) | 2 | IBMI957 PL, NATIVE376 PIN |
+| 5 | a subfield of a data structure of the program passed by reference (issue #957, on purpose; native since NATIVE498) | 2 | IBMI957 PL, NATIVE376 PIN |
 | 6 | PA names data its caller RP hides (compiled alone), and RP in the test leg that keeps it on the old runtime | 2 + 2 | NATIVE275, NATIVE280 |
 | 7 | an `EVAL` of P_RxSOC (£JAX_PC1): a named constant of the procedure (`EVAL AAA010 = C_CR`) | 0 (2 before NATIVE393) | |
 | 8 | a value procedure that can end without `RETURN` (on purpose) | 2 | NATIVE362, NATIVE363 |
@@ -1405,7 +1405,7 @@ unchanged), by reason:
 
 | # | Reason | Programs | Places |
 |---|---|---|---|
-| 1 | a subfield of a data structure passed by reference (issue #957, on purpose: IBMI957, NATIVE376, NATIVE262, NATIVE350) | 4 | 37 |
+| 1 | a subfield of a data structure passed by reference (issue #957, native since NATIVE498: IBMI957, NATIVE376, NATIVE262, NATIVE350) | 4 | 37 |
 | 2 | a procedure that does not run natively: a `CONST` parameter assigned (APIPGM5, PROCEDURE4, PROCEDURE_Q, the old runtime fails), file statements (MUDRNRAPU001132/1133), a `RETURN` with a call (MUDRNRAPU001135/1136), data its caller hides or kept on purpose (NATIVE261, NATIVE275, NATIVE280, NATIVE372) | 11 | 14 |
 | 3 | doped procedures, by design (DOPED_PROC, DOPED_PROC2, DOPED_PROC3, PERF_PROC_2) | 4 | 6 |
 | - | a data area defined in the procedure (DTAREAINPROC), the array passed also named by the procedure (NATIVE347, on purpose) | 2 | 2 |
@@ -1693,9 +1693,8 @@ main ones:
   `%XFOOT` and `SORTA` in a procedure of an array field of a data structure (in the main program they are native: the
   old runtime's `xfoot` and `sortA` on the array field, which `sortA` sorts in the structure, binary elements by value,
   issue #988; `SORTA DS.FIELD` is native in both, NATIVE495 and NATIVE497);
-- `CALLP`: with an error indicator, of a procedure that reaches a string passed or a data structure
-  field passed by reference (a number or an indicator it reaches is native: both runtimes read the arguments before
-  the call, and a parameter passed by reference comes back only when it changed, over what the procedure wrote to the
+- `CALLP`: with an error indicator, of a procedure that reaches a string variable passed (a number, an indicator or
+  a field of a data structure it reaches is native: both runtimes read the arguments before the call, and a parameter passed by reference comes back only when it changed, over what the procedure wrote to the
   variable), with a numeric parameter passed by reference of a type other than the variable's (a variable that got
   `*ZEROS` is native since NATIVE409: it holds the zero of its type, issue #884), or of a procedure that does not run natively (data structures…). A string variable
   passed by reference (fixed or varying) gets the value back as the old runtime gives it: when the copy differs from
@@ -1703,7 +1702,8 @@ main ones:
   gets the copy back padded to the parameter (or cut to its own length), even when the procedure did not change it.
   The same parameters passed by reference are native in calls in expressions of the main program and of procedures
   (to a local, a parameter or a variable of the program, which the old runtime finds by name in the symbol table of
-  the procedure; not to a `CONST` parameter; in a recursive call the value goes to the variable of the running call
+  the procedure; not to a `CONST` parameter nor to `STATIC` data, which the old runtime does not find: it fails when
+  the value changed, NATIVE500; in a recursive call the value goes to the variable of the running call
   after its locals are put back): the value goes back right after the call, before the rest of the expression, as
   in the old runtime, so `X = P(X) + X` reads the X that P gave back; a variable read before a call that gives it a value back (`X + P(X)`) keeps the
   statement on the old runtime, as for the data the procedure reaches (see Fallback); so does a local of the
@@ -1716,12 +1716,15 @@ main ones:
   of the same decimals, which gives the kind of its value beforehand, NATIVE392),
   calls in its arguments made first in the old order; a local read before a call in the arguments that gives it a
   value back (`CALLP P(L: Q(L))`) keeps the procedure on the old runtime, and so does a `CALLP` of a procedure that
-  does not run natively. A subfield of a data structure passed by reference to a string, number or indicator
-  parameter (`P(F)`, `P(DS.F)`, a subfield of a structure with occurrences), by `CALLP` or in an expression, keeps
-  the statement (inside a procedure, the procedure) on the old runtime, which gives the copy back into the data
-  structure, converted to the subfield, at the occurrence current at the call, only when it differs from the value
-  passed: a change the procedure made directly to the subfield is kept otherwise (issue #957). An array subfield
-  passed by its name (of a structure without occurrences) is native, see Procedures;
+  does not run natively. A subfield of a data structure passed by reference (`P(F)`, `P(DS.F)`, a subfield of a
+  structure with occurrences or of a structure of the procedure, an array subfield as a whole), by `CALLP` or in an
+  expression, is native (NATIVE498): the copy goes back into the data structure by the code of the old runtime
+  (`giveBackToField` in `interpreter/function.kt`), converted to the subfield, at the occurrence current at the call,
+  only when it differs from the value passed: a change the procedure made directly to the subfield is kept otherwise
+  (issue #957). Not a subfield of an unlimited string type, nor a call that also passes a whole structure by
+  reference to a string in an expression. When the system interface gives another function than the one compiled, the
+  old runtime makes the call: in a procedure it finds the locals passed by reference in the symbol table of the
+  procedure, as in the old runtime, and they are read again after it;
 - `SCAN`, `CHECK`, `CHECKR`, `XLATE`, `SUBST`: a start or length that is not an integer the native runtime computes
   (the old runtime reads it as the text of its value parsed as an `Int`, which the native one repeats); at run time,
   a start below 1 or beyond the string and a negative length of `SCAN`, `CHECK`, `CHECKR` and `SUBST` (in a
@@ -1857,7 +1860,7 @@ main ones:
   field of a data structure gets the copy back into its structure, when it differs from the field as it was at the
   call (issue #957): a change the procedure made to the field directly, by another name of its storage, is kept
   when the copy did not change (always changed for a parameter of another type: the elements get its decimals);
-  `DS.FIELD` and array fields of structures with occurrences stay on the old runtime. An array a procedure declares (numbers or strings, without compile-time data or
+  `DS.FIELD` and array fields of structures with occurrences or of a procedure too (NATIVE498). An array a procedure declares (numbers or strings, without compile-time data or
   `STATIC`, without `INZ` or with the `INZ` of a literal) is native: a new array at every call (the literal, or its
   blank value, coerced to its type, every element getting it, as `FunctionInterpreter` gives it), whose elements it
   reads and writes; a varying array with the `INZ` of a value stays on the old runtime (which refuses the elements it
@@ -2217,6 +2220,9 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
 
 - `EVAL` of an array with fewer elements into `DS.FIELD` leaves the other elements zero or blank; IBM i keeps them, as
   jariko does for a plain array. NATIVE495.
+- A `STATIC` variable of a procedure passed by reference to a procedure that changes it fails (a
+  `NullPointerException`: `FunctionWrapper` does not find the variable to give it its value back); IBM i changes the
+  variable. NATIVE500.
 - `RESET` of a `STATIC` variable of a procedure fails ("Data definition ... not found"); IBM i gives it its initial
   value.
 

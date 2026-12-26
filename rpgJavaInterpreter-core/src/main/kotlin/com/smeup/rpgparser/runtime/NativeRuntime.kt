@@ -113,6 +113,7 @@ import com.smeup.rpgparser.interpreter.fillCurrentLength
 import com.smeup.rpgparser.interpreter.forType
 import com.smeup.rpgparser.interpreter.formatAs
 import com.smeup.rpgparser.interpreter.formatAsWord
+import com.smeup.rpgparser.interpreter.giveBackToField
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.initialFieldValue
 import com.smeup.rpgparser.interpreter.kListSearchValues
@@ -2088,7 +2089,8 @@ private class Compilation(
      * counts as data that call reaches. When a procedure reaches the data itself ([reached]), only for a number or an
      * indicator: the old runtime passes a variable to a call as the value it holds, the same instance, so a string
      * (mutable) that the procedure changes in place could change the parameter too, which the native runtime copies;
-     * numbers and indicators are never changed in place. A string only given back gets a new value, its instance is
+     * numbers and indicators are never changed in place, and a field of a data structure is read into a new value (see
+     * [readsField]). A string only given back gets a new value, its instance is
      * not changed.
      */
     private fun readInOldOrder(
@@ -2100,7 +2102,14 @@ private class Compilation(
     ): Boolean {
         val data = ref.variable.referred ?: return false
         // A whole data structure too: the old runtime reads it into a copy (a string, a parameter), never shared
-        if (reached && data.type !is NumberType && data.type !is BooleanType && data.type !is DataStructureType) return false
+        if (reached &&
+            data.type !is NumberType &&
+            data.type !is BooleanType &&
+            data.type !is DataStructureType &&
+            !readsField(ref)
+        ) {
+            return false
+        }
         val end = ref.position?.end ?: return false
         val storage = storageOf(data)
         // The innermost call whose arguments hold ref: the calls are ordered, inner calls end first
@@ -2114,6 +2123,27 @@ private class Compilation(
             val c = ordered[k].position!!.end
             c > end && (until == null || c < until) && (storage in reachedBy[k] || storage in givenBy[k])
         }
+    }
+
+    /**
+     * Whether [ref] reads a field of a data structure, by its name or as the structure of `DS.FIELD`: the old runtime
+     * makes a new value of its bytes at every read (DataStructValue.get), so nothing changes in place the value read.
+     * An array field is a view of the structure, whose elements are read so, and a call gets a copy of it. Not an
+     * unlimited string, which the structure holds as a value.
+     */
+    private fun readsField(ref: DataRefExpr): Boolean {
+        val qualified = ref.parent as? QualifiedAccessExpr
+        val field =
+            (
+                if (qualified != null &&
+                    qualified.container === ref
+                ) {
+                    qualified.field.referred
+                } else {
+                    ref.variable.referred
+                }
+            ) as? FieldDefinition
+        return field != null && field.type !is UnlimitedStringType
     }
 
     /**
@@ -2216,12 +2246,23 @@ private class Compilation(
         ) {
             return null
         }
+        // The fields of data structures passed by reference get their values back into the structures
+        val fields =
+            Array(call.args.size) { k ->
+                if (procedure.parameters[k].paramPassedBy == ParamPassedBy.Reference) passedFieldOf(call.args[k]) else null
+            }.takeIf { all -> all.any { it != null } }
+        // Whole structures get theirs back before the fields (see CallStep.run), the old runtime in the order of the
+        // parameters
+        if (fields != null && structuresOut != null) return null
         val arguments =
             call.args.mapIndexed { index, arg ->
                 val parameter = procedure.parameters[index]
-                // A subfield passed by reference as DS.FIELD gets the value back in its data structure, at the occurrence
-                // current at the call (FunctionWrapper, issue #957): left to the old runtime
-                if (parameter.paramPassedBy == ParamPassedBy.Reference && arg is QualifiedAccessExpr && arg.container is DataRefExpr) {
+                // One passed by reference as DS.FIELD that cannot get its value back natively (see passedFieldOf)
+                if (parameter.paramPassedBy == ParamPassedBy.Reference &&
+                    arg is QualifiedAccessExpr &&
+                    arg.container is DataRefExpr &&
+                    fields?.get(index) == null
+                ) {
                     return null
                 }
                 // An array of the main program passed to an array parameter, by CALLP or in an expression: read by the
@@ -2229,7 +2270,7 @@ private class Compilation(
                 // the expression, as FunctionWrapper does (the expression reading it is left to the old runtime, see
                 // passedByReference and readInOldOrder)
                 if (parameter.type is ArrayType) {
-                    if (callerArrayOf(arg) == null && localArrayOf(arg) == null) return null
+                    if (fields?.get(index) == null && callerArrayOf(arg) == null && localArrayOf(arg) == null) return null
                     return@mapIndexed Nop to -1
                 }
                 if (parameter.type is BooleanType) {
@@ -2275,15 +2316,42 @@ private class Compilation(
             result,
             reached?.data.orEmpty(),
             copyOut,
-            inProcedure = scope != null,
-            Array(
-                call.args.size,
-            ) { k -> if (procedure.parameters[k].type is ArrayType) callerArrayOf(call.args[k]) else oldArgumentData(call.args[k]) },
+            caller = scope?.procedure,
+            Array(call.args.size) { k ->
+                if (fields?.get(k) != null) {
+                    null
+                } else if (procedure.parameters[k].type is ArrayType) {
+                    callerArrayOf(call.args[k])
+                } else {
+                    oldArgumentData(call.args[k])
+                }
+            },
             structuresOut,
             Array(call.args.size) { k -> if (procedure.parameters[k].type is ArrayType) localArrayOf(call.args[k]) else null }
                 .takeIf { arrays -> arrays.any { it != null } },
             callsPrograms = reached?.callsPrograms ?: true,
+            fields = fields,
+            locals = localArguments(call, procedure, fields),
         )
+    }
+
+    /**
+     * For each argument [call] passes to [procedure] by reference, the local or parameter of the procedure being
+     * compiled it names, or whose field it is ([fields]): null for the others, and when there is none. STATIC data is in
+     * the symbol table of the old runtime.
+     */
+    private fun localArguments(
+        call: FunctionCall,
+        procedure: NativeProcedure,
+        fields: Array<PassedField?>?,
+    ): Array<LocalArgument?>? {
+        val scope = scope ?: return null
+        return Array(call.args.size) { k ->
+            if (procedure.parameters[k].paramPassedBy != ParamPassedBy.Reference) return@Array null
+            val named = fields?.get(k)?.ds ?: (call.args[k] as? DataRefExpr)?.variable?.referred ?: return@Array null
+            val local = scope.canonical(named)?.takeIf { !it.static && slots.hasLocal(it) } ?: return@Array null
+            LocalArgument(local, slots[local]!!)
+        }.takeIf { all -> all.any { it != null } }
     }
 
     /**
@@ -2340,8 +2408,8 @@ private class Compilation(
      * coerced to it) or a numeric variable of the type of the parameter, for which the coercion changes nothing.
      * Nothing goes back from an indicator the procedure only reads (see [parametersOnlyRead]): it keeps the value
      * passed, which coerce does not change. An array gives its value back by the call itself (see
-     * CallStep.giveArraysBack), and [inExpression] a data structure passed to a fixed-length string (see
-     * [structuresGivenBack]).
+     * CallStep.giveArraysBack), and so do a field of a data structure (see [passedFieldOf]) and, [inExpression], a
+     * data structure passed to a fixed-length string (see [structuresGivenBack]).
      */
     private fun copyOutOf(
         call: FunctionCall,
@@ -2355,6 +2423,11 @@ private class Compilation(
             val arg = call.args.getOrNull(k)
             if (parameter.paramPassedBy != ParamPassedBy.Reference || arg !is DataRefExpr) return@IntArray -1
             if (parameter.type is ArrayType) return@IntArray -1
+            // A field gets its value back in its data structure (see CallStep.giveFieldsBack)
+            if (arg.variable.referred is FieldDefinition) {
+                if (passedFieldOf(arg) == null) return null
+                return@IntArray -1
+            }
             if (inExpression && structureGivenBack(arg, parameter) != null) return@IntArray -1
             if (parameter.type is BooleanType && parametersOnlyRead(procedure.function.compilationUnit, listOf(parameter))) {
                 return@IntArray -1
@@ -2363,6 +2436,8 @@ private class Compilation(
             // anyway) or to a variable of the program, as the old symbol table of the procedure finds it by name (see
             // CallStep.copyOut: after the call has put back the locals of a running call of the same procedure)
             if (arg.variable.referred?.const == true) return null
+            // Nor to STATIC data, which FunctionWrapper does not find by name: it fails when the value changed
+            if (arg.variable.referred?.static == true) return null
             when (val type = parameter.type) {
                 // An indicator variable, as a number (coerce changes no BooleanValue)
                 is BooleanType -> booleanSlotOf(arg) ?: return null
@@ -2432,7 +2507,8 @@ private class Compilation(
 
     /**
      * The variables [call] passes to parameters passed by reference, which may get a value back at the end of the
-     * call (see [copyOutOf]): not the data structures and arrays, which [passedByReference] gives.
+     * call (see [copyOutOf]), and the data structures of the fields it passes so: not the whole data structures and
+     * arrays, which [passedByReference] gives.
      */
     private fun givenBackTo(call: FunctionCall): List<AbstractDataDefinition> {
         val function =
@@ -2444,10 +2520,34 @@ private class Compilation(
         val parameters = function.compilationUnit.proceduresParamsDataDefinitions.orEmpty()
         return call.args.indices.mapNotNull { k ->
             if (parameters.getOrNull(k)?.paramPassedBy != ParamPassedBy.Reference) return@mapNotNull null
+            // A field gives its value back into its structure (see passedFieldOf)
+            passedFieldOf(call.args[k])?.let { return@mapNotNull it.ds }
             (call.args[k] as? DataRefExpr)?.variable?.referred?.takeIf {
                 !(it is DataDefinition && it.type is DataStructureType) && it.type !is ArrayType
             }
         }
+    }
+
+    /**
+     * The field of a data structure [arg] names, by its name or as `DS.FIELD`, which gets its value back when it is
+     * passed by reference (FunctionWrapper, issue #957): of any type but an unlimited string, an array field as a whole
+     * too, of a structure of the program that the procedure being compiled does not hide (of its current occurrence) or
+     * of one local to it (see [localStructureOf]); null for any other argument.
+     */
+    private fun passedFieldOf(arg: Expression): PassedField? {
+        if (arg is QualifiedAccessExpr) {
+            val (ds, field) = qualifiedOf(arg, local = true) ?: qualifiedArrayOf(arg) ?: return null
+            return PassedField(ds, field, structureSlot(ds), unqualified = false)
+        }
+        val named = (arg as? DataRefExpr)?.variable?.referred as? FieldDefinition ?: return null
+        if (named.type is UnlimitedStringType) return null
+        val container = named.container
+        if (isProgramField(named)) {
+            if ((container.type !is DataStructureType && container.type !is OccurableDataStructureType) || container.isArray()) return null
+            return PassedField(container, named, -1, unqualified = true)
+        }
+        val ds = localStructureOf(container) ?: return null
+        return PassedField(ds, ds.fields.firstOrNull { it.name == named.name } ?: return null, structureSlot(ds), unqualified = true)
     }
 
     /**
@@ -2466,9 +2566,9 @@ private class Compilation(
      * (FunctionWrapper), a parameter passed by reference gives its value back after the call to the variable passed,
      * when the value changed (see [copyOutOf]). The procedure may reach a number or an indicator passed: both runtimes
      * read the arguments before the call, and a parameter passed by reference gives its value back only when it
-     * changed, over what the procedure wrote to the variable, as the old runtime does. Not a string the procedure
-     * reaches (the old runtime passes the instance the variable holds, which the procedure could change in place), nor
-     * a field passed by reference that the procedure reaches (by storage, see [storageOf]).
+     * changed, over what the procedure wrote to the variable, as the old runtime does. So may it a field of a data
+     * structure (see [readsField]). Not a string the procedure reaches (the old runtime passes the instance the
+     * variable holds, which the procedure could change in place).
      */
     private fun compileCallP(stmt: CallPStmt): NativeStmt? {
         if (stmt.errorIndicator != null) return null
@@ -2485,17 +2585,14 @@ private class Compilation(
         val reached = reachedData(call.function.name) ?: return null
         val named = reached.data.mapTo(HashSet()) { storageOf(it) }.filterTo(HashSet()) { seenByCalls(it, globals) }
         val procedure = procedureFor(call.function.name) ?: return null
-        val parameters = procedure.parameters
         if (!procedure.accepts(call.args.size)) return null
         if (named.isNotEmpty()) {
-            for (k in call.args.indices) {
-                for (ref in call.args[k].collectByType(DataRefExpr::class.java)) {
+            for (arg in call.args) {
+                for (ref in arg.collectByType(DataRefExpr::class.java)) {
                     val data = ref.variable.referred ?: return null
                     if (storageOf(data) !in named) continue
-                    // An indicator, as a number, is never changed in place
-                    if (data.type !is NumberType && data.type !is BooleanType) return null
-                    // Caution: slotOf gives no slot to a field today
-                    if (parameters[k].paramPassedBy == ParamPassedBy.Reference && data is FieldDefinition) return null
+                    // An indicator, as a number, is never changed in place; a field is read into a new value
+                    if (data.type !is NumberType && data.type !is BooleanType && !readsField(ref)) return null
                 }
             }
         }
@@ -11228,13 +11325,7 @@ private class ProcedureCaller(
     val localSlots: IntArray,
 ) {
     fun callerOf(f: Frame): CallerData {
-        val interpreter =
-            f.procedureInterpreters[procedure.index]
-                ?: procedureInterpreter(
-                    f.interpreter.getSystemInterface(),
-                    procedure.function.compilationUnit.procedureName!!,
-                    f.interpreter.getStatus(),
-                ).also { f.procedureInterpreters[procedure.index] = it }
+        val interpreter = procedure.interpreterOf(f)
         val table = interpreter.getGlobalSymbolTable()
         // STATIC data is written with the variables of the program
         for (i in locals.indices) if (!locals[i].static) table[locals[i]] = f.sync.valueOf(f, localSlots[i])
@@ -15719,6 +15810,15 @@ private class NativeProcedure(
         }
     }
 
+    /**
+     * The interpreter the old runtime would run it on, whose symbol table has the program's as its parent and only the
+     * locals given to it (see [ProcedureCaller]): made once for the frame.
+     */
+    fun interpreterOf(f: Frame): InternalInterpreter =
+        f.procedureInterpreters[index]
+            ?: procedureInterpreter(f.interpreter.getSystemInterface(), procedureName, f.interpreter.getStatus())
+                .also { f.procedureInterpreters[index] = it }
+
     /** The values of the locals of the running call, which a call of the same procedure would overwrite. */
     fun save(f: Frame): SavedSlots = SavedSlots(f, localSlots)
 }
@@ -15851,10 +15951,11 @@ private class CallStep(
     /** For each parameter, the slot its value goes back to when it changed, -1 for none (see Compilation.copyOutOf). */
     val copyOut: IntArray,
     /**
-     * Whether a procedure makes the call: the variables of [copyOut] may be its locals and parameters, which the old
-     * runtime finds in the symbol table of the procedure, not in the one of the program (see runOnOldRuntime).
+     * The procedure that makes the call, null for the main program: what it passes may be its locals and parameters,
+     * which the old runtime finds in the symbol table of the procedure, not in the one of the program (see
+     * runOnOldRuntime).
      */
-    val inProcedure: Boolean,
+    val caller: NativeProcedure?,
     /** For each argument, the variable of the program it is, passed from the symbol table on the old runtime. */
     val oldArguments: Array<AbstractDataDefinition?>,
     /**
@@ -15869,6 +15970,10 @@ private class CallStep(
     val localArrays: Array<OldArray?>? = null,
     /** Whether the procedure ends up calling a program, which can change the strings passed in place (see [heldStrings]). */
     val callsPrograms: Boolean = false,
+    /** For each argument passed by reference, the field of a data structure it is, null for the others; null for none. */
+    val fields: Array<PassedField?>? = null,
+    /** For each argument passed by reference, the local of the procedure making the call it names, or is a field of. */
+    val locals: Array<LocalArgument?>? = null,
 ) {
     private val name = call.function.name
 
@@ -15891,6 +15996,7 @@ private class CallStep(
     fun run(f: Frame) {
         for (argument in arguments) argument.exec(f)
         val interpreter = f.interpreter
+        val fieldValues = if (fields == null) null else Array(fields.size) { k -> fields[k]?.read(f) }
         // The arrays passed, as the old runtime reads them after the other arguments (which cannot change them), and
         // the copies the procedure gets
         val passed =
@@ -15901,14 +16007,9 @@ private class CallStep(
             } else {
                 Array(arrayTypes.size) { k ->
                     if (arrayTypes[k] == null) return@Array null
+                    fieldValues?.getOrNull(k)?.let { return@Array it }
                     val local = localArrays?.getOrNull(k)
-                    if (local != null) {
-                        f.structures[local.slot]
-                    } else {
-                        // An array field is a view on its data structure, which the procedure may change directly: what
-                        // it was at the call, as FunctionWrapper keeps it (issue #957)
-                        oldArguments.getOrNull(k)?.let { oldValueOf(f, it) }?.let { if (it is ProjectedArrayValue) it.copy() else it }
-                    }
+                    if (local != null) f.structures[local.slot] else oldArguments.getOrNull(k)?.let { oldValueOf(f, it) }
                 }
             }
         val copies = if (passed == null) null else arrayCopies(passed)
@@ -15917,9 +16018,10 @@ private class CallStep(
             !argumentsFit(f) ||
             (passed != null && copies == null)
         ) {
-            runOnOldRuntime(f)
+            runOnOldRuntime(f, fieldValues)
             return
         }
+        val occurrences = if (fields == null) null else Array(fields.size) { k -> fields[k]?.occurrence(f) }
         val held = if (callsPrograms && callerTypes != null) heldStrings(f) else null
         val depth = f.depths[procedure.index]
         val saved = if (depth > 0) procedure.save(f) else null
@@ -15939,6 +16041,8 @@ private class CallStep(
         // The values of the parameters given back to structures, taken before the locals are put back
         var givenBack: Array<String?>? = null
         var takenOut: TakenOut? = null
+        // The values of the parameters given back to fields, taken before the locals are put back too
+        var fieldsOut: Array<Value?>? = null
         try {
             procedure.initialize(f)
             val parms = procedure.parmsSlot
@@ -15973,6 +16077,7 @@ private class CallStep(
                 for (k in copies.indices) if (copies[k] != null && parameterSlots[k] >= 0) copies[k] = f.structures[parameterSlots[k]]
             }
             if (structuresOut != null) givenBack = parameterValues(f, parameterSlots)
+            if (fieldValues != null) fieldsOut = fieldParameters(f, fieldValues, copies)
             val slot = procedure.returnSlot
             // A procedure without a value has no return slot
             value = if (slot < 0) 0 else f.longs[slot]
@@ -15997,6 +16102,7 @@ private class CallStep(
         }
         if (givenBack != null) giveBack(f, givenBack)
         if (copies != null) giveArraysBack(f, passed!!, copies)
+        if (fieldsOut != null) giveFieldsBack(f, fieldValues!!, fieldsOut, occurrences!!)
         if (result < 0) return
         if (array != null) {
             f.structures[result] = array
@@ -16207,6 +16313,47 @@ private class CallStep(
     }
 
     /**
+     * The value each parameter a field is passed to has at the end of the call (null for the others), as the symbol
+     * table of the old runtime holds it: for one the procedure never names, the value [passed] coerced to it; an array
+     * is among [copies].
+     */
+    private fun fieldParameters(
+        f: Frame,
+        passed: Array<Value?>,
+        copies: Array<Value?>?,
+    ): Array<Value?> =
+        Array(passed.size) { k ->
+            val value = passed[k] ?: return@Array null
+            copies?.get(k)?.let { return@Array it }
+            val slot = procedure.parameterSlots[k]
+            if (slot >= 0) {
+                f.sync.valueOf(f, slot)
+            } else {
+                com.smeup.rpgparser.interpreter
+                    .coerce(value, procedure.parameters[k].type)
+            }
+        }
+
+    /**
+     * The fields passed by reference get what their parameters hold at the end of the call ([held]), as FunctionWrapper
+     * gives it (issue #957): only when it differs from the value [passed], so that what the procedure wrote to the field
+     * itself is kept otherwise, into the structure as it is now, in the occurrence current at the call.
+     */
+    private fun giveFieldsBack(
+        f: Frame,
+        passed: Array<Value?>,
+        held: Array<Value?>,
+        occurrences: Array<Int?>,
+    ) {
+        for (k in held.indices) {
+            val value = held[k] ?: continue
+            if (value == passed[k]) continue
+            val field = fields!![k]!!
+            giveBackToField(structureValue(f, field.ds, field.slot), occurrences[k], field.field, value, procedure.parameters[k].type, true)
+        }
+    }
+
+    /**
      * The copy of each array [passed] (null for the other parameters) the procedure gets, as the old runtime makes it:
      * FunctionWrapper checks the array coerced to its parameter, initialize checks the array itself when runtime checks
      * are on, then stores it coerced (a new array, with each element coerced), which the symbol table checks; null when
@@ -16233,7 +16380,7 @@ private class CallStep(
      * The arrays passed get back what their parameters hold at the end of the call ([held]), as FunctionWrapper gives
      * it: only when it differs from the array [passed] (the instance read before the call, which the procedure may have
      * changed in place), coerced to the variable the caller finds by its name: an array of the calling procedure (see
-     * [localArrays]) or of the program.
+     * [localArrays]) or of the program; not an array field (see [giveFieldsBack]).
      */
     private fun giveArraysBack(
         f: Frame,
@@ -16243,7 +16390,7 @@ private class CallStep(
         val table = f.interpreter.getGlobalSymbolTable()
         for (k in held.indices) {
             val value = held[k] ?: continue
-            if (value == passed[k]) continue
+            if (value == passed[k] || fields?.get(k) != null) continue
             val local = localArrays?.getOrNull(k)
             if (local != null) {
                 f.structures[local.slot] =
@@ -16252,17 +16399,6 @@ private class CallStep(
                 continue
             }
             val ref = call.args[k] as DataRefExpr
-            val field = ref.variable.referred as? FieldDefinition
-            if (field != null) {
-                // An array field: written into its data structure (without occurrences, see oldArrayOf), as
-                // FunctionWrapper does (issue #957)
-                (table[field.container] as DataStructValue).set(
-                    field,
-                    com.smeup.rpgparser.interpreter
-                        .coerce(value, field.type),
-                )
-                continue
-            }
             val target = table.dataDefinitionByName(ref.variable.name)!!
             table[target] =
                 com.smeup.rpgparser.interpreter
@@ -16293,58 +16429,41 @@ private class CallStep(
     }
 
     /**
-     * After the old runtime made a call of a procedure: the parameters passed by reference give their values back to
-     * the arrays of [localArrays] and the variables of [copyOut] as FunctionWrapper does (when the value differs from the one [passed], coerced to the
-     * variable), which the old runtime would find in the symbol table of the procedure.
+     * The call as ExpressionEvaluation makes it, with the arguments already evaluated ([fieldValues]: those that are
+     * fields given back). In a procedure, on its interpreter (see [NativeProcedure.interpreterOf]), whose symbol table
+     * gets the [locals] passed by reference: FunctionWrapper finds them there and gives them their values back.
      */
-    private fun giveBackFromOldRuntime(
+    private fun runOnOldRuntime(
         f: Frame,
-        values: List<FunctionValue>,
-        passed: List<Value>,
+        fieldValues: Array<Value?>?,
     ) {
-        val arrays = localArrays
-        if (arrays != null) {
-            for (k in arrays.indices) {
-                val local = arrays[k] ?: continue
-                val value = values[k].value
-                if (value == passed[k]) continue
-                f.structures[local.slot] =
-                    com.smeup.rpgparser.interpreter
-                        .coerce(value, local.type)
-            }
-        }
-        for (k in copyOut.indices) {
-            val target = copyOut[k]
-            if (target < 0 || k >= values.size) continue
-            val value = values[k].value
-            if (value == passed[k]) continue
-            val type = (call.args[k] as DataRefExpr).variable.referred!!.type
-            f.sync.loadValue(
-                f,
-                target,
-                com.smeup.rpgparser.interpreter
-                    .coerce(value, type),
-            )
-            f.dirty[target] = true
-        }
-    }
-
-    /** The call as ExpressionEvaluation makes it, with the arguments already evaluated. */
-    private fun runOnOldRuntime(f: Frame) {
         // All the data when the function is not the procedure compiled, whose data is known
         f.sync.flush(f)
+        val interpreter = caller?.interpreterOf(f) ?: f.interpreter
+        val table = interpreter.getGlobalSymbolTable()
+        if (locals != null) for (local in locals) if (local != null) table[local.data] = f.sync.valueOf(f, local.slot)
         val values =
             call.args.mapIndexed { k, arg ->
+                val field = fields?.get(k)
+                if (field != null) {
+                    // With its definition, which FunctionWrapper gives the value back to (issue #957)
+                    return@mapIndexed FunctionValue(
+                        variableName = field.field.name,
+                        value = fieldValues!![k]!!,
+                        definition = field.field,
+                        dataStructure = if (field.unqualified) null else field.ds,
+                    )
+                }
                 val slot = argumentSlots[k]
                 // A variable as the old runtime holds it (*ZEROS stays a ZeroValue, issue #884): the slots were written
                 // to the symbol table above, which keeps what they did not change
                 val old = oldArguments[k]
-                val local = localArrays?.getOrNull(k)
+                val local = locals?.get(k)
                 val value =
                     if (old != null) {
                         oldValueOf(f, old)
                     } else if (local != null) {
-                        f.structures[local.slot]!!
+                        table[local.data]
                     } else if (booleans[k]) {
                         // A string literal as it is: FunctionWrapper coerces it
                         (arg as? StringLiteral)?.let { StringValue(it.value) }
@@ -16354,22 +16473,13 @@ private class CallStep(
                     } else {
                         numberValue(f, slot)
                     }
-                // A variable of a procedure gets its value back below: FunctionWrapper would look its name up in the
-                // symbol table of the program
-                if (arg is DataRefExpr && !(inProcedure && copyOut.getOrElse(k) { -1 } >= 0) && local == null) {
-                    // A subfield with its definition, which FunctionWrapper gives the value back to (issue #957)
-                    FunctionValue(variableName = arg.variable.name, value = value, definition = arg.variable.referred as? FieldDefinition)
-                } else {
-                    FunctionValue(value = value)
-                }
+                FunctionValue(variableName = (arg as? DataRefExpr)?.variable?.name, value = value)
             }
-        val passed = if ((inProcedure && copyOut.isNotEmpty()) || localArrays != null) values.map { it.value } else null
-        val interpreter = f.interpreter
         val system = interpreter.getSystemInterface()
         val value =
             interpreter.getConfiguration().jarikoCallback.traceBlock(JarikoTrace(JarikoTraceKind.FunctionCall, name)) {
                 val function =
-                    system.findFunction(interpreter.getGlobalSymbolTable(), name)
+                    system.findFunction(table, name)
                         ?: throw RuntimeException("Function $name cannot be found (${call.position.line()})")
                 FunctionWrapper(
                     function = function,
@@ -16378,7 +16488,7 @@ private class CallStep(
                 ).execute(system, values, interpreter.getStatus())
             }
         f.sync.load(f)
-        if (passed != null) giveBackFromOldRuntime(f, values, passed)
+        if (locals != null) for (local in locals) if (local != null) f.sync.loadValue(f, local.slot, table[local.data])
         if (result < 0) return
         if (procedure.returnsString) {
             val string = value as? StringValue ?: value.asString()
@@ -16388,6 +16498,49 @@ private class CallStep(
             f.sync.loadValue(f, result, value)
         }
     }
+}
+
+/** A local of a native procedure passed by reference to another one, and its slot (see CallStep.runOnOldRuntime). */
+private class LocalArgument(
+    val data: AbstractDataDefinition,
+    val slot: Int,
+)
+
+/**
+ * The field [field] of the data structure [ds] passed by reference, named by itself ([unqualified]) or as `DS.FIELD`
+ * (see Compilation.passedFieldOf); [slot]: the one of [ds] when it is local to a procedure, else -1.
+ */
+private class PassedField(
+    val ds: DataDefinition,
+    val field: FieldDefinition,
+    val slot: Int,
+    val unqualified: Boolean,
+) {
+    /**
+     * The value passed, as the old runtime evaluates the argument and FunctionWrapper keeps it to compare it with the
+     * one given back: of an array, a view of the structure that the procedure may change directly, a copy.
+     */
+    fun read(f: Frame): Value {
+        val value =
+            when {
+                !unqualified -> qualifiedContainer(f, ds, slot)[field]
+                slot < 0 -> oldValueOf(f, field)
+                // SymbolTable.getLocal
+                else ->
+                    (f.structures[slot] as DataStructValue)[field].let {
+                        if (it is ArrayValue) {
+                            it
+                        } else {
+                            com.smeup.rpgparser.interpreter
+                                .coerce(it, field.type)
+                        }
+                    }
+            }
+        return if (value is ProjectedArrayValue) value.copy() else value
+    }
+
+    /** The occurrence current now, the one the value goes back to; null for a structure without occurrences. */
+    fun occurrence(f: Frame): Int? = (structureValue(f, ds, slot) as? OccurableDataStructValue)?.occurrence
 }
 
 /** The [value] of a string variable the symbol table held at the start of a call, and its [text] then (see CallStep.heldStrings). */

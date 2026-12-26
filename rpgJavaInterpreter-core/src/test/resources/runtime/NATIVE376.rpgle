@@ -7,8 +7,8 @@
       * (issue #957), to the occurrence current at the call for a data
       * structure with OCCURS. A change the procedure makes directly to
       * the subfield, through its name in the program, is kept when the
-      * copy did not change. Such calls (by CALLP and in expressions, in
-      * the main program and inside a procedure) stay on the old runtime.
+      * copy did not change. Such calls are made by CALLP and in
+      * expressions, in the main program and inside a procedure.
       *
       * RPG notes: see NATIVE372. DS = data structure, its subfields below
       * it (QUALIFIED: named DS.FIELD; OCCURS(2) = 2 occurrences, OCCUR =
