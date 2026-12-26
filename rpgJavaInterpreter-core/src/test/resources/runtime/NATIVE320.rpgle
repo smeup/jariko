@@ -75,7 +75,7 @@
      C                   EXSR      SHOW
       * EVAL *ALL'9' into the fields and the elements (AP(J) is AP(3)).
       * Expected (a line too long goes on, indented):
-      * 99999 99.99 960051513 99999 99.999 99999 99.99 960051513
+      * 99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999
      C                   EXSR      SET7
      C                   EVAL      F5 = *ALL'9'
      C                   EVAL      FP = *ALL'9'
@@ -128,7 +128,7 @@
      C                   EXSR      SHOW
       * Z-ADD *ALL'9' into the fields and the elements (AP(J) is AP(3)).
       * Expected (a line too long goes on, indented):
-      * 99999 99.99 960051513 99999 99.999 99999 99.99 960051513
+      * 99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999
      C                   EXSR      SET7
      C                   Z-ADD     *ALL'9'       F5
      C                   Z-ADD     *ALL'9'       FP
@@ -181,7 +181,7 @@
      C                   EXSR      SHOW
       * MOVE *ALL'9' into the fields and the elements (AP(J) is AP(3)).
       * Expected (a line too long goes on, indented):
-      * 99999 99.99 960051513 99999 99.999 99999 99.99 960051513
+      * 99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999
      C                   EXSR      SET7
      C                   MOVE      *ALL'9'       F5
      C                   MOVE      *ALL'9'       FP
@@ -234,7 +234,7 @@
      C                   EXSR      SHOW
       * MOVEL *ALL'9' into the fields and the elements (AP(J) is AP(3)).
       * Expected (a line too long goes on, indented):
-      * 99999 99.99 960051513 99999 99.999 99999 99.99 960051513
+      * 99999 99999.99 999999999 99999 999999.999 99999 99999.99 999999999
      C                   EXSR      SET7
      C                   MOVEL     *ALL'9'       F5
      C                   MOVEL     *ALL'9'       FP

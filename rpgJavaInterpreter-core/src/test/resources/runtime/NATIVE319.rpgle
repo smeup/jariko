@@ -118,13 +118,12 @@
      C                   Z-ADD     *BLANKS       U10
      C                   Z-ADD     *BLANKS       U20
      C                   EXSR      SHOW
-      * Z-ADD *ALL'9': '9' repeated to the size of the type in bytes, then read
-      * as the bytes of the type (packed 5 0 takes 3 bytes: 999; an integer
-      * reads the character codes as binary). Not into B4, which the old
-      * runtime refuses (an error).
+      * Z-ADD *ALL'9': '9' repeated to the digits of the type, one digit
+      * less in an integer that would not hold it, as on IBM i (issue #1003).
       * Expected (a line too long goes on, indented):
-      * 99999 99999.99 999 99.999 7 960051513 99999999999999.9999999
-      * 57 14649 960051513 4123389851770370361 57 14649 960051513 960051513
+      * 99999 99999.99 99999 999999.999 7 9999999.99 99999999999999.9999999
+      * 99 9999 999999999 999999999999999999 99 9999 999999999
+      *   9999999999999999999
      C                   EXSR      SET7
      C                   Z-ADD     *ALL'9'       Z5
      C                   Z-ADD     *ALL'9'       Z7
@@ -141,11 +140,12 @@
      C                   Z-ADD     *ALL'9'       U10
      C                   Z-ADD     *ALL'9'       U20
      C                   EXSR      SHOW
-      * Z-ADD *ALL'12': '12' repeated the same way. Not into B4, which the old
-      * runtime refuses (an error).
+      * Z-ADD *ALL'12': '12' repeated the same way.
       * Expected (a line too long goes on, indented):
-      * 12121 12121.21 121 12.121 7 842084913 12121212121212.1212121
-      * 49 12849 842084913 3616727162632090161 49 12849 842084913 842084913
+      * 12121 12121.21 12121 121212.121 7 1212121.21
+      *   12121212121212.1212121
+      * 121 12121 1212121212 1212121212121212121 121 12121 1212121212
+      *   121212121212121212 (cut: R holds 80 characters)
      C                   EXSR      SET7
      C                   Z-ADD     *ALL'12'      Z5
      C                   Z-ADD     *ALL'12'      Z7
@@ -161,23 +161,6 @@
      C                   Z-ADD     *ALL'12'      U5
      C                   Z-ADD     *ALL'12'      U10
      C                   Z-ADD     *ALL'12'      U20
-     C                   EXSR      SHOW
-      * Z-ADD *ALL'X': 'X' repeated: only the types that do not refuse it. Not
-      * into Z5, Z7, B4, B9, Z21, which the old runtime refuses (an error).
-      * Expected (a line too long goes on, indented):
-      * 7 7.00 58585 585858.585 7 7 7.0000000
-      * 88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792
-     C                   EXSR      SET7
-     C                   Z-ADD     *ALL'X'       P5
-     C                   Z-ADD     *ALL'X'       P9
-     C                   Z-ADD     *ALL'X'       I3
-     C                   Z-ADD     *ALL'X'       I5
-     C                   Z-ADD     *ALL'X'       I10
-     C                   Z-ADD     *ALL'X'       I20
-     C                   Z-ADD     *ALL'X'       U3
-     C                   Z-ADD     *ALL'X'       U5
-     C                   Z-ADD     *ALL'X'       U10
-     C                   Z-ADD     *ALL'X'       U20
      C                   EXSR      SHOW
       * MOVE *HIVAL: the largest value of the declared digits (zoned, packed,
       * binary), or of the size of an integer or unsigned field. Not into U20,
@@ -265,13 +248,12 @@
      C                   MOVE      *BLANKS       U10
      C                   MOVE      *BLANKS       U20
      C                   EXSR      SHOW
-      * MOVE *ALL'9': '9' repeated to the size of the type in bytes, then read
-      * as the bytes of the type (packed 5 0 takes 3 bytes: 999; an integer
-      * reads the character codes as binary). Not into B4, which the old
-      * runtime refuses (an error).
+      * MOVE *ALL'9': '9' repeated to the digits of the type, one digit
+      * less in an integer that would not hold it, as on IBM i (issue #1003).
       * Expected (a line too long goes on, indented):
-      * 99999 99999.99 999 99.999 7 960051513 99999999999999.9999999
-      * 57 14649 960051513 4123389851770370361 57 14649 960051513 960051513
+      * 99999 99999.99 99999 999999.999 7 9999999.99 99999999999999.9999999
+      * 99 9999 999999999 999999999999999999 99 9999 999999999
+      *   9999999999999999999
      C                   EXSR      SET7
      C                   MOVE      *ALL'9'       Z5
      C                   MOVE      *ALL'9'       Z7
@@ -288,11 +270,12 @@
      C                   MOVE      *ALL'9'       U10
      C                   MOVE      *ALL'9'       U20
      C                   EXSR      SHOW
-      * MOVE *ALL'12': '12' repeated the same way. Not into B4, which the old
-      * runtime refuses (an error).
+      * MOVE *ALL'12': '12' repeated the same way.
       * Expected (a line too long goes on, indented):
-      * 12121 12121.21 121 12.121 7 842084913 12121212121212.1212121
-      * 49 12849 842084913 3616727162632090161 49 12849 842084913 842084913
+      * 12121 12121.21 12121 121212.121 7 1212121.21
+      *   12121212121212.1212121
+      * 121 12121 1212121212 1212121212121212121 121 12121 1212121212
+      *   121212121212121212 (cut: R holds 80 characters)
      C                   EXSR      SET7
      C                   MOVE      *ALL'12'      Z5
      C                   MOVE      *ALL'12'      Z7
@@ -309,11 +292,12 @@
      C                   MOVE      *ALL'12'      U10
      C                   MOVE      *ALL'12'      U20
      C                   EXSR      SHOW
-      * MOVE *ALL'X': 'X' repeated: only the types that do not refuse it. Not
-      * into Z5, Z7, B4, B9, Z21, which the old runtime refuses (an error).
+      * MOVE *ALL'X': each character gives the digit of its EBCDIC code,
+      * 7 (EVAL and Z-ADD do not accept it on IBM i).
       * Expected (a line too long goes on, indented):
-      * 7 7.00 58585 585858.585 7 7 7.0000000
-      * 88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792
+      * 7 7.00 77777 777777.777 7 7.00 7.0000000
+      * 77 7777 777777777 7777777777777777777 77 7777 777777777
+      *   7777777777777777777
      C                   EXSR      SET7
      C                   MOVE      *ALL'X'       P5
      C                   MOVE      *ALL'X'       P9
@@ -412,13 +396,12 @@
      C                   MOVEL     *BLANKS       U10
      C                   MOVEL     *BLANKS       U20
      C                   EXSR      SHOW
-      * MOVEL *ALL'9': '9' repeated to the size of the type in bytes, then read
-      * as the bytes of the type (packed 5 0 takes 3 bytes: 999; an integer
-      * reads the character codes as binary). Not into B4, which the old
-      * runtime refuses (an error).
+      * MOVEL *ALL'9': '9' repeated to the digits of the type, one digit
+      * less in an integer that would not hold it, as on IBM i (issue #1003).
       * Expected (a line too long goes on, indented):
-      * 99999 99999.99 999 99.999 7 960051513 99999999999999.9999999
-      * 57 14649 960051513 4123389851770370361 57 14649 960051513 960051513
+      * 99999 99999.99 99999 999999.999 7 9999999.99 99999999999999.9999999
+      * 99 9999 999999999 999999999999999999 99 9999 999999999
+      *   9999999999999999999
      C                   EXSR      SET7
      C                   MOVEL     *ALL'9'       Z5
      C                   MOVEL     *ALL'9'       Z7
@@ -435,11 +418,12 @@
      C                   MOVEL     *ALL'9'       U10
      C                   MOVEL     *ALL'9'       U20
      C                   EXSR      SHOW
-      * MOVEL *ALL'12': '12' repeated the same way. Not into B4, which the old
-      * runtime refuses (an error).
+      * MOVEL *ALL'12': '12' repeated the same way.
       * Expected (a line too long goes on, indented):
-      * 12121 12121.21 121 12.121 7 842084913 12121212121212.1212121
-      * 49 12849 842084913 3616727162632090161 49 12849 842084913 842084913
+      * 12121 12121.21 12121 121212.121 7 1212121.21
+      *   12121212121212.1212121
+      * 121 12121 1212121212 1212121212121212121 121 12121 1212121212
+      *   121212121212121212 (cut: R holds 80 characters)
      C                   EXSR      SET7
      C                   MOVEL     *ALL'12'      Z5
      C                   MOVEL     *ALL'12'      Z7
@@ -456,11 +440,12 @@
      C                   MOVEL     *ALL'12'      U10
      C                   MOVEL     *ALL'12'      U20
      C                   EXSR      SHOW
-      * MOVEL *ALL'X': 'X' repeated: only the types that do not refuse it. Not
-      * into Z5, Z7, B4, B9, Z21, which the old runtime refuses (an error).
+      * MOVEL *ALL'X': each character gives the digit of its EBCDIC code,
+      * 7 (EVAL and Z-ADD do not accept it on IBM i).
       * Expected (a line too long goes on, indented):
-      * 7 7.00 58585 585858.585 7 7 7.0000000
-      * 88 22616 1482184792 6365935209750747224 88 22616 1482184792 1482184792
+      * 7 7.00 77777 777777.777 7 7.00 7.0000000
+      * 77 7777 777777777 7777777777777777777 77 7777 777777777
+      *   7777777777777777777
      C                   EXSR      SET7
      C                   MOVEL     *ALL'X'       P5
      C                   MOVEL     *ALL'X'       P9

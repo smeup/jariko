@@ -22,6 +22,7 @@ import com.smeup.rpgparser.parsing.parsetreetoast.isFloatingPointNumber
 import com.smeup.rpgparser.parsing.parsetreetoast.isNumber
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 import java.util.Date
 
@@ -170,8 +171,7 @@ private fun coerceString(
                     }
                     type.rpgType == RpgType.ZONED.rpgType -> {
                         if (!value.isBlank()) {
-                            val intValue = decodeFromZoned(value.value.trim(), type.numberOfDigits, type.decimalDigits)
-                            IntValue(intValue.longValueExact())
+                            wholeNumber(decodeFromZoned(value.value.trim(), type.numberOfDigits, type.decimalDigits))
                         } else {
                             DecimalValue(BigDecimal.ZERO)
                         }
@@ -185,8 +185,7 @@ private fun coerceString(
                                 // A Packed could end with a char. Consider MUDRNRAPU00115.
                                 // Trim only the blank padding: the last byte of a packed with an odd number of digits can be a
                                 // whitespace character (0x0D, 0x1D, 0x1F: digit 0/1 + sign nibble) that must not be removed.
-                                val packedValue = decodeFromPacked(withoutPadding, type.numberOfDigits, type.decimalDigits)
-                                IntValue(packedValue.longValueExact())
+                                wholeNumber(decodeFromPacked(withoutPadding, type.numberOfDigits, type.decimalDigits))
                             }
                         } else {
                             IntValue(0)
@@ -400,7 +399,8 @@ fun coerce(
         is AllValue -> {
             when (type) {
                 is NumberType -> {
-                    return coerce(StringValue(value.charsToRepeat.repeatWithMaxSize(type.size)), type)
+                    return computeAllValue(value.charsToRepeat, type)
+                        ?: coerce(StringValue(value.charsToRepeat.repeatWithMaxSize(type.size)), type)
                 }
                 is StringType -> {
                     return StringValue(value.charsToRepeat.repeatWithMaxSize(type.length))
@@ -514,6 +514,38 @@ fun Value.hiValue(): Value =
         else -> TODO("Converting HiValValue to $this")
     }
 
+/** The number without decimals [value]: an IntValue, or a DecimalValue when it does not fit a Long. */
+private fun wholeNumber(value: BigInteger): NumberValue =
+    if (value.bitLength() < Long.SIZE_BITS) IntValue(value.toLong()) else DecimalValue(BigDecimal(value))
+
+/** The number without decimals [value], read from the bytes of a field: 18 digits always fit a Long. */
+private fun wholeNumber(value: BigDecimal): NumberValue =
+    if (value.precision() <= 18) IntValue(value.longValueExact()) else wholeNumber(value.toBigIntegerExact())
+
+/**
+ * The value of *ALL'x' in a number: [chars] repeated to the digits of the field, decimals included. An integer or
+ * unsigned field has the digits of its largest value, one less when the number would not fit: *ALL'9' is 99 in a 3I 0
+ * and *ALL'1' is 111. A character that is not a digit, which only MOVE and MOVEL accept, gives the digit of its EBCDIC
+ * code and no sign: 'A' and 'J' are 1 (verified on IBM i, jariko issue 1003). Null when a character has no such digit:
+ * not verified on IBM i.
+ */
+private fun computeAllValue(
+    chars: String,
+    type: NumberType,
+): Value? {
+    if (chars.isEmpty()) return null
+    val digits = chars.toByteArray(DEFAULT_CHARSET).map { it.toInt() and 0x0F }
+    if (digits.any { it > 9 }) return null
+    val pattern = digits.joinToString("")
+    if (type.rpgType == RpgType.INTEGER.rpgType || type.rpgType == RpgType.UNSIGNED.rpgType) {
+        val max = (computeHiValue(type) as NumberValue).bigDecimal.toBigInteger()
+        val number = BigInteger(pattern.repeatWithMaxSize(max.toString().length))
+        return wholeNumber(if (number > max) number / BigInteger.TEN else number)
+    }
+    val number = BigInteger(pattern.repeatWithMaxSize(type.numberOfDigits))
+    return if (type.decimalDigits == 0) wholeNumber(number) else DecimalValue(BigDecimal(number, type.decimalDigits))
+}
+
 private fun computeHiValue(type: NumberType): Value {
     // Packed, Zone and Binary with decimals
     if ((type.rpgType == RpgType.BINARY.rpgType && type.decimal) ||
@@ -523,7 +555,8 @@ private fun computeHiValue(type: NumberType): Value {
     ) {
         return if (type.decimalDigits == 0) {
             val ed = "9".repeat(type.entireDigits)
-            IntValue(ed.toLong())
+            // up to 18 digits a Long holds the value
+            if (type.entireDigits <= 18) IntValue(ed.toLong()) else DecimalValue(ed.toBigDecimal())
         } else {
             val ed = "9".repeat(type.entireDigits)
             val dd = "9".repeat(type.decimalDigits)
@@ -548,6 +581,7 @@ private fun computeHiValue(type: NumberType): Value {
             4 -> IntValue(UShort.MAX_VALUE.toLong())
             5 -> IntValue(UShort.MAX_VALUE.toLong())
             10 -> IntValue(UInt.MAX_VALUE.toLong())
+            20 -> wholeNumber(BigInteger(ULong.MAX_VALUE.toString()))
             else -> TODO("Number with ${type.entireDigits} digit is too big for IntValue")
         }
     }
