@@ -56,9 +56,10 @@ Read first, every time:
    4. **IBM i does what jariko does**: change nothing, and say so on the issue if there
       is one. If IBM i gives a third result, that one is the expected value.
    5. **The skill or the connection is not available, or the case cannot run there**:
-      do not fix it. Native copies the old behaviour, and the difference becomes a
-      GitHub issue (summary, repro program, jariko output, expected output marked "not
-      verified on IBM i", cause). Whoever fixes it starts from point 2.
+      ask the user what to do, showing the repro program, the jariko output and the
+      expected one, marked "not verified on IBM i". Do not fix it, copy it or open an
+      issue by your own choice. A worker that cannot ask puts it in its report, and the
+      main session asks. Until the answer, leave the statement on the old runtime.
 
    Never fix it in native alone. Opening or commenting an issue and pushing still need
    the approval of the user.
