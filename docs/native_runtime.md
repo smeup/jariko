@@ -2198,7 +2198,7 @@ and 7 (the activation module `ProgramActivation`, shared by both runtimes);
 `%ERROR` of a procedure after `OPEN(E)` and `CLOSE(E)` (NATIVE489), programs that call themselves (NATIVE490), `RESET` in
 a program run again (NATIVE494), `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (NATIVE495-497), and fields
 of data structures passed by reference and `OCCUR` in procedures (NATIVE498-501). Fixed in both runtimes: `STATIC` data
-of a procedure passed by reference gets its value back (NATIVE500, STATICREF).
+of a procedure passed by reference gets its value back (NATIVE500, STATICREF, verified on IBM i 7.5).
 
 **Before the first change on a new machine**: measure a performance baseline there. Every time in this document
 was measured on one Apple M4 Pro; on a slower machine every duration is longer and more `MU* TIMEOUT` tests fail, on
@@ -2255,9 +2255,6 @@ Opened as issues on 2026-12-26, reproduced in jariko, not verified on IBM i and 
 into `DS.FIELD` clears the others (#1067, NATIVE495), `RESET` of a `STATIC` variable of a procedure fails (#1068), a
 string concatenation into a whole array fails (#1069), `*ALL'x'` into a whole array gives blanks or zeros (#1070,
 NATIVE495).
-
-Fixed before IBM i proved it, on request: `STATIC` data of a procedure passed by reference gets its value back
-(STATICREF, NATIVE500). To be verified on IBM i.
 
 Left without an issue on purpose, because the IBM i result is undefined: `DO *HIVAL` with an index that overflows
 (NATIVE341-342), and reading a `*NOPASS` parameter that was not passed (NATIVE355, NATIVE360).

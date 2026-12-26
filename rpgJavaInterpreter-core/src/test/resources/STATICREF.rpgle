@@ -3,10 +3,11 @@
       * variable of the procedure, and keeps it for the next call. Run by
       * InterpreterTest.executeSTATICREF, and on both runtimes by
       * NativeRuntimeTest.staticDataGivenBack.
-      * The expected values come from the RPG rules (a parameter passed by
-      * reference is the variable itself): not verified on IBM i yet.
+      * The expected values are the output of this program on IBM i 7.5: a
+      * parameter passed by reference is the variable itself.
       *
-      * RPG notes: fixed format, D = declarations, C = code, P = begin (B) and
+      * RPG notes: fixed format, H = options (DFTACTGRP(*NO): IBM i needs it to
+      * compile procedures), D = declarations, C = code, P = begin (B) and
       * end (E) of a procedure. PR = prototype of a procedure, PI = its
       * parameters, S = a variable, DS = a data structure, the fields below it
       * are parts of it (QUALIFIED: named DS.FIELD; OCCURS(2): two copies,
@@ -18,6 +19,7 @@
       * does, those that show something also what the test expects.
       * CNT is also STATIC data of NUM and of OTHER, and a local of CALLER:
       * here it is a variable of the program, which must stay 100.
+     H DFTACTGRP(*NO) ACTGRP(*NEW)
      DCNT              S              5P 0 INZ(100)
      DR                S            100    VARYING
      DTMPL             DS                  QUALIFIED
@@ -198,12 +200,12 @@
      C                   EVAL      R = 'caller ' + %CHAR(CNT)
      C     R             DSPLY
      PCALLER           E
-      * CONV: a packed variable passed to a zoned parameter: 4, then 5
+      * CONV: a zoned variable passed to a zoned parameter: 4, then 5
      PCONV             B
      DCONV             PI
-     DPK               S              5P 0 STATIC INZ(3)
-     C                   CALLP     ADD1Z(PK)
-     C                   EVAL      R = 'conv ' + %CHAR(PK)
+     DZN               S              5S 0 STATIC INZ(3)
+     C                   CALLP     ADD1Z(ZN)
+     C                   EVAL      R = 'conv ' + %CHAR(ZN)
      C     R             DSPLY
      PCONV             E
       * LOOP5: in a loop, 1 added 5 times: 5
@@ -246,17 +248,17 @@
      C                   ENDIF
      PDOWN             E
       * STRS: a string of 5 characters passed to a parameter of 3 (its last 2
-      * stay) and of 9, a varying one to a varying parameter: xyzde, ab#, v+,
+      * stay), one of 9 to one of 9, a varying one: xyzde, ab#, v+,
       * then one more # and +
      PSTRS             B
      DSTRS             PI
      DF5               S              5    STATIC INZ('abcde')
-     DF6               S              6    STATIC INZ('ab')
-     DV                S              8    VARYING STATIC INZ('v')
+     DF9               S              9    STATIC INZ('ab')
+     DV                S              9    VARYING STATIC INZ('v')
      C                   CALLP     SET3(F5)
-     C                   CALLP     SET9(F6)
+     C                   CALLP     SET9(F9)
      C                   CALLP     ADDV(V)
-     C                   EVAL      R = '[' + F5 + '][' + F6 + '][' + V + ']'
+     C                   EVAL      R = '[' + F5 + '][' + F9 + '][' + V + ']'
      C     R             DSPLY
      PSTRS             E
       * IND: an indicator: on, then off

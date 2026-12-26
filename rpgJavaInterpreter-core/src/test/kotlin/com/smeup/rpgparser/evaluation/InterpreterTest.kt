@@ -3377,7 +3377,7 @@ Test 6
     /**
      * STATIC data of a procedure passed by reference gets the value the called procedure gave its parameter: variables of
      * every type, arrays, data structures and their fields; a variable of the same name of the program or of a caller
-     * is not touched.
+     * is not touched. The expected output is the one of IBM i 7.5.
      */
     @Test
     fun executeSTATICREF() {
@@ -3405,8 +3405,8 @@ Test 6
                 "rec 4",
                 "rec 7",
                 "rec 7",
-                "[xyzde][ab#   ][v+]",
-                "[xyzde][ab##  ][v++]",
+                "[xyzde][ab#      ][v+]",
+                "[xyzde][ab##     ][v++]",
                 "on",
                 "off",
                 "1 0 10",

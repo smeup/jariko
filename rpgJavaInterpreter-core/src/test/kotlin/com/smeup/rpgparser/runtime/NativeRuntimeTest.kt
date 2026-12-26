@@ -5400,7 +5400,7 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf("num 8", "num 99", "num 11"), expected.take(3))
         assertEquals("main 100", expected.last())
         assertEquals(expected, outputWithNativeRuntime("STATICREF", on = true))
-        assertEquals(listOf(81, 82, 85, 86, 88).map { "CallPStmt at line $it" }, delegatedStatements("STATICREF"))
+        assertEquals(listOf(83, 84, 87, 88, 90).map { "CallPStmt at line $it" }, delegatedStatements("STATICREF"))
         val callers = setOf("NUM", "OTHER", "CALLER", "CONV", "LOOP5", "REC", "STRS", "IND")
         assertEquals(expected, outputCallingOtherFunctions("STATICREF", callers))
     }
