@@ -6397,6 +6397,26 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
+     * Data structures that share their storage because of a CALL (NATIVE484): one passed to two parameters, received in
+     * factor 1 and in the result of an *ENTRY PARM, received and then moved by a factor 2, given back for two of them
+     * by the same call or by two calls, with occurrences too (see NativeCompiler.storageGroups).
+     */
+    @Test
+    fun dataStructuresSharedByCalls() {
+        val expected =
+            listOf("A 19 12 12", "A 45 25 25", "A 50 20 30", "B 65 35 35", "C 75 40 40", "6 7 5 5", "7 11 7 7") +
+                listOf("F 17 11 11", "F 27 16 16", "8 35 19 19", "start NATC484A")
+        val old = callOutput("runtime/NATIVE484", on = false)
+        assertEquals(expected, old.take(expected.size), "old runtime")
+        assertEquals(old, callOutput("runtime/NATIVE484", on = true), "native runtime")
+        // The three expressions that read a structure before the call of a procedure that writes one sharing its bytes
+        assertEquals(
+            listOf("EvalStmt at line 74", "EvalStmt at line 87", "EvalStmt at line 101"),
+            delegatedStatementsOf("NATIVE484") { callOutput("runtime/NATIVE484", on = true) },
+        )
+    }
+
+    /**
      * What the host sees of the calls of NATIVE473, step by step (see ProgramCall): the name of the program in
      * execution, its parameters and the program on top of the stack when the call handler is asked, then the name of the
      * caller again after the call. NATJ473 is here a program that gives back null, as one written in Java can: its

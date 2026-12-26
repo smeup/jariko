@@ -596,10 +596,21 @@ between a full write-out of the frame and `Sync.loadChanged`, exactly as when th
 - the element is chosen once, after all the moves of factor 2, and given back as that element: its index is read in the
   symbol table, not in the frame.
 
-One thing depended on factor 2 elsewhere: a data structure moved to another one by factor 2 is the same instance
-afterwards (`coerce` gives it back as it is), so the two share their bytes. The checks of the order of procedure calls
-count them as one storage (`NativeCompiler.storageGroups`); before, `N = E2 + P(1)`, with P writing the other
-structure, gave another result than the old runtime, with a delegated `CALL` too (NATIVE483).
+**Data structures that share their bytes because of a `CALL`** (NATIVE483, NATIVE484). A data structure is passed, moved
+by factor 2 (#1049) and given back as the value itself, never as a copy, so two structures of a program can end up with
+the same bytes: factor 2 of a `PARM` and its result; the two structures of an `*ENTRY PLIST` that its caller passed the
+same one for; factor 1 and the result of a `PARM` of the `*ENTRY PLIST`; two structures for which the program called gave
+back the same value, in one call or in two (it kept the one of the first call). The same holds for structures with
+occurrences. The checks of the order of procedure calls therefore count as one storage all the structures the `PARM`
+lines of the program name, its procedures and its `*ENTRY PLIST` included (`NativeCompiler.storageGroups`); before,
+`N = B2 + P(1)`, with P writing the other structure, gave another result than the old runtime, with a delegated `CALL`
+too. The rule is wider than needed (structures passed to calls that never share them count too), at no cost seen: on
+every program of the test suite the statements handed to the old runtime are the same as before.
+
+**Differences from IBM i of the `PARM` operands**, the same on both runtimes since they share `SymbolTableCaller`:
+`PARM DS.F` passes what is found by the name `F` alone (#1047); a field of a structure with `OCCURS` (NATIVE482, mode 9),
+or the structure to a parameter without `OCCURS`, cannot be passed (#1048); a structure in factor 2 is shared with the
+result, and not padded when shorter (#1049, NATIVE481, NATIVE483).
 
 ## Fidelity rules
 
@@ -2024,15 +2035,9 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
   the RPG text form. NATIVE468-469.
 - `CLEAR` of a record format gives a varying field its full length of blanks; IBM i, as for `CLEAR` of the field
   alone, gives it length 0. NATIVE471.
-- `PARM` of a `CALL`, same code on both runtimes (`SymbolTableCaller`):
-  - a qualified field is looked up by its name alone: `PARM DS.F` passes the standalone variable `F`, or the field `F` of
-    the first structure that has one, when there is one, and the value given back goes to `DS.F`; IBM i passes `DS.F`.
-  - an unqualified field of a structure with `OCCURS` fails with a `ClassCastException` (NATIVE482, mode 9), and the
-    structure itself cannot be passed to a parameter that is a structure without `OCCURS`; IBM i passes the field of the
-    current occurrence, and the first occurrence of the structure.
-  - factor 2 that is a data structure is moved without a copy: the two structures then share their bytes, so what the
-    program called changes in the result is seen in factor 2 too (NATIVE481, NATIVE483); and a shorter one is not
-    padded: the result gets its length, and passing it to a longer parameter fails. IBM i copies, and pads with blanks.
+- Data structures of the `*ENTRY PLIST` of a program share their bytes where IBM i copies them (NATIVE484): factor 1 and
+  the result of a `PARM`; and two structures of the caller for which the program gives back the same one (its factor 2).
+  Related to #1049, which is about factor 2 of the `PARM` of a `CALL`.
 
 Left without an issue on purpose, because the IBM i result is undefined: `DO *HIVAL` with an index that overflows
 (NATIVE341-342), and reading a `*NOPASS` parameter that was not passed (NATIVE355, NATIVE360).

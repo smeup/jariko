@@ -139,7 +139,8 @@ internal class SymbolTableCaller(
                 interpreter.assign(defined, interpreter.eval(BlanksRefExpr(param.position)))
             }
         } else if (param.initializationValue != null) {
-            // handle initialization value without declaration of new variables
+            // handle initialization value without declaration of new variables; a data structure is not copied, the two
+            // then share their storage (issue #1049)
             // change the value of parameter with initialization value
             interpreter.assign(resultDefinition(param), interpreter.eval(param.initializationValue))
         }
@@ -155,7 +156,8 @@ internal class SymbolTableCaller(
         if (element != null) {
             interpreter.eval(element)
         } else {
-            // The result field without the data structure which qualifies it
+            // The result field without the data structure which qualifies it: another variable of that name is passed
+            // instead (issue #1047); a field of a structure with occurrences fails (issue #1048)
             interpreter[param.result.name.substring(param.result.name.indexOf(".") + 1)]
         }
 

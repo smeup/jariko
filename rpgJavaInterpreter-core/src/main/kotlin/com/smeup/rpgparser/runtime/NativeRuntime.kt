@@ -1101,8 +1101,11 @@ internal object NativeCompiler {
      * structure of the program that stands for all the structures it may share storage with (see
      * Compilation.storageOf): the old runtime passes a structure to a parameter as the value it holds. Found over the
      * whole program, its procedures included ([cu] may be one of them), whatever the statement runs: a structure given
-     * to a parameter that is a structure is in the group of the parameter, and factor 2 of a PARM in the one of its
-     * result, which gets its very value (SymbolTableCaller.moveFactor2, NATIVE483; factor 1 gets a copy).
+     * to a parameter that is a structure is in the group of the parameter. All those that PARM lines name, of a CALL, a
+     * PLIST or the *ENTRY PLIST, are in one group: a structure is passed, and given back, as the value itself, so a
+     * caller may pass the same one twice, factor 2 of a PARM and its result hold the same value (issue #1049), as factor 1
+     * and the result of an *ENTRY one do, and a program called may give the same value back for two of them, also one it got at
+     * an earlier call (NATIVE483, NATIVE484). Factor 1 of a CALL gets a copy (SymbolTableCaller.moveToFactor1).
      * `EVAL DS1 = DS2` and `EVAL DS = P()` of a procedure returning a structure give the target a new copy
      * (InternalInterpreter.copyDataStructure, issue #978): they share nothing.
      */
@@ -1144,17 +1147,20 @@ internal object NativeCompiler {
         ): AbstractDataDefinition? {
             val name = variable?.name?.uppercase() ?: return null
             val data = variable.referred ?: own[unit]?.get(name) ?: ofProgram[name]
-            return (data as? DataDefinition)?.takeIf { it.type is DataStructureType }
+            return (data as? DataDefinition)?.takeIf { isStructure(it) }
         }
 
+        val passed = LinkedHashSet<AbstractDataDefinition>()
         for (unit in units) {
             for (stmt in statementsOf(unit)) {
                 for (param in (stmt as? CallStmt)?.params ?: (stmt as? PlistStmt)?.params ?: continue) {
-                    val moved = structure((param.factor2 as? DataRefExpr)?.variable, unit) ?: continue
-                    structure(param.result, unit)?.let { union(moved, it) }
+                    val received = param.factor1.takeIf { stmt is PlistStmt && stmt.isEntry }
+                    structure(param.result, unit)?.let { passed += it }
+                    for (moved in listOf(param.factor2, received)) structure((moved as? DataRefExpr)?.variable, unit)?.let { passed += it }
                 }
             }
         }
+        for (data in passed.drop(1)) union(passed.first(), data)
 
         val procedures = units.drop(1).associateBy { it.procedureName?.uppercase() }
         // Only a parameter that is a data structure joins a group: without one, the calls need not be looked for (a walk
@@ -1175,13 +1181,16 @@ internal object NativeCompiler {
         if (parent.isEmpty()) return emptyMap()
         // Each group stands as one of its structures of the program: the checks see only the data of the program. A
         // structure local to a procedure in the group of one of the program stands as it too: it may hold its storage
-        val structures = program.dataDefinitions.filter { it.type is DataStructureType && it in parent }
+        val structures = program.dataDefinitions.filter { isStructure(it) && it in parent }
         val standing = HashMap<AbstractDataDefinition, AbstractDataDefinition>()
         for (data in structures) standing.putIfAbsent(find(data), data)
         val groups = HashMap<AbstractDataDefinition, AbstractDataDefinition>()
         for (data in parent.keys) standing[find(data)]?.let { groups[data] = it }
         return groups
     }
+
+    /** Whether [data] is a data structure, with occurrences or not: a value that assignments can share. */
+    private fun isStructure(data: DataDefinition) = data.type is DataStructureType || data.type is OccurableDataStructureType
 
     /** What a compilation unit keeps: the native program, null when it cannot run natively. */
     private class CompiledProgram(
