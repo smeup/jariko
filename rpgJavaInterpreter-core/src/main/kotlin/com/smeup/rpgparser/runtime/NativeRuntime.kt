@@ -7232,7 +7232,7 @@ private class Compilation(
      * A figurative [constant], as the old runtime evaluates it (see [figurativeValueOf]), assigned by EVAL, MOVE, MOVEL
      * or Z-ADD to [data], a number held in [slot]: InternalInterpreter.assign coerces it to the type (coerce: *HIVAL and
      * *LOVAL the largest and smallest value of the declared digits, or of the size of an integer; *ALL'x' the characters
-     * repeated to the size of the type in bytes, then decoded; *ZEROS and *BLANKS the zero of the type), checks it
+     * repeated to the digits of the type; *ZEROS and *BLANKS the zero of the type), checks it
      * (canBeAssigned) and stores it coerced again (coerceForStore). The type is fixed, so the value is computed once
      * here, by the old runtime's own functions, and the statement only stores it in the slot as the slot would load it
      * (see [StoreConstant], Sync.loadValue). Null when the old code fails or refuses the value (the old runtime raises
