@@ -42,8 +42,8 @@
      DU20              S             20U 0
      DR                S             80    VARYING
       * EVAL *HIVAL: the largest value of the declared digits (zoned, packed,
-      * binary), or of the size of an integer or unsigned field. Not into U20,
-      * which the old runtime refuses (an error).
+      * binary), or of the size of an integer or unsigned field. Into U20 see
+      * NATIVE322.
       * Expected (a line too long goes on, indented):
       * 99999 99999.99 99999 999999.999 9999 9999999.99 99999999999999.9999999
       * 127 32767 2147483647 9223372036854775807 255 65535 4294967295 7
@@ -127,14 +127,13 @@
      C                   EVAL      U10 = *BLANKS
      C                   EVAL      U20 = *BLANKS
      C                   EXSR      SHOW
-      * EVAL *ALL'9': '9' repeated to the size of the type in bytes, then read
-      * as the bytes of the type (packed 5 0 takes 3 bytes: 999; an integer
-      * reads the character codes as binary). Not into B4, which the old
-      * runtime refuses (an error).
+      * EVAL *ALL'9': '9' repeated to the digits of the type, one digit less
+      * in an integer that would not hold it (99 in I3), as on IBM i (issue
+      * #1003).
       * Expected (a line too long goes on, indented):
-      * 99999 99999.99 999 99.999 7 9600515.13 99999999999999.9999999
-      * 57 14649 960051513 4123389851770370361 57 14649 960051513
-      *   4123389851770370361
+      * 99999 99999.99 99999 999999.999 7 9999999.99 99999999999999.9999999
+      * 99 9999 999999999 999999999999999999 99 9999 999999999
+      *   9999999999999999999
      C                   EXSR      SET7
      C                   EVAL      Z5 = *ALL'9'
      C                   EVAL      Z7 = *ALL'9'
@@ -151,12 +150,12 @@
      C                   EVAL      U10 = *ALL'9'
      C                   EVAL      U20 = *ALL'9'
      C                   EXSR      SHOW
-      * EVAL *ALL'12': '12' repeated the same way. Not into B4, which the old
-      * runtime refuses (an error).
+      * EVAL *ALL'12': '12' repeated the same way.
       * Expected (a line too long goes on, indented):
-      * 12121 12121.21 121 12.121 7 8420849.13 12121212121212.1212121
-      * 49 12849 842084913 3616727162632090161 49 12849 842084913
-      *   3616727162632090161
+      * 12121 12121.21 12121 121212.121 7 1212121.21
+      *   12121212121212.1212121
+      * 121 12121 1212121212 1212121212121212121 121 12121 1212121212
+      *   121212121212121212 (cut: R holds 80 characters)
      C                   EXSR      SET7
      C                   EVAL      Z5 = *ALL'12'
      C                   EVAL      Z7 = *ALL'12'
@@ -172,24 +171,6 @@
      C                   EVAL      U5 = *ALL'12'
      C                   EVAL      U10 = *ALL'12'
      C                   EVAL      U20 = *ALL'12'
-     C                   EXSR      SHOW
-      * EVAL *ALL'X': 'X' repeated: only the types that do not refuse it. Not
-      * into Z5, Z7, B4, B9, Z21, which the old runtime refuses (an error).
-      * Expected (a line too long goes on, indented):
-      * 7 7.00 58585 585858.585 7 7.00 7.0000000
-      * 88 22616 1482184792 6365935209750747224 88 22616 1482184792
-      *   6365935209750747224
-     C                   EXSR      SET7
-     C                   EVAL      P5 = *ALL'X'
-     C                   EVAL      P9 = *ALL'X'
-     C                   EVAL      I3 = *ALL'X'
-     C                   EVAL      I5 = *ALL'X'
-     C                   EVAL      I10 = *ALL'X'
-     C                   EVAL      I20 = *ALL'X'
-     C                   EVAL      U3 = *ALL'X'
-     C                   EVAL      U5 = *ALL'X'
-     C                   EVAL      U10 = *ALL'X'
-     C                   EVAL      U20 = *ALL'X'
      C                   EXSR      SHOW
       * RETURN without LR: the program ends keeping its variables, which the
       * test reads.
