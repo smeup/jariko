@@ -1204,7 +1204,8 @@ class FieldsList(
 
     // This should hopefully works because overlays should refer only to previous fields
     private fun considerOverlaysFirstRound(dataDefinitionName: String) {
-        val sizeSoFar = HashMap<String, Int>()
+        // for each overlaid field, how far its overlaying subfields arrive: *NEXT starts from there
+        val furthestEnd = HashMap<String, Int>()
         if (fields.isEmpty()) {
             return
         }
@@ -1239,7 +1240,7 @@ class FieldsList(
                     val extraOffset: Int =
                         if (currFieldInfo.overlayInfo.posValue == null) {
                             if (currFieldInfo.overlayInfo.isNext) {
-                                sizeSoFar.getOrDefault(targetFieldDefinition.name, 0)
+                                furthestEnd.getOrDefault(targetFieldDefinition.name, 0)
                             } else {
                                 0
                             }
@@ -1261,7 +1262,10 @@ class FieldsList(
                         currFieldInfo.endOffset = (currFieldInfo.startOffset!! + currFieldInfo.elementSize!!)
                     }
                     val elementSize = currFieldInfo.toAst().type.elementSize()
-                    sizeSoFar[targetFieldDefinition.name] = sizeSoFar.getOrDefault(targetFieldDefinition.name, 0) + elementSize
+                    // a subfield with its own DIM takes all its elements, one which is an array because the
+                    // overlaid field is takes one element of each element of that field
+                    val end = extraOffset + elementSize * (currFieldInfo.arraySizeDeclaredOnThisField ?: 1)
+                    furthestEnd.merge(targetFieldDefinition.name, end, ::maxOf)
                 }
             }
         }
@@ -1269,7 +1273,8 @@ class FieldsList(
 
     private fun considerOverlaysSecondRound(dataDefinitionName: String) {
         // var nextOffset: Long = 0L
-        val sizeSoFar = HashMap<String, Int>()
+        // how far the subfields overlaying the data structure name arrive: *NEXT starts from there
+        var furthestEnd = 0
         fields.forEach {
             // Size of the data struct field
 
@@ -1282,7 +1287,7 @@ class FieldsList(
                         if (it.overlayInfo.posValue == null) {
                             // consider *NEXT
                             if (it.overlayInfo.isNext) {
-                                sizeSoFar.getOrDefault(it.overlayInfo.targetFieldName, 0).toLong()
+                                furthestEnd.toLong()
                             } else {
                                 0
                             }
@@ -1293,7 +1298,9 @@ class FieldsList(
                     if (it.endOffset == null && it.elementSize != null) {
                         it.endOffset = (it.startOffset!! + it.elementSize!!)
                     }
-                    sizeSoFar[it.overlayInfo.targetFieldName] = it.endOffset!!
+                    // endOffset is the end of the first element only
+                    val elements = it.arraySizeDeclaredOnThisField ?: 1
+                    furthestEnd = maxOf(furthestEnd, it.startOffset!! + (it.endOffset!! - it.startOffset!!) * elements)
                 }
             }
         }
