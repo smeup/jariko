@@ -1,3 +1,15 @@
+      * IBMI1046 - where OVERLAY(name:*NEXT) puts a data structure subfield
+      * (jariko #1046). Run by Ibmi1046Test, expected lines taken from IBM i.
+      * Fixed format: D lines declare data (DS = data structure, the indented
+      * names are its subfields), C lines are code. DSPLY prints the line the
+      * test checks, SETON LR ends the program. OVERLAY(X:n) places a subfield
+      * at byte n of X; OVERLAY(X:*NEXT) after the furthest byte already used.
+      * A position is probed by filling an area with dots, writing one subfield
+      * and printing where the first byte which is not a dot is (%CHECK).
+      * A: the layout of the issue. G: numeric types, they start as zero.
+      * B to H: overlays in various orders, on a subfield (S.) and on the data
+      * structure name (T.).
+      * A: FILEK, FILEP at 55, 56; INIIDX, FINIDX at 57, 59
      D                 DS                  INZ
      DSVIDX                          60    DIM(100)
      D FILEX                         54    OVERLAY(SVIDX:1)
@@ -6,6 +18,7 @@
      D FILEP                          1    OVERLAY(SVIDX:*NEXT)
      D INIIDX                         5I 0 OVERLAY(SVIDX:*NEXT)
      D FINIDX                         5I 0 OVERLAY(SVIDX:*NEXT)
+      * G: TYU, TYBI, TYS, TYP, TYC at 11, 13, 15, 18, 20
      D                 DS                  INZ
      DTY                             30    DIM(3)
      D TYA                           10    OVERLAY(TY:1)
@@ -16,6 +29,7 @@
      D TYP                            3P 0 OVERLAY(TY:*NEXT)
      D TYC                            2    OVERLAY(TY:*NEXT)
      D                 DS
+      * B to H on a subfield: *NEXT expected at 7, 7, 8, 7, 9
      DSB                             20
      D SB1                            6    OVERLAY(SB:1)
      D SB2                            4    OVERLAY(SB:1)
@@ -39,6 +53,7 @@
      D SH2                            2    OVERLAY(SH:*NEXT)
      D SH3                            8    OVERLAY(SH:1)
      D SHN                            1    OVERLAY(SH:*NEXT)
+      * B to H on the data structure name: 7, 7, 8, 7, 9
      DTB               DS
      D TB1                            6    OVERLAY(TB:1)
      D TB2                            4    OVERLAY(TB:1)
@@ -66,6 +81,7 @@
      DMSG              S             52
      DW                S             60
      DI                S              3S 0
+      * A: initial values (all 0), positions, and values written back
      C                   EVAL      MSG='A INIIDX1=' + %CHAR(INIIDX(1))
      C     MSG           DSPLY
      C                   EVAL      MSG='A INIIDX100=' + %CHAR(INIIDX(100))
@@ -107,6 +123,7 @@
      C     MSG           DSPLY
      C                   EVAL      MSG='A INIIDX4=' + %CHAR(INIIDX(4))
      C     MSG           DSPLY
+      * G: initial values and positions of each type
      C                   EVAL      MSG='G TYU1=' + %CHAR(TYU(1))
      C     MSG           DSPLY
      C                   EVAL      MSG='G TYU3=' + %CHAR(TYU(3))
@@ -150,6 +167,7 @@
      C                   EVAL      W=TY(2)
      C                   EVAL      MSG='G pos TYC=' + %CHAR(%CHECK('.':W))
      C     MSG           DSPLY
+      * B to H: the position of the *NEXT subfield
      C                   EVAL      SB=*ALL'.'
      C                   EVAL      SBN='X'
      C                   EVAL      W=SB

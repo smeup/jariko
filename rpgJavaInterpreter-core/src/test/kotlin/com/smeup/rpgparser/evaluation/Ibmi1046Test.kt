@@ -68,4 +68,30 @@ open class Ibmi1046Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1046".outputOf())
     }
+
+    @Test
+    fun issue1046DataStructureLengthAndNextOnItsName() {
+        val expected =
+            listOf(
+                "R1 size=7",
+                "R1 pos C=7",
+                "R2 size=15",
+                "R2 pos B=11",
+                "R3 size=7",
+                "R3 pos B=7",
+                "R4 size=7",
+                "R4 pos C=7",
+                "R5 size=6",
+                "R5 pos A=1",
+                "R7 size=11",
+                "R7 pos C=11",
+                "R8 size=11",
+                "R8 pos B=9",
+                "R9 size=11",
+                "R9 pos B=11",
+                "R10 size=7",
+                "R10 pos B=7",
+            )
+        assertEquals(expected, "IBMI1046B".outputOf())
+    }
 }
