@@ -20,19 +20,24 @@ import com.smeup.rpgparser.AbstractTest
 import com.smeup.rpgparser.DummyProgramFinder
 import com.smeup.rpgparser.ExtendedCollectorSystemInterface
 import com.smeup.rpgparser.execute
+import com.smeup.rpgparser.execution.CallProgramHandler
 import com.smeup.rpgparser.execution.Configuration
 import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.execution.Options
 import com.smeup.rpgparser.execution.getProgram
 import com.smeup.rpgparser.interpreter.DataStructValue
+import com.smeup.rpgparser.interpreter.DataStructureType
 import com.smeup.rpgparser.interpreter.DecimalValue
 import com.smeup.rpgparser.interpreter.FeatureFlag
+import com.smeup.rpgparser.interpreter.FieldType
 import com.smeup.rpgparser.interpreter.IndexedStringBuilder
 import com.smeup.rpgparser.interpreter.IntValue
 import com.smeup.rpgparser.interpreter.JarikoTraceKind
 import com.smeup.rpgparser.interpreter.MemoryStorage
 import com.smeup.rpgparser.interpreter.NumberType
+import com.smeup.rpgparser.interpreter.Program
 import com.smeup.rpgparser.interpreter.ProgramParam
+import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.Value
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
@@ -6192,8 +6197,8 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * The output of [programName], which calls the programs NATC473A-D of runtime/ and the Java program NATJ473 (it adds
-     * 100 to its parameter), followed by the traces of the calls and of the programs called.
+     * The output of [programName], which calls the programs NATC473A-D of runtime/ and the Java programs NATJ473 (it adds
+     * 100 to its parameter) and NATJ478 (it changes its parameters in place and gives nothing back), followed by the traces of the calls and of the programs called.
      */
     private fun callOutput(
         programName: String,
@@ -6212,9 +6217,16 @@ open class NativeRuntimeTest : AbstractTest() {
             JvmMockProgram("NATJ473", listOf(ProgramParam("X", NumberType(7, 0)))) { _, params ->
                 listOf(DecimalValue(params["X"]!!.asDecimal().value + BigDecimal(100)))
             }
+        val structure = DataStructureType(listOf(FieldType("DS1", StringType(10, false))), 10)
+        val changingInPlace =
+            JvmMockProgram("NATJ478", listOf(ProgramParam("DS", structure), ProgramParam("S", StringType(10, false)))) { _, params ->
+                (params["DS"] as DataStructValue).setSubstring(0, 10, StringValue("INPLACE   "))
+                (params["S"] as StringValue).value = "INPLACE   "
+                listOf()
+            }
         val si =
             ExtendedCollectorSystemInterface(
-                jvmMockPrograms = listOf(doped),
+                jvmMockPrograms = listOf(doped, changingInPlace),
             ).apply { programFinders += DummyProgramFinder("/runtime/") }
         return outputOf(programName, si = si, configuration = configuration) + traces
     }
@@ -6232,6 +6244,90 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(expected, callOutput("runtime/NATIVE473", on = true), "native runtime")
         // Compiled before the first call, which fails here: the programs called are not found without callOutput
         assertEquals(listOf("CallStmt at line 63"), delegatedStatements("runtime/NATIVE473", failing = true))
+    }
+
+    /**
+     * What the host sees of the calls of NATIVE473, step by step (see ProgramCall): the name of the program in
+     * execution, its parameters and the program on top of the stack when the call handler is asked, then the name of the
+     * caller again after the call. NATJ473 is here a program that gives back null, as one written in Java can: its
+     * caller gets nothing back.
+     */
+    private fun stepsOfCalls(on: Boolean): List<String> {
+        val steps = mutableListOf<String>()
+        val configuration = Configuration()
+        val defaultFlags = configuration.jarikoCallback.featureFlagIsOn
+        configuration.jarikoCallback.featureFlagIsOn = { flag ->
+            if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
+        }
+        configuration.jarikoCallback.acceptJarikoTrace = { it.kind == JarikoTraceKind.CallStmt }
+        configuration.jarikoCallback.finishJarikoTrace = { steps += "after: ${MainExecutionContext.getExecutionProgramName()}" }
+        configuration.options.callProgramHandler =
+            CallProgramHandler(
+                handleCall = { name, _, params ->
+                    val top = MainExecutionContext.getProgramStack().peek().name
+                    steps += "handler: $name, in execution ${MainExecutionContext.getExecutionProgramName()}, top $top, ${params.keys}"
+                    null
+                },
+            )
+        val givesNull =
+            java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Program::class.java)) { _, method, _ ->
+                if (method.name == "params") listOf(ProgramParam("X", NumberType(7, 0))) else null
+            } as Program
+        val si =
+            object : ExtendedCollectorSystemInterface() {
+                override fun findProgram(name: String) = if (name == "NATJ473") givesNull else super.findProgram(name)
+
+                override fun registerProgramExecutionStart(
+                    program: Program,
+                    params: Map<String, Value>,
+                ) {
+                    steps += "start: ${params.keys}, in execution ${MainExecutionContext.getExecutionProgramName()}"
+                }
+            }.apply { programFinders += DummyProgramFinder("/runtime/") }
+        return outputOf("runtime/NATIVE473", si = si, configuration = configuration) + steps
+    }
+
+    @Test
+    fun stepsOfCallsSeenByTheHost() {
+        val caller = "runtime/NATIVE473"
+
+        fun steps(
+            name: String,
+            params: String,
+            top: String = name,
+        ) = listOf(
+            "start: [$params], in execution $name",
+            "handler: $name, in execution $name, top $top, [$params]",
+            "after: $caller",
+        )
+        val output =
+            listOf("11 CHANGED 1", "12 CHANGED 2", "23 CHANGED 1", "24 CHANGED 1", "C CALLED") +
+                listOf("48 CHANGED 1", "96 CHANGED 1", "96 CHANGED 1", "1", "96 CHANGED 1")
+        val expected =
+            output +
+                steps("NATC473A", "X, Y, K") +
+                steps("NATC473A", "X, Y, K") +
+                steps("NATC473B", "X, Y, K") +
+                steps("NATC473B", "X, Y, K") +
+                steps("NATC473C", "") +
+                steps("NATC473D", "X, Y") +
+                steps("NATC473D", "X") +
+                steps("NATJ473", "X", top = caller) +
+                // The program that does not exist: only the end of its CALL
+                "after: $caller"
+        assertEquals(expected, stepsOfCalls(on = false), "old runtime")
+        assertEquals(expected, stepsOfCalls(on = true), "native runtime")
+    }
+
+    /**
+     * A data structure is passed as the caller holds it, so a change in place is seen though nothing is given back; a
+     * string is passed as a copy.
+     */
+    @Test
+    fun callOfAProgramChangingItsParametersInPlace() {
+        val expected = listOf("INPLACE", "START", "start NATJ478", "finish")
+        assertEquals(expected, callOutput("runtime/NATIVE478", on = false), "old runtime")
+        assertEquals(expected, callOutput("runtime/NATIVE478", on = true), "native runtime")
     }
 
     /** CALL by a literal name of a program that does not exist, without an error indicator: the same error. */
@@ -6264,6 +6360,10 @@ open class NativeRuntimeTest : AbstractTest() {
                 "7 FAILED SETBYJAVA VARIN 3",
                 "XXX XXX ZZZ",
                 "8 FAILED SETBYJAVA VARIN 3",
+                "error NATJ475 fails at line 64",
+                "failed call NATJ475 fails at line 64",
+                "error NATJ475 fails at line 70",
+                "failed call NATJ475 fails at line 70",
             )
         assertEquals(expected, changingCallOutput(on = false), "old runtime")
         assertEquals(expected, changingCallOutput(on = true), "native runtime")
@@ -6279,6 +6379,10 @@ open class NativeRuntimeTest : AbstractTest() {
         configuration.jarikoCallback.featureFlagIsOn = { flag ->
             if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
         }
+        // The failures of the Java program, reported once as an error, then to the host as a failed call
+        val failures = mutableListOf<String>()
+        configuration.jarikoCallback.onError = { failures += "error ${it.error.message} at line ${it.absoluteLine}" }
+        configuration.jarikoCallback.onCallPgmError = { failures += "failed call ${it.error.message} at line ${it.absoluteLine}" }
         val doped =
             JvmMockProgram("NATJ475", listOf(ProgramParam("MODE", NumberType(1, 0)))) { _, params ->
                 val mode = params["MODE"]!!.asInt().value
@@ -6312,7 +6416,7 @@ open class NativeRuntimeTest : AbstractTest() {
             ExtendedCollectorSystemInterface(
                 jvmMockPrograms = listOf(doped),
             ).apply { programFinders += DummyProgramFinder("/runtime/") }
-        return outputOf("runtime/NATIVE476", si = si, configuration = configuration)
+        return outputOf("runtime/NATIVE476", si = si, configuration = configuration) + failures
     }
 
     /**

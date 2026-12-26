@@ -80,6 +80,7 @@ import com.smeup.rpgparser.interpreter.StringBuilderWrapper
 import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.StringValue
 import com.smeup.rpgparser.interpreter.SymbolTable
+import com.smeup.rpgparser.interpreter.SymbolTableCaller
 import com.smeup.rpgparser.interpreter.TimeStampType
 import com.smeup.rpgparser.interpreter.TimeStampValue
 import com.smeup.rpgparser.interpreter.UnlimitedStringType
@@ -10769,16 +10770,19 @@ private class DelegatedStmt(
 /**
  * A CALL run without the old statement loop (see compileProgramCall): around it what InternalInterpreter.execute does
  * for a CallStmt when the native runtime may run (no logging, no statement callback, no copy blocks, no annotations):
- * the trace of the call, then CallStmt.execute, which finds the program, passes the PARM variables, runs it and
- * gives the values back as before. A called program can read and assign any variable of its caller through the
- * program stack, so, as when the statement is delegated, every native variable is written to the symbol table before
- * the call and read again after it; the PARM values are read there, the instances the old runtime passes.
+ * the trace of the call, then [ProgramCall], the call module both runtimes share, which finds the program, passes the
+ * PARM variables, runs it and gives the values back. A called program can read and assign any variable of its caller
+ * through the program stack, so, as when the statement is delegated, every native variable is written to the symbol
+ * table before the call and read again after it. For the same reason the caller is a [SymbolTableCaller], not the
+ * frame: the values passed are already there, and the values given back must be.
  */
 private class NativeCall(
     val stmt: CallStmt,
     val trace: JarikoTrace,
 ) : NativeStmt(),
     Delegation {
+    private val call = stmt.programCall
+
     override val named: Set<AbstractDataDefinition>? get() = null
 
     override fun resolve(
@@ -10789,8 +10793,9 @@ private class NativeCall(
     override fun exec(f: Frame): Int {
         f.sync.flush(f)
         val interpreter = f.interpreter
+        val caller = SymbolTableCaller(interpreter)
         try {
-            interpreter.getConfiguration().jarikoCallback.traceBlock(trace) { stmt.execute(interpreter) }
+            interpreter.getConfiguration().jarikoCallback.traceBlock(trace) { call.execute(caller) }
         } catch (e: ControlFlowException) {
             f.sync.load(f)
             throw e
