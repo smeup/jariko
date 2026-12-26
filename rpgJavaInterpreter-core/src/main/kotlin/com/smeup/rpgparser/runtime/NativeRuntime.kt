@@ -125,6 +125,7 @@ import com.smeup.rpgparser.interpreter.minusValues
 import com.smeup.rpgparser.interpreter.moveString
 import com.smeup.rpgparser.interpreter.movea
 import com.smeup.rpgparser.interpreter.multValues
+import com.smeup.rpgparser.interpreter.neededToGiveBack
 import com.smeup.rpgparser.interpreter.notAssignable
 import com.smeup.rpgparser.interpreter.numericLenOrNull
 import com.smeup.rpgparser.interpreter.numericPrecision
@@ -2434,12 +2435,10 @@ private class Compilation(
             if (parameter.type is BooleanType && parametersOnlyRead(procedure.function.compilationUnit, listOf(parameter))) {
                 return@IntArray -1
             }
-            // In a procedure, to one of its locals or parameters (not a CONST one, which the old runtime would assign
-            // anyway) or to a variable of the program, as the old symbol table of the procedure finds it by name (see
+            // In a procedure, to one of its locals, STATIC ones too, or parameters (not a CONST one, which the old runtime
+            // would assign anyway) or to a variable of the program, as the old symbol table of the procedure finds it by name (see
             // CallStep.copyOut: after the call has put back the locals of a running call of the same procedure)
             if (arg.variable.referred?.const == true) return null
-            // Nor to STATIC data, which FunctionWrapper does not find by name: it fails when the value changed
-            if (arg.variable.referred?.static == true) return null
             when (val type = parameter.type) {
                 // An indicator variable, as a number (coerce changes no BooleanValue)
                 is BooleanType -> booleanSlotOf(arg) ?: return null
@@ -16471,7 +16470,9 @@ private class CallStep(
                     } else {
                         numberValue(f, slot)
                     }
-                FunctionValue(variableName = (arg as? DataRefExpr)?.variable?.name, value = value)
+                // STATIC data with its definition, as ExpressionEvaluation passes it: it is not found by name
+                val variable = (arg as? DataRefExpr)?.variable
+                FunctionValue(variableName = variable?.name, value = value, definition = variable?.referred?.neededToGiveBack())
             }
         val system = interpreter.getSystemInterface()
         val value =

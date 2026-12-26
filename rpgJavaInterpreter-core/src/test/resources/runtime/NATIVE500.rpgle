@@ -1,9 +1,8 @@
       * NATIVE500: a STATIC variable of a procedure passed by reference to
       * another procedure, run by NativeRuntimeTest.staticDataByReference,
-      * which expects the same output and the same error on both runtimes.
+      * which expects the same output on both runtimes, all native.
       * MODE chooses the procedure that passes it: 1 USE, 2 LOOPS, which has a
-      * loop, so that the native runtime compiles it although the old one runs
-      * it.
+      * loop. More forms are in STATICREF.
       *
       * RPG notes: see NATIVE498. STATIC = the variable keeps its value from
       * call to call. MODE is the parameter of the program (*ENTRY PLIST).
@@ -36,8 +35,7 @@
      C                   EVAL      pN = pN + 1
      PADD1             E
       * USE: KEEP leaves S as it is, nothing goes back (7 is shown); ADD1
-      * changes its copy, and the old runtime fails: it does not find S to
-      * give the value back to (IBM i gives 8 back)
+      * changes its copy, which goes back to S (8)
      PUSE              B
      DUSE              PI
      DS                S              5  0 STATIC INZ(7)
@@ -47,7 +45,7 @@
      C                   EVAL      R = %CHAR(S)
      C     R             DSPLY
      PUSE              E
-      * LOOPS: the same in a loop
+      * LOOPS: KEEP in a loop (71, 72, 73), then ADD1 (8)
      PLOOPS            B
      DLOOPS            PI
      DS                S              5  0 STATIC INZ(7)

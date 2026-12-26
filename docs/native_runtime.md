@@ -1720,8 +1720,8 @@ main ones:
   gets the copy back padded to the parameter (or cut to its own length), even when the procedure did not change it.
   The same parameters passed by reference are native in calls in expressions of the main program and of procedures
   (to a local, a parameter or a variable of the program, which the old runtime finds by name in the symbol table of
-  the procedure; not to a `CONST` parameter nor to `STATIC` data, which the old runtime does not find: it fails when
-  the value changed, NATIVE500; in a recursive call the value goes to the variable of the running call
+  the procedure, or to `STATIC` data of the procedure, which the old runtime finds by its definition, NATIVE500 and
+  STATICREF; not to a `CONST` parameter; in a recursive call the value goes to the variable of the running call
   after its locals are put back): the value goes back right after the call, before the rest of the expression, as
   in the old runtime, so `X = P(X) + X` reads the X that P gave back; a variable read before a call that gives it a value back (`X + P(X)`) keeps the
   statement on the old runtime, as for the data the procedure reaches (see Fallback); so does a local of the
@@ -2187,7 +2187,8 @@ faster than before), 6 (read-back of only the changed variables: with 150 variab
 and 7 (the activation module `ProgramActivation`, shared by both runtimes);
 `%ERROR` of a procedure after `OPEN(E)` and `CLOSE(E)` (NATIVE489), programs that call themselves (NATIVE490), `RESET` in
 a program run again (NATIVE494), `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (NATIVE495-497), and fields
-of data structures passed by reference and `OCCUR` in procedures (NATIVE498-501).
+of data structures passed by reference and `OCCUR` in procedures (NATIVE498-501). Fixed in both runtimes: `STATIC` data
+of a procedure passed by reference gets its value back (NATIVE500, STATICREF).
 
 **Before the first change on a new machine**: measure a performance baseline there. Every time in this document
 was measured on one Apple M4 Pro; on a slower machine every duration is longer and more `MU* TIMEOUT` tests fail, on
@@ -2242,9 +2243,6 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
 
 - `EVAL` of an array with fewer elements into `DS.FIELD` leaves the other elements zero or blank; IBM i keeps them, as
   jariko does for a plain array. NATIVE495.
-- A `STATIC` variable of a procedure passed by reference to a procedure that changes it fails (a
-  `NullPointerException`: `FunctionWrapper` does not find the variable to give it its value back); IBM i changes the
-  variable. NATIVE500.
 - `RESET` of a `STATIC` variable of a procedure fails ("Data definition ... not found"); IBM i gives it its initial
   value.
 

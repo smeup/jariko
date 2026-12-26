@@ -5376,26 +5376,33 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * STATIC data of a procedure passed by reference (NATIVE500): the old runtime does not find it to give it its value
-     * back, so a call that changes it fails; natively too, in a procedure without loops and in one compiled alone.
+     * STATIC data of a procedure passed by reference to another one, which gets its value back when the call changes it,
+     * natively too, in a procedure without loops and in one with a loop.
      */
     @Test
     fun staticDataByReference() {
-        fun run(
-            mode: Long,
-            on: Boolean,
-        ): List<String> {
-            val si = ExtendedCollectorSystemInterface()
-            val error =
-                assertFails { outputWithNativeRuntime("runtime/NATIVE500", on, initialValues = mapOf("MODE" to IntValue(mode)), si = si) }
-            return si.displayed + causes(error)
+        for ((mode, expected) in listOf(1L to listOf("7", "8"), 2L to listOf("71", "72", "73", "8"))) {
+            fun run(on: Boolean) = outputWithNativeRuntime("runtime/NATIVE500", on, initialValues = mapOf("MODE" to IntValue(mode)))
+            assertEquals(expected, run(on = false), "mode $mode, old runtime")
+            assertEquals(expected, run(on = true), "mode $mode, native runtime")
+            assertEquals(listOf(), delegatedStatementsOf("runtime/NATIVE500") { run(on = true) }, "mode $mode")
         }
-        for ((mode, shown) in listOf(1L to listOf("7"), 2L to listOf("71", "72", "73"))) {
-            val old = run(mode, on = false)
-            assertEquals(shown, old.take(shown.size), "mode $mode, old runtime")
-            assertEquals("NullPointerException: null", old.last(), "mode $mode, old runtime")
-            assertEquals(old, run(mode, on = true), "mode $mode, native runtime")
-        }
+    }
+
+    /**
+     * STATIC data given back in every form (STATICREF, also run by InterpreterTest): numbers, strings and indicators
+     * and the fields named DS.FIELD natively; the procedures with STATIC arrays, a whole data structure, its fields named
+     * alone or occurrences run on the old runtime. The same when the old runtime makes the calls of the native procedures.
+     */
+    @Test
+    fun staticDataGivenBack() {
+        val expected = outputWithNativeRuntime("STATICREF", on = false)
+        assertEquals(listOf("num 8", "num 99", "num 11"), expected.take(3))
+        assertEquals("main 100", expected.last())
+        assertEquals(expected, outputWithNativeRuntime("STATICREF", on = true))
+        assertEquals(listOf(81, 82, 85, 86, 88).map { "CallPStmt at line $it" }, delegatedStatements("STATICREF"))
+        val callers = setOf("NUM", "OTHER", "CALLER", "CONV", "LOOP5", "REC", "STRS", "IND")
+        assertEquals(expected, outputCallingOtherFunctions("STATICREF", callers))
     }
 
     /**

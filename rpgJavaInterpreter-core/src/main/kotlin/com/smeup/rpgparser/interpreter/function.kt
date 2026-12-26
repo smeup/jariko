@@ -46,7 +46,10 @@ data class FunctionValue(
     val variableName: String? = null,
     var value: Value,
     override val position: Position? = null,
-    /** The subfield passed, when it is one of a data structure: the name is not enough to find an OCCURS one */
+    /**
+     * The variable passed, when its name is not enough to find it: a subfield of a data structure (with OCCURS), or
+     * STATIC data of a procedure, which is not in the symbol table of the call
+     */
     val definition: AbstractDataDefinition? = null,
     /** The data structure of a subfield passed as DS.SUBFIELD: with LIKEDS the subfield alone is the one of the model */
     val dataStructure: AbstractDataDefinition? = null,
@@ -207,7 +210,8 @@ class FunctionWrapper(
                                 function is RpgFunction,
                             )
                         } else {
-                            val callerDefinition = interpreterStatus.symbolTable.dataDefinitionByName(this)!!
+                            val callerDefinition =
+                                functionValue.definition ?: interpreterStatus.symbolTable.dataDefinitionByName(this)!!
                             // The caller variable and the prototype parameter may have different types
                             // (e.g. an unlimited string passed where the parameter is declared as a fixed
                             // VARYING string). Coerce the value back to the caller variable type so that
@@ -254,6 +258,12 @@ private fun FunctionValue.currentOccurrence(symbolTable: ISymbolTable): Int? {
     val field = definition as? FieldDefinition ?: return null
     return (symbolTable[dataStructureOf(field)] as? OccurableDataStructValue)?.occurrence
 }
+
+/**
+ * This variable, when a parameter passed by reference needs it to give its value back (see [FunctionValue.definition]);
+ * null when the name is enough.
+ */
+internal fun AbstractDataDefinition.neededToGiveBack(): AbstractDataDefinition? = takeIf { it is FieldDefinition || it.static }
 
 fun CompilationUnit.getFunctionParams(): List<FunctionParam> {
     val arguments = mutableListOf<FunctionParam>()
