@@ -4211,15 +4211,14 @@ private class Compilation(
         stmt: ResetStmt,
         data: AbstractDataDefinition,
     ): NativeStmt? {
-        val initial: (() -> Value)? =
+        val initial =
             when (data) {
-                // a copy, as the old runtime assigns it (issue #955): a data structure must not share its storage with it
-                is DataDefinition -> data.defaultValue?.let { v -> { v.copy() } }
-                is InStatementDataDefinition -> ({ data.type.blank() })
+                is DataDefinition -> if (data.defaultValue == null) null else DefaultValue(stmt, data)
+                is InStatementDataDefinition -> FreshValue { data.type.blank() }
                 else -> null
             }
         if (initial == null || data !in interpreter.getGlobalSymbolTable()) return null
-        return NativeReset(stmt, data, initial, slotIfAny(data))
+        return NativeReset(data, initial, slotIfAny(data))
     }
 
     /**
@@ -10136,15 +10135,27 @@ private class NativeXFoot(
     }
 }
 
+/**
+ * The value RESET gives back to [data], as ResetStmt.execute reads it: its default value, which every activation of the
+ * program, and every call of a procedure the old runtime runs, sets again (a parameter of *ENTRY or of the procedure,
+ * or what receives one, has another at each): read when the statement runs, never when it is compiled. A copy (issue
+ * #955): a data structure must not share its storage with it.
+ */
+private class DefaultValue(
+    val stmt: ResetStmt,
+    val data: DataDefinition,
+) : ValueExpr() {
+    override fun value(f: Frame): Value = (data.defaultValue ?: stmt.nodeError("Data definition ${stmt.name} has no default value")).copy()
+}
+
 /** RESET: the initial value assigned to the variable as the old runtime assigns it. */
 private class NativeReset(
-    val stmt: ResetStmt,
     val data: AbstractDataDefinition,
-    val initial: () -> Value,
+    val initial: ValueExpr,
     val slot: Int,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        assignThroughOld(f, data, slot, initial())
+        assignThroughOld(f, data, slot, initial.value(f))
         return NORMAL
     }
 }

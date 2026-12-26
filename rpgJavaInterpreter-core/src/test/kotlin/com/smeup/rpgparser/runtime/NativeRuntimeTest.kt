@@ -17,6 +17,7 @@
 package com.smeup.rpgparser.runtime
 
 import com.smeup.rpgparser.AbstractTest
+import com.smeup.rpgparser.CollectorSystemInterface
 import com.smeup.rpgparser.DummyProgramFinder
 import com.smeup.rpgparser.ExtendedCollectorSystemInterface
 import com.smeup.rpgparser.execute
@@ -61,6 +62,7 @@ open class NativeRuntimeTest : AbstractTest() {
         programName: String,
         on: Boolean,
         initialValues: Map<String, Value> = mapOf(),
+        si: CollectorSystemInterface = ExtendedCollectorSystemInterface(),
         configure: (Configuration) -> Unit = {},
     ): List<String> {
         val configuration = Configuration()
@@ -69,7 +71,7 @@ open class NativeRuntimeTest : AbstractTest() {
         configuration.jarikoCallback.featureFlagIsOn = { flag ->
             if (flag == FeatureFlag.NativeRuntimeFlag) on else defaultFlags(flag)
         }
-        return outputOf(programName, initialValues = initialValues, configuration = configuration)
+        return outputOf(programName, initialValues = initialValues, si = si, configuration = configuration)
     }
 
     private fun assertSameOutput(
@@ -6969,6 +6971,40 @@ open class NativeRuntimeTest : AbstractTest() {
         )
         // the literal above a long is assigned by the old runtime
         assertEquals(listOf("EvalStmt at line 104"), delegatedStatements("runtime/NATIVE477"))
+    }
+
+    /**
+     * RESET in a program run three times with other parameters (ending with LR, with RT, with LR): the variables that
+     * receive the parameters (a string, a number, a data structure, an array) go back to what the last activation that
+     * initialized them gave them, reset by the main program and by a native procedure, a parameter to what the caller
+     * passed; in a procedure the old runtime runs, the parameters go back to what each call passed.
+     */
+    @Test
+    fun resetOfAProgramRunAgain() {
+        fun lines(
+            values: String,
+            text: String,
+            number: String,
+        ) = listOf("MAIN $values", "PROC $values", "$text   $number 5", "AGAIN 9.75 5", "PARM $text")
+        val second = lines("TWO   -2.50 BBB222 B1B2B3", "TWO", "-2.50")
+        val expected = lines("ONE   1.25 AAA111 A1A2A3", "ONE", "1.25") + second + second
+        val run = { on: Boolean ->
+            val si = ExtendedCollectorSystemInterface().apply { programFinders += DummyProgramFinder("/runtime/") }
+            outputWithNativeRuntime("runtime/NATIVE494", on, si = si)
+        }
+        assertEquals(expected, run(false), "old runtime")
+        // The statements handed to the old runtime in each program or procedure compiled: once, not at every run
+        val delegated = mutableListOf<String>()
+        NativeRuntime.compiled = { cu, statements ->
+            delegated += "${cu.procedureName}: ${statements?.map { "${it::class.simpleName} at line ${it.position?.start?.line}" }}"
+        }
+        try {
+            assertEquals(expected, run(true), "native runtime")
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        // NATIVE494, NATC494 (but the calls of RESETP) and RESETP, which has no RESET left to the old runtime
+        assertEquals(listOf("null: []", "null: [EvalStmt at line 48, EvalStmt at line 50]", "RESETP: []"), delegated)
     }
 
     /**

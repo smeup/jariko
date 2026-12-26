@@ -26,6 +26,7 @@ import com.smeup.rpgparser.execution.getProgram
 import com.smeup.rpgparser.jvminterop.JavaSystemInterface
 import com.smeup.rpgparser.logging.LogChannel
 import com.smeup.rpgparser.parsing.ast.NamedActivationGroup
+import com.smeup.rpgparser.parsing.ast.ResetStmt
 import com.smeup.rpgparser.parsing.ast.Statement
 import com.smeup.rpgparser.runtime.NativeRuntime
 import java.io.File
@@ -340,26 +341,52 @@ class ProgramActivationTest : AbstractTest() {
     /**
      * A program the host keeps, run in two requests which do not share the storage: RESET gives back what each one
      * passed, also to a variable that receives the parameter as factor 1, and the STATIC variable of a procedure gets
-     * its initial value. Only on the old runtime: the native RESET keeps the value of the first activation, a known
-     * difference (see docs/native_runtime.md, "Calls").
+     * its initial value. The same on both runtimes, RESET run natively on the native one.
      */
     @Test
     fun resetAndStaticOfAProgramKept() {
-        val found = mutableListOf<String>()
-        val systemInterface = Host(native = false).systemInterface()
-        // Excluded, and not only with the flag off: the system property of the flag, when set, wins over the callback
-        val previous = System.getProperty(NativeRuntime.EXCLUDE_PROPERTY)
-        System.setProperty(NativeRuntime.EXCLUDE_PROPERTY, "NATC493E")
+        assertEquals(listOf("ONE   6", "TWO   6"), excluding("NATC493E") { resetsOfAProgramKept(native = false) }, "old runtime")
+        // The statements of the program handed to the old runtime, for each time it is compiled
+        val delegated = mutableListOf<List<Statement>?>()
+        NativeRuntime.compiled = { cu, statements -> if (cu.procedureName == null) delegated += statements }
         try {
-            for (passed in listOf("ONE  ", "TWO  ")) {
-                val host = Host(native = false)
-                val configuration = host.configuration()
-                configuration.jarikoCallback.onExitPgm = { _, symbolTable, _ ->
-                    found += (symbolTable["OUT"] as StringValue).value.trimEnd()
-                }
-                val parameters = mapOf("RESULT" to StringValue(passed), "OUT" to StringValue(" ".repeat(40)))
-                host.request("NATC493E", parameters, configuration, systemInterface)
+            assertEquals(listOf("ONE   6", "TWO   6"), resetsOfAProgramKept(native = true), "native runtime")
+        } finally {
+            NativeRuntime.compiled = null
+        }
+        // Compiled once, at the first request
+        assertEquals(1, delegated.size)
+        assertEquals(listOf(), delegated.single()!!.filterIsInstance<ResetStmt>())
+    }
+
+    /** What NATC493E shows in two requests to the same program, the first passing ONE and the second TWO. */
+    private fun resetsOfAProgramKept(native: Boolean): List<String> {
+        val found = mutableListOf<String>()
+        val systemInterface = Host(native).systemInterface()
+        for (passed in listOf("ONE  ", "TWO  ")) {
+            val host = Host(native)
+            val configuration = host.configuration()
+            configuration.jarikoCallback.onExitPgm = { _, symbolTable, _ ->
+                found += (symbolTable["OUT"] as StringValue).value.trimEnd()
             }
+            val parameters = mapOf("RESULT" to StringValue(passed), "OUT" to StringValue(" ".repeat(40)))
+            host.request("NATC493E", parameters, configuration, systemInterface)
+        }
+        return found
+    }
+
+    /**
+     * Runs [block] with [program] on the old runtime: excluded, and not only with the flag off, because the system
+     * property of the flag, when set, wins over the callback.
+     */
+    private fun <T> excluding(
+        program: String,
+        block: () -> T,
+    ): T {
+        val previous = System.getProperty(NativeRuntime.EXCLUDE_PROPERTY)
+        System.setProperty(NativeRuntime.EXCLUDE_PROPERTY, program)
+        try {
+            return block()
         } finally {
             if (previous == null) {
                 System.clearProperty(NativeRuntime.EXCLUDE_PROPERTY)
@@ -367,7 +394,6 @@ class ProgramActivationTest : AbstractTest() {
                 System.setProperty(NativeRuntime.EXCLUDE_PROPERTY, previous)
             }
         }
-        assertEquals(listOf("ONE   6", "TWO   6"), found)
     }
 
     /** With the logs on every statement runs on the old runtime: the log of the start and of the end of a program. */

@@ -574,10 +574,18 @@ pinned by `interpreter/ProgramActivationTest` on both runtimes (NATIVE491, NATC4
 `runtime/NATIVE491-steps.txt`, written on the code before the change): ends with RT and LR, failures in `*INZSR`, in the
 body and in the parameters, recursion, a restored slice, the kinds of activation group, a program run by the host.
 
-Known difference, older than this iteration and not fixed: the native `RESET` of a variable of the program
-(`programReset`) reads its default value once, when the statement is compiled, while the activation sets it again at
-every run. In a program run again with another parameter, `RESET` of a variable that receives it (`*ENTRY` factor 1,
-NATC493E) gives the value of the first run; the old runtime gives the one of the run.
+**What an activation sets again must be read when a statement runs, never when it is compiled**: a program is compiled
+once and kept on its `CompilationUnit`, whatever the number of runs. `RESET` broke this rule until NATIVE494: it read the
+default value of the variable (`DataDefinition.defaultValue`) at compile time, while the activation sets it again at
+every run, and the interpreter of a procedure at every call. In a program run again, a parameter or the variable that
+receives it (factor 1 of the `*ENTRY PLIST`: a string, a number, a data structure, an array) went back to the value of
+the first run, reset in the main program or in a native procedure; in a procedure the old runtime runs, compiled alone
+because it has a loop, a parameter went back to what the first call passed, also within one run. Now `DefaultValue` reads
+it at each `RESET` (one field read more; NATIVE494, NATC493E). The other places were checked: `RESET` of a field uses only
+its `INZ`, a literal; that of a local of a native procedure, scalar or structure, the literal it gets at every call; the
+initial values of locals and STATIC data are literals too (another `INZ` keeps the procedure on the old runtime); the
+function a call finds and the display files of an `EXFMT` are compared with those of the run, and `ZAddLegacyFlag` is part
+of the key of the cache.
 
 What ends the main body is given back by `runMain`, not thrown: with the old statement loop a `RETURN` is an exception,
 and one more throw through the new methods cost 8% of a `CALL` (about 0.08 µs) in the benchmark. As it is, no
