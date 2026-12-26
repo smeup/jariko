@@ -998,9 +998,19 @@ same branch and the same pull request. The native runtime is never left behind f
      (`sortA`, `coerce`, `assign`, `movel`, ...), the fix reaches it with no native change: the commit says so (as
      for #1008: only expectations and tests changed).
 - **A statement the native runtime hands over needs nothing**: it runs the old code, fix included.
-- **A difference from IBM i found while porting** is not fixed in the native runtime alone: native copies the old
-  behaviour, and the difference becomes an issue (summary, repro program, jariko output, expected IBM i output,
-  cause). Whoever fixes it applies the steps above. The ones found and not yet opened are listed in
+- **A possible bug of the old runtime found while porting is fixed, once IBM i proves it.** The documentation, an issue
+  or reasoning give only a hypothesis of the right result; the output of the real IBM i is the proof:
+  1. it is reproduced in jariko, and the same program is run on IBM i with the `ibmi-run-rpg` skill, with every case
+     the fix would touch. The skill is not in this repository: a workspace that has jariko as a subproject may have it;
+  2. IBM i proves the bug: it is fixed in both runtimes, in the migration branch, with the steps above: a commit with
+     the failing test, whose expected values are the IBM i output, then one with the fix. IBM i does what jariko does:
+     nothing changes;
+  3. the skill or the connection is not available, or the case cannot run there: the user decides what to do (fix it,
+     copy it and open an issue, leave it). Until then the statement stays on the old runtime.
+
+  It is never fixed in the native runtime alone, and an issue someone is assigned to is left to them. The rule in full
+  is rule 4 of the `native-runtime` skill. It applies from 2026-12-26: the differences found before, which native
+  copies, are in the sections of the features and in
   [Known differences without an issue](#known-differences-without-an-issue).
 - **Every native piece names, in its comment, the old function it reproduces** (for example "as `lookUp` does
   it"): a change to that function shows which native code to check.
@@ -2241,10 +2251,13 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
   the native runtime holds without a value, the error is reported at that `CALL`, also when the old runtime fails later
   or not at all.
 
-- `EVAL` of an array with fewer elements into `DS.FIELD` leaves the other elements zero or blank; IBM i keeps them, as
-  jariko does for a plain array. NATIVE495.
-- `RESET` of a `STATIC` variable of a procedure fails ("Data definition ... not found"); IBM i gives it its initial
-  value.
+Opened as issues on 2026-12-26, reproduced in jariko, not verified on IBM i and not fixed: an array with fewer elements
+into `DS.FIELD` clears the others (#1067, NATIVE495), `RESET` of a `STATIC` variable of a procedure fails (#1068), a
+string concatenation into a whole array fails (#1069), `*ALL'x'` into a whole array gives blanks or zeros (#1070,
+NATIVE495).
+
+Fixed before IBM i proved it, on request: `STATIC` data of a procedure passed by reference gets its value back
+(STATICREF, NATIVE500). To be verified on IBM i.
 
 Left without an issue on purpose, because the IBM i result is undefined: `DO *HIVAL` with an index that overflows
 (NATIVE341-342), and reading a `*NOPASS` parameter that was not passed (NATIVE355, NATIVE360).
