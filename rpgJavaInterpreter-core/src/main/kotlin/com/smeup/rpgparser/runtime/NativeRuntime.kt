@@ -3835,7 +3835,7 @@ private class Compilation(
     }
 
     /**
-     * EVAL into a whole array the old runtime keeps (see [oldArrayOf]), or into %SUBARR of one, with `=`: the value
+     * EVAL into a whole array the old runtime keeps (see [wholeArrayOf]), or into %SUBARR of one, with `=`: the value
      * computed here, assigned as EvalStmt.execute assigns it. A value an element can take, not an array, goes to each
      * element (assignEachElement); an array or a slice of one is assigned whole (see [WholeArrayAssign] and
      * [SubarrAssign]). With `+=` of an array (or %SUBARR): the sum of the target and the value (see [ArraySum]), assigned
@@ -3852,7 +3852,7 @@ private class Compilation(
         val eachElement = targetType.element.canBeAssigned(expressionType) && expressionType !is ArrayType
         val operand = compileArrayOperand(stmt.expression) ?: return null
         return when (target) {
-            is DataRefExpr -> {
+            is DataRefExpr, is QualifiedAccessExpr -> {
                 // An array of the procedure (a parameter or a local) with `=` of the array a call returned, or `+=` of it:
                 // the sum of the array and the value (read after the call, which cannot change it: callSteps keeps the
                 // statement on the old runtime when the call gets it by reference), assigned the same way
@@ -3864,16 +3864,16 @@ private class Compilation(
                         )
                     }
                 }
-                val data = oldArrayOf(target) ?: return null
-                val value = if (plus) ArraySum(OldArrayValue(data), operand, target.position) else operand
-                WholeArrayAssign(target, data, value, eachElement)
+                val array = wholeArrayOf(target) ?: return null
+                val value = if (plus) ArraySum(OldArrayValue(array), operand, target.position) else operand
+                WholeArrayAssign(array, value, eachElement)
             }
             is SubarrExpr -> {
-                val data = oldArrayOf(target.array) ?: return null
+                val array = wholeArrayOf(target.array) ?: return null
                 val start = compileInt(target.start) ?: return null
                 val count = target.numberOfElements?.let { compileInt(it) ?: return null }
-                val value = if (plus) ArraySum(SubarrOf(data, start, count), operand, target.position) else operand
-                SubarrAssign(data, targetType, start, count, value, eachElement)
+                val value = if (plus) ArraySum(SubarrOf(array, start, count), operand, target.position) else operand
+                SubarrAssign(array, targetType, start, count, value, eachElement)
             }
             else -> null
         }
@@ -3905,11 +3905,12 @@ private class Compilation(
         val operand =
             when {
                 // += of an array is ArraySum (see compileArrayEval)
-                expressionType is ArrayType ->
+                expressionType is ArrayType || givesArray(expression) ->
                     when {
-                        operator == AssignmentOperator.PLUS_ASSIGNMENT -> null
+                        operator == AssignmentOperator.PLUS_ASSIGNMENT && expressionType is ArrayType -> null
                         // an array, %SUBARR of one, or a sum, difference, product or division of them (see compileArrayExpression)
-                        expression is DataRefExpr || expression is SubarrExpr -> compileArrayOperand(expression)
+                        expression is DataRefExpr || expression is QualifiedAccessExpr || expression is SubarrExpr ->
+                            compileArrayOperand(expression)
                         expression is PlusExpr || expression is MinusExpr || expression is MultExpr || expression is DivExpr ->
                             compileArrayExpression(expression)
                         else -> null
@@ -3920,16 +3921,16 @@ private class Compilation(
         // The division InternalInterpreter.assign builds, out of any EVAL: divideValues computes it with DECIMAL128
         val division = if (operator == AssignmentOperator.DIVIDE_ASSIGNMENT) DivExpr(target, expression, target.position) else null
         return when (target) {
-            is DataRefExpr -> {
-                val data = oldArrayOf(target) ?: return null
-                WholeArrayAssign(target, data, ArrayArithmetic(operator, OldArrayValue(data), operand, target.position, division), false)
+            is DataRefExpr, is QualifiedAccessExpr -> {
+                val array = wholeArrayOf(target) ?: return null
+                WholeArrayAssign(array, ArrayArithmetic(operator, OldArrayValue(array), operand, target.position, division), false)
             }
             is SubarrExpr -> {
-                val data = oldArrayOf(target.array) ?: return null
+                val array = wholeArrayOf(target.array) ?: return null
                 val start = compileInt(target.start) ?: return null
                 val count = target.numberOfElements?.let { compileInt(it) ?: return null }
-                val value = ArrayArithmetic(operator, SubarrOf(data, start, count), operand, target.position, division)
-                SubarrAssign(data, targetType, start, count, value, false)
+                val value = ArrayArithmetic(operator, SubarrOf(array, start, count), operand, target.position, division)
+                SubarrAssign(array, targetType, start, count, value, false)
             }
             else -> null
         }
@@ -3949,14 +3950,14 @@ private class Compilation(
             is LowValExpr -> ConstantValue(LowValValue)
             // *ALL'x': AllValue of its characters, as the old eval gives it (coerced to each element, or to the array)
             is AllExpr -> figurativeValueOf(expr)
-            is DataRefExpr ->
+            is DataRefExpr, is QualifiedAccessExpr ->
                 if (typeOrNull(expr) is ArrayType) {
-                    oldArrayOf(expr)?.let { OldArrayValue(it) }
+                    wholeArrayOf(expr)?.let { OldArrayValue(it) }
                 } else {
                     scalarOperand(expr)
                 }
             is PlusExpr, is MinusExpr, is MultExpr, is DivExpr ->
-                if (typeOrNull(expr) is ArrayType) compileArrayExpression(expr) else scalarOperand(expr)
+                if (givesArray(expr)) compileArrayExpression(expr) else scalarOperand(expr)
             // A call of a native procedure giving an array: the array its RETURN gave, as it is (see HeldReturn)
             is FunctionCall ->
                 callResults[expr]?.let { slot -> if (slots.keys[slot].type is ArrayType) StructureSlotValue(slot) else null }
@@ -3994,24 +3995,44 @@ private class Compilation(
         return ArrayArithmetic(operator, l, r, expr.position, expr as? DivExpr)
     }
 
+    private fun isArithmetic(expr: Expression) = expr is PlusExpr || expr is MinusExpr || expr is MultExpr || expr is DivExpr
+
+    /**
+     * Whether the old eval of [expr] gives an array: an array, or an operation on one. Expression.type() does not say it
+     * for a product or a division of `DS.FIELD` or %SUBARR (it gives them the type of a number: arrayOperandType looks
+     * only for arrays named alone); the old runtime then assigns the array the value is all the same (assignEachElement).
+     */
+    private fun givesArray(expr: Expression): Boolean =
+        when (expr) {
+            is DataRefExpr, is QualifiedAccessExpr, is SubarrExpr -> typeOrNull(expr) is ArrayType
+            is PlusExpr -> givesArray(expr.left) || givesArray(expr.right)
+            is MinusExpr -> givesArray(expr.left) || givesArray(expr.right)
+            is MultExpr -> givesArray(expr.left) || givesArray(expr.right)
+            is DivExpr -> givesArray(expr.left) || givesArray(expr.right)
+            else -> false
+        }
+
     /** An operand of [compileArrayExpression]: a numeric array or expression, an array of strings, or a number. */
-    private fun arrayArithmeticOperand(expr: Expression): ValueExpr? =
-        when (val type = typeOrNull(expr)) {
+    private fun arrayArithmeticOperand(expr: Expression): ValueExpr? {
+        // a sum, difference, product or division of arrays, whatever its type() says
+        if (isArithmetic(expr) && givesArray(expr)) return compileArrayExpression(expr)
+        return when (val type = typeOrNull(expr)) {
             is ArrayType ->
                 if (type.element !is NumberType) {
                     // An array of strings the old runtime keeps (`RES = A + B` concatenates element by element): the same
                     // functions on the same values, with their errors for anything but a sum
-                    if (type.element is StringType && expr is DataRefExpr) oldArrayOf(expr)?.let { OldArrayValue(it) } else null
+                    if (type.element is StringType) wholeArrayOf(expr)?.let { OldArrayValue(it) } else null
                 } else {
                     when (expr) {
-                        is DataRefExpr -> oldArrayOf(expr)?.let { OldArrayValue(it) }
+                        is DataRefExpr, is QualifiedAccessExpr -> wholeArrayOf(expr)?.let { OldArrayValue(it) }
                         is SubarrExpr -> compileSubarr(expr)
-                        else -> compileArrayExpression(expr)
+                        else -> null
                     }
                 }
             is NumberType -> withBig { compileOldValue(expr) }?.takeIf { !it.mayFallback }
             else -> null
         }
+    }
 
     /**
      * A string or a number computed here, tried in this order: Expression.type() does not tell them apart (it gives
@@ -4023,22 +4044,28 @@ private class Compilation(
 
     /** %SUBARR of an array the old runtime keeps, its start and number of elements computed here (see [SubarrOf]). */
     private fun compileSubarr(expr: SubarrExpr): ValueExpr? {
-        val data = oldArrayOf(expr.array) ?: return null
+        val array = wholeArrayOf(expr.array) ?: return null
         val start = compileInt(expr.start) ?: return null
         val count = expr.numberOfElements?.let { compileInt(it) ?: return null }
-        return SubarrOf(data, start, count)
+        return SubarrOf(array, start, count)
     }
 
     /**
-     * SORTA of an array of the program (see [NativeSortA]), or of %SUBARR of one (see [SubarrSortA]), in the main
-     * program or in a procedure; in the main program also of an array field of a data structure (see [oldArrayOf]),
-     * which the old runtime's sortA sorts in the structure (by value for binary elements, issue #988); in a procedure
-     * also of an array it declares or of an array parameter (see [arrayParameterOf]), sorted in its slot.
+     * SORTA of an array of the program (see [NativeSortA]), or of %SUBARR of one or an array field `DS.FIELD` (see
+     * [ValueSortA]), in the main program or in a procedure; in the main program also of an array field of a data
+     * structure (see [oldArrayOf]), which the old runtime's sortA sorts in the structure (by value for binary elements,
+     * issue #988); in a procedure also of an array it declares or of an array parameter (see [arrayParameterOf]),
+     * sorted in its slot.
      */
     private fun compileSortA(stmt: SortAStmt): NativeStmt? {
         if (stmt.target is SubarrExpr) {
             val type = typeOrNull(stmt.target) as? ArrayType ?: return null
-            return compileSubarr(stmt.target)?.let { SubarrSortA(it, type) }
+            return compileSubarr(stmt.target)?.let { ValueSortA(it, type) }
+        }
+        // `DS.FIELD`: the view of the field in the structure named, which sortA sorts in place
+        if (stmt.target is QualifiedAccessExpr) {
+            val array = wholeArrayOf(stmt.target) ?: return null
+            return ValueSortA(OldArrayValue(array), array.type)
         }
         val local = arrayParameterOf(stmt.target)
         val data = local?.data ?: programVariable(stmt.target) ?: (if (scope == null) oldArrayOf(stmt.target) else null) ?: return null
@@ -5110,7 +5137,7 @@ private class Compilation(
         val one = oldAddendOf(stmt.addend1) ?: return null
         val two = oldAddendOf(stmt.right) ?: return null
         if (typeOrNull(stmt.addend1) !is ArrayType && typeOrNull(stmt.right) is ArrayType) return null
-        return WholeArrayAssign(target, data, OldAddValue(one, two, type, stmt.position), false)
+        return WholeArrayAssign(OldArray(data, null), OldAddValue(one, two, type, stmt.position), false)
     }
 
     /** An addend of [compileWholeArrayAdd] as the old eval gives it: a numeric array the old runtime holds, or a number. */
@@ -6189,10 +6216,7 @@ private class Compilation(
         operator: ComparisonOperator,
     ): LongExpr? {
         // An array field `DS.FIELD` names: the array the old eval of the QualifiedAccessExpr gives (see OldArray)
-        val qualified =
-            (array as? QualifiedAccessExpr)?.let { qualifiedArrayOf(it) }?.let { (ds, field) ->
-                OldArray(field, ds, dsSlot = structureSlot(ds))
-            }
+        val qualified = (array as? QualifiedAccessExpr)?.let { wholeArrayOf(it) }
         val data = qualified?.data ?: oldArrayOf(array) ?: return null
         val type = data.type as? ArrayType ?: return null
         val value: ValueExpr =
@@ -7148,7 +7172,7 @@ private class Compilation(
         if (type.element !is NumberType || stmt.expression is FigurativeConstantRef) return null
         val data = oldArrayOf(target) ?: occursArrayFieldOf(target) ?: return null
         val value = compileWithOldNumbers(stmt.expression) ?: return null
-        return WholeArrayAssign(target, data, NumberValueExpr(value), false)
+        return WholeArrayAssign(OldArray(data, null), NumberValueExpr(value), false)
     }
 
     /**
@@ -7295,7 +7319,7 @@ private class Compilation(
             if (constant !is BlanksValue && constant !is HiValValue && constant !is LowValValue) return null
             // MOVE: varying elements each get the constant over their current length (jariko issue 1001), left there
             if (move && ((typeOrNull(target) as ArrayType).element as? StringType)?.varying == true) return null
-            return oldArrayOf(target)?.let { WholeArrayAssign(target, it, figurative, false) }
+            return oldArrayOf(target)?.let { WholeArrayAssign(OldArray(it, null), figurative, false) }
         }
         // A whole data structure of the program: the old assignment of *BLANKS, *HIVAL or *LOVAL itself, which coerce
         // makes new storage of (MOVE and MOVEL of a figurative constant assign it as EVAL does). *ZEROS and *ALL'x' are
@@ -8198,8 +8222,14 @@ private class Compilation(
      * The array an element access [expr] reads, kept by the old runtime: one [oldArrayOf] gives, or an array field of
      * a data structure named by `DS.FIELD`, global or local to the procedure (see [qualifiedArrayOf]).
      */
-    private fun elementArrayOf(expr: Expression): OldArray? {
-        arrayParameterOf(expr)?.let { return it }
+    private fun elementArrayOf(expr: Expression): OldArray? = arrayParameterOf(expr) ?: wholeArrayOf(expr)
+
+    /**
+     * The whole array [expr] names, as a statement on all its elements (EVAL, SORTA, %SUBARR) reads and writes it: one
+     * [oldArrayOf] gives, or the array field `DS.FIELD` (see [qualifiedArrayOf]) of a data structure of the program or
+     * local to the procedure.
+     */
+    private fun wholeArrayOf(expr: Expression): OldArray? {
         oldArrayOf(expr)?.let { return OldArray(it, null) }
         val (ds, field) = (expr as? QualifiedAccessExpr)?.let { qualifiedArrayOf(it) } ?: return null
         return OldArray(field, ds, dsSlot = structureSlot(ds))
@@ -9824,28 +9854,28 @@ private class NativeSortA(
 }
 
 /**
- * %SUBARR of [data], an array the old runtime keeps, as ExpressionEvaluator.eval(SubarrExpr) computes it: the start,
+ * %SUBARR of [source], an array the old runtime keeps, as ExpressionEvaluator.eval(SubarrExpr) computes it: the start,
  * the number of elements, then the array, and take on it (on an array of values, a view of its elements, which SORTA
  * sorts in place; take raises the old errors for a slice out of range).
  */
 private class SubarrOf(
-    val data: AbstractDataDefinition,
+    val source: OldArray,
     val start: LongExpr,
     val count: LongExpr?,
 ) : ValueExpr() {
     override fun value(f: Frame): Value {
         val from = intOf(start, f) - 1
         val n = count?.let { intOf(it, f) }
-        val array = f.interpreter.getGlobalSymbolTable()[data].asArray()
+        val array = source.value(f)!!.asArray()
         return array.take(from, if (n == null) array.arrayLength() else from + n)
     }
 }
 
 /** An array the old runtime keeps, read whole as it reads it. */
 private class OldArrayValue(
-    val data: AbstractDataDefinition,
+    val array: OldArray,
 ) : ValueExpr() {
-    override fun value(f: Frame): Value = f.interpreter.getGlobalSymbolTable()[data]
+    override fun value(f: Frame): Value = array.value(f)!!
 }
 
 /**
@@ -9928,17 +9958,18 @@ private class FreshValue(
 
 /**
  * EVAL into a whole array the old runtime keeps, as the old runtime makes it: assignEachElement, which gives [value]
- * to every element, or assign, which coerces an array and keeps the elements it does not cover.
+ * to every element, then, as for an array, assign (see [OldArray.assign]).
  */
 private class WholeArrayAssign(
-    val target: DataRefExpr,
-    val data: AbstractDataDefinition,
+    val array: OldArray,
     val value: ValueExpr,
     val eachElement: Boolean,
 ) : NativeStmt() {
+    private val type = array.type
+
     override fun exec(f: Frame): Int {
         val v = value.value(f)
-        if (eachElement) f.interpreter.assignEachElement(target, v) else f.interpreter.assign(data, v)
+        array.assign(f, if (eachElement && v !is ArrayValue) v.toArray(type.nElements, type.element) else v)
         return NORMAL
     }
 }
@@ -9976,7 +10007,7 @@ private class LocalArrayAssign(
  * the copy assigned to the array.
  */
 private class SubarrAssign(
-    val data: AbstractDataDefinition,
+    val target: OldArray,
     val type: ArrayType,
     val start: LongExpr,
     val count: LongExpr?,
@@ -9984,14 +10015,10 @@ private class SubarrAssign(
     val eachElement: Boolean,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        val v = value.value(f).let { if (eachElement) it.toArray(type.nElements, type.element) else it }
+        val v = value.value(f).let { if (eachElement && it !is ArrayValue) it.toArray(type.nElements, type.element) else it }
         val from = intOf(start, f)
         val n = count?.let { intOf(it, f) }
-        val array =
-            f.interpreter
-                .getGlobalSymbolTable()[data]
-                .asArray()
-                .copy() as ArrayValue
+        val array = target.value(f)!!.asArray().copy() as ArrayValue
         val to = if (n == null) array.arrayLength() else from + n - 1
         var j = 1
         for (i in from..to) {
@@ -10003,18 +10030,21 @@ private class SubarrAssign(
             )
             j++
         }
-        f.interpreter.assign(data, array)
+        target.assign(f, array)
         return NORMAL
     }
 }
 
-/** SORTA of %SUBARR: sortA on the slice, which sorts the array in place, as the old runtime runs it. */
-private class SubarrSortA(
-    val slice: ValueExpr,
+/**
+ * SORTA of %SUBARR or of an array field `DS.FIELD`: sortA on the slice or on the field, both views that it sorts in
+ * place, as the old runtime runs it.
+ */
+private class ValueSortA(
+    val view: ValueExpr,
     val type: ArrayType,
 ) : NativeStmt() {
     override fun exec(f: Frame): Int {
-        sortA(slice.value(f), type)
+        sortA(view.value(f), type)
         return NORMAL
     }
 }
@@ -12838,6 +12868,23 @@ private class OldArray(
             is DataStructValue -> value[data as FieldDefinition]
             is OccurableDataStructValue -> value.value()[data as FieldDefinition]
             else -> throw ClassCastException(value::class.java.name)
+        }
+    }
+
+    /**
+     * [value] assigned to the whole array, which the program or [qualified] holds (not one in [slot]), as
+     * InternalInterpreter.assign does it: to `DS.FIELD` coerced to the field and set in the structure named (the
+     * elements an array of fewer elements does not cover become blank or zero, see [setStructureField]); to the others
+     * as to a variable, which keeps them.
+     */
+    fun assign(
+        f: Frame,
+        value: Value,
+    ) {
+        if (qualified == null) {
+            f.interpreter.assign(data, value)
+        } else {
+            setStructureField(qualifiedContainer(f, qualified, dsSlot), data as FieldDefinition, value, unqualified = false)
         }
     }
 

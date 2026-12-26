@@ -851,6 +851,14 @@ The native runtime reproduces what the old runtime does, including behaviours th
   natively, then use the old runtime's own `take`, `assign`, `assignEachElement` and `sortA` on the arrays it keeps:
   an array assigned to a longer one keeps the elements it does not cover, and a slice past the end fails with the old
   errors.
+- `SORTA` and `EVAL` of a whole array field named `DS.FIELD` (of a `QUALIFIED` or `LIKEDS` structure, of one with
+  occurrences in its current occurrence, of one local to a native procedure), `%SUBARR` of it included, sort and assign
+  the array in the storage of the structure named, with the same functions. Two things follow the old runtime. An array
+  with fewer elements leaves the other elements zero or blank, where a plain array keeps them (the value is coerced to
+  the field before it is set; IBM i, per the reference, keeps them). A product or a division of such arrays or of
+  `%SUBARR` has the type of a number for the old runtime (`Expression.type()`), which assigns the array it gives all the
+  same, so the native one looks at the operands instead (`givesArray`). NATIVE495, the failures in NATIVE496, in
+  procedures NATIVE497.
 - `%DEC` of a string that is not a number raises status 00105 (issue #875).
 - `%PARMS` in a procedure that runs natively is the number of arguments of the running call, held in a slot of the
   procedure that each call sets (and a recursive call puts back), as the old runtime gives the number of arguments
@@ -1529,6 +1537,9 @@ programs), by why it stays:
 | SQL: `SQLSTATE` read in an `EVAL` (SQLEMB01), mock `EXEC SQL` | 1 (+ mocks) | the SQL phase |
 | real work left: `CHECK` and `CHECKR` with a number as the set of characters into an element (FUNCALLMUTABILITY 2), `%CHAR(%TRIM(%EDITC(...)))` (IBMI956), a numeric element into a string (MUDRNRAPU00239), `%TRIM` of `*ENTRY` `PARM` data (T10_A60_P09B), `%LEN` into a long varying string of a program with nothing native (MUDRNRAPU00291), `DSPLY` of `UDATE`, `UYEAR`, `UMONTH`, `UDAY` in an inline program (4) | about 11 | forms of their own, one place each: none is a port of size |
 
+Since then `SORTA` and whole-array `EVAL` of `DS.FIELD` are native: of the test programs that existed before, 11 places
+went (IBMI1008B 7, IBMI1008F 4) and none came.
+
 The native runtime now covers everything in the unit tests but `CALL` (by design), files and SQL (later phases),
 the statements tests keep on the old runtime on purpose, the failures of the old runtime kept as expected results,
 and about 11 single places. The next decision is the files phase, and the static scan of real sources (see
@@ -1609,12 +1620,13 @@ main ones:
   computed natively as below (`ND -= NA * 2`: these run element by element by the old runtime's own functions, issue
   #928, and are not rounded by `(H)`, as in the old runtime); into another
   array, with an operator other than `=` (or `+=` of an array or `%SUBARR`, which sums them); or a value
-  with an array operand other than a sum, difference, product or division of numeric arrays of the program, `%SUBARR`
-  of them (as the left operand of a product or a division, the old runtime gives it no array type) and numbers
+  with an array operand other than a sum, difference, product or division of numeric arrays of the program (`DS.FIELD`
+  too), `%SUBARR` of them and numbers
   computed natively on the old values, without procedure calls (these run element by element by the old runtime's own
   functions, issue #928; a division that is the whole value is computed to the decimals of the target and rounded by
   `(H)`, the rest is cut, as in the old runtime); of an array of a procedure or of a structure with
-  occurrences, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
+  occurrences (named `DS.FIELD` both are native, NATIVE495 and NATIVE497), of `DS.FIELD` of a structure of the program
+  in a procedure the old runtime runs, or of a value other than an array, `%SUBARR`, a figurative constant, or a string or
   number computed natively; `%SUBARR` anywhere else than as the value or the target of such an `EVAL` or the array of
   `SORTA` (in array arithmetic, for example);
 - `EVAL` into a number with a division: a division inside a larger expression and `/=` are native into a numeric
@@ -1680,7 +1692,7 @@ main ones:
   program, a numeric field of a data structure or `DS.FIELD` (assigned as the old runtime assigns them); `XFOOT`,
   `%XFOOT` and `SORTA` in a procedure of an array field of a data structure (in the main program they are native: the
   old runtime's `xfoot` and `sortA` on the array field, which `sortA` sorts in the structure, binary elements by value,
-  issue #988);
+  issue #988; `SORTA DS.FIELD` is native in both, NATIVE495 and NATIVE497);
 - `CALLP`: with an error indicator, of a procedure that reaches a string passed or a data structure
   field passed by reference (a number or an indicator it reaches is native: both runtimes read the arguments before
   the call, and a parameter passed by reference comes back only when it changed, over what the procedure wrote to the
@@ -2150,7 +2162,8 @@ handed to the old runtime in any loop); the coverage phase (places handed to the
 variable, the error indicator, `(E)`, named `PLIST`s), 4 (every form of `PARM`), 5 (in procedures: 1.2 to 1.7 times
 faster than before), 6 (read-back of only the changed variables: with 150 variables a call went from 3.4 to 2.0 microseconds, as fast as the old runtime)
 and 7 (the activation module `ProgramActivation`, shared by both runtimes);
-`%ERROR` of a procedure after `OPEN(E)` and `CLOSE(E)` (NATIVE489), and programs that call themselves (NATIVE490).
+`%ERROR` of a procedure after `OPEN(E)` and `CLOSE(E)` (NATIVE489), programs that call themselves (NATIVE490), `RESET` in
+a program run again (NATIVE494), and `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (NATIVE495-497).
 
 **Before the first change on a new machine**: measure a performance baseline there. Every time in this document
 was measured on one Apple M4 Pro; on a slower machine every duration is longer and more `MU* TIMEOUT` tests fail, on
@@ -2161,16 +2174,14 @@ compare with: a test is a regression only if it passed in the baseline of the sa
 
 **Next**, in this order unless an issue or a measurement says otherwise:
 
-1. `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (still handed to the old runtime in IBMI1008B/F:
-   `oldArrayOf` accepts only a plain variable).
-2. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).
-3. `*INZSR` run natively (see [The activation of a program](#the-activation-of-a-program)).
-4. Embedded SQL (`ExecSqlStmt`, `CsqlTextStmt`, `CsqlEndStmt`) and the rest of the file closing status (data
+1. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).
+2. `*INZSR` run natively (see [The activation of a program](#the-activation-of-a-program)).
+3. Embedded SQL (`ExecSqlStmt`, `CsqlTextStmt`, `CsqlEndStmt`) and the rest of the file closing status (data
    structure subfields, dates and timestamps of records, INFDS, file statements of procedures).
-5. The hooks: logging, statement callbacks, copy blocks and profiling called by the native runtime itself.
-6. The work of [Beyond the test suite](#beyond-the-test-suite): a static scan of real sources, telemetry of the
+4. The hooks: logging, statement callbacks, copy blocks and profiling called by the native runtime itself.
+5. The work of [Beyond the test suite](#beyond-the-test-suite): a static scan of real sources, telemetry of the
    statements handed over in production, differential runs. It should then set the order of the rest.
-7. The phases of [Switch-over and rollback](#switch-over-and-rollback).
+6. The phases of [Switch-over and rollback](#switch-over-and-rollback).
 
 Open decisions:
 
@@ -2203,6 +2214,11 @@ opened yet (IBM i behaviour per the ILE RPG reference, not run on IBM i):
   same (NATIVE490, see [Calls](#calls)) but for one case: when the `CALL` is in a native procedure and leaves a variable
   the native runtime holds without a value, the error is reported at that `CALL`, also when the old runtime fails later
   or not at all.
+
+- `EVAL` of an array with fewer elements into `DS.FIELD` leaves the other elements zero or blank; IBM i keeps them, as
+  jariko does for a plain array. NATIVE495.
+- `RESET` of a `STATIC` variable of a procedure fails ("Data definition ... not found"); IBM i gives it its initial
+  value.
 
 Left without an issue on purpose, because the IBM i result is undefined: `DO *HIVAL` with an index that overflows
 (NATIVE341-342), and reading a `*NOPASS` parameter that was not passed (NATIVE355, NATIVE360).

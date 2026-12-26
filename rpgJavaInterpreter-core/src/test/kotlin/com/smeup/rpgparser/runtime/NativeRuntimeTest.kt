@@ -48,6 +48,7 @@ import com.smeup.rpgparser.jvminterop.JvmMockProgram
 import com.smeup.rpgparser.mute.executeMuteAnnotations
 import com.smeup.rpgparser.parsing.ast.CallPStmt
 import com.smeup.rpgparser.parsing.ast.CompilationUnit
+import com.smeup.rpgparser.parsing.ast.Statement
 import com.strumenta.kolasu.model.ancestor
 import java.math.BigDecimal
 import kotlin.test.Test
@@ -6924,24 +6925,160 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * The IBM i programs of issue #1008 (integer, unsigned and binary subfields, mostly arrays, see Ibmi1008Test, which
      * checks the old runtime against the IBM i output): the same output on the native runtime, and only the statements
-     * listed handed to the old runtime (SORTA and whole-array EVAL of a QUALIFIED DS.FIELD, a literal above a long).
+     * listed handed to the old runtime (a literal above a long).
      */
     @Test
     fun integerAndUnsignedArrayFieldsOfIbmi1008() {
         val delegated =
             mapOf(
                 "IBMI1008" to listOf(),
-                "IBMI1008B" to
-                    listOf(58, 68, 77, 84, 91, 98, 201).map { "${if (it == 58) "SortAStmt" else "EvalStmt"} at line $it" },
+                "IBMI1008B" to listOf(),
                 "IBMI1008D" to listOf(),
                 "IBMI1008E" to listOf(151, 152, 157, 158).map { "EvalStmt at line $it" },
-                "IBMI1008F" to listOf(42, 53, 64, 75).map { "SortAStmt at line $it" },
+                "IBMI1008F" to listOf(),
                 "IBMI1008G" to listOf(),
             )
         for ((program, statements) in delegated) {
             assertEquals(outputWithNativeRuntime(program, on = false), outputWithNativeRuntime(program, on = true), program)
             assertEquals(statements, delegatedStatements(program), program)
         }
+    }
+
+    /**
+     * SORTA and EVAL of a whole array field `DS.FIELD`, all run natively: of a LIKEDS structure (the other one keeps its
+     * values), of the current occurrence, of a part of a group (the other parts move with SORTA, stay with EVAL),
+     * DESCEND; from and to arrays, longer and shorter ones, one value in each element, figurative constants, `+=`, `-=`,
+     * `*=`, `/=`, products and divisions of arrays (cut, rounded by (H)), strings, %SUBARR as the value and the target.
+     */
+    @Test
+    fun wholeArraysOfQualifiedStructures() {
+        assertSameOutput(
+            "runtime/NATIVE495",
+            listOf(
+                "S1 HHH 30 -10 20 ZZ",
+                "   HHH -10 20 30 ZZ",
+                "S2 1 2 3 YY",
+                "S3 H aa001 bb002 cc003",
+                "S4 H bb002 aa003 cc003",
+                "S5 9 7 5",
+                "A1 HHH -10 20 30 ZZ",
+                "   HHH -10 20 30 ZZ",
+                "A2 HHH -10 20 30 ZZ",
+                "   HHH -10 77 30 ZZ",
+                "A3 HHH 1 2 0 ZZ",
+                "   HHH 4 4 4 ZZ",
+                "A4 HHH 5 5 5 ZZ",
+                "   HHH 0 0 0 ZZ",
+                "A5 HHH 2147483647 2147483647 2147483647 ZZ",
+                "   HHH -2147483648 -2147483648 -2147483648 ZZ",
+                "A6 8 8 8 YY",
+                "A7 HHH 7 5 6 ZZ",
+                "   HHH 7 5 6 ZZ",
+                "A8 7 5 6 YY",
+                "A9 H zz007 zz005 zz006",
+                "M1 2.50 -1.25 2.50 ZZ",
+                "M2 6.00 -5.25 6.00 ZZ",
+                "M3 .85 -.75 .85 ZZ",
+                "M4 .66 .66 .66 ZZ",
+                "M5 .67 .67 .67 ZZ",
+                "M6 HHH 17 15 16 ZZ",
+                "   HHH -10 -10 -10 ZZ",
+                "M7 HHH -7 -5 -6 ZZ",
+                "   HHH 24 20 22 ZZ",
+                "M8 HHH -49 -25 -36 ZZ",
+                "   HHH 24 20 22 ZZ",
+                "M9 HHH -1 15 8 ZZ",
+                "   HHH 57 -3 45 ZZ",
+                "C1 [abz ab] ZZ",
+                "C2 [q abz ] ZZ",
+                "C3 [      ] ZZ",
+                "C4 [      ] ZZ",
+                "C5 [k     ] ZZ",
+                "C6 4ab   4lmno ZZ",
+                "C7 2xy 2xy ZZ",
+                "P1 HHH 3 1 2 ZZ",
+                "   HHH 9 9 1 ZZ",
+                "P2 HHH 3 9 1 ZZ",
+                "   HHH 9 14 1 ZZ",
+                "P3 HHH 9 27 1 ZZ",
+                "   HHH 9 1 0 ZZ",
+                "P4 HHH 1 1 2 ZZ",
+                "   HHH 9 1 0 ZZ",
+            ),
+        )
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE495"))
+    }
+
+    /**
+     * The failures of SORTA and EVAL of a whole array `DS.FIELD`, all run natively: %SUBARR out of range, a division by
+     * zero (also caught by a MONITOR, the array as before) and numbers too long: the same output, or the same causes.
+     */
+    @Test
+    fun failuresOfWholeArraysOfQualifiedStructures() {
+        val outcomes = mutableMapOf<Int, String>()
+        for (mode in 0..9) {
+            val run = { on: Boolean ->
+                val values = mapOf("MODE" to IntValue(mode.toLong()))
+                runCatching { outputWithNativeRuntime("runtime/NATIVE496", on, values) }.fold({ "shows" to it }, { "fails" to causes(it) })
+            }
+            val old = run(false)
+            // The output, or the innermost cause, without the bytes some messages show
+            outcomes[mode] = if (old.first == "shows") old.second.joinToString("; ") else old.second.last().substringBefore(" StringValue")
+            var delegated: List<Statement>? = null
+            NativeRuntime.compiled = { _, statements -> delegated = statements }
+            try {
+                assertEquals(old, run(true), "mode $mode")
+            } finally {
+                NativeRuntime.compiled = null
+            }
+            assertEquals(listOf(), delegated, "mode $mode")
+        }
+        val unchanged = "3 2 1 5 5 [    ] ZZ"
+        val zeroDivide = "InterpreterProgramStatusErrorException: Divide by zero - v1: IntValue(value=5), v2: IntValue(value=0)"
+        val expected =
+            mapOf(
+                0 to unchanged,
+                1 to "3 1 2 5 5 [    ] ZZ",
+                2 to
+                    "InterpreterProgramStatusErrorException: Array index not valid - Indexes should be less than array length. " +
+                    "Index asked: 4, Array length: 3.",
+                3 to zeroDivide,
+                4 to zeroDivide,
+                5 to "IllegalArgumentException: Setting value",
+                6 to "IllegalArgumentException: Setting value",
+                7 to unchanged,
+                8 to "CAUGHT; $unchanged",
+                9 to "IllegalArgumentException: Failed requirement.",
+            )
+        assertEquals(expected, outcomes)
+    }
+
+    /**
+     * SORTA and EVAL of a whole array `DS.FIELD` in native procedures: of a structure of the program, of one of the
+     * procedure (new at every call), of one that hides the program's; `=` of a call that writes the same array. Left to
+     * the old runtime: `+=` of such a call (the array is read before it) and, in a procedure the old runtime runs, an
+     * array of a structure of the program.
+     */
+    @Test
+    fun wholeArraysOfQualifiedInProcedures() {
+        assertSameOutput(
+            "runtime/NATIVE497",
+            listOf(
+                "GLOB 11 31 31 ZZ",
+                "LOCS 1636",
+                "HIDE 8 11 31 31 ZZ",
+                "CALL= 4 4 4 ZZ",
+                "CALL+= 105 105 105 ZZ",
+                "X 6 105 105 ZZ",
+                "LOOPED 5 5 9 ZZ",
+            ),
+        )
+        assertEquals(listOf("EvalStmt at line 44", "CallPStmt at line 53"), delegatedStatements("runtime/NATIVE497"))
+        // SETS runs on the old runtime only when the delegated `+=` calls it
+        assertEquals(
+            mapOf("SETS" to null, "LOOPED" to listOf("EvalStmt at line 118")),
+            delegatedInProcedures("runtime/NATIVE497"),
+        )
     }
 
     /**
