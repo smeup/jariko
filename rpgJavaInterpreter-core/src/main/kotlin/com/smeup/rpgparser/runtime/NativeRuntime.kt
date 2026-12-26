@@ -2427,7 +2427,7 @@ private class Compilation(
             if (statementsOf(cu).any { stmt -> stmt.collectByType(ParmsExpr::class.java).isNotEmpty() }) {
                 procedure.parmsSlot = frameSlot("*PARMS${slots.size}", NumberType(10, 0))
             }
-            // %ERROR: what the last CALL(E) of the running call left, which the CALL sets (see ProcedureCaller)
+            // %ERROR: what the last operation with (E) of the running call left (see errorOfProcedure)
             if (statementsOf(cu).any { stmt -> stmt.collectByType(ErrorExpr::class.java).isNotEmpty() }) {
                 procedure.errorSlot = frameSlot("*ERROR${slots.size}", BooleanType)
             }
@@ -3239,11 +3239,16 @@ private class Compilation(
             }
         val kList = searchArg != null && searchArg.type() is KListType
         val key = (searchArg as? DataRefExpr)?.variable?.referred?.takeIf { !kList && it in direct }
-        return FileStmt(stmt, named - direct, record - direct, infds, direct, if (kList) searchArg else null, key).also {
-            delegated += it
-            if (repeatDepth > 0 || scope != null) repeatedDelegated += it
-        }
+        val native = FileStmt(stmt, named - direct, record - direct, infds, direct, if (kList) searchArg else null, key)
+        delegated += native
+        if (repeatDepth > 0 || scope != null) repeatedDelegated += native
+        val procedure = scope?.procedure
+        return if (procedure != null && setsError(stmt)) ErrorOfProcedure(native, procedure) else native
     }
+
+    /** Whether the file statement [stmt] sets %ERROR: the only ones that do are OPEN and CLOSE with the (E) extender. */
+    private fun setsError(stmt: Statement) =
+        (stmt is OpenStmt && stmt.operationExtender != null) || (stmt is CloseStmt && stmt.operationExtender != null)
 
     /**
      * Whether the file statement [stmt] of a native procedure reaches only data of the program: the file layer runs it
@@ -8118,15 +8123,11 @@ private class Compilation(
 
     /**
      * %ERROR in the procedure being compiled: the one of the running call, off when it starts, which only its CALL(E)
-     * set. Null when it has an OPEN or a CLOSE with the extender, which set the one of the interpreter.
+     * (see [ProcedureCaller]), OPEN(E) and CLOSE(E) (see [ErrorOfProcedure]) set.
      */
     private fun errorOfProcedure(): BoolExpr? {
-        val procedure = scope?.procedure ?: return null
-        val files =
-            statementsOf(procedure.function.compilationUnit).any {
-                (it is OpenStmt && it.operationExtender != null) || (it is CloseStmt && it.operationExtender != null)
-            }
-        return if (files || procedure.errorSlot < 0) null else BooleanVar(procedure.errorSlot)
+        val slot = scope?.procedure?.errorSlot ?: return null
+        return if (slot < 0) null else BooleanVar(slot)
     }
 
     /** Whether [expr] is an indicator value %CHAR represents: a status, its NOT, *ON, *OFF or an indicator variable. */
@@ -11194,6 +11195,29 @@ private class FileStmt(
 
     private companion object {
         val NO_TARGET = Target(-1, null)
+    }
+}
+
+/**
+ * OPEN(E) or CLOSE(E) ([file]) in a native [procedure]: the old runtime runs it on the interpreter of the program, whose
+ * status is not the one of the procedure (see procedureInterpreter). So %ERROR of the procedure is put there while it
+ * runs (a printer file leaves it as it is), then taken back, and the one of the program is as before.
+ */
+private class ErrorOfProcedure(
+    val file: FileStmt,
+    val procedure: NativeProcedure,
+) : NativeStmt() {
+    override fun exec(f: Frame): Int {
+        val error = f.interpreter.getStatus().lastError
+        val ofProgram = error.get()
+        val slot = procedure.errorSlot
+        error.set(slot >= 0 && f.longs[slot] != 0L)
+        try {
+            return file.exec(f)
+        } finally {
+            if (slot >= 0) f.longs[slot] = if (error.get()) 1 else 0
+            error.set(ofProgram)
+        }
     }
 }
 

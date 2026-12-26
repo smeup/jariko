@@ -573,8 +573,9 @@ names. Around the call:
   program, which share the frame, see what the call changed, also after a failure that is handled;
 - the locals named are put in that table before the call and read again after it (a data structure and an array are the
   instance the slot holds, so a change in place is seen; a string is a copy, as `coerce` makes one anyway);
-- `%ERROR` of a procedure is its own on the old runtime, off at every call: a slot of the procedure. A procedure that
-  reads it and has an `OPEN` or a `CLOSE` with `(E)` stays on the old runtime.
+- `%ERROR` of a procedure is its own on the old runtime, off at every call: a slot of the procedure,
+  which its `CALL(E)`, `OPEN(E)` and `CLOSE(E)` set, the only operations that do. The file statements run on the
+  interpreter of the program, whose `%ERROR` is put back after them (`ErrorOfProcedure`, NATIVE489).
 
 A procedure the old runtime runs, compiled alone because it has a loop, has its own interpreter and table already: its
 `CALL` is the one of the main program.
@@ -1476,7 +1477,7 @@ and about 11 single places. The next decision is the files phase, and the static
 |---|---|
 | Numbers | `%INTH` of an integer variable (refused by the old runtime) |
 | Dates and times | `%DEC` of a date or time other than `%TIMESTAMP` or a variable of the main program, or with a format other than `*ISO` and `*JUL` |
-| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps; `%FOUND`, `%EOF`, `%EQUAL` and `%OPEN` in procedures too, whose old interpreter shares the flag, the last file and the files of its caller (`procedureInterpreter`); `%ERROR` is its own, native since NATIVE485 when the procedure has no `OPEN` or `CLOSE` with `(E)` |
+| Status | `%EOF`, `%EQUAL`, `%ERROR`, `%FOUND` and `%OPEN` are native in conditions of the main program, where the old evaluator reads the status it keeps; `%FOUND`, `%EOF`, `%EQUAL` and `%OPEN` in procedures too, whose old interpreter shares the flag, the last file and the files of its caller (`procedureInterpreter`); `%ERROR` is its own (NATIVE485, NATIVE489) |
 | Memory | `%ADDR`, `%ALLOC`, `%REALLOC` |
 
 ### Statements native only in part
@@ -2053,9 +2054,7 @@ compare with: a test is a regression only if it passed in the baseline of the sa
 
 **Next**, in this order unless an issue or a measurement says otherwise:
 
-1. `CALL` iteration 7 of [Calls](#calls): the activation without `InternalInterpreter`. Before it, a small fix:
-   `OPEN` or `CLOSE` with `(E)` in a native procedure sets `%ERROR` of the main program, where the old runtime sets the
-   procedure's own (found with iteration 5, there since NATIVE463: the main program reads it on after the call).
+1. `CALL` iteration 7 of [Calls](#calls): the activation without `InternalInterpreter`.
 2. `SORTA` and whole-array `EVAL` of a qualified `DS.FIELD` (still handed to the old runtime in IBMI1008B/F:
    `oldArrayOf` accepts only a plain variable).
 3. `CALLP` and `RETURN` of the procedures still run by the old runtime (see the coverage gap).

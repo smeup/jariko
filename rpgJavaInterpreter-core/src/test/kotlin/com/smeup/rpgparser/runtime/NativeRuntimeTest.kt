@@ -6619,7 +6619,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 14 to listOf("G 1 6"),
                 15 to listOf("A 17 11 11", "G 27 16"),
             )
-        val left = ((1..8) + 14 + 15).map { "CallPStmt at line ${36 + 2 * it}" }
+        val left = ((1..8) + 15).map { "CallPStmt at line ${36 + 2 * it}" }
         for (mode in 1..15) {
             val run = { on: Boolean ->
                 val values = mapOf("MODE" to IntValue(mode.toLong()))
