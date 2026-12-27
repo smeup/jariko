@@ -65,4 +65,39 @@ open class Ibmi1074Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1074".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun issue1074LikeDefineOfAnArrayTypesASubfield() {
+        val expected =
+            listOf(
+                "1 [abc] 3",
+                "2 [abczz] 5",
+            )
+        assertEquals(expected, "IBMI1074A".outputOf().map { it.trimEnd() })
+    }
+
+    @Test
+    fun issue1074InzOfASubfieldLikeANumericArray() {
+        val expected =
+            listOf(
+                "1 I 0",
+                "2 U 0",
+                "3 B 0",
+                "4 P .00",
+                "5 SCALAR I 0",
+            )
+        assertEquals(expected, "IBMI1074B".outputOf().map { it.trimEnd() })
+    }
+
+    @Test
+    fun issue1074LikeOfADataStructureArray() {
+        val expected =
+            listOf(
+                "1 DEFINE [abcde] 5",
+                "2 MOVEL [ZZcde]",
+                "3 LIKE [fghij] 5",
+                "4 SUBF [klmno] 5",
+            )
+        assertEquals(expected, "IBMI1074C".outputOf().map { it.trimEnd() })
+    }
 }
