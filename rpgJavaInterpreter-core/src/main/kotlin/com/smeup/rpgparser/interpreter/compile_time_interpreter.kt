@@ -407,7 +407,7 @@ open class BaseCompileTimeInterpreter(
                 .filterIsInstance<DefineStmt>()
         val match = define.firstOrNull { it.newVarName.equals(declName, ignoreCase = true) } ?: return null
 
-        return findType(statements, match.originalName, conf)
+        return findType(statements, match.originalName, conf)?.withoutDimension()
     }
 
     private fun findType(

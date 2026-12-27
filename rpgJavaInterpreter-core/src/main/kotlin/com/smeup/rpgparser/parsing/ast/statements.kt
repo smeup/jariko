@@ -1998,10 +1998,9 @@ data class DefineStmt(
 
         if (originalDataDefinition != null) {
             val newType =
-                if (originalDataDefinition.type is DataStructureType) {
-                    StringType.createInstance(originalDataDefinition.elementSize())
-                } else {
-                    originalDataDefinition.type.withoutDimension()
+                when (val type = originalDataDefinition.type.withoutDimension()) {
+                    is DataStructureType -> StringType.createInstance(originalDataDefinition.elementSize())
+                    else -> type
                 }
             return listOf(InStatementDataDefinition(newVarName, newType, position))
         } else {

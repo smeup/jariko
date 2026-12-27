@@ -1154,7 +1154,9 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
                                 RealLiteral(BigDecimal.ZERO, position = toPosition())
                             else -> null
                         }
-                    this.toTypeInfo().decimalPositions != null -> RealLiteral(BigDecimal.ZERO, position = toPosition())
+                    // blanks read as a number are not zero in an integer, unsigned or binary field: its type can come from LIKE
+                    explicitElementType is NumberType || this.toTypeInfo().decimalPositions != null ->
+                        RealLiteral(BigDecimal.ZERO, position = toPosition())
                     else -> StringLiteral("", position = toPosition())
                 }
             }
