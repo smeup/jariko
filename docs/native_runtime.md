@@ -22,7 +22,8 @@ We compared the two runtimes on 26 calls taken from a real ERP application, on a
   that error gone, 5 calls still did not behave as on the old runtime.
 - **The gain on these calls is small.** On the 18 calls that completed on both runtimes the total time was about 7%
   lower (one run each, a rough figure), while the performance suite goes from 224 s to 76 s
-  (see [Results so far](#results-so-far)).
+  (see [Results so far](#results-so-far)). Memory was not measured on these calls: on the benchmark program the native
+  runtime allocates far less (7.3 MB against 319 MB per run).
 - **Two runtimes cost twice.** Every change of behaviour has to be made and tested in both.
 
 Not decided: whether the native code is kept or removed. While it is here, the rule in
