@@ -9,6 +9,26 @@ The workflow for changing it is also packaged as the Claude Code skill `.claude/
 
 In this document, **old runtime** means the existing interpreter (`InternalInterpreter`), as it is on `develop`.
 
+## Migration stopped (2026-12-27)
+
+The migration to the native runtime is stopped. The flag stays off by default and nothing more is ported. The rest of
+this document describes the work as it was when it stopped.
+
+We compared the two runtimes on 26 calls taken from a real ERP application, on a real database:
+
+- **Behaviour is not the same, although the test suite passes on both runtimes.** With the flag off 19 calls
+  completed and 7 failed; with the flag on 2 completed and 24 failed. All 24 stopped on one error, caused by a defect
+  in the loading of compiled programs (their parent links were lost) that only the native runtime tripped over. With
+  that error gone, 5 calls still did not behave as on the old runtime.
+- **The gain on these calls is small.** On the 18 calls that completed on both runtimes the total time was about 7%
+  lower (one run each, a rough figure), while the performance suite goes from 224 s to 76 s
+  (see [Results so far](#results-so-far)). Memory was not measured on these calls: on the benchmark program the native
+  runtime allocates far less (7.3 MB against 319 MB per run).
+- **Two runtimes cost twice.** Every change of behaviour has to be made and tested in both.
+
+Not decided: whether the native code is kept or removed. While it is here, the rule in
+[Fixing issues in both runtimes](#fixing-issues-in-both-runtimes) and the CI run with the flag on are unchanged.
+
 ## Why
 
 The old runtime walks the AST and keeps every variable in the symbol table as a `Value` object (`IntValue`,
@@ -39,7 +59,7 @@ internally.
    `contract/MemorySliceContractTest` checks what is saved in memory slices; `scripts/check-clients.sh` builds and
    tests jardis and kokos-sdk-java-rpgle against the local jariko.
 2. **Prototype** (done): numbers, arithmetic, `EVAL`, `IF` and loops on native values, measured against `develop`.
-3. **Migration behind the flag** (in progress): more statements, built-in functions and data run natively; every
+3. **Migration behind the flag** (stopped, see [Migration stopped](#migration-stopped-2026-12-27)): more statements, built-in functions and data run natively; every
    test program runs on both runtimes.
 4. **Switch-over**: the native runtime becomes the default, with the old runtime kept as the way back; the old
    runtime is deleted only after the native one has proved itself in production. See
@@ -2181,6 +2201,9 @@ Before phase 1 of the switch-over, both are in place: the per-program list of pr
 `.github/workflows/unit-test.yml`) next to the one with the flag off.
 
 ## Status and next work
+
+**The migration is stopped** (see [Migration stopped](#migration-stopped-2026-12-27)): the list under "Next" is kept
+for reference and is not being worked on.
 
 The branch `refactor/native-runtime` was merged into `develop` in December 2026 (753b93178); the work goes on in the
 branch `feat/native-calls`, started from there.
