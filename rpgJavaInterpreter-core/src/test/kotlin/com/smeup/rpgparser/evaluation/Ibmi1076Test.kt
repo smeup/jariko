@@ -49,4 +49,32 @@ open class Ibmi1076Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1076".outputOf().map { it.trimEnd() })
     }
+
+    /** The functions that receive the empty string: a loop that never ends must fail, not stop the suite. */
+    @Test(timeout = 60_000)
+    fun issue1076EmptyStringAsArgument() {
+        val expected =
+            listOf(
+                "01 TRIML [  1234ab  ]",
+                "02 TRIMR [  1234ab  ]",
+                "04 INT ERR",
+                "05 INTH ERR",
+                "06 DEC ERR",
+                "07 REPLACE [xy]",
+                "08 REPL 1 0 [xy]",
+                "09 REPL BY [1567890]",
+                "10 SCAN EMPTY ERR",
+                "11 CHECK SRC [0]",
+                "13 XLATE SRC []",
+                "14 SCAN BOTH ERR",
+                "16 CHECK CMP [1]",
+                "21 INT BLANK ERR",
+                "22 INT ABC ERR",
+                "23 INTH ABC ERR",
+                "24 INTH BLANK ERR",
+                "25 INTH 1.5 [2]",
+                "26 REPL SHORT [xyz]",
+            )
+        assertEquals(expected, "IBMI1076A".outputOf().map { it.trimEnd() })
+    }
 }
