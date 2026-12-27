@@ -1991,7 +1991,7 @@ data class DefineStmt(
         containingCU.dataDefinitions.forEach {
             it.fields.forEach {
                 if (it.name == originalName) {
-                    return listOf(InStatementDataDefinition(newVarName, it.type, position))
+                    return listOf(InStatementDataDefinition(newVarName, it.type.withoutDimension(), position))
                 }
             }
         }
@@ -2001,7 +2001,7 @@ data class DefineStmt(
                 if (originalDataDefinition.type is DataStructureType) {
                     StringType.createInstance(originalDataDefinition.elementSize())
                 } else {
-                    originalDataDefinition.type
+                    originalDataDefinition.type.withoutDimension()
                 }
             return listOf(InStatementDataDefinition(newVarName, newType, position))
         } else {

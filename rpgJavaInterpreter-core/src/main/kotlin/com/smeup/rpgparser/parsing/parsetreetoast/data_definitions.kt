@@ -272,7 +272,7 @@ internal fun RpgParser.Parm_fixedContext.toAst(
                     NumberType(elementSize!! - decimalPositions, decimalPositions)
                 } else {
                     if (like != null) {
-                        compileTimeInterpreter.evaluateTypeOf(this.rContext(), like!!, conf)
+                        compileTimeInterpreter.evaluateTypeOf(this.rContext(), like!!, conf).withoutDimension()
                     } else {
                         StringType(elementSize!!, varying)
                     }
@@ -472,7 +472,8 @@ internal fun RpgParser.DspecContext.toAst(
                     NumberType(elementSize!! - decimalPositions, decimalPositions)
                 } else {
                     if (like != null) {
-                        val baseType = compileTimeInterpreter.evaluateTypeOf(this.rContext(), like!!, conf, procedureName)
+                        val baseType =
+                            compileTimeInterpreter.evaluateTypeOf(this.rContext(), like!!, conf, procedureName).withoutDimension()
 
                         // When LIKE is used on a DS we must declare a string with size == to the DS size
                         if (baseType is DataStructureType) {
@@ -1127,12 +1128,14 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
             delegatedCompileTimeInterpreter = conf.compileTimeInterpreter,
         )
     val explicitElementType: Type? =
-        this.calculateExplicitElementType(arraySizeDeclared, conf)
-            ?: knownDataDefinitions.firstOrNull { it.name.equals(varName, ignoreCase = true) }?.type
-            ?: knownDataDefinitions.flatMap { it.fields }.firstOrNull { fe -> fe.name.equals(varName, ignoreCase = true) }?.type
-            ?: fieldsExtname?.firstOrNull { it.name.equals(varName, ignoreCase = true) }?.elementType
-            ?: like?.let { compileTimeInterpreter.evaluateTypeOf(this.rContext(), it, conf) }
-            ?: compileTimeInterpreter.evaluateTypeOfDefine(this.rContext(), varName, conf, null)
+        (
+            this.calculateExplicitElementType(arraySizeDeclared, conf)
+                ?: knownDataDefinitions.firstOrNull { it.name.equals(varName, ignoreCase = true) }?.type
+                ?: knownDataDefinitions.flatMap { it.fields }.firstOrNull { fe -> fe.name.equals(varName, ignoreCase = true) }?.type
+                ?: fieldsExtname?.firstOrNull { it.name.equals(varName, ignoreCase = true) }?.elementType
+                ?: like?.let { compileTimeInterpreter.evaluateTypeOf(this.rContext(), it, conf) }
+                ?: compileTimeInterpreter.evaluateTypeOfDefine(this.rContext(), varName, conf, null)
+        )?.let { if (like != null) it.withoutDimension() else it }
 
     if (hasInitValue != null) {
         initializationValue =
