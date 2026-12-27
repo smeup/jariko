@@ -180,7 +180,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[O ]",
                 "[O   ]",
                 "[ ]",
-                "[HELLO ]",
+                "[]",
                 "[AB  ]",
                 "[AB  X]",
                 "[ABCDEFGHIJ]",

@@ -93,7 +93,6 @@ import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.asValue
 import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.charOfDivision
-import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.clearFields
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
@@ -322,7 +321,6 @@ import com.smeup.rpgparser.parsing.parsetreetoast.isInt
 import com.smeup.rpgparser.parsing.parsetreetoast.toDecimal
 import com.smeup.rpgparser.utils.ComparisonOperator
 import com.smeup.rpgparser.utils.asBigDecimal
-import com.smeup.rpgparser.utils.asLong
 import com.smeup.rpgparser.utils.getContainingCompilationUnit
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import com.smeup.rpgparser.utils.resizeTo

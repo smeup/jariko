@@ -31,8 +31,8 @@
      C     W             DSPLY
       * %SUBST of HELLO_: inside [ELL], to the end [O ], past the end
       * completed with blanks [O   ], start past the end without length
-      * [ ] (one blank, as the old runtime gives), length 0 = the rest
-      * [HELLO ]
+      * [ ] (one blank, as the old runtime gives), length 0 = an empty
+      * string [] (as on IBM i, #1076)
      C                   EVAL      W = '[' + %SUBST(A:2:3) + ']'
      C     W             DSPLY
      C                   EVAL      W = '[' + %SUBST(A:5) + ']'

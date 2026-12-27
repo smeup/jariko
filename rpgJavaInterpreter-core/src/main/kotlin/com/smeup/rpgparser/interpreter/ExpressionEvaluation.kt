@@ -1311,7 +1311,6 @@ internal fun lookupIndex(
     return offsetIndex.asValue()
 }
 
-/** The integer part of a number written in [s], as %INT reads it: a trailing minus moved first, decimals dropped. */
 /** %INT of a string; a string that is not a number raises status 00105, as on IBM i. */
 internal fun intOfString(
     s: String,
@@ -1337,6 +1336,7 @@ private inline fun numberOfString(
         throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(additionalInformation = "value: $s", position = position)
     }
 
+/** The integer part of a number written in [s], as %INT reads it: a trailing minus moved first, decimals dropped. */
 internal fun cleanNumericString(s: String): String {
     val result = s.moveEndingString("-")
     return when {
