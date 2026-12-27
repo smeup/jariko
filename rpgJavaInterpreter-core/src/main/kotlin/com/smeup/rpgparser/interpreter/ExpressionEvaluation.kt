@@ -790,7 +790,7 @@ class ExpressionEvaluation(
             } else {
                 val suffix = evalAsString(expression.charactersToTrim)
                 var result = evalAsString(expression.value)
-                while (result.endsWith(suffix)) {
+                while (suffix.isNotEmpty() && result.endsWith(suffix)) {
                     result = result.substringBefore(suffix)
                 }
                 StringValue(result)
@@ -804,7 +804,7 @@ class ExpressionEvaluation(
             } else {
                 val prefix = evalAsString(expression.charactersToTrim)
                 var result = evalAsString(expression.value)
-                while (result.startsWith(prefix)) {
+                while (prefix.isNotEmpty() && result.startsWith(prefix)) {
                     result = result.substringAfter(prefix)
                 }
                 StringValue(result)
@@ -860,13 +860,13 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             return@proxyLogging when (val value = expression.value.evalWith(this)) {
                 is StringValue ->
-                    IntValue(cleanNumericString(value.value).asLong())
+                    IntValue(intOfString(value.value, expression.position))
 
                 is DecimalValue ->
                     value.asInt()
 
                 is UnlimitedStringValue ->
-                    IntValue(cleanNumericString(value.value).asLong())
+                    IntValue(intOfString(value.value, expression.position))
 
                 else -> throw UnsupportedOperationException("I do not know how to handle $value with %INT")
             }
@@ -876,13 +876,13 @@ class ExpressionEvaluation(
         proxyLogging(expression) {
             when (val value = expression.value.evalWith(this)) {
                 is StringValue ->
-                    IntValue(value.value.toDouble().roundToLong())
+                    IntValue(inthOfString(value.value, expression.position))
 
                 is DecimalValue ->
                     IntValue(value.value.toDouble().roundToLong())
 
                 is UnlimitedStringValue ->
-                    IntValue(value.value.toDouble().roundToLong())
+                    IntValue(inthOfString(value.value, expression.position))
 
                 else -> throw UnsupportedOperationException("I do not know how to handle $value with %INTH")
             }
@@ -1312,6 +1312,31 @@ internal fun lookupIndex(
 }
 
 /** The integer part of a number written in [s], as %INT reads it: a trailing minus moved first, decimals dropped. */
+/** %INT of a string; a string that is not a number raises status 00105, as on IBM i. */
+internal fun intOfString(
+    s: String,
+    position: Position?,
+): Long = numberOfString(s, position) { cleanNumericString(it).asLong() }
+
+/** %INTH of a string; a string that is not a number raises status 00105, as on IBM i. */
+internal fun inthOfString(
+    s: String,
+    position: Position?,
+): Long = numberOfString(s, position) { it.toDouble().roundToLong() }
+
+private inline fun numberOfString(
+    s: String,
+    position: Position?,
+    convert: (String) -> Long,
+): Long =
+    try {
+        convert(s)
+    } catch (e: NumberFormatException) {
+        // A number out of range is another error
+        if (s.asBigDecimal() != null) throw e
+        throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(additionalInformation = "value: $s", position = position)
+    }
+
 internal fun cleanNumericString(s: String): String {
     val result = s.moveEndingString("-")
     return when {
@@ -1439,7 +1464,7 @@ fun replaceString(
         if (start == null) {
             // case of %REPLACE(stringToReplaceWith:stringSource)
             // replace text at beginning of variable
-            source.replaceRange(0 until replacementLength, replacement)
+            source.replaceRange(0, minOf(replacementLength, source.length), replacement)
         } else {
             val first = start - 1
             if (length == null) {

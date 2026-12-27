@@ -116,6 +116,8 @@ import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.giveBackToField
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.initialFieldValue
+import com.smeup.rpgparser.interpreter.intOfString
+import com.smeup.rpgparser.interpreter.inthOfString
 import com.smeup.rpgparser.interpreter.kListSearchValues
 import com.smeup.rpgparser.interpreter.keepBytesAfterParameter
 import com.smeup.rpgparser.interpreter.legacyZAddValue
@@ -2956,9 +2958,9 @@ private class Compilation(
         val type = typeOrNull(expr.value)
         if (type is StringType) {
             if (type.varying) return null
-            return compileStr(expr.value)?.let { IntOfString(it) }
+            return compileStr(expr.value)?.let { IntOfString(it, expr.position) }
         }
-        if (type is UnlimitedStringType) return unlimitedOperand(expr.value)?.let { IntOfString(it) }
+        if (type is UnlimitedStringType) return unlimitedOperand(expr.value)?.let { IntOfString(it, expr.position) }
         if (type !is NumberType) return null
         withBig { compileLong(expr.value) }?.let { return IntOfNumber(it) }
         if (expr.value is DataRefExpr) return null
@@ -2973,7 +2975,7 @@ private class Compilation(
     private fun compileInthOf(expr: InthExpr): LongExpr? {
         val operand = expr.value
         val type = typeOrNull(operand)
-        if (type is StringType) return compileStr(operand)?.takeIf { !it.mayFallback }?.let { InthOfString(it) }
+        if (type is StringType) return compileStr(operand)?.takeIf { !it.mayFallback }?.let { InthOfString(it, expr.position) }
         if (operand !is DataRefExpr) return compileOldValue(operand)?.let { InthOfOld(it) }
         if (type !is NumberType || type.decimalDigits == 0) return null
         return withBig { compileLong(operand) }?.let { InthOfNumber(it) }
@@ -16702,10 +16704,11 @@ private class TextPosition(
 /** %INT of a string, read as the old runtime reads it: its errors are the old ones. */
 private class IntOfString(
     val value: StrExpr,
+    val position: Position?,
 ) : LongExpr(0) {
     override fun eval(f: Frame): Long {
         value.eval(f)
-        return cleanNumericString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)).asLong()
+        return intOfString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), position)
     }
 
     override fun isDecimal(f: Frame) = false
@@ -16827,13 +16830,14 @@ private class LookupIndexOf(
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
-/** %INTH of a string: its characters read as a double, rounded (the errors of toDouble are the old ones). */
+/** %INTH of a string: its characters read as a double, rounded (its errors are the old ones). */
 private class InthOfString(
     val value: StrExpr,
+    val position: Position?,
 ) : LongExpr(0) {
     override fun eval(f: Frame): Long {
         value.eval(f)
-        return String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).toDouble().roundToLong()
+        return inthOfString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), position)
     }
 
     override fun isDecimal(f: Frame) = false
