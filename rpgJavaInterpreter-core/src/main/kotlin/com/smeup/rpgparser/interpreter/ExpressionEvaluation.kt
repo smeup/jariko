@@ -526,7 +526,7 @@ class ExpressionEvaluation(
                     ?.evalWith(this)
                     ?.asInt()
                     ?.value
-                    ?.toInt() ?: 0
+                    ?.toInt()
             val start =
                 expression.start
                     .evalWith(this)
@@ -538,7 +538,7 @@ class ExpressionEvaluation(
                     .evalWith(this)
                     .asString()
                     .value
-            return@proxyLogging if (length == 0) {
+            return@proxyLogging if (length == null) {
                 StringValue(originalString.padEnd(start + 1).substring(start))
             } else {
                 StringValue(originalString.padEnd(start + length + 1).substring(start, start + length))

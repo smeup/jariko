@@ -12347,7 +12347,7 @@ private class StrSubstTarget(
 
 /**
  * %SUBST, as the old runtime computes it: the string completed with blanks up to the end of the substring; with no
- * length (or 0) the rest of the string, a single blank past its end. A start below 1 or a negative length fails as
+ * length the rest of the string, a single blank past its end. A start below 1 or a negative length fails as
  * there: the old computation runs, and raises its own exception.
  */
 private class StrSubst(
@@ -12360,17 +12360,17 @@ private class StrSubst(
 
     override fun eval(f: Frame) {
         // In the order of the old runtime, converted to Int as it converts them
-        val length = length?.let { intOf(it, f) } ?: 0
+        val length = length?.let { intOf(it, f) }
         val start = intOf(start, f) - 1
         string.eval(f)
         val array = f.viewArray
         val from = f.viewFrom
         val size = f.viewTo - from
         val trail = f.viewTrail
-        if (start < 0 || length < 0 || start.toLong() + length + 1 > Int.MAX_VALUE) {
+        if (start < 0 || (length != null && length < 0) || start.toLong() + (length ?: 0) + 1 > Int.MAX_VALUE) {
             val text = String(array, from, size)
             val result =
-                if (length == 0) {
+                if (length == null) {
                     text.padEnd(start + 1).substring(start)
                 } else {
                     text.padEnd(start + length + 1).substring(start, start + length)
@@ -12381,7 +12381,7 @@ private class StrSubst(
             f.view(out, 0, result.length, result.length, false)
             return
         }
-        if (length == 0) {
+        if (length == null) {
             if (start >= size) {
                 f.view(ONE_BLANK, 0, 1, 0, false)
             } else {
