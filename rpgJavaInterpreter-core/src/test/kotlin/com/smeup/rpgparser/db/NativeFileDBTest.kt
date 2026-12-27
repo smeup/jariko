@@ -16,9 +16,11 @@
 
 package com.smeup.rpgparser.db
 
+import com.smeup.dbnative.DBNativeAccessConfig
 import com.smeup.rpgparser.AbstractTest
 import com.smeup.rpgparser.db.utilities.execute
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.execution.ReloadConfig
 import com.smeup.rpgparser.interpreter.BooleanType
 import com.smeup.rpgparser.interpreter.DbField
 import com.smeup.rpgparser.interpreter.FeatureFlag
@@ -28,7 +30,10 @@ import com.smeup.rpgparser.interpreter.StringType
 import com.smeup.rpgparser.interpreter.TimeStampType
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.runtime.NativeRuntime
+import com.smeup.rpgparser.utils.compile
 import org.junit.BeforeClass
+import java.io.File
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -171,6 +176,43 @@ open class NativeFileDBTest : AbstractTest() {
             ),
         )
         assertEquals(listOf(), delegatedStatements("db/NATIVE457"))
+    }
+
+    /** The fields of a KLIST are searched in the whole program: a procedure data structure must not stop it. */
+    @Test
+    fun klistWithProcedureDataStructure() {
+        assertSameOutput("db/NATIVE502", listOf("0 ABC12", "NAMEVALUE"))
+    }
+
+    /**
+     * As klistWithProcedureDataStructure, the program loaded from its compiled form (.bin), where the fields of a data
+     * structure do not have it as their parent.
+     */
+    @Test
+    fun klistWithProcedureDataStructureCompiled() {
+        val compiledDir = createTempDirectory("native502").toFile()
+        try {
+            // The compiled form is looked for by the program name alone, without the "db/" folder of the source
+            val dbDir = compiledDir
+            val compilation = Configuration()
+            compilation.reloadConfig = ReloadConfig(DBNativeAccessConfig(emptyList()), { metadata })
+            compile(File(javaClass.getResource("/db/NATIVE502.rpgle")!!.toURI()), dbDir, compilation)
+            assertTrue(File(dbDir, "NATIVE502.bin").exists())
+            listOf(false, true).forEach { native ->
+                val configuration = Configuration()
+                configuration.options.compiledProgramsDir = compiledDir
+                configuration.jarikoCallback.featureFlagIsOn = { flag ->
+                    if (flag == FeatureFlag.NativeRuntimeFlag) native else flag.on
+                }
+                // Not through AbstractTest, which sets its own folder of compiled programs
+                val output =
+                    com.smeup.rpgparser.db.utilities
+                        .outputOfDBPgm("db/NATIVE502", listOf(metadata), listOf(), configuration = configuration)
+                assertEquals(listOf("0 ABC12", "NAMEVALUE"), output, "native: $native")
+            }
+        } finally {
+            compiledDir.deleteRecursively()
+        }
     }
 
     /** READ, READE and CHAIN in loops: the fields they fill stay on the old runtime, the counters are native. */
