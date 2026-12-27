@@ -43,6 +43,7 @@ import com.smeup.rpgparser.utils.popIfPresent
 import com.smeup.rpgparser.utils.pushIfNotAlreadyPresent
 import com.strumenta.kolasu.model.Point
 import com.strumenta.kolasu.model.Position
+import com.strumenta.kolasu.model.assignParents
 import com.strumenta.kolasu.model.endPoint
 import com.strumenta.kolasu.model.startPoint
 import com.strumenta.kolasu.validation.Error
@@ -831,6 +832,8 @@ class RpgParserFacade {
             }
 
     private fun CompilationUnit.afterLoadAst() {
+        // The compiled form does not keep the parent links: each parent is decoded as an empty Node
+        assignParents()
         dataDefinitions.forEach { dataDefinition ->
             dataDefinition.fields.forEach { fieldDefinition ->
                 dataDefinition.setOverlayOn(fieldDefinition)
