@@ -1991,17 +1991,16 @@ data class DefineStmt(
         containingCU.dataDefinitions.forEach {
             it.fields.forEach {
                 if (it.name == originalName) {
-                    return listOf(InStatementDataDefinition(newVarName, it.type, position))
+                    return listOf(InStatementDataDefinition(newVarName, it.type.withoutDimension(), position))
                 }
             }
         }
 
         if (originalDataDefinition != null) {
             val newType =
-                if (originalDataDefinition.type is DataStructureType) {
-                    StringType.createInstance(originalDataDefinition.elementSize())
-                } else {
-                    originalDataDefinition.type
+                when (val type = originalDataDefinition.type.withoutDimension()) {
+                    is DataStructureType -> StringType.createInstance(originalDataDefinition.elementSize())
+                    else -> type
                 }
             return listOf(InStatementDataDefinition(newVarName, newType, position))
         } else {

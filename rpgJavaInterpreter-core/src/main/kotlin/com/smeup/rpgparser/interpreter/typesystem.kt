@@ -355,6 +355,11 @@ data class ArrayType(
     fun compileTimeArray(): Boolean = compileTimeRecordsPerLine != null
 }
 
+/**
+ * Type of a variable defined LIKE one of this type: LIKE takes the type of an element, never the dimension of the array.
+ */
+internal fun Type.withoutDimension(): Type = if (this is ArrayType) this.element else this
+
 @Serializable
 data class FieldType(
     val name: String,

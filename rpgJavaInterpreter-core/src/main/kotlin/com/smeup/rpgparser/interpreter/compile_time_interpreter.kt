@@ -407,7 +407,7 @@ open class BaseCompileTimeInterpreter(
                 .filterIsInstance<DefineStmt>()
         val match = define.firstOrNull { it.newVarName.equals(declName, ignoreCase = true) } ?: return null
 
-        return findType(statements, match.originalName, conf)
+        return findType(statements, match.originalName, conf)?.withoutDimension()
     }
 
     private fun findType(
@@ -520,8 +520,7 @@ open class BaseCompileTimeInterpreter(
         return when (val ast = this.toAst(conf)) {
             is DefineStmt -> {
                 if (!declName.equals(ast.newVarName, ignoreCase = true)) return null
-                val type = findType(targetStatementsPool, ast.originalName, conf)
-                type
+                findType(targetStatementsPool, ast.originalName, conf)?.withoutDimension()
             }
             is StatementThatCanDefineData -> {
                 val dataDefinition = ast.dataDefinition()
