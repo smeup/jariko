@@ -93,7 +93,6 @@ import com.smeup.rpgparser.interpreter.areEquals
 import com.smeup.rpgparser.interpreter.asValue
 import com.smeup.rpgparser.interpreter.blank
 import com.smeup.rpgparser.interpreter.charOfDivision
-import com.smeup.rpgparser.interpreter.cleanNumericString
 import com.smeup.rpgparser.interpreter.clearFields
 import com.smeup.rpgparser.interpreter.compare
 import com.smeup.rpgparser.interpreter.compareChars
@@ -116,6 +115,8 @@ import com.smeup.rpgparser.interpreter.formatAsWord
 import com.smeup.rpgparser.interpreter.giveBackToField
 import com.smeup.rpgparser.interpreter.holdsIntegerPartOf
 import com.smeup.rpgparser.interpreter.initialFieldValue
+import com.smeup.rpgparser.interpreter.intOfString
+import com.smeup.rpgparser.interpreter.inthOfString
 import com.smeup.rpgparser.interpreter.kListSearchValues
 import com.smeup.rpgparser.interpreter.keepBytesAfterParameter
 import com.smeup.rpgparser.interpreter.legacyZAddValue
@@ -320,7 +321,6 @@ import com.smeup.rpgparser.parsing.parsetreetoast.isInt
 import com.smeup.rpgparser.parsing.parsetreetoast.toDecimal
 import com.smeup.rpgparser.utils.ComparisonOperator
 import com.smeup.rpgparser.utils.asBigDecimal
-import com.smeup.rpgparser.utils.asLong
 import com.smeup.rpgparser.utils.getContainingCompilationUnit
 import com.smeup.rpgparser.utils.repeatWithMaxSize
 import com.smeup.rpgparser.utils.resizeTo
@@ -2956,9 +2956,9 @@ private class Compilation(
         val type = typeOrNull(expr.value)
         if (type is StringType) {
             if (type.varying) return null
-            return compileStr(expr.value)?.let { IntOfString(it) }
+            return compileStr(expr.value)?.let { IntOfString(it, expr.position) }
         }
-        if (type is UnlimitedStringType) return unlimitedOperand(expr.value)?.let { IntOfString(it) }
+        if (type is UnlimitedStringType) return unlimitedOperand(expr.value)?.let { IntOfString(it, expr.position) }
         if (type !is NumberType) return null
         withBig { compileLong(expr.value) }?.let { return IntOfNumber(it) }
         if (expr.value is DataRefExpr) return null
@@ -2973,7 +2973,7 @@ private class Compilation(
     private fun compileInthOf(expr: InthExpr): LongExpr? {
         val operand = expr.value
         val type = typeOrNull(operand)
-        if (type is StringType) return compileStr(operand)?.takeIf { !it.mayFallback }?.let { InthOfString(it) }
+        if (type is StringType) return compileStr(operand)?.takeIf { !it.mayFallback }?.let { InthOfString(it, expr.position) }
         if (operand !is DataRefExpr) return compileOldValue(operand)?.let { InthOfOld(it) }
         if (type !is NumberType || type.decimalDigits == 0) return null
         return withBig { compileLong(operand) }?.let { InthOfNumber(it) }
@@ -12347,7 +12347,7 @@ private class StrSubstTarget(
 
 /**
  * %SUBST, as the old runtime computes it: the string completed with blanks up to the end of the substring; with no
- * length (or 0) the rest of the string, a single blank past its end. A start below 1 or a negative length fails as
+ * length the rest of the string, a single blank past its end. A start below 1 or a negative length fails as
  * there: the old computation runs, and raises its own exception.
  */
 private class StrSubst(
@@ -12360,17 +12360,17 @@ private class StrSubst(
 
     override fun eval(f: Frame) {
         // In the order of the old runtime, converted to Int as it converts them
-        val length = length?.let { intOf(it, f) } ?: 0
+        val length = length?.let { intOf(it, f) }
         val start = intOf(start, f) - 1
         string.eval(f)
         val array = f.viewArray
         val from = f.viewFrom
         val size = f.viewTo - from
         val trail = f.viewTrail
-        if (start < 0 || length < 0 || start.toLong() + length + 1 > Int.MAX_VALUE) {
+        if (start < 0 || (length != null && length < 0) || start.toLong() + (length ?: 0) + 1 > Int.MAX_VALUE) {
             val text = String(array, from, size)
             val result =
-                if (length == 0) {
+                if (length == null) {
                     text.padEnd(start + 1).substring(start)
                 } else {
                     text.padEnd(start + length + 1).substring(start, start + length)
@@ -12381,7 +12381,7 @@ private class StrSubst(
             f.view(out, 0, result.length, result.length, false)
             return
         }
-        if (length == 0) {
+        if (length == null) {
             if (start >= size) {
                 f.view(ONE_BLANK, 0, 1, 0, false)
             } else {
@@ -16702,10 +16702,11 @@ private class TextPosition(
 /** %INT of a string, read as the old runtime reads it: its errors are the old ones. */
 private class IntOfString(
     val value: StrExpr,
+    val position: Position?,
 ) : LongExpr(0) {
     override fun eval(f: Frame): Long {
         value.eval(f)
-        return cleanNumericString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom)).asLong()
+        return intOfString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), position)
     }
 
     override fun isDecimal(f: Frame) = false
@@ -16827,13 +16828,14 @@ private class LookupIndexOf(
     override fun big(f: Frame): BigDecimal = BigDecimal.valueOf(eval(f))
 }
 
-/** %INTH of a string: its characters read as a double, rounded (the errors of toDouble are the old ones). */
+/** %INTH of a string: its characters read as a double, rounded (its errors are the old ones). */
 private class InthOfString(
     val value: StrExpr,
+    val position: Position?,
 ) : LongExpr(0) {
     override fun eval(f: Frame): Long {
         value.eval(f)
-        return String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom).toDouble().roundToLong()
+        return inthOfString(String(f.viewArray, f.viewFrom, f.viewTo - f.viewFrom), position)
     }
 
     override fun isDecimal(f: Frame) = false
