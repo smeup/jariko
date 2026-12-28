@@ -1037,8 +1037,9 @@ same branch and the same pull request. The native runtime is never left behind f
   [Known differences without an issue](#known-differences-without-an-issue).
 - **Every native piece names, in its comment, the old function it reproduces** (for example "as `lookUp` does
   it"): a change to that function shows which native code to check.
-- **The CI runs the suite with the flag off and on** (`unit-test` and `unit-test-native-runtime`): a fix that makes the
-  two runtimes differ fails there.
+- **On pull requests the CI runs the suite with the flag off only** (`unit-test`). The job with the flag on
+  (`unit-test-native-runtime`) is started by hand, `gh workflow run unit-test.yml --ref <branch>`: a fix that makes the
+  two runtimes differ fails there, not on the pull request.
 - **Branches start from `develop` and stay short**: merge the latest `develop` before opening the pull request and
   run both suites.
 - **After the switch-over the rule turns round**: a change of behaviour goes into the native runtime first, and into
@@ -2201,7 +2202,7 @@ same signatures. The contract tests check them.
 
 Before phase 1 of the switch-over, both are in place: the per-program list of programs that stay on the old runtime
 (`jariko.nativeRuntime.exclude`), and the CI job that runs the suite with the flag on (`unit-test-native-runtime` in
-`.github/workflows/unit-test.yml`) next to the one with the flag off.
+`.github/workflows/unit-test.yml`, started by hand) next to the one with the flag off.
 
 ## Status and next work
 

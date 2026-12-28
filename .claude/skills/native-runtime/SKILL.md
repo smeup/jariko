@@ -110,8 +110,10 @@ Run them after the last code change, in full:
   `ExpressionEvaluation.kt`, `coercing.kt`, `values.kt`, `SymbolTable.kt`,
   `formatting.kt`, `MainExecutionContext.kt`, the parser): run the `perf-check` skill.
   `NativeRuntime.kt` is not on that list, but its compiled code runs per statement.
-- The CI runs the suite with the flag off (`unit-test`) and on
-  (`unit-test-native-runtime` in `.github/workflows/unit-test.yml`).
+- On pull requests the CI runs the suite with the flag off only (`unit-test`). The
+  one with the flag on (`unit-test-native-runtime` in
+  `.github/workflows/unit-test.yml`) is started by hand:
+  `gh workflow run unit-test.yml --ref <branch>`.
 
 ## Measuring speed
 

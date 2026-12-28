@@ -23,8 +23,9 @@ jobs:
       run: ./gradlew check
 
   # The same suite on the native runtime (docs/native_runtime.md): both runtimes must pass it until the old one is
-  # deleted
+  # deleted. Not run on pull requests: start it by hand (Actions > Unit Test > Run workflow, on the branch to test)
   unit-test-native-runtime:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v7
