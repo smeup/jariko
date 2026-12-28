@@ -369,7 +369,9 @@ internal class ProgramActivation(
                                     }
                                 } else {
                                     // TODO check this during the process of revision of DB access
-                                    if (it.type is KListType) null else it.type.blank()
+                                    // A parameter of the *ENTRY PLIST may be defined elsewhere, with *LIKE DEFINE
+                                    val passedValue = initialValues[it.name]?.takeUnless { passed -> passed is NullValue }
+                                    passedValue ?: if (it.type is KListType) null else it.type.blank()
                                 }
                         }
                     }
