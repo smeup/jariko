@@ -1,0 +1,569 @@
+== ART001 Z-ADD 123456>p50
+ibmi: [23456]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD     123456        P50
+     C                   EVAL      M = 'ART001 [' + %CHAR(P50) + ']'
+
+== ART002 Z-ADD 123456>z52
+ibmi: [456.00]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD     123456        Z52
+     C                   EVAL      M = 'ART002 [' + %CHAR(Z52) + ']'
+
+== ART003 Z-ADD -100001>p50
+ibmi: [-1]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD     -100001       P50
+     C                   EVAL      M = 'ART003 [' + %CHAR(P50) + ']'
+
+== ART004 Z-ADD -100001>z52
+ibmi: [-1.00]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD     -100001       Z52
+     C                   EVAL      M = 'ART004 [' + %CHAR(Z52) + ']'
+
+== ART005 Z-SUB 123456>p50
+ibmi: [-23456]
+     C                   Z-ADD     7             P50
+     C                   Z-SUB     123456        P50
+     C                   EVAL      M = 'ART005 [' + %CHAR(P50) + ']'
+
+== ART006 Z-SUB 123456>z52
+ibmi: [-456.00]
+     C                   Z-ADD     7             Z52
+     C                   Z-SUB     123456        Z52
+     C                   EVAL      M = 'ART006 [' + %CHAR(Z52) + ']'
+
+== ART007 Z-ADD 12.99>p50
+ibmi: [12]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD     12.99         P50
+     C                   EVAL      M = 'ART007 [' + %CHAR(P50) + ']'
+
+== ART008 Z-ADD 12.99>z52
+ibmi: [12.99]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD     12.99         Z52
+     C                   EVAL      M = 'ART008 [' + %CHAR(Z52) + ']'
+
+== ART009 Z-ADD(H) 12.5>p50
+ibmi: [13]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD(H)  12.5          P50
+     C                   EVAL      M = 'ART009 [' + %CHAR(P50) + ']'
+
+== ART010 Z-ADD(H) 12.5>z52
+ibmi: [12.50]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD(H)  12.5          Z52
+     C                   EVAL      M = 'ART010 [' + %CHAR(Z52) + ']'
+
+== ART011 Z-ADD(H) -12.5>p50
+ibmi: [-13]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD(H)  -12.5         P50
+     C                   EVAL      M = 'ART011 [' + %CHAR(P50) + ']'
+
+== ART012 Z-ADD(H) -12.5>z52
+ibmi: [-12.50]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD(H)  -12.5         Z52
+     C                   EVAL      M = 'ART012 [' + %CHAR(Z52) + ']'
+
+== ART013 Z-ADD -12.99>p50
+ibmi: [-12]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD     -12.99        P50
+     C                   EVAL      M = 'ART013 [' + %CHAR(P50) + ']'
+
+== ART014 Z-ADD -12.99>z52
+ibmi: [-12.99]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD     -12.99        Z52
+     C                   EVAL      M = 'ART014 [' + %CHAR(Z52) + ']'
+
+== ART015 Z-ADD *ZEROS>p50
+ibmi: [0]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD     *ZEROS        P50
+     C                   EVAL      M = 'ART015 [' + %CHAR(P50) + ']'
+
+== ART016 Z-ADD *ZEROS>z52
+ibmi: [.00]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD     *ZEROS        Z52
+     C                   EVAL      M = 'ART016 [' + %CHAR(Z52) + ']'
+
+== ART017 Z-ADD *HIVAL>p50
+ibmi: [99999]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD     *HIVAL        P50
+     C                   EVAL      M = 'ART017 [' + %CHAR(P50) + ']'
+
+== ART018 Z-ADD *HIVAL>z52
+ibmi: [999.99]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD     *HIVAL        Z52
+     C                   EVAL      M = 'ART018 [' + %CHAR(Z52) + ']'
+
+== ART019 Z-ADD *LOVAL>p50
+ibmi: [-99999]
+     C                   Z-ADD     7             P50
+     C                   Z-ADD     *LOVAL        P50
+     C                   EVAL      M = 'ART019 [' + %CHAR(P50) + ']'
+
+== ART020 Z-ADD *LOVAL>z52
+ibmi: [-999.99]
+     C                   Z-ADD     7             Z52
+     C                   Z-ADD     *LOVAL        Z52
+     C                   EVAL      M = 'ART020 [' + %CHAR(Z52) + ']'
+
+== ART021 Z-ADD *ALL9>p72
+ibmi: [99999.99]
+     C                   Z-ADD     *ALL'9'       P72
+     C                   EVAL      M = 'ART021 [' + %CHAR(P72) + ']'
+
+== ART022 Z-ADD(H) 999.995>p52
+ibmi: [.00]
+     C                   EVAL      P96 = 999.995
+     C                   Z-ADD(H)  P96           Z52
+     C                   EVAL      M = 'ART022 [' + %CHAR(Z52) + ']'
+
+== ART023 Z-ADD>int
+ibmi: [-40000]
+     C                   EVAL      P72 = -40000.9
+     C                   Z-ADD     P72           I10
+     C                   EVAL      M = 'ART023 [' + %CHAR(I10) + ']'
+
+== ART024 Z-ADD>uns neg
+ibmi: [*ERROR]
+     C                   Z-ADD     -5            U5
+     C                   EVAL      M = 'ART024 [' + %CHAR(U5) + ']'
+
+== ART025 Z-ADD new field
+ibmi: [3.7]
+     C                   Z-ADD     3.75          NW1               5 1
+     C                   EVAL      M = 'ART025 [' + %CHAR(NW1) + ']'
+
+== ART026 ADD overflow p30
+ibmi: [1]
+     C                   Z-ADD     999           P30
+     C                   ADD       2             P30
+     C                   EVAL      M = 'ART026 [' + %CHAR(P30) + ']'
+
+== ART027 ADD neg dec
+ibmi: [-5.30]
+     C                   Z-ADD     -7.55         P72
+     C                   ADD       2.25          P72
+     C                   EVAL      M = 'ART027 [' + %CHAR(P72) + ']'
+
+== ART028 ADD(H) p52
+ibmi: [-5.30]
+     C                   Z-ADD     -7.55         Z52
+     C                   ADD(H)    2.25          Z52
+     C                   EVAL      M = 'ART028 [' + %CHAR(Z52) + ']'
+
+== ART029 ADD factor1
+ibmi: [22.00]
+     C                   Z-ADD     17            P30
+     C     P30           ADD       5             P72
+     C                   EVAL      M = 'ART029 [' + %CHAR(P72) + ']'
+
+== ART030 ADD trunc result
+ibmi: [13]
+     C     10.999        ADD       2.345         P50
+     C                   EVAL      M = 'ART030 [' + %CHAR(P50) + ']'
+
+== ART031 ADD(H) result
+ibmi: [13.34]
+     C     10.999        ADD(H)    2.345         P72
+     C                   EVAL      M = 'ART031 [' + %CHAR(P72) + ']'
+
+== ART032 SUB overflow p30
+ibmi: [1]
+     C                   Z-ADD     999           P30
+     C                   SUB       -2            P30
+     C                   EVAL      M = 'ART032 [' + %CHAR(P30) + ']'
+
+== ART033 SUB neg dec
+ibmi: [-9.80]
+     C                   Z-ADD     -7.55         P72
+     C                   SUB       2.25          P72
+     C                   EVAL      M = 'ART033 [' + %CHAR(P72) + ']'
+
+== ART034 SUB(H) p52
+ibmi: [-9.80]
+     C                   Z-ADD     -7.55         Z52
+     C                   SUB(H)    2.25          Z52
+     C                   EVAL      M = 'ART034 [' + %CHAR(Z52) + ']'
+
+== ART035 SUB factor1
+ibmi: [12.00]
+     C                   Z-ADD     17            P30
+     C     P30           SUB       5             P72
+     C                   EVAL      M = 'ART035 [' + %CHAR(P72) + ']'
+
+== ART036 SUB trunc result
+ibmi: [8]
+     C     10.999        SUB       2.345         P50
+     C                   EVAL      M = 'ART036 [' + %CHAR(P50) + ']'
+
+== ART037 SUB(H) result
+ibmi: [8.65]
+     C     10.999        SUB(H)    2.345         P72
+     C                   EVAL      M = 'ART037 [' + %CHAR(P72) + ']'
+
+== ART038 MULT overflow p30
+ibmi: [1]
+     C                   Z-ADD     999           P30
+     C                   MULT      999           P30
+     C                   EVAL      M = 'ART038 [' + %CHAR(P30) + ']'
+
+== ART039 MULT neg dec
+ibmi: [-16.98]
+     C                   Z-ADD     -7.55         P72
+     C                   MULT      2.25          P72
+     C                   EVAL      M = 'ART039 [' + %CHAR(P72) + ']'
+
+== ART040 MULT(H) p52
+ibmi: [-16.99]
+     C                   Z-ADD     -7.55         Z52
+     C                   MULT(H)   2.25          Z52
+     C                   EVAL      M = 'ART040 [' + %CHAR(Z52) + ']'
+
+== ART041 MULT factor1
+ibmi: [85.00]
+     C                   Z-ADD     17            P30
+     C     P30           MULT      5             P72
+     C                   EVAL      M = 'ART041 [' + %CHAR(P72) + ']'
+
+== ART042 MULT trunc result
+ibmi: [25]
+     C     10.999        MULT      2.345         P50
+     C                   EVAL      M = 'ART042 [' + %CHAR(P50) + ']'
+
+== ART043 MULT(H) result
+ibmi: [25.79]
+     C     10.999        MULT(H)   2.345         P72
+     C                   EVAL      M = 'ART043 [' + %CHAR(P72) + ']'
+
+== ART044 DIV overflow p30
+ibmi: [990]
+     C                   Z-ADD     999           P30
+     C                   DIV       0.1           P30
+     C                   EVAL      M = 'ART044 [' + %CHAR(P30) + ']'
+
+== ART045 DIV neg dec
+ibmi: [-3.35]
+     C                   Z-ADD     -7.55         P72
+     C                   DIV       2.25          P72
+     C                   EVAL      M = 'ART045 [' + %CHAR(P72) + ']'
+
+== ART046 DIV(H) p52
+ibmi: [-3.36]
+     C                   Z-ADD     -7.55         Z52
+     C                   DIV(H)    2.25          Z52
+     C                   EVAL      M = 'ART046 [' + %CHAR(Z52) + ']'
+
+== ART047 DIV factor1
+ibmi: [3.40]
+     C                   Z-ADD     17            P30
+     C     P30           DIV       5             P72
+     C                   EVAL      M = 'ART047 [' + %CHAR(P72) + ']'
+
+== ART048 DIV trunc result
+ibmi: [4]
+     C     10.999        DIV       2.345         P50
+     C                   EVAL      M = 'ART048 [' + %CHAR(P50) + ']'
+
+== ART049 DIV(H) result
+ibmi: [4.69]
+     C     10.999        DIV(H)    2.345         P72
+     C                   EVAL      M = 'ART049 [' + %CHAR(P72) + ']'
+
+== ART050 MVR
+ibmi: [3 2]
+     C     17            DIV       5             P50
+     C                   MVR                     K
+     C                   EVAL      M = 'ART050 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== ART051 MVR neg
+ibmi: [-3 -2]
+     C     -17           DIV       5             P50
+     C                   MVR                     K
+     C                   EVAL      M = 'ART051 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== ART052 MVR dec
+ibmi: [3.33 .010000]
+     C     10            DIV       3             P72
+     C                   MVR                     P96
+     C                   EVAL      M = 'ART052 [' + %CHAR(P72) + ' ' +
+     C                             %CHAR(P96) + ']'
+
+== ART053 DIV by zero
+ibmi: [*ERROR]
+     C                   Z-ADD     0             P50
+     C     1             DIV       P50           K
+     C                   EVAL      M = 'ART053 [' + %CHAR(K) + ']'
+
+== ART054 ADD new field
+ibmi: [1]
+     C                   ADD       1             NW2               3 0
+     C                   EVAL      M = 'ART054 [' + %CHAR(NW2) + ']'
+
+== ART055 EVAL int div
+ibmi: [3]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = 7 / 2
+     C                   EVAL      M = 'ART055 [' + %CHAR(P50) + ']'
+
+== ART056 EVAL int div neg
+ibmi: [-3]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = -7 / 2
+     C                   EVAL      M = 'ART056 [' + %CHAR(P50) + ']'
+
+== ART057 EVAL(H) div
+ibmi: [-4]
+     C                   Z-ADD     7             P50
+     C                   EVAL(H)   P50 = -7 / 2
+     C                   EVAL      M = 'ART057 [' + %CHAR(P50) + ']'
+
+== ART058 EVAL 1/3*3
+ibmi: [.99]
+     C                   Z-ADD     7             P72
+     C                   EVAL      P72 = 1 / 3 * 3
+     C                   EVAL      M = 'ART058 [' + %CHAR(P72) + ']'
+
+== ART059 EVAL 10/3
+ibmi: [3.333333]
+     C                   Z-ADD     7             P96
+     C                   EVAL      P96 = 10 / 3
+     C                   EVAL      M = 'ART059 [' + %CHAR(P96) + ']'
+
+== ART060 EVAL 2/3 p72
+ibmi: [.66]
+     C                   Z-ADD     7             P72
+     C                   EVAL      P72 = 2 / 3
+     C                   EVAL      M = 'ART060 [' + %CHAR(P72) + ']'
+
+== ART061 EVAL(H) 2/3
+ibmi: [.67]
+     C                   Z-ADD     7             P72
+     C                   EVAL(H)   P72 = 2 / 3
+     C                   EVAL      M = 'ART061 [' + %CHAR(P72) + ']'
+
+== ART062 EVAL power
+ibmi: [1024]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = 2 ** 10
+     C                   EVAL      M = 'ART062 [' + %CHAR(P50) + ']'
+
+== ART063 EVAL neg power
+ibmi: [-8]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = (-2) ** 3
+     C                   EVAL      M = 'ART063 [' + %CHAR(P50) + ']'
+
+== ART064 EVAL prec
+ibmi: [13]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = 2 + 3 * 4 - 1
+     C                   EVAL      M = 'ART064 [' + %CHAR(P50) + ']'
+
+== ART065 EVAL unary
+ibmi: [7]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = -(3 - 10)
+     C                   EVAL      M = 'ART065 [' + %CHAR(P50) + ']'
+
+== ART066 EVAL trunc
+ibmi: [12.99]
+     C                   Z-ADD     7             Z52
+     C                   EVAL      Z52 = 12.999
+     C                   EVAL      M = 'ART066 [' + %CHAR(Z52) + ']'
+
+== ART067 EVAL(H) half neg
+ibmi: [-.01]
+     C                   Z-ADD     7             Z52
+     C                   EVAL(H)   Z52 = -0.005
+     C                   EVAL      M = 'ART067 [' + %CHAR(Z52) + ']'
+
+== ART068 EVAL overflow
+ibmi: [*ERROR]
+     C                   Z-ADD     7             P30
+     C                   EVAL      P30 = 999 + 2
+     C                   EVAL      M = 'ART068 [' + %CHAR(P30) + ']'
+
+== ART069 EVAL overflow z
+ibmi: [*ERROR]
+     C                   Z-ADD     7             Z30
+     C                   EVAL      Z30 = 1000 * 1
+     C                   EVAL      M = 'ART069 [' + %CHAR(Z30) + ']'
+
+== ART070 EVAL overflow int
+ibmi: [*ERROR]
+     C                   Z-ADD     7             I10
+     C                   EVAL      I10 = 2000000000 + 2000000000
+     C                   EVAL      M = 'ART070 [' + %CHAR(I10) + ']'
+
+== ART071 EVAL neg uns
+ibmi: [*ERROR]
+     C                   Z-ADD     7             U5
+     C                   EVAL      U5 = 0 - 1
+     C                   EVAL      M = 'ART071 [' + %CHAR(U5) + ']'
+
+== ART072 EVAL overflow dec
+ibmi: [*ERROR]
+     C                   Z-ADD     7             P72
+     C                   EVAL      P72 = 123456.7
+     C                   EVAL      M = 'ART072 [' + %CHAR(P72) + ']'
+
+== ART073 EVAL int5 over
+ibmi: [*ERROR]
+     C                   Z-ADD     7             I5
+     C                   EVAL      I5 = 32767 + 1
+     C                   EVAL      M = 'ART073 [' + %CHAR(I5) + ']'
+
+== ART074 EVAL bin4 over
+ibmi: [*ERROR]
+     C                   Z-ADD     7             B4
+     C                   EVAL      B4 = 10000
+     C                   EVAL      M = 'ART074 [' + %CHAR(B4) + ']'
+
+== ART076 EVAL %REM
+ibmi: [-2]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = %REM(-17: 5)
+     C                   EVAL      M = 'ART076 [' + %CHAR(P50) + ']'
+
+== ART077 EVAL %DIV
+ibmi: [-3]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = %DIV(-17: 5)
+     C                   EVAL      M = 'ART077 [' + %CHAR(P50) + ']'
+
+== ART078 EVAL %ABS
+ibmi: [3.25]
+     C                   Z-ADD     7             P72
+     C                   EVAL      P72 = %ABS(0 - 3.25)
+     C                   EVAL      M = 'ART078 [' + %CHAR(P72) + ']'
+
+== ART079 EVAL %INT
+ibmi: [-3]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = %INT(-3.9)
+     C                   EVAL      M = 'ART079 [' + %CHAR(P50) + ']'
+
+== ART080 EVAL %INTH
+ibmi: [-4]
+     C                   Z-ADD     7             P50
+     C                   EVAL      P50 = %INTH(-3.5)
+     C                   EVAL      M = 'ART080 [' + %CHAR(P50) + ']'
+
+== ART081 EVAL %DECH
+ibmi: [2.35]
+     C                   Z-ADD     7             P72
+     C                   EVAL      P72 = %DECH(2.345: 5: 2)
+     C                   EVAL      M = 'ART081 [' + %CHAR(P72) + ']'
+
+== ART082 EVAL %DEC trunc
+ibmi: [2.34]
+     C                   Z-ADD     7             P72
+     C                   EVAL      P72 = %DEC(2.349: 5: 2)
+     C                   EVAL      M = 'ART082 [' + %CHAR(P72) + ']'
+
+== ART083 EVAL %SQRT
+ibmi: [1.414213]
+     C                   Z-ADD     7             P96
+     C                   EVAL      P96 = %SQRT(2)
+     C                   EVAL      M = 'ART083 [' + %CHAR(P96) + ']'
+
+== ART084 EVAL mixed div dec
+ibmi: [.999999]
+     C                   EVAL      Z52 = 1.00
+     C                   EVAL      P50 = 3
+     C                   EVAL      P96 = Z52 / P50 * 3
+     C                   EVAL      M = 'ART084 [' + %CHAR(P96) + ']'
+
+== ART085 EVAL += -=
+ibmi: [-2.45]
+     C                   EVAL      P72 = 5
+     C                   EVAL      P72 += 2.555
+     C                   EVAL      P72 -= 10
+     C                   EVAL      M = 'ART085 [' + %CHAR(P72) + ']'
+
+== ART086 EVAL char cmp num
+ibmi: [1]
+     C                   EVAL      P50 = 10
+     C                   EVAL      IND = P50 / 3 > 3.3
+     C                   EVAL      M = 'ART086 [' + IND + ']'
+
+== ART087 %XFOOT
+ibmi: [1994]
+     C                   EVAL      NA(1) = 999
+     C                   EVAL      NA(2) = 999
+     C                   EVAL      NA(3) = -5
+     C                   EVAL      NA(4) = 1
+     C                   EVAL      P50 = %XFOOT(NA)
+     C                   EVAL      M = 'ART087 [' + %CHAR(P50) + ']'
+
+== ART088 ADD arr elem
+ibmi: [5,12]
+     C                   EVAL      NA = 5
+     C                   ADD       7             NA(2)
+     C                   EVAL      M = 'ART088 [' + %CHAR(NA(1)) + ',' +
+     C                             %CHAR(NA(2)) + ']'
+
+== ART089 DO loop count
+ibmi: [5 6]
+     C                   Z-ADD     0             P50
+     C                   DO        5             K
+     C                   ADD       1             P50
+     C                   ENDDO
+     C                   EVAL      M = 'ART089 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== ART090 DO from to by
+ibmi: [15 11]
+     C                   Z-ADD     0             P50
+     C     2             DO        10            K
+     C                   ADD       K             P50
+     C                   ENDDO     3
+     C                   EVAL      M = 'ART090 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== ART091 DO zero times
+ibmi: [0 1]
+     C                   Z-ADD     0             P50
+     C                   DO        0             K
+     C                   ADD       1             P50
+     C                   ENDDO
+     C                   EVAL      M = 'ART091 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== ART092 FOR downto
+ibmi: [9 -1]
+     C                   EVAL      P50 = 0
+     C                   FOR       K = 5 DOWNTO 1 BY 2
+     C                   EVAL      P50 += K
+     C                   ENDFOR
+     C                   EVAL      M = 'ART092 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== ART093 FOR leave iter
+ibmi: [8 5]
+     C                   EVAL      P50 = 0
+     C                   FOR       K = 1 TO 9
+     C                   IF        K = 2
+     C                   ITER
+     C                   ENDIF
+     C                   IF        K = 5
+     C                   LEAVE
+     C                   ENDIF
+     C                   EVAL      P50 += K
+     C                   ENDFOR
+     C                   EVAL      M = 'ART093 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'

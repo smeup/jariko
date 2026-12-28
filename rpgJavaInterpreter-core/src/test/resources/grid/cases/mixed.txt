@@ -1,0 +1,667 @@
+== FUP001 *IN50 = '1'
+ibmi: [Y]
+     C                   SETON                                        50
+     C                   EVAL      C1 = 'n'
+     C                   IF        *IN50 = '1'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP001 [' + C1 + ']'
+
+== FUP002 *IN50 = *ON
+ibmi: [Y]
+     C                   SETON                                        50
+     C                   EVAL      C1 = 'n'
+     C                   IF        *IN50 = *ON
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP002 [' + C1 + ']'
+
+== FUP003 IND = '1'
+ibmi: [Y]
+     C                   EVAL      IND = *ON
+     C                   EVAL      C1 = 'n'
+     C                   IF        IND = '1'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP003 [' + C1 + ']'
+
+== FUP004 IND = '0'
+ibmi: [Y]
+     C                   EVAL      IND = *OFF
+     C                   EVAL      C1 = 'n'
+     C                   IF        IND = '0'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP004 [' + C1 + ']'
+
+== FUP005 IND <> '1'
+ibmi: [Y]
+     C                   EVAL      IND = *OFF
+     C                   EVAL      C1 = 'n'
+     C                   IF        IND <> '1'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP005 [' + C1 + ']'
+
+== FUP006 IFEQ *IN50 '1'
+ibmi: [Y]
+     C                   SETON                                        50
+     C                   EVAL      C1 = 'n'
+     C     *IN50         IFEQ      '1'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP006 [' + C1 + ']'
+
+== FUP007 IFEQ IND '1'
+ibmi: [Y]
+     C                   EVAL      IND = *ON
+     C                   EVAL      C1 = 'n'
+     C     IND           IFEQ      '1'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP007 [' + C1 + ']'
+
+== FUP008 %LOOKUP field3 b asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUP(C3: S3)
+     C                   EVAL      M = 'FUP008 [' + %CHAR(N) + ']'
+
+== FUP009 %LOOKUP field3 b desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUP(C3: T3)
+     C                   EVAL      M = 'FUP009 [' + %CHAR(N) + ']'
+
+== FUP010 %LOOKUP field3 f asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUP(C3: S3)
+     C                   EVAL      M = 'FUP010 [' + %CHAR(N) + ']'
+
+== FUP011 %LOOKUP field3 f desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUP(C3: T3)
+     C                   EVAL      M = 'FUP011 [' + %CHAR(N) + ']'
+
+== FUP012 %LOOKUPLT field3 b asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPLT(C3: S3)
+     C                   EVAL      M = 'FUP012 [' + %CHAR(N) + ']'
+
+== FUP013 %LOOKUPLT field3 b desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPLT(C3: T3)
+     C                   EVAL      M = 'FUP013 [' + %CHAR(N) + ']'
+
+== FUP014 %LOOKUPLT field3 f asc
+ibmi: [2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPLT(C3: S3)
+     C                   EVAL      M = 'FUP014 [' + %CHAR(N) + ']'
+
+== FUP015 %LOOKUPLT field3 f desc
+ibmi: [4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPLT(C3: T3)
+     C                   EVAL      M = 'FUP015 [' + %CHAR(N) + ']'
+
+== FUP016 %LOOKUPLE field3 b asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPLE(C3: S3)
+     C                   EVAL      M = 'FUP016 [' + %CHAR(N) + ']'
+
+== FUP017 %LOOKUPLE field3 b desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPLE(C3: T3)
+     C                   EVAL      M = 'FUP017 [' + %CHAR(N) + ']'
+
+== FUP018 %LOOKUPLE field3 f asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPLE(C3: S3)
+     C                   EVAL      M = 'FUP018 [' + %CHAR(N) + ']'
+
+== FUP019 %LOOKUPLE field3 f desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPLE(C3: T3)
+     C                   EVAL      M = 'FUP019 [' + %CHAR(N) + ']'
+
+== FUP020 %LOOKUPGT field3 b asc
+ibmi: [2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPGT(C3: S3)
+     C                   EVAL      M = 'FUP020 [' + %CHAR(N) + ']'
+
+== FUP021 %LOOKUPGT field3 b desc
+ibmi: [4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPGT(C3: T3)
+     C                   EVAL      M = 'FUP021 [' + %CHAR(N) + ']'
+
+== FUP022 %LOOKUPGT field3 f asc
+ibmi: [4]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPGT(C3: S3)
+     C                   EVAL      M = 'FUP022 [' + %CHAR(N) + ']'
+
+== FUP023 %LOOKUPGT field3 f desc
+ibmi: [2]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPGT(C3: T3)
+     C                   EVAL      M = 'FUP023 [' + %CHAR(N) + ']'
+
+== FUP024 %LOOKUPGE field3 b asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPGE(C3: S3)
+     C                   EVAL      M = 'FUP024 [' + %CHAR(N) + ']'
+
+== FUP025 %LOOKUPGE field3 b desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %LOOKUPGE(C3: T3)
+     C                   EVAL      M = 'FUP025 [' + %CHAR(N) + ']'
+
+== FUP026 %LOOKUPGE field3 f asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPGE(C3: S3)
+     C                   EVAL      M = 'FUP026 [' + %CHAR(N) + ']'
+
+== FUP027 %LOOKUPGE field3 f desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'f'
+     C                   EVAL      N = %LOOKUPGE(C3: T3)
+     C                   EVAL      M = 'FUP027 [' + %CHAR(N) + ']'
+
+== FUP028 %LOOKUP lit3 b desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUP('b  ': T3)
+     C                   EVAL      M = 'FUP028 [' + %CHAR(N) + ']'
+
+== FUP029 ENDDO 2
+ibmi: [25 11]
+     C                   EVAL      P50 = 0
+     C     1             DO        9             K
+     C                   ADD       K             P50
+     C                   ENDDO     2
+     C                   EVAL      M = 'FUP029 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== FUP030 ENDDO field
+ibmi: [15 13]
+     C                   EVAL      P50 = 0
+     C                   EVAL      N = 4
+     C     1             DO        9             K
+     C                   ADD       K             P50
+     C                   ENDDO     N
+     C                   EVAL      M = 'FUP030 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== FUP031 END 3
+ibmi: [12 10]
+     C                   EVAL      P50 = 0
+     C     1             DO        9             K
+     C                   ADD       K             P50
+     C                   END       3
+     C                   EVAL      M = 'FUP031 [' + %CHAR(P50) + ' ' + %CHAR(K)
+     C                             + ']'
+
+== FUP032 Z-ADD(H) field to p50
+ibmi: [3]
+     C                   EVAL      P72 = 2.5
+     C                   Z-ADD     1             P50
+     C                   Z-ADD(H)  P72           P50
+     C                   EVAL      M = 'FUP032 [' + %CHAR(P50) + ']'
+
+== FUP033 Z-ADD(H) lit to p50
+ibmi: [3]
+     C                   Z-ADD     1             P50
+     C                   Z-ADD(H)  2.5           P50
+     C                   EVAL      M = 'FUP033 [' + %CHAR(P50) + ']'
+
+== FUP034 Z-SUB(H) field to p50
+ibmi: [-3]
+     C                   EVAL      P72 = 2.5
+     C                   Z-ADD     1             P50
+     C                   Z-SUB(H)  P72           P50
+     C                   EVAL      M = 'FUP034 [' + %CHAR(P50) + ']'
+
+== FUP035 Z-SUB(H) lit to p50
+ibmi: [-3]
+     C                   Z-ADD     1             P50
+     C                   Z-SUB(H)  2.5           P50
+     C                   EVAL      M = 'FUP035 [' + %CHAR(P50) + ']'
+
+== FUP036 ADD(H) field to p50
+ibmi: [4]
+     C                   EVAL      P72 = 2.5
+     C                   Z-ADD     1             P50
+     C                   ADD(H)    P72           P50
+     C                   EVAL      M = 'FUP036 [' + %CHAR(P50) + ']'
+
+== FUP037 ADD(H) lit to p50
+ibmi: [4]
+     C                   Z-ADD     1             P50
+     C                   ADD(H)    2.5           P50
+     C                   EVAL      M = 'FUP037 [' + %CHAR(P50) + ']'
+
+== FUP038 SUB(H) field to p50
+ibmi: [-2]
+     C                   EVAL      P72 = 2.5
+     C                   Z-ADD     1             P50
+     C                   SUB(H)    P72           P50
+     C                   EVAL      M = 'FUP038 [' + %CHAR(P50) + ']'
+
+== FUP039 SUB(H) lit to p50
+ibmi: [-2]
+     C                   Z-ADD     1             P50
+     C                   SUB(H)    2.5           P50
+     C                   EVAL      M = 'FUP039 [' + %CHAR(P50) + ']'
+
+== FUP040 MULT(H) field to p50
+ibmi: [3]
+     C                   EVAL      P72 = 2.5
+     C                   Z-ADD     1             P50
+     C                   MULT(H)   P72           P50
+     C                   EVAL      M = 'FUP040 [' + %CHAR(P50) + ']'
+
+== FUP041 MULT(H) lit to p50
+ibmi: [3]
+     C                   Z-ADD     1             P50
+     C                   MULT(H)   2.5           P50
+     C                   EVAL      M = 'FUP041 [' + %CHAR(P50) + ']'
+
+== FUP042 DIV(H) field to p50
+ibmi: [0]
+     C                   EVAL      P72 = 2.5
+     C                   Z-ADD     1             P50
+     C                   DIV(H)    P72           P50
+     C                   EVAL      M = 'FUP042 [' + %CHAR(P50) + ']'
+
+== FUP043 DIV(H) lit to p50
+ibmi: [0]
+     C                   Z-ADD     1             P50
+     C                   DIV(H)    2.5           P50
+     C                   EVAL      M = 'FUP043 [' + %CHAR(P50) + ']'
+
+== FUP044 EVAL(H) p50
+ibmi: [3]
+     C                   EVAL(H)   P50 = 2.5
+     C                   EVAL      M = 'FUP044 [' + %CHAR(P50) + ']'
+
+== FUP045 %UPPER lit
+ibmi: [ABC]
+     C                   EVAL      V20 = %UPPER('abc')
+     C                   EVAL      M = 'FUP045 [' + V20 + ']'
+
+== FUP046 %LOWER lit
+ibmi: [abc]
+     C                   EVAL      V20 = %LOWER('abc')
+     C                   EVAL      M = 'FUP046 [' + V20 + ']'
+
+== FUP047 %UPPER mixed
+ibmi: [ABC 1]
+     C                   EVAL      V20 = %UPPER('aBc 1')
+     C                   EVAL      M = 'FUP047 [' + V20 + ']'
+
+== FUP048 %LOWER mixed
+ibmi: [abc 1]
+     C                   EVAL      V20 = %LOWER('aBc 1')
+     C                   EVAL      M = 'FUP048 [' + V20 + ']'
+
+== FUP049 %UPPER field
+ibmi: [ABC  ]
+     C                   EVAL      C5 = 'abc'
+     C                   EVAL      V20 = %UPPER(C5)
+     C                   EVAL      M = 'FUP049 [' + V20 + ']'
+
+== FUP050 %TRIM field chars
+ibmi: [123]
+     C                   EVAL      C10 = '00012300'
+     C                   EVAL      V20 = %TRIM(C10: '0 ')
+     C                   EVAL      M = 'FUP050 [' + V20 + ']'
+
+== FUP051 %TRIMR field chars
+ibmi: [a-b]
+     C                   EVAL      C10 = 'a-b---'
+     C                   EVAL      V20 = %TRIMR(C10: '- ')
+     C                   EVAL      M = 'FUP051 [' + V20 + ']'
+
+== FUP052 %SUBST= field longer
+ibmi: [aXcde]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C3 = 'XYZ'
+     C                   EVAL      %SUBST(C5:2:1) = C3
+     C                   EVAL      M = 'FUP052 [' + C5 + ']'
+
+== FUP053 %SUBST= shorter pads
+ibmi: [aX  e]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      %SUBST(C5:2:3) = 'X'
+     C                   EVAL      M = 'FUP053 [' + C5 + ']'
+
+== FUP054 EVAL ds=*ALL
+ibmi: [zzzzzzzzzz]
+     C                   EVAL      DS1 = *ALL'z'
+     C                   EVAL      M = 'FUP054 [' + %SUBST(DS1:1:10) + ']'
+
+== FUP055 MOVE *ALL to ds
+ibmi: [zzzzzzzzzz]
+     C                   EVAL      DS1 = *BLANKS
+     C                   MOVE      *ALL'z'       DS1
+     C                   EVAL      M = 'FUP055 [' + %SUBST(DS1:1:10) + ']'
+
+== FUP056 EVAL c3=*ON
+ibmi: [111]
+     C                   EVAL      C3 = *ON
+     C                   EVAL      M = 'FUP056 [' + C3 + ']'
+
+== FUP057 MOVEL *ON c3
+ibmi: [111]
+     C                   MOVEL     *ON           C3
+     C                   EVAL      M = 'FUP057 [' + C3 + ']'
+
+== FUP058 IF c3 = *ON
+ibmi: [Y]
+     C                   EVAL      C3 = '111'
+     C                   EVAL      C1 = 'n'
+     C                   IF        C3 = *ON
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP058 [' + C1 + ']'
+
+== FUP059 EVAL c3=*OFF
+ibmi: [000]
+     C                   EVAL      C3 = *OFF
+     C                   EVAL      M = 'FUP059 [' + C3 + ']'
+
+== FUP060 MOVEL *OFF c3
+ibmi: [000]
+     C                   MOVEL     *OFF          C3
+     C                   EVAL      M = 'FUP060 [' + C3 + ']'
+
+== FUP061 IF c3 = *OFF
+ibmi: [Y]
+     C                   EVAL      C3 = '000'
+     C                   EVAL      C1 = 'n'
+     C                   IF        C3 = *OFF
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP061 [' + C1 + ']'
+
+== FUP062 CHECKR blank field
+ibmi: [2 1]
+     C                   EVAL      C5 = 'ab'
+     C     ' '           CHECKR    C5            N                        60
+     C                   EVAL      M = 'FUP062 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== FUP063 CHECK found ind
+ibmi: [3 1]
+     C                   EVAL      N = 0
+     C     '1'           CHECK     '11x'         N                        60
+     C                   EVAL      M = 'FUP063 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== FUP064 %EDITC A zero p72
+ibmi: [      .00  ]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'A')
+     C                   EVAL      M = 'FUP064 [' + V20 + ']'
+
+== FUP065 %EDITC A zero p50
+ibmi: [     0  ]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'A')
+     C                   EVAL      M = 'FUP065 [' + V20 + ']'
+
+== FUP066 %EDITC 1 zero p50
+ibmi: [     0]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'1')
+     C                   EVAL      M = 'FUP066 [' + V20 + ']'
+
+== FUP067 %EDITW amp
+ibmi: [  1 23]
+     C                   EVAL      P50 = 123
+     C                   EVAL      V20 = %EDITW(P50:'   &  ')
+     C                   EVAL      M = 'FUP067 [' + V20 + ']'
+
+== FUP068 MOVE lit 12 over neg
+ibmi: [99912]
+     C                   Z-SUB     99999         R50
+     C                   MOVE      '12'          R50
+     C                   EVAL      M = 'FUP068 [' + %CHAR(R50) + ']'
+
+== FUP069 MOVEL blank c3 z50
+ibmi: [99]
+     C                   EVAL      C3 = *BLANKS
+     C                   Z-ADD     99999         R50
+     C                   MOVEL     C3            R50
+     C                   EVAL      M = 'FUP069 [' + %CHAR(R50) + ']'
+
+== FUP070 MOVE var empty z50
+ibmi: [-99999]
+     C                   EVAL      V10 = ''
+     C                   Z-SUB     99999         R50
+     C                   MOVE      V10           R50
+     C                   EVAL      M = 'FUP070 [' + %CHAR(R50) + ']'
+
+== FUP071 %LEN set c var
+ibmi: [ab]
+     C                   EVAL      V10 = 'abcde'
+     C                   EVAL      %LEN(V10) = 2
+     C                   EVAL      M = 'FUP071 [' + V10 + ']'
+
+== FUP072 ds = lit
+ibmi: [Y]
+     C                   EVAL      DS1 = 'abc'
+     C                   EVAL      C1 = 'n'
+     C                   IF        DS1 = 'abc'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP072 [' + C1 + ']'
+
+== FUP073 ds <> lit
+ibmi: [Y]
+     C                   EVAL      DS1 = 'abc'
+     C                   EVAL      C1 = 'n'
+     C                   IF        DS1 <> 'abd'
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP073 [' + C1 + ']'
+
+== FUP074 ds = *BLANKS
+ibmi: [Y]
+     C                   EVAL      DS1 = *BLANKS
+     C                   EVAL      C1 = 'n'
+     C                   IF        DS1 = *BLANKS
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP074 [' + C1 + ']'
+
+== FUP075 ds <> *BLANKS
+ibmi: [Y]
+     C                   EVAL      DS1 = 'a'
+     C                   EVAL      C1 = 'n'
+     C                   IF        DS1 <> *BLANKS
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP075 [' + C1 + ']'
+
+== FUP076 ds = c10
+ibmi: [Y]
+     C                   EVAL      DS1 = 'abc'
+     C                   EVAL      C10 = 'abc'
+     C                   EVAL      C1 = 'n'
+     C                   IF        DS1 = C10
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP076 [' + C1 + ']'
+
+== FUP077 ds = ds
+ibmi: [Y]
+     C                   EVAL      DS1 = 'abc'
+     C                   EVAL      O2 = 'abc'
+     C                   EVAL      C1 = 'n'
+     C                   IF        DS1 = DS2
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP077 [' + C1 + ']'
+
+== FUP078 p = *HIVAL
+ibmi: [Y]
+     C                   EVAL      P50 = 99999
+     C                   EVAL      C1 = 'n'
+     C                   IF        P50 = *HIVAL
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP078 [' + C1 + ']'
+
+== FUP079 z <> *HIVAL
+ibmi: [Y]
+     C                   EVAL      Z50 = 1
+     C                   EVAL      C1 = 'n'
+     C                   IF        Z50 <> *HIVAL
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP079 [' + C1 + ']'
+
+== FUP080 z = *LOVAL
+ibmi: [Y]
+     C                   EVAL      Z50 = -99999
+     C                   EVAL      C1 = 'n'
+     C                   IF        Z50 = *LOVAL
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP080 [' + C1 + ']'
+
+== FUP081 c3 = *HIVAL
+ibmi: [Y]
+     C                   EVAL      C3 = *HIVAL
+     C                   EVAL      C1 = 'n'
+     C                   IF        C3 = *HIVAL
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'FUP081 [' + C1 + ']'
+
+== FUP082 MOVE *ZEROS ind
+ibmi: [Y0  ]
+     C                   MOVE      *ZEROS        IND
+     C                   EVAL      C1 = 'n'
+     C                   IF        IND = *OFF
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      C3 = IND
+     C                   EVAL      M = 'FUP082 [' + C1 + C3 + ']'

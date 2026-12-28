@@ -1,0 +1,734 @@
+== ASG001 MOVEA lit12345>arr
+ibmi: [123/45b/ccc/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     '12345'       A3
+     C                   EVAL      M = 'ASG001 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG002 MOVEA lit12345>arr(2)
+ibmi: [aaa/123/45c/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     '12345'       A3(2)
+     C                   EVAL      M = 'ASG002 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG003 MOVEA lit1>arr
+ibmi: [1aa/bbb/ccc/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     '1'           A3
+     C                   EVAL      M = 'ASG003 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG004 MOVEA lit1>arr(2)
+ibmi: [aaa/1bb/ccc/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     '1'           A3(2)
+     C                   EVAL      M = 'ASG004 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG005 MOVEA *BLANKS>arr
+ibmi: [   /   /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     *BLANKS       A3
+     C                   EVAL      M = 'ASG005 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG006 MOVEA *BLANKS>arr(2)
+ibmi: [aaa/   /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     *BLANKS       A3(2)
+     C                   EVAL      M = 'ASG006 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG007 MOVEA *ZEROS>arr
+ibmi: [000/000/000/000]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     *ZEROS        A3
+     C                   EVAL      M = 'ASG007 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG008 MOVEA *ZEROS>arr(2)
+ibmi: [aaa/000/000/000]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     *ZEROS        A3(2)
+     C                   EVAL      M = 'ASG008 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG009 MOVEA *ALLxy>arr
+ibmi: [xyx/yxy/xyx/yxy]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     *ALL'xy'      A3
+     C                   EVAL      M = 'ASG009 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG010 MOVEA *ALLxy>arr(2)
+ibmi: [aaa/xyx/yxy/xyx]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA     *ALL'xy'      A3(2)
+     C                   EVAL      M = 'ASG010 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG011 MOVEA c5>arr(2)
+ibmi: [aaa/VWX/YZc/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C5 = 'VWXYZ'
+     C                   MOVEA     C5            A3(2)
+     C                   EVAL      M = 'ASG011 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG012 MOVEA arr>c10
+ibmi: [aaabbbcccd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C10 = '0123456789'
+     C                   MOVEA     A3            C10
+     C                   EVAL      M = 'ASG012 [' + C10 + ']'
+
+== ASG013 MOVEA arr(3)>c10
+ibmi: [cccddd6789]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C10 = '0123456789'
+     C                   MOVEA     A3(3)         C10
+     C                   EVAL      M = 'ASG013 [' + C10 + ']'
+
+== ASG014 MOVEA arr>c5
+ibmi: [aaabb]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C5 = '01234'
+     C                   MOVEA     A3            C5
+     C                   EVAL      M = 'ASG014 [' + C5 + ']'
+
+== ASG015 MOVEA arr>a5
+ibmi: [aaabb/bcccd/dd...]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      A5 = *ALL'.'
+     C                   MOVEA     A3            A5
+     C                   EVAL      M = 'ASG015 [' + A5(1) + '/' + A5(2) + '/' +
+     C                             A5(3) + ']'
+
+== ASG016 MOVEA arr(2)>a2(2)
+ibmi: [../bb/bc]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      A2 = *ALL'.'
+     C                   MOVEA     A3(2)         A2(2)
+     C                   EVAL      M = 'ASG016 [' + A2(1) + '/' + A2(2) + '/' +
+     C                             A2(3) + ']'
+
+== ASG018 MOVEA v10>arr
+ibmi: [MNO/Pbb/ccc/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      V10 = 'MNOP'
+     C                   MOVEA     V10           A3
+     C                   EVAL      M = 'ASG018 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG019 MOVEA(P) lit12345>arr
+ibmi: [123/45 /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  '12345'       A3
+     C                   EVAL      M = 'ASG019 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG020 MOVEA(P) lit12345>arr(2)
+ibmi: [aaa/123/45 /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  '12345'       A3(2)
+     C                   EVAL      M = 'ASG020 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG021 MOVEA(P) lit1>arr
+ibmi: [1  /   /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  '1'           A3
+     C                   EVAL      M = 'ASG021 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG022 MOVEA(P) lit1>arr(2)
+ibmi: [aaa/1  /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  '1'           A3(2)
+     C                   EVAL      M = 'ASG022 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG023 MOVEA(P) *BLANKS>arr
+ibmi: [   /   /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  *BLANKS       A3
+     C                   EVAL      M = 'ASG023 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG024 MOVEA(P) *BLANKS>arr(2)
+ibmi: [aaa/   /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  *BLANKS       A3(2)
+     C                   EVAL      M = 'ASG024 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG025 MOVEA(P) *ZEROS>arr
+ibmi: [000/000/000/000]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  *ZEROS        A3
+     C                   EVAL      M = 'ASG025 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG026 MOVEA(P) *ZEROS>arr(2)
+ibmi: [aaa/000/000/000]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  *ZEROS        A3(2)
+     C                   EVAL      M = 'ASG026 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG027 MOVEA(P) *ALLxy>arr
+ibmi: [xyx/yxy/xyx/yxy]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  *ALL'xy'      A3
+     C                   EVAL      M = 'ASG027 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG028 MOVEA(P) *ALLxy>arr(2)
+ibmi: [aaa/xyx/yxy/xyx]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   MOVEA(P)  *ALL'xy'      A3(2)
+     C                   EVAL      M = 'ASG028 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG029 MOVEA(P) c5>arr(2)
+ibmi: [aaa/VWX/YZ /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C5 = 'VWXYZ'
+     C                   MOVEA(P)  C5            A3(2)
+     C                   EVAL      M = 'ASG029 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG030 MOVEA(P) arr>c10
+ibmi: [aaabbbcccd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C10 = '0123456789'
+     C                   MOVEA(P)  A3            C10
+     C                   EVAL      M = 'ASG030 [' + C10 + ']'
+
+== ASG031 MOVEA(P) arr(3)>c10
+ibmi: [cccddd    ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C10 = '0123456789'
+     C                   MOVEA(P)  A3(3)         C10
+     C                   EVAL      M = 'ASG031 [' + C10 + ']'
+
+== ASG032 MOVEA(P) arr>c5
+ibmi: [aaabb]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      C5 = '01234'
+     C                   MOVEA(P)  A3            C5
+     C                   EVAL      M = 'ASG032 [' + C5 + ']'
+
+== ASG033 MOVEA(P) arr>a5
+ibmi: [aaabb/bcccd/dd   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      A5 = *ALL'.'
+     C                   MOVEA(P)  A3            A5
+     C                   EVAL      M = 'ASG033 [' + A5(1) + '/' + A5(2) + '/' +
+     C                             A5(3) + ']'
+
+== ASG034 MOVEA(P) arr(2)>a2(2)
+ibmi: [../bb/bc]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      A2 = *ALL'.'
+     C                   MOVEA(P)  A3(2)         A2(2)
+     C                   EVAL      M = 'ASG034 [' + A2(1) + '/' + A2(2) + '/' +
+     C                             A2(3) + ']'
+
+== ASG036 MOVEA(P) v10>arr
+ibmi: [MNO/P  /   /   ]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      V10 = 'MNOP'
+     C                   MOVEA(P)  V10           A3
+     C                   EVAL      M = 'ASG036 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG037 MOVEA lit>*IN(n)
+ibmi: [1010]
+     C                   MOVEA     '00000'       *IN(31)
+     C                   MOVEA     '101'         *IN(31)
+     C                   EVAL      M = 'ASG037 [' + *IN31 + *IN32 + *IN33 +
+     C                             *IN34 + ']'
+
+== ASG038 MOVEA *IN>c5
+ibmi: [11011]
+     C                   MOVEA     '11011'       *IN(41)
+     C                   MOVEA     *IN(41)       C5
+     C                   EVAL      M = 'ASG038 [' + C5 + ']'
+
+== ASG040 EVAL c5=A
+ibmi: [A    ]
+     C                   EVAL      C5 = '98765'
+     C                   EVAL      C5 = 'A'
+     C                   EVAL      M = 'ASG040 [' + C5 + ']'
+
+== ASG041 EVALR c5=A
+ibmi: [    A]
+     C                   EVAL      C5 = '98765'
+     C                   EVALR     C5 = 'A'
+     C                   EVAL      M = 'ASG041 [' + C5 + ']'
+
+== ASG042 EVAL v10=A
+ibmi: [A/1]
+     C                   EVAL      W10 = 'qrstu'
+     C                   EVAL      W10 = 'A'
+     C                   EVAL      M = 'ASG042 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG043 EVAL c5=empty
+ibmi: [     ]
+     C                   EVAL      C5 = '98765'
+     C                   EVAL      C5 = ''
+     C                   EVAL      M = 'ASG043 [' + C5 + ']'
+
+== ASG044 EVALR c5=empty
+ibmi: [     ]
+     C                   EVAL      C5 = '98765'
+     C                   EVALR     C5 = ''
+     C                   EVAL      M = 'ASG044 [' + C5 + ']'
+
+== ASG045 EVAL v10=empty
+ibmi: [/0]
+     C                   EVAL      W10 = 'qrstu'
+     C                   EVAL      W10 = ''
+     C                   EVAL      M = 'ASG045 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG046 EVAL c5=ABCDEFGHIJKL
+ibmi: [ABCDE]
+     C                   EVAL      C5 = '98765'
+     C                   EVAL      C5 = 'ABCDEFGHIJKL'
+     C                   EVAL      M = 'ASG046 [' + C5 + ']'
+
+== ASG047 EVALR c5=ABCDEFGHIJKL
+ibmi: [HIJKL]
+     C                   EVAL      C5 = '98765'
+     C                   EVALR     C5 = 'ABCDEFGHIJKL'
+     C                   EVAL      M = 'ASG047 [' + C5 + ']'
+
+== ASG048 EVAL v10=ABCDEFGHIJKL
+ibmi: [ABCDEFGHIJ/10]
+     C                   EVAL      W10 = 'qrstu'
+     C                   EVAL      W10 = 'ABCDEFGHIJKL'
+     C                   EVAL      M = 'ASG048 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG049 EVAL c5=AB  
+ibmi: [AB   ]
+     C                   EVAL      C5 = '98765'
+     C                   EVAL      C5 = 'AB  '
+     C                   EVAL      M = 'ASG049 [' + C5 + ']'
+
+== ASG050 EVALR c5=AB  
+ibmi: [ AB  ]
+     C                   EVAL      C5 = '98765'
+     C                   EVALR     C5 = 'AB  '
+     C                   EVAL      M = 'ASG050 [' + C5 + ']'
+
+== ASG051 EVAL v10=AB  
+ibmi: [AB  /4]
+     C                   EVAL      W10 = 'qrstu'
+     C                   EVAL      W10 = 'AB  '
+     C                   EVAL      M = 'ASG051 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG052 EVAL v=fixed
+ibmi: [ab   /5]
+     C                   EVAL      C5 = 'ab'
+     C                   EVAL      W10 = C5
+     C                   EVAL      M = 'ASG052 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG053 EVAL v+=
+ibmi: [ab cd/5]
+     C                   EVAL      W10 = 'ab '
+     C                   EVAL      W10 += 'cd'
+     C                   EVAL      M = 'ASG053 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG054 EVAL v+= over
+ibmi: [12345678ab/10]
+     C                   EVAL      W10 = '12345678'
+     C                   EVAL      W10 += 'abcd'
+     C                   EVAL      M = 'ASG054 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG055 EVAL c+ over
+ibmi: [abc  ]
+     C                   EVAL      C5 = 'abc'
+     C                   EVAL      C5 = C5 + 'x'
+     C                   EVAL      M = 'ASG055 [' + C5 + ']'
+
+== ASG056 EVAL arr=scalar
+ibmi: [q  /q  /q  /q  ]
+     C                   EVAL      A3 = 'q'
+     C                   EVAL      M = 'ASG056 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG057 EVAL arr=arr shorter
+ibmi: [z  /z  /z  /ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      A2 = 'z'
+     C                   EVAL      A3 = A2
+     C                   EVAL      M = 'ASG057 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG058 EVAL arr=arr+lit
+ibmi: [aaa/bbb/ccc/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   EVAL      A3 = A3 + '.'
+     C                   EVAL      M = 'ASG058 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG059 EVAL ds=c
+ibmi: [abc/456]
+     C                   EVAL      DS1 = 'abc456'
+     C                   EVAL      M = 'ASG059 [' + DSA + '/' + %CHAR(DSB) + ']'
+
+== ASG060 EVAL c=ds
+ibmi: [abc456xx  ]
+     C                   EVAL      DSA = *BLANKS
+     C                   EVAL      DS1 = 'abc456xx'
+     C                   EVAL      C10 = DS1
+     C                   EVAL      M = 'ASG060 [' + C10 + ']'
+
+== ASG061 EVAL ind=cmp
+ibmi: [<1>]
+     C                   EVAL      P50 = 3
+     C                   EVAL      IND = P50 > 2
+     C                   EVAL      M = 'ASG061 [' + '<' + IND + '>' + ']'
+
+== ASG062 CLEAR C5
+ibmi: [<     >]
+     C                   EVAL      C5 = 'abc'
+     C                   CLEAR                   C5
+     C                   EVAL      M = 'ASG062 [' + '<' + C5 + '>' + ']'
+
+== ASG063 RESET C5
+ibmi: [<     >]
+     C                   EVAL      C5 = 'abc'
+     C                   RESET                   C5
+     C                   EVAL      M = 'ASG063 [' + '<' + C5 + '>' + ']'
+
+== ASG064 CLEAR W10
+ibmi: [<0>]
+     C                   EVAL      W10 = 'abc'
+     C                   CLEAR                   W10
+     C                   EVAL      M = 'ASG064 [' + '<' + %CHAR(%LEN(W10)) + '>'
+     C                             + ']'
+
+== ASG065 RESET W10
+ibmi: [<0>]
+     C                   EVAL      W10 = 'abc'
+     C                   RESET                   W10
+     C                   EVAL      M = 'ASG065 [' + '<' + %CHAR(%LEN(W10)) + '>'
+     C                             + ']'
+
+== ASG066 CLEAR Z52
+ibmi: [<.00>]
+     C                   EVAL      Z52 = 5
+     C                   CLEAR                   Z52
+     C                   EVAL      M = 'ASG066 [' + '<' + %CHAR(Z52) + '>' + ']'
+
+== ASG067 RESET Z52
+ibmi: [<.00>]
+     C                   EVAL      Z52 = 5
+     C                   RESET                   Z52
+     C                   EVAL      M = 'ASG067 [' + '<' + %CHAR(Z52) + '>' + ']'
+
+== ASG068 CLEAR P72
+ibmi: [<.00>]
+     C                   EVAL      P72 = 5
+     C                   CLEAR                   P72
+     C                   EVAL      M = 'ASG068 [' + '<' + %CHAR(P72) + '>' + ']'
+
+== ASG069 RESET P72
+ibmi: [<.00>]
+     C                   EVAL      P72 = 5
+     C                   RESET                   P72
+     C                   EVAL      M = 'ASG069 [' + '<' + %CHAR(P72) + '>' + ']'
+
+== ASG070 CLEAR I10
+ibmi: [<0>]
+     C                   EVAL      I10 = 5
+     C                   CLEAR                   I10
+     C                   EVAL      M = 'ASG070 [' + '<' + %CHAR(I10) + '>' + ']'
+
+== ASG071 RESET I10
+ibmi: [<0>]
+     C                   EVAL      I10 = 5
+     C                   RESET                   I10
+     C                   EVAL      M = 'ASG071 [' + '<' + %CHAR(I10) + '>' + ']'
+
+== ASG072 CLEAR IND
+ibmi: [<0>]
+     C                   EVAL      IND = *ON
+     C                   CLEAR                   IND
+     C                   EVAL      M = 'ASG072 [' + '<' + IND + '>' + ']'
+
+== ASG073 RESET IND
+ibmi: [<0>]
+     C                   EVAL      IND = *ON
+     C                   RESET                   IND
+     C                   EVAL      M = 'ASG073 [' + '<' + IND + '>' + ']'
+
+== ASG074 CLEAR arr
+ibmi: [<   /   /   /   >]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   CLEAR                   A3
+     C                   EVAL      M = 'ASG074 [' + '<' + A3(1) + '/' + A3(2) +
+     C                             '/' + A3(3) + '/' + A3(4) + '>' + ']'
+
+== ASG075 CLEAR arr(2)
+ibmi: [aaa/   /ccc/ddd]
+     C                   EVAL      A3(1) = 'aaa'
+     C                   EVAL      A3(2) = 'bbb'
+     C                   EVAL      A3(3) = 'ccc'
+     C                   EVAL      A3(4) = 'ddd'
+     C                   CLEAR                   A3(2)
+     C                   EVAL      M = 'ASG075 [' + A3(1) + '/' + A3(2) + '/' +
+     C                             A3(3) + '/' + A3(4) + ']'
+
+== ASG076 CLEAR na
+ibmi: [0,0]
+     C                   EVAL      NA = 7
+     C                   CLEAR                   NA
+     C                   EVAL      M = 'ASG076 [' + %CHAR(NA(1)) + ',' +
+     C                             %CHAR(NA(4)) + ']'
+
+== ASG077 CLEAR *NOKEY not used
+ibmi: [00000]
+     C                   EVAL      C5 = 'abc'
+     C                   EVAL      C5 = *ZEROS
+     C                   EVAL      M = 'ASG077 [' + C5 + ']'
+
+== ASG078 EVAL c5=*ZEROS
+ibmi: [00000]
+     C                   EVAL      C5 = *ZEROS
+     C                   EVAL      M = 'ASG078 [' + C5 + ']'
+
+== ASG079 EVAL v=*ZEROS
+ibmi: [0000000000/10]
+     C                   EVAL      W10 = 'qrs'
+     C                   EVAL      W10 = *ZEROS
+     C                   EVAL      M = 'ASG079 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG080 EVAL c5=*ON
+ibmi: [11111]
+     C                   EVAL      C5 = *ON
+     C                   EVAL      M = 'ASG080 [' + C5 + ']'
+
+== ASG081 EVAL v=*ON
+ibmi: [1111111111/10]
+     C                   EVAL      W10 = 'qrs'
+     C                   EVAL      W10 = *ON
+     C                   EVAL      M = 'ASG081 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG082 EVAL c5=*OFF
+ibmi: [00000]
+     C                   EVAL      C5 = *OFF
+     C                   EVAL      M = 'ASG082 [' + C5 + ']'
+
+== ASG083 EVAL v=*OFF
+ibmi: [0000000000/10]
+     C                   EVAL      W10 = 'qrs'
+     C                   EVAL      W10 = *OFF
+     C                   EVAL      M = 'ASG083 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG084 EVAL c5=*ALLab
+ibmi: [ababa]
+     C                   EVAL      C5 = *ALL'ab'
+     C                   EVAL      M = 'ASG084 [' + C5 + ']'
+
+== ASG085 EVAL v=*ALLab
+ibmi: [ababababab/10]
+     C                   EVAL      W10 = 'qrs'
+     C                   EVAL      W10 = *ALL'ab'
+     C                   EVAL      M = 'ASG085 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG086 EVAL v=*BLANKS
+ibmi: [          /10]
+     C                   EVAL      W10 = 'qrs'
+     C                   EVAL      W10 = *BLANKS
+     C                   EVAL      M = 'ASG086 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== ASG087 EVAL P50=*ZEROS
+ibmi: [0]
+     C                   EVAL      P50 = 7
+     C                   EVAL      P50 = *ZEROS
+     C                   EVAL      M = 'ASG087 [' + %CHAR(P50) + ']'
+
+== ASG088 EVAL P50=*HIVAL
+ibmi: [99999]
+     C                   EVAL      P50 = *HIVAL
+     C                   EVAL      M = 'ASG088 [' + %CHAR(P50) + ']'
+
+== ASG089 EVAL P50=*LOVAL
+ibmi: [-99999]
+     C                   EVAL      P50 = *LOVAL
+     C                   EVAL      M = 'ASG089 [' + %CHAR(P50) + ']'
+
+== ASG090 EVAL Z52=*ZEROS
+ibmi: [.00]
+     C                   EVAL      Z52 = 7
+     C                   EVAL      Z52 = *ZEROS
+     C                   EVAL      M = 'ASG090 [' + %CHAR(Z52) + ']'
+
+== ASG091 EVAL Z52=*HIVAL
+ibmi: [999.99]
+     C                   EVAL      Z52 = *HIVAL
+     C                   EVAL      M = 'ASG091 [' + %CHAR(Z52) + ']'
+
+== ASG092 EVAL Z52=*LOVAL
+ibmi: [-999.99]
+     C                   EVAL      Z52 = *LOVAL
+     C                   EVAL      M = 'ASG092 [' + %CHAR(Z52) + ']'
+
+== ASG093 EVAL I10=*ZEROS
+ibmi: [0]
+     C                   EVAL      I10 = 7
+     C                   EVAL      I10 = *ZEROS
+     C                   EVAL      M = 'ASG093 [' + %CHAR(I10) + ']'
+
+== ASG094 EVAL I10=*HIVAL
+ibmi: [2147483647]
+     C                   EVAL      I10 = *HIVAL
+     C                   EVAL      M = 'ASG094 [' + %CHAR(I10) + ']'
+
+== ASG095 EVAL I10=*LOVAL
+ibmi: [-2147483648]
+     C                   EVAL      I10 = *LOVAL
+     C                   EVAL      M = 'ASG095 [' + %CHAR(I10) + ']'
+
+== ASG096 EVAL U5=*ZEROS
+ibmi: [0]
+     C                   EVAL      U5 = 7
+     C                   EVAL      U5 = *ZEROS
+     C                   EVAL      M = 'ASG096 [' + %CHAR(U5) + ']'
+
+== ASG097 EVAL U5=*HIVAL
+ibmi: [65535]
+     C                   EVAL      U5 = *HIVAL
+     C                   EVAL      M = 'ASG097 [' + %CHAR(U5) + ']'
+
+== ASG098 EVAL U5=*LOVAL
+ibmi: [0]
+     C                   EVAL      U5 = *LOVAL
+     C                   EVAL      M = 'ASG098 [' + %CHAR(U5) + ']'

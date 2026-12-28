@@ -1,0 +1,876 @@
+== EDT001 %EDITC 1 P72 -1234.5
+ibmi: [ 1,234.50/9]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'1')
+     C                   EVAL      M = 'EDT001 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT002 %EDITC 1 P72 0
+ibmi: [      .00/9]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'1')
+     C                   EVAL      M = 'EDT002 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT003 %EDITC 1 P72 0.07
+ibmi: [      .07/9]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'1')
+     C                   EVAL      M = 'EDT003 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT004 %EDITC 1 Z50 -42
+ibmi: [    42/6]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'1')
+     C                   EVAL      M = 'EDT004 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT005 %EDITC 1 P50 0
+ibmi: [     0/6]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'1')
+     C                   EVAL      M = 'EDT005 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT006 %EDITC 2 P72 -1234.5
+ibmi: [ 1,234.50/9]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'2')
+     C                   EVAL      M = 'EDT006 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT007 %EDITC 2 P72 0
+ibmi: [         /9]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'2')
+     C                   EVAL      M = 'EDT007 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT008 %EDITC 2 P72 0.07
+ibmi: [      .07/9]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'2')
+     C                   EVAL      M = 'EDT008 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT009 %EDITC 2 Z50 -42
+ibmi: [    42/6]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'2')
+     C                   EVAL      M = 'EDT009 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT010 %EDITC 2 P50 0
+ibmi: [      /6]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'2')
+     C                   EVAL      M = 'EDT010 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT011 %EDITC 3 P72 -1234.5
+ibmi: [ 1234.50/8]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'3')
+     C                   EVAL      M = 'EDT011 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT012 %EDITC 3 P72 0
+ibmi: [     .00/8]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'3')
+     C                   EVAL      M = 'EDT012 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT013 %EDITC 3 P72 0.07
+ibmi: [     .07/8]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'3')
+     C                   EVAL      M = 'EDT013 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT014 %EDITC 3 Z50 -42
+ibmi: [   42/5]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'3')
+     C                   EVAL      M = 'EDT014 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT015 %EDITC 3 P50 0
+ibmi: [    0/5]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'3')
+     C                   EVAL      M = 'EDT015 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT016 %EDITC 4 P72 -1234.5
+ibmi: [ 1234.50/8]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'4')
+     C                   EVAL      M = 'EDT016 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT017 %EDITC 4 P72 0
+ibmi: [        /8]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'4')
+     C                   EVAL      M = 'EDT017 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT018 %EDITC 4 P72 0.07
+ibmi: [     .07/8]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'4')
+     C                   EVAL      M = 'EDT018 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT019 %EDITC 4 Z50 -42
+ibmi: [   42/5]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'4')
+     C                   EVAL      M = 'EDT019 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT020 %EDITC 4 P50 0
+ibmi: [     /5]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'4')
+     C                   EVAL      M = 'EDT020 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT021 %EDITC A P72 -1234.5
+ibmi: [ 1,234.50CR/11]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'A')
+     C                   EVAL      M = 'EDT021 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT022 %EDITC A P72 0
+ibmi: [      .00  /11]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'A')
+     C                   EVAL      M = 'EDT022 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT023 %EDITC A P72 0.07
+ibmi: [      .07  /11]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'A')
+     C                   EVAL      M = 'EDT023 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT024 %EDITC A Z50 -42
+ibmi: [    42CR/8]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'A')
+     C                   EVAL      M = 'EDT024 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT025 %EDITC A P50 0
+ibmi: [     0  /8]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'A')
+     C                   EVAL      M = 'EDT025 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT026 %EDITC B P72 -1234.5
+ibmi: [ 1,234.50CR/11]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'B')
+     C                   EVAL      M = 'EDT026 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT027 %EDITC B P72 0
+ibmi: [           /11]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'B')
+     C                   EVAL      M = 'EDT027 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT028 %EDITC B P72 0.07
+ibmi: [      .07  /11]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'B')
+     C                   EVAL      M = 'EDT028 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT029 %EDITC B Z50 -42
+ibmi: [    42CR/8]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'B')
+     C                   EVAL      M = 'EDT029 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT030 %EDITC B P50 0
+ibmi: [        /8]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'B')
+     C                   EVAL      M = 'EDT030 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT031 %EDITC J P72 -1234.5
+ibmi: [ 1,234.50-/10]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'J')
+     C                   EVAL      M = 'EDT031 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT032 %EDITC J P72 0
+ibmi: [      .00 /10]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'J')
+     C                   EVAL      M = 'EDT032 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT033 %EDITC J P72 0.07
+ibmi: [      .07 /10]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'J')
+     C                   EVAL      M = 'EDT033 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT034 %EDITC J Z50 -42
+ibmi: [    42-/7]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'J')
+     C                   EVAL      M = 'EDT034 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT035 %EDITC J P50 0
+ibmi: [     0 /7]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'J')
+     C                   EVAL      M = 'EDT035 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT036 %EDITC K P72 -1234.5
+ibmi: [ 1,234.50-/10]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'K')
+     C                   EVAL      M = 'EDT036 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT037 %EDITC K P72 0
+ibmi: [          /10]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'K')
+     C                   EVAL      M = 'EDT037 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT038 %EDITC K P72 0.07
+ibmi: [      .07 /10]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'K')
+     C                   EVAL      M = 'EDT038 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT039 %EDITC K Z50 -42
+ibmi: [    42-/7]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'K')
+     C                   EVAL      M = 'EDT039 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT040 %EDITC K P50 0
+ibmi: [       /7]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'K')
+     C                   EVAL      M = 'EDT040 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT041 %EDITC N P72 -1234.5
+ibmi: [ -1,234.50/10]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'N')
+     C                   EVAL      M = 'EDT041 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT042 %EDITC N P72 0
+ibmi: [       .00/10]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'N')
+     C                   EVAL      M = 'EDT042 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT043 %EDITC N P72 0.07
+ibmi: [       .07/10]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'N')
+     C                   EVAL      M = 'EDT043 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT044 %EDITC N Z50 -42
+ibmi: [    -42/7]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'N')
+     C                   EVAL      M = 'EDT044 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT045 %EDITC N P50 0
+ibmi: [      0/7]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'N')
+     C                   EVAL      M = 'EDT045 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT046 %EDITC P P72 -1234.5
+ibmi: [ -1234.50/9]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'P')
+     C                   EVAL      M = 'EDT046 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT047 %EDITC P P72 0
+ibmi: [      .00/9]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'P')
+     C                   EVAL      M = 'EDT047 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT048 %EDITC P P72 0.07
+ibmi: [      .07/9]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'P')
+     C                   EVAL      M = 'EDT048 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT049 %EDITC P Z50 -42
+ibmi: [   -42/6]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'P')
+     C                   EVAL      M = 'EDT049 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT050 %EDITC P P50 0
+ibmi: [     0/6]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'P')
+     C                   EVAL      M = 'EDT050 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT051 %EDITC X P72 -1234.5
+ibmi: [012345è/7]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'X')
+     C                   EVAL      M = 'EDT051 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT052 %EDITC X P72 0
+ibmi: [0000000/7]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'X')
+     C                   EVAL      M = 'EDT052 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT053 %EDITC X P72 0.07
+ibmi: [0000007/7]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'X')
+     C                   EVAL      M = 'EDT053 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT054 %EDITC X Z50 -42
+ibmi: [0004K/5]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'X')
+     C                   EVAL      M = 'EDT054 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT055 %EDITC X P50 0
+ibmi: [00000/5]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'X')
+     C                   EVAL      M = 'EDT055 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT056 %EDITC Y P72 -1234.5
+ibmi: [ 12/34/50/9]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'Y')
+     C                   EVAL      M = 'EDT056 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT057 %EDITC Y P72 0
+ibmi: [  0/00/00/9]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'Y')
+     C                   EVAL      M = 'EDT057 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT058 %EDITC Y P72 0.07
+ibmi: [  0/00/07/9]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'Y')
+     C                   EVAL      M = 'EDT058 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT059 %EDITC Y Z50 -42
+ibmi: [ 0/04/2/7]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'Y')
+     C                   EVAL      M = 'EDT059 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT060 %EDITC Y P50 0
+ibmi: [ 0/00/0/7]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'Y')
+     C                   EVAL      M = 'EDT060 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT061 %EDITC Z P72 -1234.5
+ibmi: [ 123450/7]
+     C                   EVAL      P72 = -1234.5
+     C                   EVAL      V20 = %EDITC(P72:'Z')
+     C                   EVAL      M = 'EDT061 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT062 %EDITC Z P72 0
+ibmi: [       /7]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'Z')
+     C                   EVAL      M = 'EDT062 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT063 %EDITC Z P72 0.07
+ibmi: [      7/7]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITC(P72:'Z')
+     C                   EVAL      M = 'EDT063 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT064 %EDITC Z Z50 -42
+ibmi: [   42/5]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = %EDITC(Z50:'Z')
+     C                   EVAL      M = 'EDT064 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT065 %EDITC Z P50 0
+ibmi: [     /5]
+     C                   EVAL      P50 = 0
+     C                   EVAL      V20 = %EDITC(P50:'Z')
+     C                   EVAL      M = 'EDT065 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT066 %EDITC 1 P96 -0.5
+ibmi: [   .500000/10]
+     C                   EVAL      P96 = -0.5
+     C                   EVAL      V20 = %EDITC(P96:'1')
+     C                   EVAL      M = 'EDT066 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT067 %EDITC J P96 -0.5
+ibmi: [   .500000-/11]
+     C                   EVAL      P96 = -0.5
+     C                   EVAL      V20 = %EDITC(P96:'J')
+     C                   EVAL      M = 'EDT067 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT068 %EDITC Z P96 -0.5
+ibmi: [   500000/9]
+     C                   EVAL      P96 = -0.5
+     C                   EVAL      V20 = %EDITC(P96:'Z')
+     C                   EVAL      M = 'EDT068 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT069 %EDITC X P96 -0.5
+ibmi: [00050000è/9]
+     C                   EVAL      P96 = -0.5
+     C                   EVAL      V20 = %EDITC(P96:'X')
+     C                   EVAL      M = 'EDT069 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT070 %EDITC 1 P150 1234567
+ibmi: [          1,234,567/19]
+     C                   EVAL      P150 = 1234567
+     C                   EVAL      V20 = %EDITC(P150:'1')
+     C                   EVAL      M = 'EDT070 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT071 %EDITC J P150 1234567
+ibmi: [          1,234,567 /20]
+     C                   EVAL      P150 = 1234567
+     C                   EVAL      V20 = %EDITC(P150:'J')
+     C                   EVAL      M = 'EDT071 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT072 %EDITC Z P150 1234567
+ibmi: [        1234567/15]
+     C                   EVAL      P150 = 1234567
+     C                   EVAL      V20 = %EDITC(P150:'Z')
+     C                   EVAL      M = 'EDT072 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT073 %EDITC X P150 1234567
+ibmi: [000000001234567/15]
+     C                   EVAL      P150 = 1234567
+     C                   EVAL      V20 = %EDITC(P150:'X')
+     C                   EVAL      M = 'EDT073 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT074 %EDITC 1 P30 7
+ibmi: [  7/3]
+     C                   EVAL      P30 = 7
+     C                   EVAL      V20 = %EDITC(P30:'1')
+     C                   EVAL      M = 'EDT074 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT075 %EDITC J P30 7
+ibmi: [  7 /4]
+     C                   EVAL      P30 = 7
+     C                   EVAL      V20 = %EDITC(P30:'J')
+     C                   EVAL      M = 'EDT075 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT076 %EDITC Z P30 7
+ibmi: [  7/3]
+     C                   EVAL      P30 = 7
+     C                   EVAL      V20 = %EDITC(P30:'Z')
+     C                   EVAL      M = 'EDT076 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT077 %EDITC X P30 7
+ibmi: [007/3]
+     C                   EVAL      P30 = 7
+     C                   EVAL      V20 = %EDITC(P30:'X')
+     C                   EVAL      M = 'EDT077 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT078 %EDITC 1 Z52 999.99
+ibmi: [999.99/6]
+     C                   EVAL      Z52 = 999.99
+     C                   EVAL      V20 = %EDITC(Z52:'1')
+     C                   EVAL      M = 'EDT078 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT079 %EDITC J Z52 999.99
+ibmi: [999.99 /7]
+     C                   EVAL      Z52 = 999.99
+     C                   EVAL      V20 = %EDITC(Z52:'J')
+     C                   EVAL      M = 'EDT079 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT080 %EDITC Z Z52 999.99
+ibmi: [99999/5]
+     C                   EVAL      Z52 = 999.99
+     C                   EVAL      V20 = %EDITC(Z52:'Z')
+     C                   EVAL      M = 'EDT080 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT081 %EDITC X Z52 999.99
+ibmi: [99999/5]
+     C                   EVAL      Z52 = 999.99
+     C                   EVAL      V20 = %EDITC(Z52:'X')
+     C                   EVAL      M = 'EDT081 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT082 %EDITC 1 I10 -12345
+ibmi: [       12,345/13]
+     C                   EVAL      I10 = -12345
+     C                   EVAL      V20 = %EDITC(I10:'1')
+     C                   EVAL      M = 'EDT082 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT083 %EDITC J I10 -12345
+ibmi: [       12,345-/14]
+     C                   EVAL      I10 = -12345
+     C                   EVAL      V20 = %EDITC(I10:'J')
+     C                   EVAL      M = 'EDT083 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT084 %EDITC Z I10 -12345
+ibmi: [     12345/10]
+     C                   EVAL      I10 = -12345
+     C                   EVAL      V20 = %EDITC(I10:'Z')
+     C                   EVAL      M = 'EDT084 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT085 %EDITC X I10 -12345
+ibmi: [000001234N/10]
+     C                   EVAL      I10 = -12345
+     C                   EVAL      V20 = %EDITC(I10:'X')
+     C                   EVAL      M = 'EDT085 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT086 %EDITC 1 U5 7
+ibmi: [     7/6]
+     C                   EVAL      U5 = 7
+     C                   EVAL      V20 = %EDITC(U5:'1')
+     C                   EVAL      M = 'EDT086 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT087 %EDITC J U5 7
+ibmi: [     7 /7]
+     C                   EVAL      U5 = 7
+     C                   EVAL      V20 = %EDITC(U5:'J')
+     C                   EVAL      M = 'EDT087 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT088 %EDITC Z U5 7
+ibmi: [    7/5]
+     C                   EVAL      U5 = 7
+     C                   EVAL      V20 = %EDITC(U5:'Z')
+     C                   EVAL      M = 'EDT088 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT089 %EDITC X U5 7
+ibmi: [00007/5]
+     C                   EVAL      U5 = 7
+     C                   EVAL      V20 = %EDITC(U5:'X')
+     C                   EVAL      M = 'EDT089 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT090 %EDITC 1 B4 12
+ibmi: [   12/5]
+     C                   EVAL      B4 = 12
+     C                   EVAL      V20 = %EDITC(B4:'1')
+     C                   EVAL      M = 'EDT090 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT091 %EDITC J B4 12
+ibmi: [   12 /6]
+     C                   EVAL      B4 = 12
+     C                   EVAL      V20 = %EDITC(B4:'J')
+     C                   EVAL      M = 'EDT091 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT092 %EDITC Z B4 12
+ibmi: [  12/4]
+     C                   EVAL      B4 = 12
+     C                   EVAL      V20 = %EDITC(B4:'Z')
+     C                   EVAL      M = 'EDT092 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT093 %EDITC X B4 12
+ibmi: [0012/4]
+     C                   EVAL      B4 = 12
+     C                   EVAL      V20 = %EDITC(B4:'X')
+     C                   EVAL      M = 'EDT093 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT094 %EDITC astfill -12.3
+ibmi: [****12.30/9]
+     C                   EVAL      P72 = -12.3
+     C                   EVAL      V20 = %EDITC(P72:'1':*ASTFILL)
+     C                   EVAL      M = 'EDT094 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT095 %EDITC astfill 0
+ibmi: [******.00/9]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITC(P72:'1':*ASTFILL)
+     C                   EVAL      M = 'EDT095 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT096 %EDITW w1 -1234.56
+ibmi: [ 1,234.56-/10]
+     C                   EVAL      P72 = -1234.56
+     C                   EVAL      V20 = %EDITW(P72:'  ,   .  -')
+     C                   EVAL      M = 'EDT096 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT097 %EDITW w4 -1234.56
+ibmi: [ 12/34/56/9]
+     C                   EVAL      P72 = -1234.56
+     C                   EVAL      V20 = %EDITW(P72:'0  /  /  ')
+     C                   EVAL      M = 'EDT097 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT098 %EDITW w5 -1234.56
+ibmi: [ 123456/7]
+     C                   EVAL      P72 = -1234.56
+     C                   EVAL      V20 = %EDITW(P72:'       ')
+     C                   EVAL      M = 'EDT098 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT099 %EDITW w6 -1234.56
+ibmi: [*123456 KG/10]
+     C                   EVAL      P72 = -1234.56
+     C                   EVAL      V20 = %EDITW(P72:'   *   &KG')
+     C                   EVAL      M = 'EDT099 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT100 %EDITW w1 0
+ibmi: [          /10]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITW(P72:'  ,   .  -')
+     C                   EVAL      M = 'EDT100 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT101 %EDITW w4 0
+ibmi: [ 00/00/00/9]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITW(P72:'0  /  /  ')
+     C                   EVAL      M = 'EDT101 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT102 %EDITW w5 0
+ibmi: [       /7]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITW(P72:'       ')
+     C                   EVAL      M = 'EDT102 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT103 %EDITW w6 0
+ibmi: [****000 KG/10]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = %EDITW(P72:'   *   &KG')
+     C                   EVAL      M = 'EDT103 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT104 %EDITW w1 0.07
+ibmi: [        7 /10]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITW(P72:'  ,   .  -')
+     C                   EVAL      M = 'EDT104 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT105 %EDITW w4 0.07
+ibmi: [ 00/00/07/9]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITW(P72:'0  /  /  ')
+     C                   EVAL      M = 'EDT105 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT106 %EDITW w5 0.07
+ibmi: [      7/7]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITW(P72:'       ')
+     C                   EVAL      M = 'EDT106 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT107 %EDITW w6 0.07
+ibmi: [****007 KG/10]
+     C                   EVAL      P72 = 0.07
+     C                   EVAL      V20 = %EDITW(P72:'   *   &KG')
+     C                   EVAL      M = 'EDT107 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT108 %EDITW w1 12345.67
+ibmi: [12,345.67 /10]
+     C                   EVAL      P72 = 12345.67
+     C                   EVAL      V20 = %EDITW(P72:'  ,   .  -')
+     C                   EVAL      M = 'EDT108 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT109 %EDITW w4 12345.67
+ibmi: [123/45/67/9]
+     C                   EVAL      P72 = 12345.67
+     C                   EVAL      V20 = %EDITW(P72:'0  /  /  ')
+     C                   EVAL      M = 'EDT109 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT110 %EDITW w5 12345.67
+ibmi: [1234567/7]
+     C                   EVAL      P72 = 12345.67
+     C                   EVAL      V20 = %EDITW(P72:'       ')
+     C                   EVAL      M = 'EDT110 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT111 %EDITW w6 12345.67
+ibmi: [1234567 KG/10]
+     C                   EVAL      P72 = 12345.67
+     C                   EVAL      V20 = %EDITW(P72:'   *   &KG')
+     C                   EVAL      M = 'EDT111 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT112 %EDITW date 0
+ibmi: [        /8]
+     DNW6              S              6S 0
+     C                   EVAL      P150 = 0
+     C                   EVAL      NW6 = 0
+     C                   EVAL      V20 = %EDITW(NW6:'  /  /  ')
+     C                   EVAL      M = 'EDT112 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT113 %EDITW 0date 0
+ibmi: [ 0/00/00/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 0
+     C                   EVAL      V20 = %EDITW(NW6:'0 /  /  ')
+     C                   EVAL      M = 'EDT113 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT114 %EDITC Y 0
+ibmi: [ 0/00/00/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 0
+     C                   EVAL      V20 = %EDITC(NW6:'Y')
+     C                   EVAL      M = 'EDT114 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT115 %EDITW date 7
+ibmi: [       7/8]
+     DNW6              S              6S 0
+     C                   EVAL      P150 = 0
+     C                   EVAL      NW6 = 7
+     C                   EVAL      V20 = %EDITW(NW6:'  /  /  ')
+     C                   EVAL      M = 'EDT115 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT116 %EDITW 0date 7
+ibmi: [ 0/00/07/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 7
+     C                   EVAL      V20 = %EDITW(NW6:'0 /  /  ')
+     C                   EVAL      M = 'EDT116 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT117 %EDITC Y 7
+ibmi: [ 0/00/07/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 7
+     C                   EVAL      V20 = %EDITC(NW6:'Y')
+     C                   EVAL      M = 'EDT117 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT118 %EDITW date 123456
+ibmi: [12/34/56/8]
+     DNW6              S              6S 0
+     C                   EVAL      P150 = 0
+     C                   EVAL      NW6 = 123456
+     C                   EVAL      V20 = %EDITW(NW6:'  /  /  ')
+     C                   EVAL      M = 'EDT118 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT119 %EDITW 0date 123456
+ibmi: [12/34/56/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 123456
+     C                   EVAL      V20 = %EDITW(NW6:'0 /  /  ')
+     C                   EVAL      M = 'EDT119 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT120 %EDITC Y 123456
+ibmi: [12/34/56/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 123456
+     C                   EVAL      V20 = %EDITC(NW6:'Y')
+     C                   EVAL      M = 'EDT120 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT121 %EDITW date 311299
+ibmi: [31/12/99/8]
+     DNW6              S              6S 0
+     C                   EVAL      P150 = 0
+     C                   EVAL      NW6 = 311299
+     C                   EVAL      V20 = %EDITW(NW6:'  /  /  ')
+     C                   EVAL      M = 'EDT121 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT122 %EDITW 0date 311299
+ibmi: [31/12/99/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 311299
+     C                   EVAL      V20 = %EDITW(NW6:'0 /  /  ')
+     C                   EVAL      M = 'EDT122 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== EDT123 %EDITC Y 311299
+ibmi: [31/12/99/8]
+     DNW6              S              6S 0
+     C                   EVAL      NW6 = 311299
+     C                   EVAL      V20 = %EDITC(NW6:'Y')
+     C                   EVAL      M = 'EDT123 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'

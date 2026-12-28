@@ -1,0 +1,221 @@
+== DSV001 overlay set base
+ibmi: [abcdefgh/abcd/efgh]
+     C                   EVAL      O2 = 'abcdefgh'
+     C                   EVAL      M = 'DSV001 [' + O2 + '/' + O2A + '/' + O2B +
+     C                             ']'
+
+== DSV002 overlay set part
+ibmi: [abcdZ   /abcd/Z   ]
+     C                   EVAL      O2 = 'abcdefgh'
+     C                   EVAL      O2B = 'Z'
+     C                   EVAL      M = 'DSV002 [' + O2 + '/' + O2A + '/' + O2B +
+     C                             ']'
+
+== DSV003 overlay numeric
+ibmi: [<  0042  >]
+     C                   EVAL      O2 = *BLANKS
+     C                   EVAL      O2N = 42
+     C                   EVAL      M = 'DSV003 [' + '<' + O2 + '>' + ']'
+
+== DSV004 overlay numeric read
+ibmi: [1234]
+     C                   EVAL      O2 = 'ab1234cd'
+     C                   EVAL      M = 'DSV004 [' + %CHAR(O2N) + ']'
+
+== DSV005 overlay array
+ibmi: [ab/gh]
+     C                   EVAL      O2 = 'abcdefgh'
+     C                   EVAL      M = 'DSV005 [' + OA(1) + '/' + OA(4) + ']'
+
+== DSV006 overlay array set
+ibmi: [<    xy  >]
+     C                   EVAL      O2 = *BLANKS
+     C                   EVAL      OA(3) = 'xy'
+     C                   EVAL      M = 'DSV006 [' + '<' + O2 + '>' + ']'
+
+== DSV007 MOVEA to overlay arr
+ibmi: [<  123456>]
+     C                   EVAL      O2 = *BLANKS
+     C                   MOVEA     '123456'      OA(2)
+     C                   EVAL      M = 'DSV007 [' + '<' + O2 + '>' + ']'
+
+== DSV008 ds name is char
+ibmi: [abc789 abc]
+     C                   EVAL      DS1 = 'abc789'
+     C                   EVAL      M = 'DSV008 [' + %SUBST(DS1:1:6) + ' ' + DSA
+     C                             + ']'
+
+== DSV009 ds num sub neg
+ibmi: [01K -12]
+     C                   EVAL      DS1 = *BLANKS
+     C                   EVAL      DSB = -12
+     C                   EVAL      M = 'DSV009 [' + %SUBST(DS1:4:3) + ' ' +
+     C                             %CHAR(DSB) + ']'
+
+== DSV010 ds num sub blank
+ibmi: [ERR       ]
+     C                   EVAL      DS1 = *BLANKS
+     C                   EVAL      C1 = 'n'
+     C                   MONITOR
+     C                   EVAL      K = DSB
+     C                   EVAL      C10 = %CHAR(K)
+     C                   ON-ERROR
+     C                   EVAL      C10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'DSV010 [' + C10 + ']'
+
+== DSV011 CLEAR ds
+ibmi: [<   >00<  >]
+     C                   EVAL      DS1 = 'abc789xxyy'
+     C                   CLEAR                   DS1
+     C                   EVAL      M = 'DSV011 [' + '<' + DSA + '>' + %CHAR(DSB)
+     C                             + %CHAR(DSP) + '<' + DSC + '>' + ']'
+
+== DSV012 CLEAR ds as string
+ibmi: [<   000>]
+     C                   CLEAR                   DS1
+     C                   EVAL      M = 'DSV012 [' + '<' + %SUBST(DS1:1:6) + '>'
+     C                             + ']'
+
+== DSV013 ds = *BLANKS sub
+ibmi: [<   ><  >]
+     C                   EVAL      DS1 = *BLANKS
+     C                   EVAL      M = 'DSV013 [' + '<' + DSA + '>' + '<' + DSC
+     C                             + '>' + ']'
+
+== DSV014 CLEAR overlay ds
+ibmi: [<        >]
+     C                   EVAL      O2 = 'abcdefgh'
+     C                   CLEAR                   DS2
+     C                   EVAL      M = 'DSV014 [' + '<' + O2 + '>' + ']'
+
+== DSV015 INZ values
+ibmi: [abc -1.50 1<     >]
+     C                   EVAL      M = 'DSV015 [' + I3A + ' ' + %CHAR(I3N) + ' '
+     C                             + I3F + '<' + I3V + '>' + ']'
+
+== DSV016 CLEAR inz ds
+ibmi: [<   >.00 0]
+     C                   CLEAR                   DS3
+     C                   EVAL      M = 'DSV016 [' + '<' + I3A + '>' + %CHAR(I3N)
+     C                             + ' ' + I3F + ']'
+
+== DSV017 RESET inz ds
+ibmi: [abc -1.50 1]
+     C                   EVAL      I3A = 'zz'
+     C                   EVAL      I3N = 9
+     C                   EVAL      I3F = *OFF
+     C                   RESET                   DS3
+     C                   EVAL      M = 'DSV017 [' + I3A + ' ' + %CHAR(I3N) + ' '
+     C                             + I3F + ']'
+
+== DSV018 RESET subfield
+ibmi: [abc]
+     C                   EVAL      I3A = 'zz'
+     C                   RESET                   I3A
+     C                   EVAL      M = 'DSV018 [' + I3A + ']'
+
+== DSV019 CLEAR subfield
+ibmi: [.00]
+     C                   EVAL      I3N = 9
+     C                   CLEAR                   I3N
+     C                   EVAL      M = 'DSV019 [' + %CHAR(I3N) + ']'
+
+== DSV020 OCCUR back
+ibmi: [one1]
+     C     1             OCCUR     DS4
+     C                   EVAL      OC1 = 'one'
+     C                   EVAL      OC2 = 1
+     C     2             OCCUR     DS4
+     C                   EVAL      OC1 = 'two'
+     C                   EVAL      OC2 = 2
+     C     1             OCCUR     DS4
+     C                   EVAL      M = 'DSV020 [' + OC1 + %CHAR(OC2) + ']'
+
+== DSV021 OCCUR get
+ibmi: [2]
+     C     1             OCCUR     DS4
+     C                   EVAL      OC1 = 'one'
+     C                   EVAL      OC2 = 1
+     C     2             OCCUR     DS4
+     C                   EVAL      OC1 = 'two'
+     C                   EVAL      OC2 = 2
+     C                   OCCUR     DS4           N
+     C                   EVAL      M = 'DSV021 [' + %CHAR(N) + ']'
+
+== DSV022 OCCUR by field
+ibmi: [two2]
+     C     1             OCCUR     DS4
+     C                   EVAL      OC1 = 'one'
+     C                   EVAL      OC2 = 1
+     C     2             OCCUR     DS4
+     C                   EVAL      OC1 = 'two'
+     C                   EVAL      OC2 = 2
+     C                   EVAL      K = 2
+     C     K             OCCUR     DS4
+     C                   EVAL      M = 'DSV022 [' + OC1 + %CHAR(OC2) + ']'
+
+== DSV024 CLEAR occurs
+ibmi: [<   >0]
+     C     1             OCCUR     DS4
+     C                   EVAL      OC1 = 'one'
+     C                   EVAL      OC2 = 1
+     C     2             OCCUR     DS4
+     C                   EVAL      OC1 = 'two'
+     C                   EVAL      OC2 = 2
+     C                   CLEAR                   DS4
+     C                   EVAL      M = 'DSV024 [' + '<' + OC1 + '>' + %CHAR(OC2)
+     C                             + ']'
+
+== DSV025 PARM to subr DS
+ibmi: [   ]
+     C                   EVAL      DS1 = 'abc123'
+     C                   MOVE      DS1           C3
+     C                   EVAL      M = 'DSV025 [' + C3 + ']'
+
+== DSV026 CALL PARM by ref
+ibmi: [abc+ |2.50|123123]
+     C                   EVAL      C5 = 'abc'
+     C                   EVAL      P72 = 1.5
+     C                   EVAL      DS1 = 'xyz123'
+     C                   EVAL      W10 = 'v'
+     C                   EVAL      A3 = 'a'
+     C                   CALL      'GRIGLIAPRM'
+     C                   PARM                    C5
+     C                   PARM                    P72
+     C                   PARM                    DS1
+     C                   EVAL      M = 'DSV026 [' + C5 + '|' + %CHAR(P72) + '|'
+     C                             + %SUBST(DS1:1:6) + ']'
+
+== DSV027 CALL PARM twice
+ibmi: [abc++|3.50|123123]
+     C                   EVAL      C5 = 'abc'
+     C                   EVAL      P72 = 1.5
+     C                   EVAL      DS1 = 'xyz123'
+     C                   EVAL      W10 = 'v'
+     C                   EVAL      A3 = 'a'
+     C                   CALL      'GRIGLIAPRM'
+     C                   PARM                    C5
+     C                   PARM                    P72
+     C                   PARM                    DS1
+     C                   CALL      'GRIGLIAPRM'
+     C                   PARM                    C5
+     C                   PARM                    P72
+     C                   PARM                    DS1
+     C                   EVAL      M = 'DSV027 [' + C5 + '|' + %CHAR(P72) + '|'
+     C                             + %SUBST(DS1:1:6) + ']'
+
+== DSV028 CALL PARM f2 copy
+ibmi: [q+   |2.50|123123]
+     C                   EVAL      C5 = 'abc'
+     C                   EVAL      P72 = 1.5
+     C                   EVAL      DS1 = 'xyz123'
+     C                   EVAL      W10 = 'v'
+     C                   EVAL      A3 = 'a'
+     C                   EVAL      C3 = 'q'
+     C                   CALL      'GRIGLIAPRM'
+     C                   PARM      C3            C5
+     C                   PARM                    P72
+     C                   PARM                    DS1
+     C                   EVAL      M = 'DSV028 [' + C5 + '|' + %CHAR(P72) + '|'
+     C                             + %SUBST(DS1:1:6) + ']'

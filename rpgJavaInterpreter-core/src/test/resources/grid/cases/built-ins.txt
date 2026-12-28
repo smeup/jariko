@@ -1,0 +1,936 @@
+== BIF001 %TRIM c10
+ibmi: [ab  cd/6]
+     C                   EVAL      C10 = '  ab  cd'
+     C                   EVAL      V20 = %TRIM(C10)
+     C                   EVAL      M = 'BIF001 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF002 %TRIMR c10
+ibmi: [  ab  cd/8]
+     C                   EVAL      C10 = '  ab  cd'
+     C                   EVAL      V20 = %TRIMR(C10)
+     C                   EVAL      M = 'BIF002 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF003 %TRIML c10
+ibmi: [ab  cd  /8]
+     C                   EVAL      C10 = '  ab  cd'
+     C                   EVAL      V20 = %TRIML(C10)
+     C                   EVAL      M = 'BIF003 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF004 %TRIM blank
+ibmi: [/0]
+     C                   EVAL      C10 = *BLANKS
+     C                   EVAL      V20 = %TRIM(C10)
+     C                   EVAL      M = 'BIF004 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF005 %TRIMR blank
+ibmi: [/0]
+     C                   EVAL      C10 = *BLANKS
+     C                   EVAL      V20 = %TRIMR(C10)
+     C                   EVAL      M = 'BIF005 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF006 %TRIML blank
+ibmi: [/0]
+     C                   EVAL      C10 = *BLANKS
+     C                   EVAL      V20 = %TRIML(C10)
+     C                   EVAL      M = 'BIF006 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF007 %TRIM var
+ibmi: [x/1]
+     C                   EVAL      W10 = ' x '
+     C                   EVAL      V20 = %TRIM(W10)
+     C                   EVAL      M = 'BIF007 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF008 %TRIMR var
+ibmi: [ x/2]
+     C                   EVAL      W10 = ' x '
+     C                   EVAL      V20 = %TRIMR(W10)
+     C                   EVAL      M = 'BIF008 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF009 %TRIML var
+ibmi: [x /2]
+     C                   EVAL      W10 = ' x '
+     C                   EVAL      V20 = %TRIML(W10)
+     C                   EVAL      M = 'BIF009 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF010 %TRIM var empty
+ibmi: [/0]
+     C                   EVAL      W10 = ''
+     C                   EVAL      V20 = %TRIM(W10)
+     C                   EVAL      M = 'BIF010 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF011 %TRIMR var empty
+ibmi: [/0]
+     C                   EVAL      W10 = ''
+     C                   EVAL      V20 = %TRIMR(W10)
+     C                   EVAL      M = 'BIF011 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF012 %TRIML var empty
+ibmi: [/0]
+     C                   EVAL      W10 = ''
+     C                   EVAL      V20 = %TRIML(W10)
+     C                   EVAL      M = 'BIF012 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF013 %TRIM chars
+ibmi: [a*b/3]
+     C                   EVAL      V20 = %TRIM('**a*b**': '*')
+     C                   EVAL      M = 'BIF013 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF014 %TRIM two chars
+ibmi: [a/1]
+     C                   EVAL      V20 = %TRIM(' *-a-* ': '*- ')
+     C                   EVAL      M = 'BIF014 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF015 %TRIM all
+ibmi: [/0]
+     C                   EVAL      V20 = %TRIM('000': '0')
+     C                   EVAL      M = 'BIF015 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF016 %TRIMR chars
+ibmi: [a/1]
+     C                   EVAL      V20 = %TRIMR('a.. ': '. ')
+     C                   EVAL      M = 'BIF016 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF017 %TRIML chars
+ibmi: [120/3]
+     C                   EVAL      V20 = %TRIML('000120': '0')
+     C                   EVAL      M = 'BIF017 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF018 %TRIM concat
+ibmi: [a|b|/4]
+     C                   EVAL      C3 = 'a'
+     C                   EVAL      C5 = ' b'
+     C                   EVAL      V20 = %TRIM(C3) + '|' + %TRIM(C5) + '|'
+     C                   EVAL      M = 'BIF018 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF019 %SUBST 2
+ibmi: [bcde/4]
+     C                   EVAL      W10 = '??'
+     C                   EVAL      C5 = 'abcde'
+     C                   MONITOR
+     C                   EVAL      W10 = %SUBST(C5:2)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF019 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== BIF020 %SUBST 2:2
+ibmi: [bc/2]
+     C                   EVAL      W10 = '??'
+     C                   EVAL      C5 = 'abcde'
+     C                   MONITOR
+     C                   EVAL      W10 = %SUBST(C5:2:2)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF020 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== BIF021 %SUBST 5:1
+ibmi: [e/1]
+     C                   EVAL      W10 = '??'
+     C                   EVAL      C5 = 'abcde'
+     C                   MONITOR
+     C                   EVAL      W10 = %SUBST(C5:5:1)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF021 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== BIF026 %SUBST 1:0
+ibmi: [/0]
+     C                   EVAL      W10 = '??'
+     C                   EVAL      C5 = 'abcde'
+     C                   MONITOR
+     C                   EVAL      W10 = %SUBST(C5:1:0)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF026 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== BIF028 %SUBST var beyond len
+ibmi: [ERR]
+     C                   EVAL      V10 = 'ab'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      W10 = %SUBST(V10:2:5)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF028 [' + W10 + ']'
+
+== BIF029 %SUBST= mid
+ibmi: [aXYde]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      %SUBST(C5:2:2) = 'XYZ'
+     C                   EVAL      M = 'BIF029 [' + C5 + ']'
+
+== BIF030 %SUBST= short
+ibmi: [aX  e]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      %SUBST(C5:2:3) = 'X'
+     C                   EVAL      M = 'BIF030 [' + C5 + ']'
+
+== BIF031 %SUBST= tail
+ibmi: [abcWW]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      %SUBST(C5:4) = 'WWWW'
+     C                   EVAL      M = 'BIF031 [' + C5 + ']'
+
+== BIF032 %SUBST= blank
+ibmi: [a  de]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      %SUBST(C5:2:2) = *BLANKS
+     C                   EVAL      M = 'BIF032 [' + C5 + ']'
+
+== BIF033 %SUBST= var
+ibmi: [aZc/3]
+     C                   EVAL      V10 = 'abc'
+     C                   EVAL      %SUBST(V10:2:1) = 'Z'
+     C                   EVAL      M = 'BIF033 [' + V10 + '/' + %CHAR(%LEN(V10))
+     C                             + ']'
+
+== BIF034 %SCAN found
+ibmi: [2]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('b': 'abcabc')
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF034 [' + %CHAR(N) + ']'
+
+== BIF035 %SCAN start
+ibmi: [5]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('b': 'abcabc': 3)
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF035 [' + %CHAR(N) + ']'
+
+== BIF036 %SCAN miss
+ibmi: [0]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('z': 'abc')
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF036 [' + %CHAR(N) + ']'
+
+== BIF037 %SCAN blank in c10
+ibmi: [3]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN(' ': C10)
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF037 [' + %CHAR(N) + ']'
+
+== BIF038 %SCAN two blanks
+ibmi: [7]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('  ': C10: 4)
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF038 [' + %CHAR(N) + ']'
+
+== BIF040 %SCAN longer
+ibmi: [0]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('abcd': 'abc')
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF040 [' + %CHAR(N) + ']'
+
+== BIF041 %SCAN start at end
+ibmi: [3]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('c': 'abc': 3)
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF041 [' + %CHAR(N) + ']'
+
+== BIF043 %SCAN case
+ibmi: [0]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('B': 'abc')
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF043 [' + %CHAR(N) + ']'
+
+== BIF044 %SCAN arg with blank
+ibmi: [2]
+     C                   EVAL      C10 = 'ab  ab'
+     C                   EVAL      N = 99
+     C                   MONITOR
+     C                   EVAL      N = %SCAN('b ': C10)
+     C                   ON-ERROR
+     C                   EVAL      N = -1
+     C                   ENDMON
+     C                   EVAL      M = 'BIF044 [' + %CHAR(N) + ']'
+
+== BIF045 %SCAN fixed arg
+ibmi: [0]
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %SCAN(C3: 'abc')
+     C                   EVAL      M = 'BIF045 [' + %CHAR(N) + ']'
+
+== BIF046 %SCAN trim arg
+ibmi: [2]
+     C                   EVAL      C3 = 'b'
+     C                   EVAL      N = %SCAN(%TRIM(C3): 'abc')
+     C                   EVAL      M = 'BIF046 [' + %CHAR(N) + ']'
+
+== BIF047 %LEN C5
+ibmi: [5]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(C5)
+     C                   EVAL      M = 'BIF047 [' + %CHAR(N) + ']'
+
+== BIF048 %LEN V10
+ibmi: [3]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(V10)
+     C                   EVAL      M = 'BIF048 [' + %CHAR(N) + ']'
+
+== BIF049 %LEN W10
+ibmi: [0]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(W10)
+     C                   EVAL      M = 'BIF049 [' + %CHAR(N) + ']'
+
+== BIF050 %LEN P72
+ibmi: [7]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(P72)
+     C                   EVAL      M = 'BIF050 [' + %CHAR(N) + ']'
+
+== BIF051 %LEN Z50
+ibmi: [5]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(Z50)
+     C                   EVAL      M = 'BIF051 [' + %CHAR(N) + ']'
+
+== BIF052 %LEN I10
+ibmi: [10]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(I10)
+     C                   EVAL      M = 'BIF052 [' + %CHAR(N) + ']'
+
+== BIF053 %LEN IND
+ibmi: [1]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(IND)
+     C                   EVAL      M = 'BIF053 [' + %CHAR(N) + ']'
+
+== BIF054 %LEN DS1
+ibmi: [10]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(DS1)
+     C                   EVAL      M = 'BIF054 [' + %CHAR(N) + ']'
+
+== BIF056 %LEN A3(1)
+ibmi: [3]
+     C                   EVAL      V10 = 'ab '
+     C                   EVAL      W10 = ''
+     C                   EVAL      N = %LEN(A3(1))
+     C                   EVAL      M = 'BIF056 [' + %CHAR(N) + ']'
+
+== BIF057 %LEN(%TRIM)
+ibmi: [6]
+     C                   EVAL      C10 = '  ab  cd'
+     C                   EVAL      N = %LEN(%TRIM(C10))
+     C                   EVAL      M = 'BIF057 [' + %CHAR(N) + ']'
+
+== BIF058 %LEN set var
+ibmi: [ab/2]
+     C                   EVAL      V10 = 'abcde'
+     C                   EVAL      %LEN(V10) = 2
+     C                   EVAL      M = 'BIF058 [' + V10 + '/' + %CHAR(%LEN(V10))
+     C                             + ']'
+
+== BIF059 %LEN grow var
+ibmi: [ab  /4]
+     C                   EVAL      V10 = 'ab'
+     C                   EVAL      %LEN(V10) = 4
+     C                   EVAL      M = 'BIF059 [' + V10 + '/' + %CHAR(%LEN(V10))
+     C                             + ']'
+
+== BIF060 %ELEM A3
+ibmi: [4]
+     C                   EVAL      N = %ELEM(A3)
+     C                   EVAL      M = 'BIF060 [' + %CHAR(N) + ']'
+
+== BIF061 %ELEM NA
+ibmi: [4]
+     C                   EVAL      N = %ELEM(NA)
+     C                   EVAL      M = 'BIF061 [' + %CHAR(N) + ']'
+
+== BIF062 %ELEM S3
+ibmi: [5]
+     C                   EVAL      N = %ELEM(S3)
+     C                   EVAL      M = 'BIF062 [' + %CHAR(N) + ']'
+
+== BIF063 %ELEM OA
+ibmi: [4]
+     C                   EVAL      N = %ELEM(OA)
+     C                   EVAL      M = 'BIF063 [' + %CHAR(N) + ']'
+
+== BIF064 %ELEM DS4
+ibmi: [3]
+     C                   EVAL      N = %ELEM(DS4)
+     C                   EVAL      M = 'BIF064 [' + %CHAR(N) + ']'
+
+== BIF065 %SIZE ds
+ibmi: [10]
+     C                   EVAL      N = %SIZE(DS1)
+     C                   EVAL      M = 'BIF065 [' + %CHAR(N) + ']'
+
+== BIF066 %SIZE p72
+ibmi: [4]
+     C                   EVAL      N = %SIZE(P72)
+     C                   EVAL      M = 'BIF066 [' + %CHAR(N) + ']'
+
+== BIF067 %CHAR p72 neg
+ibmi: [<-12.30>/8]
+     C                   EVAL      P72 = -12.3
+     C                   EVAL      V20 = '<' + %CHAR(P72) + '>'
+     C                   EVAL      M = 'BIF067 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF068 %CHAR p72 zero
+ibmi: [<.00>/5]
+     C                   EVAL      P72 = 0
+     C                   EVAL      V20 = '<' + %CHAR(P72) + '>'
+     C                   EVAL      M = 'BIF068 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF069 %CHAR p72 frac
+ibmi: [<.05>/5]
+     C                   EVAL      P72 = 0.05
+     C                   EVAL      V20 = '<' + %CHAR(P72) + '>'
+     C                   EVAL      M = 'BIF069 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF070 %CHAR p72 -frac
+ibmi: [<-.50>/6]
+     C                   EVAL      P72 = -0.5
+     C                   EVAL      V20 = '<' + %CHAR(P72) + '>'
+     C                   EVAL      M = 'BIF070 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF071 %CHAR z50
+ibmi: [<-42>/5]
+     C                   EVAL      Z50 = -42
+     C                   EVAL      V20 = '<' + %CHAR(Z50) + '>'
+     C                   EVAL      M = 'BIF071 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF072 %CHAR int
+ibmi: [<-2147483647>/13]
+     C                   EVAL      I10 = -2147483647
+     C                   EVAL      V20 = '<' + %CHAR(I10) + '>'
+     C                   EVAL      M = 'BIF072 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF073 %CHAR ind
+ibmi: [<1>/3]
+     C                   EVAL      IND = *ON
+     C                   EVAL      V20 = '<' + %CHAR(IND) + '>'
+     C                   EVAL      M = 'BIF073 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF074 %CHAR lit
+ibmi: [<-7.500>/8]
+     C                   EVAL      V20 = '<' + %CHAR(-007.500) + '>'
+     C                   EVAL      M = 'BIF074 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF075 %CHAR expr mul
+ibmi: [<2.2500>/8]
+     C                   EVAL      P72 = 1.5
+     C                   EVAL      V20 = '<' + %CHAR(P72 * P72) + '>'
+     C                   EVAL      M = 'BIF075 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF076 %CHAR expr add
+ibmi: [<3.50>/6]
+     C                   EVAL      P72 = 1.5
+     C                   EVAL      Z50 = 2
+     C                   EVAL      V20 = '<' + %CHAR(P72 + Z50) + '>'
+     C                   EVAL      M = 'BIF076 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF077 %CHAR c5
+ibmi: [<a    >/7]
+     C                   EVAL      C5 = 'a'
+     C                   EVAL      V20 = '<' + %CHAR(C5) + '>'
+     C                   EVAL      M = 'BIF077 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF078 %INT plain
+ibmi: [123]
+     C                   EVAL      V10 = '123'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF078 [' + W10 + ']'
+
+== BIF079 %DEC plain
+ibmi: [123.00]
+     C                   EVAL      V10 = '123'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF079 [' + W10 + ']'
+
+== BIF080 %INT neg lead
+ibmi: [-45]
+     C                   EVAL      V10 = '-45'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF080 [' + W10 + ']'
+
+== BIF081 %DEC neg lead
+ibmi: [-45.00]
+     C                   EVAL      V10 = '-45'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF081 [' + W10 + ']'
+
+== BIF082 %INT neg trail
+ibmi: [-45]
+     C                   EVAL      V10 = '45-'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF082 [' + W10 + ']'
+
+== BIF083 %DEC neg trail
+ibmi: [-45.00]
+     C                   EVAL      V10 = '45-'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF083 [' + W10 + ']'
+
+== BIF084 %INT blanks
+ibmi: [7]
+     C                   EVAL      V10 = '  7 '
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF084 [' + W10 + ']'
+
+== BIF085 %DEC blanks
+ibmi: [7.00]
+     C                   EVAL      V10 = '  7 '
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF085 [' + W10 + ']'
+
+== BIF086 %INT inner blank
+ibmi: [-7]
+     C                   EVAL      V10 = '- 7'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF086 [' + W10 + ']'
+
+== BIF087 %DEC inner blank
+ibmi: [-7.00]
+     C                   EVAL      V10 = '- 7'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF087 [' + W10 + ']'
+
+== BIF088 %INT dec
+ibmi: [3]
+     C                   EVAL      V10 = '3.9'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF088 [' + W10 + ']'
+
+== BIF089 %DEC dec
+ibmi: [3.90]
+     C                   EVAL      V10 = '3.9'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF089 [' + W10 + ']'
+
+== BIF090 %INT comma
+ibmi: [3]
+     C                   EVAL      V10 = '3,9'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF090 [' + W10 + ']'
+
+== BIF091 %DEC comma
+ibmi: [3.90]
+     C                   EVAL      V10 = '3,9'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF091 [' + W10 + ']'
+
+== BIF092 %INT empty
+ibmi: [ERR]
+     C                   EVAL      V10 = ''
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF092 [' + W10 + ']'
+
+== BIF093 %DEC empty
+ibmi: [ERR]
+     C                   EVAL      V10 = ''
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF093 [' + W10 + ']'
+
+== BIF094 %INT all blank
+ibmi: [ERR]
+     C                   EVAL      V10 = '   '
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF094 [' + W10 + ']'
+
+== BIF095 %DEC all blank
+ibmi: [ERR]
+     C                   EVAL      V10 = '   '
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF095 [' + W10 + ']'
+
+== BIF096 %INT plus
+ibmi: [8]
+     C                   EVAL      V10 = '+8'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF096 [' + W10 + ']'
+
+== BIF097 %DEC plus
+ibmi: [8.00]
+     C                   EVAL      V10 = '+8'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF097 [' + W10 + ']'
+
+== BIF098 %INT alpha
+ibmi: [ERR]
+     C                   EVAL      V10 = '1a'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      I10 = %INT(V10)
+     C                   EVAL      W10 = %CHAR(I10)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF098 [' + W10 + ']'
+
+== BIF099 %DEC alpha
+ibmi: [ERR]
+     C                   EVAL      V10 = '1a'
+     C                   EVAL      W10 = '??'
+     C                   MONITOR
+     C                   EVAL      P72 = %DEC(V10: 9: 2)
+     C                   EVAL      W10 = %CHAR(P72)
+     C                   ON-ERROR
+     C                   EVAL      W10 = 'ERR'
+     C                   ENDMON
+     C                   EVAL      M = 'BIF099 [' + W10 + ']'
+
+== BIF100 %XLATE
+ibmi: [AABBCCdd/8]
+     C                   EVAL      V20 = %XLATE('abc': 'ABC': 'aabbccdd')
+     C                   EVAL      M = 'BIF100 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF101 %XLATE start
+ibmi: [aaAA/4]
+     C                   EVAL      V20 = %XLATE('a': 'A': 'aaaa': 3)
+     C                   EVAL      M = 'BIF101 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF102 %XLATE short to
+ibmi: [X cX c/6]
+     C                   EVAL      V20 = %XLATE('abc': 'X ': 'abcabc')
+     C                   EVAL      M = 'BIF102 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF103 %REPLACE ins
+ibmi: [abXXcdef/8]
+     C                   EVAL      V20 = %REPLACE('XX': 'abcdef': 3: 0)
+     C                   EVAL      M = 'BIF103 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF104 %REPLACE len
+ibmi: [abXXdef/7]
+     C                   EVAL      V20 = %REPLACE('XX': 'abcdef': 3: 1)
+     C                   EVAL      M = 'BIF104 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF105 %REPLACE default
+ibmi: [abXXef/6]
+     C                   EVAL      V20 = %REPLACE('XX': 'abcdef': 3)
+     C                   EVAL      M = 'BIF105 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF106 %REPLACE start
+ibmi: [XXc/3]
+     C                   EVAL      V20 = %REPLACE('XX': 'abc')
+     C                   EVAL      M = 'BIF106 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF107 %REPLACE end
+ibmi: [abcXX/5]
+     C                   EVAL      V20 = %REPLACE('XX': 'abc': 4)
+     C                   EVAL      M = 'BIF107 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF108 %SCANRPL
+ibmi: [bxxnxxnxx/9]
+     C                   EVAL      V20 = %SCANRPL('a': 'xx': 'banana')
+     C                   EVAL      M = 'BIF108 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF109 %SCANRPL empty
+ibmi: [bnn/3]
+     C                   EVAL      V20 = %SCANRPL('a': '': 'banana')
+     C                   EVAL      M = 'BIF109 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF110 %SCANRPL start len
+ibmi: [banona/6]
+     C                   EVAL      V20 = %SCANRPL('a': 'o': 'banana': 3: 2)
+     C                   EVAL      M = 'BIF110 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF111 %CHECK digits
+ibmi: [3]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECK('0123456789': '12a45')
+     C                   EVAL      M = 'BIF111 [' + %CHAR(N) + ']'
+
+== BIF112 %CHECK all ok
+ibmi: [0]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECK('ab': 'abab')
+     C                   EVAL      M = 'BIF112 [' + %CHAR(N) + ']'
+
+== BIF113 %CHECK blank
+ibmi: [2]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECK(' ': C5)
+     C                   EVAL      M = 'BIF113 [' + %CHAR(N) + ']'
+
+== BIF114 %CHECK start
+ibmi: [5]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECK('a': 'abaab': 3)
+     C                   EVAL      M = 'BIF114 [' + %CHAR(N) + ']'
+
+== BIF115 %CHECKR digits
+ibmi: [3]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECKR('0123456789': '12a45')
+     C                   EVAL      M = 'BIF115 [' + %CHAR(N) + ']'
+
+== BIF116 %CHECKR all ok
+ibmi: [0]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECKR('ab': 'abab')
+     C                   EVAL      M = 'BIF116 [' + %CHAR(N) + ']'
+
+== BIF117 %CHECKR blank
+ibmi: [2]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECKR(' ': C5)
+     C                   EVAL      M = 'BIF117 [' + %CHAR(N) + ']'
+
+== BIF118 %CHECKR start
+ibmi: [2]
+     C                   EVAL      C5 = ' x '
+     C                   EVAL      N = %CHECKR('a': 'abaab': 3)
+     C                   EVAL      M = 'BIF118 [' + %CHAR(N) + ']'
+
+== BIF119 %UPPER
+ibmi: [ABC1£/5]
+     C                   EVAL      V20 = %UPPER('abC1£')
+     C                   EVAL      M = 'BIF119 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF120 %LOWER
+ibmi: [abc1£/5]
+     C                   EVAL      V20 = %LOWER('ABc1£')
+     C                   EVAL      M = 'BIF120 [' + V20 + '/' + %CHAR(%LEN(V20))
+     C                             + ']'
+
+== BIF121 %SUBARR
+ibmi: [a  b  ......]
+     C                   EVAL      A3(1) = 'c'
+     C                   EVAL      A3(2) = 'a'
+     C                   EVAL      A3(3) = 'b'
+     C                   EVAL      A3(4) = 'd'
+     C                   EVAL      B3 = *ALL'.'
+     C                   EVAL      B3 = %SUBARR(A3:2:2)
+     C                   EVAL      M = 'BIF121 [' + B3(1) + B3(2) + B3(3) +
+     C                             B3(4) + ']'
+
+== BIF122 %SUBARR=
+ibmi: [a  b  b  a  ]
+     C                   EVAL      A3 = 'a'
+     C                   EVAL      B3 = 'b'
+     C                   EVAL      %SUBARR(A3:2:2) = B3
+     C                   EVAL      M = 'BIF122 [' + A3(1) + A3(2) + A3(3) +
+     C                             A3(4) + ']'
+
+== BIF123 SORTA %SUBARR
+ibmi: [b  c  d  a  ]
+     C                   EVAL      A3(1) = 'd'
+     C                   EVAL      A3(2) = 'c'
+     C                   EVAL      A3(3) = 'b'
+     C                   EVAL      A3(4) = 'a'
+     C                   SORTA     %SUBARR(A3:1:3)
+     C                   EVAL      M = 'BIF123 [' + A3(1) + A3(2) + A3(3) +
+     C                             A3(4) + ']'
