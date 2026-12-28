@@ -1,0 +1,821 @@
+== LKP001 %LOOKUP a asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUP('a': S3)
+     C                   EVAL      M = 'LKP001 [' + %CHAR(N) + ']'
+
+== LKP002 %LOOKUP a desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUP('a': T3)
+     C                   EVAL      M = 'LKP002 [' + %CHAR(N) + ']'
+
+== LKP003 %LOOKUPLT a asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLT('a': S3)
+     C                   EVAL      M = 'LKP003 [' + %CHAR(N) + ']'
+
+== LKP004 %LOOKUPLT a desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLT('a': T3)
+     C                   EVAL      M = 'LKP004 [' + %CHAR(N) + ']'
+
+== LKP005 %LOOKUPLE a asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLE('a': S3)
+     C                   EVAL      M = 'LKP005 [' + %CHAR(N) + ']'
+
+== LKP006 %LOOKUPLE a desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLE('a': T3)
+     C                   EVAL      M = 'LKP006 [' + %CHAR(N) + ']'
+
+== LKP007 %LOOKUPGT a asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGT('a': S3)
+     C                   EVAL      M = 'LKP007 [' + %CHAR(N) + ']'
+
+== LKP008 %LOOKUPGT a desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGT('a': T3)
+     C                   EVAL      M = 'LKP008 [' + %CHAR(N) + ']'
+
+== LKP009 %LOOKUPGE a asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGE('a': S3)
+     C                   EVAL      M = 'LKP009 [' + %CHAR(N) + ']'
+
+== LKP010 %LOOKUPGE a desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGE('a': T3)
+     C                   EVAL      M = 'LKP010 [' + %CHAR(N) + ']'
+
+== LKP011 %LOOKUP b asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUP('b': S3)
+     C                   EVAL      M = 'LKP011 [' + %CHAR(N) + ']'
+
+== LKP012 %LOOKUP b desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUP('b': T3)
+     C                   EVAL      M = 'LKP012 [' + %CHAR(N) + ']'
+
+== LKP013 %LOOKUPLT b asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLT('b': S3)
+     C                   EVAL      M = 'LKP013 [' + %CHAR(N) + ']'
+
+== LKP014 %LOOKUPLT b desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLT('b': T3)
+     C                   EVAL      M = 'LKP014 [' + %CHAR(N) + ']'
+
+== LKP015 %LOOKUPLE b asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLE('b': S3)
+     C                   EVAL      M = 'LKP015 [' + %CHAR(N) + ']'
+
+== LKP016 %LOOKUPLE b desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLE('b': T3)
+     C                   EVAL      M = 'LKP016 [' + %CHAR(N) + ']'
+
+== LKP017 %LOOKUPGT b asc
+ibmi: [2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGT('b': S3)
+     C                   EVAL      M = 'LKP017 [' + %CHAR(N) + ']'
+
+== LKP018 %LOOKUPGT b desc
+ibmi: [4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGT('b': T3)
+     C                   EVAL      M = 'LKP018 [' + %CHAR(N) + ']'
+
+== LKP019 %LOOKUPGE b asc
+ibmi: [1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGE('b': S3)
+     C                   EVAL      M = 'LKP019 [' + %CHAR(N) + ']'
+
+== LKP020 %LOOKUPGE b desc
+ibmi: [5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGE('b': T3)
+     C                   EVAL      M = 'LKP020 [' + %CHAR(N) + ']'
+
+== LKP021 %LOOKUP e asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUP('e': S3)
+     C                   EVAL      M = 'LKP021 [' + %CHAR(N) + ']'
+
+== LKP022 %LOOKUP e desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUP('e': T3)
+     C                   EVAL      M = 'LKP022 [' + %CHAR(N) + ']'
+
+== LKP023 %LOOKUPLT e asc
+ibmi: [2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLT('e': S3)
+     C                   EVAL      M = 'LKP023 [' + %CHAR(N) + ']'
+
+== LKP024 %LOOKUPLT e desc
+ibmi: [4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLT('e': T3)
+     C                   EVAL      M = 'LKP024 [' + %CHAR(N) + ']'
+
+== LKP025 %LOOKUPLE e asc
+ibmi: [2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLE('e': S3)
+     C                   EVAL      M = 'LKP025 [' + %CHAR(N) + ']'
+
+== LKP026 %LOOKUPLE e desc
+ibmi: [4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLE('e': T3)
+     C                   EVAL      M = 'LKP026 [' + %CHAR(N) + ']'
+
+== LKP027 %LOOKUPGT e asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGT('e': S3)
+     C                   EVAL      M = 'LKP027 [' + %CHAR(N) + ']'
+
+== LKP028 %LOOKUPGT e desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGT('e': T3)
+     C                   EVAL      M = 'LKP028 [' + %CHAR(N) + ']'
+
+== LKP029 %LOOKUPGE e asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGE('e': S3)
+     C                   EVAL      M = 'LKP029 [' + %CHAR(N) + ']'
+
+== LKP030 %LOOKUPGE e desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGE('e': T3)
+     C                   EVAL      M = 'LKP030 [' + %CHAR(N) + ']'
+
+== LKP031 %LOOKUP f asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUP('f': S3)
+     C                   EVAL      M = 'LKP031 [' + %CHAR(N) + ']'
+
+== LKP032 %LOOKUP f desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUP('f': T3)
+     C                   EVAL      M = 'LKP032 [' + %CHAR(N) + ']'
+
+== LKP033 %LOOKUPLT f asc
+ibmi: [2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLT('f': S3)
+     C                   EVAL      M = 'LKP033 [' + %CHAR(N) + ']'
+
+== LKP034 %LOOKUPLT f desc
+ibmi: [4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLT('f': T3)
+     C                   EVAL      M = 'LKP034 [' + %CHAR(N) + ']'
+
+== LKP035 %LOOKUPLE f asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLE('f': S3)
+     C                   EVAL      M = 'LKP035 [' + %CHAR(N) + ']'
+
+== LKP036 %LOOKUPLE f desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLE('f': T3)
+     C                   EVAL      M = 'LKP036 [' + %CHAR(N) + ']'
+
+== LKP037 %LOOKUPGT f asc
+ibmi: [4]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGT('f': S3)
+     C                   EVAL      M = 'LKP037 [' + %CHAR(N) + ']'
+
+== LKP038 %LOOKUPGT f desc
+ibmi: [2]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGT('f': T3)
+     C                   EVAL      M = 'LKP038 [' + %CHAR(N) + ']'
+
+== LKP039 %LOOKUPGE f asc
+ibmi: [3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGE('f': S3)
+     C                   EVAL      M = 'LKP039 [' + %CHAR(N) + ']'
+
+== LKP040 %LOOKUPGE f desc
+ibmi: [3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGE('f': T3)
+     C                   EVAL      M = 'LKP040 [' + %CHAR(N) + ']'
+
+== LKP041 %LOOKUP k asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUP('k': S3)
+     C                   EVAL      M = 'LKP041 [' + %CHAR(N) + ']'
+
+== LKP042 %LOOKUP k desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUP('k': T3)
+     C                   EVAL      M = 'LKP042 [' + %CHAR(N) + ']'
+
+== LKP043 %LOOKUPLT k asc
+ibmi: [5]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLT('k': S3)
+     C                   EVAL      M = 'LKP043 [' + %CHAR(N) + ']'
+
+== LKP044 %LOOKUPLT k desc
+ibmi: [1]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLT('k': T3)
+     C                   EVAL      M = 'LKP044 [' + %CHAR(N) + ']'
+
+== LKP045 %LOOKUPLE k asc
+ibmi: [5]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPLE('k': S3)
+     C                   EVAL      M = 'LKP045 [' + %CHAR(N) + ']'
+
+== LKP046 %LOOKUPLE k desc
+ibmi: [1]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPLE('k': T3)
+     C                   EVAL      M = 'LKP046 [' + %CHAR(N) + ']'
+
+== LKP047 %LOOKUPGT k asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGT('k': S3)
+     C                   EVAL      M = 'LKP047 [' + %CHAR(N) + ']'
+
+== LKP048 %LOOKUPGT k desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGT('k': T3)
+     C                   EVAL      M = 'LKP048 [' + %CHAR(N) + ']'
+
+== LKP049 %LOOKUPGE k asc
+ibmi: [0]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      N = %LOOKUPGE('k': S3)
+     C                   EVAL      M = 'LKP049 [' + %CHAR(N) + ']'
+
+== LKP050 %LOOKUPGE k desc
+ibmi: [0]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      N = %LOOKUPGE('k': T3)
+     C                   EVAL      M = 'LKP050 [' + %CHAR(N) + ']'
+
+== LKP051 LOOKUP HI b asc
+ibmi: [100 2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                              71
+     C                   EVAL      M = 'LKP051 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP052 LOOKUP HI b desc
+ibmi: [100 4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                              71
+     C                   EVAL      M = 'LKP052 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP053 LOOKUP LO b asc
+ibmi: [000 1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                                72
+     C                   EVAL      M = 'LKP053 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP054 LOOKUP LO b desc
+ibmi: [000 1]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                                72
+     C                   EVAL      M = 'LKP054 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP055 LOOKUP EQ b asc
+ibmi: [001 1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                                  73
+     C                   EVAL      M = 'LKP055 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP056 LOOKUP EQ b desc
+ibmi: [001 5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                                  73
+     C                   EVAL      M = 'LKP056 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP057 LOOKUP HIEQ b asc
+ibmi: [001 1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                              71  73
+     C                   EVAL      M = 'LKP057 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP058 LOOKUP HIEQ b desc
+ibmi: [001 5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                              71  73
+     C                   EVAL      M = 'LKP058 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP059 LOOKUP LOEQ b asc
+ibmi: [001 1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                                7273
+     C                   EVAL      M = 'LKP059 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP060 LOOKUP LOEQ b desc
+ibmi: [001 5]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                                7273
+     C                   EVAL      M = 'LKP060 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP061 LOOKUP HI e asc
+ibmi: [100 3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                              71
+     C                   EVAL      M = 'LKP061 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP062 LOOKUP HI e desc
+ibmi: [100 3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                              71
+     C                   EVAL      M = 'LKP062 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP063 LOOKUP LO e asc
+ibmi: [010 2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                                72
+     C                   EVAL      M = 'LKP063 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP064 LOOKUP LO e desc
+ibmi: [010 4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                                72
+     C                   EVAL      M = 'LKP064 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP065 LOOKUP EQ e asc
+ibmi: [000 1]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                                  73
+     C                   EVAL      M = 'LKP065 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP066 LOOKUP EQ e desc
+ibmi: [000 1]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                                  73
+     C                   EVAL      M = 'LKP066 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP067 LOOKUP HIEQ e asc
+ibmi: [100 3]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                              71  73
+     C                   EVAL      M = 'LKP067 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP068 LOOKUP HIEQ e desc
+ibmi: [100 3]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                              71  73
+     C                   EVAL      M = 'LKP068 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP069 LOOKUP LOEQ e asc
+ibmi: [010 2]
+     C                   EVAL      S3(1) = 'b'
+     C                   EVAL      S3(2) = 'd'
+     C                   EVAL      S3(3) = 'f'
+     C                   EVAL      S3(4) = 'h'
+     C                   EVAL      S3(5) = 'j'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    S3(K)                                7273
+     C                   EVAL      M = 'LKP069 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP070 LOOKUP LOEQ e desc
+ibmi: [010 4]
+     C                   EVAL      T3(1) = 'j'
+     C                   EVAL      T3(2) = 'h'
+     C                   EVAL      T3(3) = 'f'
+     C                   EVAL      T3(4) = 'd'
+     C                   EVAL      T3(5) = 'b'
+     C                   EVAL      C3 = 'e'
+     C                   SETOFF                                       717273
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    T3(K)                                7273
+     C                   EVAL      M = 'LKP070 [' + *IN71 + *IN72 + *IN73 + ' '
+     C                             + %CHAR(K) + ']'
+
+== LKP071 SORTA EBCDIC order
+ibmi: [   £  /a  A  1  ]
+     C                   EVAL      S3(1) = 'a'
+     C                   EVAL      S3(2) = 'A'
+     C                   EVAL      S3(3) = '1'
+     C                   EVAL      S3(4) = ''
+     C                   EVAL      S3(5) = '£'
+     C                   SORTA     S3
+     C                   EVAL      M = 'LKP071 [' + S3(1) + S3(2) + '/' + S3(3)
+     C                             + S3(4) + S3(5) + ']'
+
+== LKP072 SORTA desc
+ibmi: [1  A  a  /£     ]
+     C                   EVAL      T3(1) = 'a'
+     C                   EVAL      T3(2) = 'A'
+     C                   EVAL      T3(3) = '1'
+     C                   EVAL      T3(4) = ''
+     C                   EVAL      T3(5) = '£'
+     C                   SORTA     T3
+     C                   EVAL      M = 'LKP072 [' + T3(1) + T3(2) + T3(3) + '/'
+     C                             + T3(4) + T3(5) + ']'
+
+== LKP073 %LOOKUP numeric sorted
+ibmi: [3]
+     C                   EVAL      SN(1) = -5
+     C                   EVAL      SN(2) = 0
+     C                   EVAL      SN(3) = 3
+     C                   EVAL      SN(4) = 3
+     C                   EVAL      SN(5) = 9
+     C                   EVAL      N = %LOOKUP(3: SN)
+     C                   EVAL      M = 'LKP073 [' + %CHAR(N) + ']'
+
+== LKP074 %LOOKUPLT numeric
+ibmi: [2]
+     C                   EVAL      SN(1) = -5
+     C                   EVAL      SN(2) = 0
+     C                   EVAL      SN(3) = 3
+     C                   EVAL      SN(4) = 3
+     C                   EVAL      SN(5) = 9
+     C                   EVAL      N = %LOOKUPLT(3: SN)
+     C                   EVAL      M = 'LKP074 [' + %CHAR(N) + ']'

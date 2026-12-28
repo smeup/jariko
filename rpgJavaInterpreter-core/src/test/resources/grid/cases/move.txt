@@ -1,0 +1,1212 @@
+== MVR001 MOVE lit XY>c5
+ibmi: [987XY]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      'XY'          C5
+     C                   EVAL      M = 'MVR001 [' + C5 + ']'
+
+== MVR002 MOVE lit XY>v
+ibmi: [qrsXY/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      'XY'          W10
+     C                   EVAL      M = 'MVR002 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR003 MOVE lit XY>z50
+ibmi: [99978]
+     C                   Z-ADD     99999         R50
+     C                   MOVE      'XY'          R50
+     C                   EVAL      M = 'MVR003 [' + %CHAR(R50) + ']'
+
+== MVR004 MOVE lit XY>p72
+ibmi: [111.111178]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      'XY'          P96
+     C                   EVAL      M = 'MVR004 [' + %CHAR(P96) + ']'
+
+== MVR005 MOVE lit ABCDEFG>c5
+ibmi: [CDEFG]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      'ABCDEFG'     C5
+     C                   EVAL      M = 'MVR005 [' + C5 + ']'
+
+== MVR006 MOVE lit ABCDEFG>v
+ibmi: [CDEFG/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      'ABCDEFG'     W10
+     C                   EVAL      M = 'MVR006 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR007 MOVE lit ABCDEFG>z50
+ibmi: [34567]
+     C                   Z-ADD     99999         R50
+     C                   MOVE      'ABCDEFG'     R50
+     C                   EVAL      M = 'MVR007 [' + %CHAR(R50) + ']'
+
+== MVR008 MOVE lit ABCDEFG>p72
+ibmi: [111.234567]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      'ABCDEFG'     P96
+     C                   EVAL      M = 'MVR008 [' + %CHAR(P96) + ']'
+
+== MVR009 MOVE char3 AB_>c5
+ibmi: [98AB ]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      C3            C5
+     C                   EVAL      M = 'MVR009 [' + C5 + ']'
+
+== MVR010 MOVE char3 AB_>v
+ibmi: [qrAB /5]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      C3            W10
+     C                   EVAL      M = 'MVR010 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR011 MOVE char3 AB_>z50
+ibmi: [99120]
+     C                   EVAL      C3 = 'AB'
+     C                   Z-ADD     99999         R50
+     C                   MOVE      C3            R50
+     C                   EVAL      M = 'MVR011 [' + %CHAR(R50) + ']'
+
+== MVR012 MOVE char3 AB_>p72
+ibmi: [111.111120]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      C3            P96
+     C                   EVAL      M = 'MVR012 [' + %CHAR(P96) + ']'
+
+== MVR013 MOVE char3 blank>c5
+ibmi: [98   ]
+     C                   EVAL      C3 = *BLANKS
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      C3            C5
+     C                   EVAL      M = 'MVR013 [' + C5 + ']'
+
+== MVR014 MOVE char3 blank>v
+ibmi: [qr   /5]
+     C                   EVAL      C3 = *BLANKS
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      C3            W10
+     C                   EVAL      M = 'MVR014 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR015 MOVE char3 blank>z50
+ibmi: [99000]
+     C                   EVAL      C3 = *BLANKS
+     C                   Z-ADD     99999         R50
+     C                   MOVE      C3            R50
+     C                   EVAL      M = 'MVR015 [' + %CHAR(R50) + ']'
+
+== MVR016 MOVE char3 blank>p72
+ibmi: [111.111000]
+     C                   EVAL      C3 = *BLANKS
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      C3            P96
+     C                   EVAL      M = 'MVR016 [' + %CHAR(P96) + ']'
+
+== MVR017 MOVE char3 12_>c5
+ibmi: [9812 ]
+     C                   EVAL      C3 = '12'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      C3            C5
+     C                   EVAL      M = 'MVR017 [' + C5 + ']'
+
+== MVR018 MOVE char3 12_>v
+ibmi: [qr12 /5]
+     C                   EVAL      C3 = '12'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      C3            W10
+     C                   EVAL      M = 'MVR018 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR019 MOVE char3 12_>z50
+ibmi: [99120]
+     C                   EVAL      C3 = '12'
+     C                   Z-ADD     99999         R50
+     C                   MOVE      C3            R50
+     C                   EVAL      M = 'MVR019 [' + %CHAR(R50) + ']'
+
+== MVR020 MOVE char3 12_>p72
+ibmi: [111.111120]
+     C                   EVAL      C3 = '12'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      C3            P96
+     C                   EVAL      M = 'MVR020 [' + %CHAR(P96) + ']'
+
+== MVR021 MOVE char3 _7J>c5
+ibmi: [98 7J]
+     C                   EVAL      C3 = ' 7J'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      C3            C5
+     C                   EVAL      M = 'MVR021 [' + C5 + ']'
+
+== MVR022 MOVE char3 _7J>v
+ibmi: [qr 7J/5]
+     C                   EVAL      C3 = ' 7J'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      C3            W10
+     C                   EVAL      M = 'MVR022 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR023 MOVE char3 _7J>z50
+ibmi: [-99071]
+     C                   EVAL      C3 = ' 7J'
+     C                   Z-ADD     99999         R50
+     C                   MOVE      C3            R50
+     C                   EVAL      M = 'MVR023 [' + %CHAR(R50) + ']'
+
+== MVR024 MOVE char3 _7J>p72
+ibmi: [-111.111071]
+     C                   EVAL      C3 = ' 7J'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      C3            P96
+     C                   EVAL      M = 'MVR024 [' + %CHAR(P96) + ']'
+
+== MVR025 MOVE var AB>c5
+ibmi: [987AB]
+     C                   EVAL      V10 = 'AB'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      V10           C5
+     C                   EVAL      M = 'MVR025 [' + C5 + ']'
+
+== MVR026 MOVE var AB>v
+ibmi: [qrsAB/5]
+     C                   EVAL      V10 = 'AB'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      V10           W10
+     C                   EVAL      M = 'MVR026 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR027 MOVE var AB>z50
+ibmi: [99912]
+     C                   EVAL      V10 = 'AB'
+     C                   Z-ADD     99999         R50
+     C                   MOVE      V10           R50
+     C                   EVAL      M = 'MVR027 [' + %CHAR(R50) + ']'
+
+== MVR028 MOVE var AB>p72
+ibmi: [111.111112]
+     C                   EVAL      V10 = 'AB'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      V10           P96
+     C                   EVAL      M = 'MVR028 [' + %CHAR(P96) + ']'
+
+== MVR029 MOVE var empty>c5
+ibmi: [98765]
+     C                   EVAL      V10 = ''
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      V10           C5
+     C                   EVAL      M = 'MVR029 [' + C5 + ']'
+
+== MVR030 MOVE var empty>v
+ibmi: [qrstu/5]
+     C                   EVAL      V10 = ''
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      V10           W10
+     C                   EVAL      M = 'MVR030 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR031 MOVE var empty>z50
+ibmi: [99999]
+     C                   EVAL      V10 = ''
+     C                   Z-ADD     99999         R50
+     C                   MOVE      V10           R50
+     C                   EVAL      M = 'MVR031 [' + %CHAR(R50) + ']'
+
+== MVR032 MOVE var empty>p72
+ibmi: [-111.111111]
+     C                   EVAL      V10 = ''
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      V10           P96
+     C                   EVAL      M = 'MVR032 [' + %CHAR(P96) + ']'
+
+== MVR033 MOVE var 12chars>c5
+ibmi: [FGHIJ]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      V10           C5
+     C                   EVAL      M = 'MVR033 [' + C5 + ']'
+
+== MVR034 MOVE var 12chars>v
+ibmi: [FGHIJ/5]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      V10           W10
+     C                   EVAL      M = 'MVR034 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR035 MOVE var 12chars>z50
+ibmi: [-67891]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   Z-ADD     99999         R50
+     C                   MOVE      V10           R50
+     C                   EVAL      M = 'MVR035 [' + %CHAR(R50) + ']'
+
+== MVR036 MOVE var 12chars>p72
+ibmi: [-234.567891]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      V10           P96
+     C                   EVAL      M = 'MVR036 [' + %CHAR(P96) + ']'
+
+== MVR037 MOVE zoned 45>c5
+ibmi: [98045]
+     C                   Z-ADD     45            Z30
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      Z30           C5
+     C                   EVAL      M = 'MVR037 [' + C5 + ']'
+
+== MVR038 MOVE zoned 45>v
+ibmi: [qr045/5]
+     C                   Z-ADD     45            Z30
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      Z30           W10
+     C                   EVAL      M = 'MVR038 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR039 MOVE zoned 45>z50
+ibmi: [99045]
+     C                   Z-ADD     45            Z30
+     C                   Z-ADD     99999         R50
+     C                   MOVE      Z30           R50
+     C                   EVAL      M = 'MVR039 [' + %CHAR(R50) + ']'
+
+== MVR040 MOVE zoned 45>p72
+ibmi: [111.111045]
+     C                   Z-ADD     45            Z30
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      Z30           P96
+     C                   EVAL      M = 'MVR040 [' + %CHAR(P96) + ']'
+
+== MVR041 MOVE zoned -123>c5
+ibmi: [0012L]
+     C                   Z-SUB     123           Z50
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      Z50           C5
+     C                   EVAL      M = 'MVR041 [' + C5 + ']'
+
+== MVR042 MOVE zoned -123>v
+ibmi: [0012L/5]
+     C                   Z-SUB     123           Z50
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      Z50           W10
+     C                   EVAL      M = 'MVR042 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR043 MOVE zoned -123>z50
+ibmi: [-123]
+     C                   Z-SUB     123           Z50
+     C                   Z-ADD     99999         R50
+     C                   MOVE      Z50           R50
+     C                   EVAL      M = 'MVR043 [' + %CHAR(R50) + ']'
+
+== MVR044 MOVE zoned -123>p72
+ibmi: [-111.100123]
+     C                   Z-SUB     123           Z50
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      Z50           P96
+     C                   EVAL      M = 'MVR044 [' + %CHAR(P96) + ']'
+
+== MVR045 MOVE packed -12.34>c5
+ibmi: [0123M]
+     C                   EVAL      P72 = -12.34
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      P72           C5
+     C                   EVAL      M = 'MVR045 [' + C5 + ']'
+
+== MVR046 MOVE packed -12.34>v
+ibmi: [0123M/5]
+     C                   EVAL      P72 = -12.34
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      P72           W10
+     C                   EVAL      M = 'MVR046 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR047 MOVE packed -12.34>z50
+ibmi: [-1234]
+     C                   EVAL      P72 = -12.34
+     C                   Z-ADD     99999         R50
+     C                   MOVE      P72           R50
+     C                   EVAL      M = 'MVR047 [' + %CHAR(R50) + ']'
+
+== MVR048 MOVE packed -12.34>p72
+ibmi: [-110.001234]
+     C                   EVAL      P72 = -12.34
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      P72           P96
+     C                   EVAL      M = 'MVR048 [' + %CHAR(P96) + ']'
+
+== MVR049 MOVE lit -12.5>c5
+ibmi: [9812N]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      -12.5         C5
+     C                   EVAL      M = 'MVR049 [' + C5 + ']'
+
+== MVR050 MOVE lit -12.5>v
+ibmi: [qr12N/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      -12.5         W10
+     C                   EVAL      M = 'MVR050 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR051 MOVE lit -12.5>z50
+ibmi: [-99125]
+     C                   Z-ADD     99999         R50
+     C                   MOVE      -12.5         R50
+     C                   EVAL      M = 'MVR051 [' + %CHAR(R50) + ']'
+
+== MVR052 MOVE lit -12.5>p72
+ibmi: [-111.111125]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      -12.5         P96
+     C                   EVAL      M = 'MVR052 [' + %CHAR(P96) + ']'
+
+== MVR053 MOVE int -7>c5
+ibmi: [0000P]
+     C                   EVAL      I10 = -7
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      I10           C5
+     C                   EVAL      M = 'MVR053 [' + C5 + ']'
+
+== MVR054 MOVE int -7>v
+ibmi: [0000P/5]
+     C                   EVAL      I10 = -7
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      I10           W10
+     C                   EVAL      M = 'MVR054 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR055 MOVE int -7>z50
+ibmi: [-7]
+     C                   EVAL      I10 = -7
+     C                   Z-ADD     99999         R50
+     C                   MOVE      I10           R50
+     C                   EVAL      M = 'MVR055 [' + %CHAR(R50) + ']'
+
+== MVR056 MOVE int -7>p72
+ibmi: [-.000007]
+     C                   EVAL      I10 = -7
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      I10           P96
+     C                   EVAL      M = 'MVR056 [' + %CHAR(P96) + ']'
+
+== MVR057 MOVE ind on>c5
+ibmi: [98761]
+     C                   EVAL      IND = *ON
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      IND           C5
+     C                   EVAL      M = 'MVR057 [' + C5 + ']'
+
+== MVR058 MOVE ind on>v
+ibmi: [qrst1/5]
+     C                   EVAL      IND = *ON
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      IND           W10
+     C                   EVAL      M = 'MVR058 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR059 MOVE ind on>z50
+ibmi: [99991]
+     C                   EVAL      IND = *ON
+     C                   Z-ADD     99999         R50
+     C                   MOVE      IND           R50
+     C                   EVAL      M = 'MVR059 [' + %CHAR(R50) + ']'
+
+== MVR060 MOVE ind on>p72
+ibmi: [111.111111]
+     C                   EVAL      IND = *ON
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      IND           P96
+     C                   EVAL      M = 'MVR060 [' + %CHAR(P96) + ']'
+
+== MVR061 MOVE *BLANKS>c5
+ibmi: [     ]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      *BLANKS       C5
+     C                   EVAL      M = 'MVR061 [' + C5 + ']'
+
+== MVR062 MOVE *BLANKS>v
+ibmi: [     /5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      *BLANKS       W10
+     C                   EVAL      M = 'MVR062 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR063 MOVE *BLANKS>z50
+ibmi: [0]
+     C                   Z-ADD     99999         R50
+     C                   MOVE      *BLANKS       R50
+     C                   EVAL      M = 'MVR063 [' + %CHAR(R50) + ']'
+
+== MVR064 MOVE *BLANKS>p72
+ibmi: [.000000]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      *BLANKS       P96
+     C                   EVAL      M = 'MVR064 [' + %CHAR(P96) + ']'
+
+== MVR065 MOVE *ZEROS>c5
+ibmi: [00000]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      *ZEROS        C5
+     C                   EVAL      M = 'MVR065 [' + C5 + ']'
+
+== MVR066 MOVE *ZEROS>v
+ibmi: [00000/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      *ZEROS        W10
+     C                   EVAL      M = 'MVR066 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR067 MOVE *ZEROS>z50
+ibmi: [0]
+     C                   Z-ADD     99999         R50
+     C                   MOVE      *ZEROS        R50
+     C                   EVAL      M = 'MVR067 [' + %CHAR(R50) + ']'
+
+== MVR068 MOVE *ZEROS>p72
+ibmi: [.000000]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      *ZEROS        P96
+     C                   EVAL      M = 'MVR068 [' + %CHAR(P96) + ']'
+
+== MVR069 MOVE *ALLx7>c5
+ibmi: [x7x7x]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      *ALL'x7'      C5
+     C                   EVAL      M = 'MVR069 [' + C5 + ']'
+
+== MVR070 MOVE *ALLx7>v
+ibmi: [x7x7x/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      *ALL'x7'      W10
+     C                   EVAL      M = 'MVR070 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR071 MOVE *ALLx7>z50
+ibmi: [77777]
+     C                   Z-ADD     99999         R50
+     C                   MOVE      *ALL'x7'      R50
+     C                   EVAL      M = 'MVR071 [' + %CHAR(R50) + ']'
+
+== MVR072 MOVE *ALLx7>p72
+ibmi: [777.777777]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      *ALL'x7'      P96
+     C                   EVAL      M = 'MVR072 [' + %CHAR(P96) + ']'
+
+== MVR073 MOVE *ON>c5
+ibmi: [11111]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE      *ON           C5
+     C                   EVAL      M = 'MVR073 [' + C5 + ']'
+
+== MVR074 MOVE *ON>v
+ibmi: [11111/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE      *ON           W10
+     C                   EVAL      M = 'MVR074 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR075 MOVE *ON>z50
+ibmi: [11111]
+     C                   Z-ADD     99999         R50
+     C                   MOVE      *ON           R50
+     C                   EVAL      M = 'MVR075 [' + %CHAR(R50) + ']'
+
+== MVR076 MOVE *ON>p72
+ibmi: [111.111111]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE      *ON           P96
+     C                   EVAL      M = 'MVR076 [' + %CHAR(P96) + ']'
+
+== MVR077 MOVE(P) lit XY>c5
+ibmi: [   XY]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   'XY'          C5
+     C                   EVAL      M = 'MVR077 [' + C5 + ']'
+
+== MVR078 MOVE(P) lit XY>v
+ibmi: [   XY/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   'XY'          W10
+     C                   EVAL      M = 'MVR078 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR079 MOVE(P) lit XY>z50
+ibmi: [78]
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   'XY'          R50
+     C                   EVAL      M = 'MVR079 [' + %CHAR(R50) + ']'
+
+== MVR080 MOVE(P) lit XY>p72
+ibmi: [.000078]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   'XY'          P96
+     C                   EVAL      M = 'MVR080 [' + %CHAR(P96) + ']'
+
+== MVR081 MOVE(P) lit ABCDEFG>c5
+ibmi: [CDEFG]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   'ABCDEFG'     C5
+     C                   EVAL      M = 'MVR081 [' + C5 + ']'
+
+== MVR082 MOVE(P) lit ABCDEFG>v
+ibmi: [CDEFG/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   'ABCDEFG'     W10
+     C                   EVAL      M = 'MVR082 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR083 MOVE(P) lit ABCDEFG>z50
+ibmi: [34567]
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   'ABCDEFG'     R50
+     C                   EVAL      M = 'MVR083 [' + %CHAR(R50) + ']'
+
+== MVR084 MOVE(P) lit ABCDEFG>p72
+ibmi: [1.234567]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   'ABCDEFG'     P96
+     C                   EVAL      M = 'MVR084 [' + %CHAR(P96) + ']'
+
+== MVR085 MOVE(P) char3 AB_>c5
+ibmi: [  AB ]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   C3            C5
+     C                   EVAL      M = 'MVR085 [' + C5 + ']'
+
+== MVR086 MOVE(P) char3 AB_>v
+ibmi: [  AB /5]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   C3            W10
+     C                   EVAL      M = 'MVR086 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR087 MOVE(P) char3 AB_>z50
+ibmi: [120]
+     C                   EVAL      C3 = 'AB'
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   C3            R50
+     C                   EVAL      M = 'MVR087 [' + %CHAR(R50) + ']'
+
+== MVR088 MOVE(P) char3 AB_>p72
+ibmi: [.000120]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   C3            P96
+     C                   EVAL      M = 'MVR088 [' + %CHAR(P96) + ']'
+
+== MVR089 MOVE(P) char3 blank>c5
+ibmi: [     ]
+     C                   EVAL      C3 = *BLANKS
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   C3            C5
+     C                   EVAL      M = 'MVR089 [' + C5 + ']'
+
+== MVR090 MOVE(P) char3 blank>v
+ibmi: [     /5]
+     C                   EVAL      C3 = *BLANKS
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   C3            W10
+     C                   EVAL      M = 'MVR090 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR091 MOVE(P) char3 blank>z50
+ibmi: [0]
+     C                   EVAL      C3 = *BLANKS
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   C3            R50
+     C                   EVAL      M = 'MVR091 [' + %CHAR(R50) + ']'
+
+== MVR092 MOVE(P) char3 blank>p72
+ibmi: [.000000]
+     C                   EVAL      C3 = *BLANKS
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   C3            P96
+     C                   EVAL      M = 'MVR092 [' + %CHAR(P96) + ']'
+
+== MVR093 MOVE(P) char3 12_>c5
+ibmi: [  12 ]
+     C                   EVAL      C3 = '12'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   C3            C5
+     C                   EVAL      M = 'MVR093 [' + C5 + ']'
+
+== MVR094 MOVE(P) char3 12_>v
+ibmi: [  12 /5]
+     C                   EVAL      C3 = '12'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   C3            W10
+     C                   EVAL      M = 'MVR094 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR095 MOVE(P) char3 12_>z50
+ibmi: [120]
+     C                   EVAL      C3 = '12'
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   C3            R50
+     C                   EVAL      M = 'MVR095 [' + %CHAR(R50) + ']'
+
+== MVR096 MOVE(P) char3 12_>p72
+ibmi: [.000120]
+     C                   EVAL      C3 = '12'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   C3            P96
+     C                   EVAL      M = 'MVR096 [' + %CHAR(P96) + ']'
+
+== MVR097 MOVE(P) char3 _7J>c5
+ibmi: [   7J]
+     C                   EVAL      C3 = ' 7J'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   C3            C5
+     C                   EVAL      M = 'MVR097 [' + C5 + ']'
+
+== MVR098 MOVE(P) char3 _7J>v
+ibmi: [   7J/5]
+     C                   EVAL      C3 = ' 7J'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   C3            W10
+     C                   EVAL      M = 'MVR098 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR099 MOVE(P) char3 _7J>z50
+ibmi: [-71]
+     C                   EVAL      C3 = ' 7J'
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   C3            R50
+     C                   EVAL      M = 'MVR099 [' + %CHAR(R50) + ']'
+
+== MVR100 MOVE(P) char3 _7J>p72
+ibmi: [-.000071]
+     C                   EVAL      C3 = ' 7J'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   C3            P96
+     C                   EVAL      M = 'MVR100 [' + %CHAR(P96) + ']'
+
+== MVR101 MOVE(P) var AB>c5
+ibmi: [   AB]
+     C                   EVAL      V10 = 'AB'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   V10           C5
+     C                   EVAL      M = 'MVR101 [' + C5 + ']'
+
+== MVR102 MOVE(P) var AB>v
+ibmi: [   AB/5]
+     C                   EVAL      V10 = 'AB'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   V10           W10
+     C                   EVAL      M = 'MVR102 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR103 MOVE(P) var AB>z50
+ibmi: [12]
+     C                   EVAL      V10 = 'AB'
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   V10           R50
+     C                   EVAL      M = 'MVR103 [' + %CHAR(R50) + ']'
+
+== MVR104 MOVE(P) var AB>p72
+ibmi: [.000012]
+     C                   EVAL      V10 = 'AB'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   V10           P96
+     C                   EVAL      M = 'MVR104 [' + %CHAR(P96) + ']'
+
+== MVR105 MOVE(P) var empty>c5
+ibmi: [     ]
+     C                   EVAL      V10 = ''
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   V10           C5
+     C                   EVAL      M = 'MVR105 [' + C5 + ']'
+
+== MVR106 MOVE(P) var empty>v
+ibmi: [     /5]
+     C                   EVAL      V10 = ''
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   V10           W10
+     C                   EVAL      M = 'MVR106 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR107 MOVE(P) var empty>z50
+ibmi: [0]
+     C                   EVAL      V10 = ''
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   V10           R50
+     C                   EVAL      M = 'MVR107 [' + %CHAR(R50) + ']'
+
+== MVR108 MOVE(P) var empty>p72
+ibmi: [.000000]
+     C                   EVAL      V10 = ''
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   V10           P96
+     C                   EVAL      M = 'MVR108 [' + %CHAR(P96) + ']'
+
+== MVR109 MOVE(P) var 12chars>c5
+ibmi: [FGHIJ]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   V10           C5
+     C                   EVAL      M = 'MVR109 [' + C5 + ']'
+
+== MVR110 MOVE(P) var 12chars>v
+ibmi: [FGHIJ/5]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   V10           W10
+     C                   EVAL      M = 'MVR110 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR111 MOVE(P) var 12chars>z50
+ibmi: [-67891]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   V10           R50
+     C                   EVAL      M = 'MVR111 [' + %CHAR(R50) + ']'
+
+== MVR112 MOVE(P) var 12chars>p72
+ibmi: [-234.567891]
+     C                   EVAL      V10 = 'ABCDEFGHIJ'
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   V10           P96
+     C                   EVAL      M = 'MVR112 [' + %CHAR(P96) + ']'
+
+== MVR113 MOVE(P) zoned 45>c5
+ibmi: [  045]
+     C                   Z-ADD     45            Z30
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   Z30           C5
+     C                   EVAL      M = 'MVR113 [' + C5 + ']'
+
+== MVR114 MOVE(P) zoned 45>v
+ibmi: [  045/5]
+     C                   Z-ADD     45            Z30
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   Z30           W10
+     C                   EVAL      M = 'MVR114 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR115 MOVE(P) zoned 45>z50
+ibmi: [45]
+     C                   Z-ADD     45            Z30
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   Z30           R50
+     C                   EVAL      M = 'MVR115 [' + %CHAR(R50) + ']'
+
+== MVR116 MOVE(P) zoned 45>p72
+ibmi: [.000045]
+     C                   Z-ADD     45            Z30
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   Z30           P96
+     C                   EVAL      M = 'MVR116 [' + %CHAR(P96) + ']'
+
+== MVR117 MOVE(P) zoned -123>c5
+ibmi: [0012L]
+     C                   Z-SUB     123           Z50
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   Z50           C5
+     C                   EVAL      M = 'MVR117 [' + C5 + ']'
+
+== MVR118 MOVE(P) zoned -123>v
+ibmi: [0012L/5]
+     C                   Z-SUB     123           Z50
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   Z50           W10
+     C                   EVAL      M = 'MVR118 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR119 MOVE(P) zoned -123>z50
+ibmi: [-123]
+     C                   Z-SUB     123           Z50
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   Z50           R50
+     C                   EVAL      M = 'MVR119 [' + %CHAR(R50) + ']'
+
+== MVR120 MOVE(P) zoned -123>p72
+ibmi: [-.000123]
+     C                   Z-SUB     123           Z50
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   Z50           P96
+     C                   EVAL      M = 'MVR120 [' + %CHAR(P96) + ']'
+
+== MVR121 MOVE(P) packed -12.34>c5
+ibmi: [0123M]
+     C                   EVAL      P72 = -12.34
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   P72           C5
+     C                   EVAL      M = 'MVR121 [' + C5 + ']'
+
+== MVR122 MOVE(P) packed -12.34>v
+ibmi: [0123M/5]
+     C                   EVAL      P72 = -12.34
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   P72           W10
+     C                   EVAL      M = 'MVR122 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR123 MOVE(P) packed -12.34>z50
+ibmi: [-1234]
+     C                   EVAL      P72 = -12.34
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   P72           R50
+     C                   EVAL      M = 'MVR123 [' + %CHAR(R50) + ']'
+
+== MVR124 MOVE(P) packed -12.34>p72
+ibmi: [-.001234]
+     C                   EVAL      P72 = -12.34
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   P72           P96
+     C                   EVAL      M = 'MVR124 [' + %CHAR(P96) + ']'
+
+== MVR125 MOVE(P) lit -12.5>c5
+ibmi: [  12N]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   -12.5         C5
+     C                   EVAL      M = 'MVR125 [' + C5 + ']'
+
+== MVR126 MOVE(P) lit -12.5>v
+ibmi: [  12N/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   -12.5         W10
+     C                   EVAL      M = 'MVR126 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR127 MOVE(P) lit -12.5>z50
+ibmi: [-125]
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   -12.5         R50
+     C                   EVAL      M = 'MVR127 [' + %CHAR(R50) + ']'
+
+== MVR128 MOVE(P) lit -12.5>p72
+ibmi: [-.000125]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   -12.5         P96
+     C                   EVAL      M = 'MVR128 [' + %CHAR(P96) + ']'
+
+== MVR129 MOVE(P) int -7>c5
+ibmi: [0000P]
+     C                   EVAL      I10 = -7
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   I10           C5
+     C                   EVAL      M = 'MVR129 [' + C5 + ']'
+
+== MVR130 MOVE(P) int -7>v
+ibmi: [0000P/5]
+     C                   EVAL      I10 = -7
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   I10           W10
+     C                   EVAL      M = 'MVR130 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR131 MOVE(P) int -7>z50
+ibmi: [-7]
+     C                   EVAL      I10 = -7
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   I10           R50
+     C                   EVAL      M = 'MVR131 [' + %CHAR(R50) + ']'
+
+== MVR132 MOVE(P) int -7>p72
+ibmi: [-.000007]
+     C                   EVAL      I10 = -7
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   I10           P96
+     C                   EVAL      M = 'MVR132 [' + %CHAR(P96) + ']'
+
+== MVR133 MOVE(P) ind on>c5
+ibmi: [    1]
+     C                   EVAL      IND = *ON
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   IND           C5
+     C                   EVAL      M = 'MVR133 [' + C5 + ']'
+
+== MVR134 MOVE(P) ind on>v
+ibmi: [    1/5]
+     C                   EVAL      IND = *ON
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   IND           W10
+     C                   EVAL      M = 'MVR134 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR135 MOVE(P) ind on>z50
+ibmi: [1]
+     C                   EVAL      IND = *ON
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   IND           R50
+     C                   EVAL      M = 'MVR135 [' + %CHAR(R50) + ']'
+
+== MVR136 MOVE(P) ind on>p72
+ibmi: [.000001]
+     C                   EVAL      IND = *ON
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   IND           P96
+     C                   EVAL      M = 'MVR136 [' + %CHAR(P96) + ']'
+
+== MVR137 MOVE(P) *BLANKS>c5
+ibmi: [     ]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   *BLANKS       C5
+     C                   EVAL      M = 'MVR137 [' + C5 + ']'
+
+== MVR138 MOVE(P) *BLANKS>v
+ibmi: [     /5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   *BLANKS       W10
+     C                   EVAL      M = 'MVR138 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR139 MOVE(P) *BLANKS>z50
+ibmi: [0]
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   *BLANKS       R50
+     C                   EVAL      M = 'MVR139 [' + %CHAR(R50) + ']'
+
+== MVR140 MOVE(P) *BLANKS>p72
+ibmi: [.000000]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   *BLANKS       P96
+     C                   EVAL      M = 'MVR140 [' + %CHAR(P96) + ']'
+
+== MVR141 MOVE(P) *ZEROS>c5
+ibmi: [00000]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   *ZEROS        C5
+     C                   EVAL      M = 'MVR141 [' + C5 + ']'
+
+== MVR142 MOVE(P) *ZEROS>v
+ibmi: [00000/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   *ZEROS        W10
+     C                   EVAL      M = 'MVR142 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR143 MOVE(P) *ZEROS>z50
+ibmi: [0]
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   *ZEROS        R50
+     C                   EVAL      M = 'MVR143 [' + %CHAR(R50) + ']'
+
+== MVR144 MOVE(P) *ZEROS>p72
+ibmi: [.000000]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   *ZEROS        P96
+     C                   EVAL      M = 'MVR144 [' + %CHAR(P96) + ']'
+
+== MVR145 MOVE(P) *ALLx7>c5
+ibmi: [x7x7x]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   *ALL'x7'      C5
+     C                   EVAL      M = 'MVR145 [' + C5 + ']'
+
+== MVR146 MOVE(P) *ALLx7>v
+ibmi: [x7x7x/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   *ALL'x7'      W10
+     C                   EVAL      M = 'MVR146 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR147 MOVE(P) *ALLx7>z50
+ibmi: [77777]
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   *ALL'x7'      R50
+     C                   EVAL      M = 'MVR147 [' + %CHAR(R50) + ']'
+
+== MVR148 MOVE(P) *ALLx7>p72
+ibmi: [777.777777]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   *ALL'x7'      P96
+     C                   EVAL      M = 'MVR148 [' + %CHAR(P96) + ']'
+
+== MVR149 MOVE(P) *ON>c5
+ibmi: [11111]
+     C                   EVAL      C5 = '98765'
+     C                   MOVE(P)   *ON           C5
+     C                   EVAL      M = 'MVR149 [' + C5 + ']'
+
+== MVR150 MOVE(P) *ON>v
+ibmi: [11111/5]
+     C                   EVAL      W10 = 'qrstu'
+     C                   MOVE(P)   *ON           W10
+     C                   EVAL      M = 'MVR150 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== MVR151 MOVE(P) *ON>z50
+ibmi: [11111]
+     C                   Z-ADD     99999         R50
+     C                   MOVE(P)   *ON           R50
+     C                   EVAL      M = 'MVR151 [' + %CHAR(R50) + ']'
+
+== MVR152 MOVE(P) *ON>p72
+ibmi: [111.111111]
+     C                   EVAL      P96 = -111.111111
+     C                   MOVE(P)   *ON           P96
+     C                   EVAL      M = 'MVR152 [' + %CHAR(P96) + ']'
+
+== MVR153 MOVE lit sp5>z50 neg
+ibmi: [99005]
+     C                   Z-SUB     99999         R50
+     C                   MOVE      '  5'         R50
+     C                   EVAL      M = 'MVR153 [' + %CHAR(R50) + ']'
+
+== MVR154 MOVE lit 1sp2>z50 neg
+ibmi: [99102]
+     C                   Z-SUB     99999         R50
+     C                   MOVE      '1 2'         R50
+     C                   EVAL      M = 'MVR154 [' + %CHAR(R50) + ']'
+
+== MVR155 MOVE lit ABC>z50 neg
+ibmi: [99123]
+     C                   Z-SUB     99999         R50
+     C                   MOVE      'ABC'         R50
+     C                   EVAL      M = 'MVR155 [' + %CHAR(R50) + ']'
+
+== MVR156 MOVE lit 12L>z50 neg
+ibmi: [-99123]
+     C                   Z-SUB     99999         R50
+     C                   MOVE      '12L'         R50
+     C                   EVAL      M = 'MVR156 [' + %CHAR(R50) + ']'
+
+== MVR157 MOVE lit -12>z50 neg
+ibmi: [99012]
+     C                   Z-SUB     99999         R50
+     C                   MOVE      '-12'         R50
+     C                   EVAL      M = 'MVR157 [' + %CHAR(R50) + ']'
+
+== MVR158 MOVE num>num neg over pos
+ibmi: [-99012]
+     C                   Z-ADD     99999         R50
+     C                   Z-SUB     12            Z30
+     C                   MOVE      Z30           R50
+     C                   EVAL      M = 'MVR158 [' + %CHAR(R50) + ']'
+
+== MVR159 MOVE num>num pos over neg
+ibmi: [99012]
+     C                   Z-SUB     99999         R50
+     C                   Z-ADD     12            Z30
+     C                   MOVE      Z30           R50
+     C                   EVAL      M = 'MVR159 [' + %CHAR(R50) + ']'
+
+== MVR160 MOVE 1>ind
+ibmi: [<1>]
+     C                   MOVE      '1'           IND
+     C                   EVAL      M = 'MVR160 [' + '<' + IND + '>' + ']'
+
+== MVR161 MOVE 0>ind
+ibmi: [<0>]
+     C                   MOVE      '0'           IND
+     C                   EVAL      M = 'MVR161 [' + '<' + IND + '>' + ']'
+
+== MVR162 MOVE *ON>ind
+ibmi: [<1>]
+     C                   MOVE      *ON           IND
+     C                   EVAL      M = 'MVR162 [' + '<' + IND + '>' + ']'
+
+== MVR163 MOVE *OFF>ind
+ibmi: [<0>]
+     C                   MOVE      *OFF          IND
+     C                   EVAL      M = 'MVR163 [' + '<' + IND + '>' + ']'
+
+== MVR164 MOVE *ZEROS>ind
+ibmi: [<0>]
+     C                   MOVE      *ZEROS        IND
+     C                   EVAL      M = 'MVR164 [' + '<' + IND + '>' + ']'
+
+== MVR166 MOVE 1>ind from on
+ibmi: [<1>]
+     C                   EVAL      IND = *ON
+     C                   MOVE      '1'           IND
+     C                   EVAL      M = 'MVR166 [' + '<' + IND + '>' + ']'
+
+== MVR167 MOVE *ON>ind from on
+ibmi: [<1>]
+     C                   EVAL      IND = *ON
+     C                   MOVE      *ON           IND
+     C                   EVAL      M = 'MVR167 [' + '<' + IND + '>' + ']'
+
+== MVR168 MOVE *ZEROS>ind from on
+ibmi: [<0>]
+     C                   EVAL      IND = *ON
+     C                   MOVE      *ZEROS        IND
+     C                   EVAL      M = 'MVR168 [' + '<' + IND + '>' + ']'
+
+== MVR169 MOVE *HIVAL>c3
+ibmi: [Y]
+     C                   MOVE      *HIVAL        C3
+     C                   EVAL      C1 = '?'
+     C                   IF        C3 = *HIVAL
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'MVR169 [' + C1 + ']'
+
+== MVR170 MOVE *HIVAL>p50
+ibmi: [99999]
+     C                   MOVE      *HIVAL        P50
+     C                   EVAL      M = 'MVR170 [' + %CHAR(P50) + ']'
+
+== MVR171 MOVE *HIVAL>z52
+ibmi: [999.99]
+     C                   MOVE      *HIVAL        Z52
+     C                   EVAL      M = 'MVR171 [' + %CHAR(Z52) + ']'
+
+== MVR172 MOVE *LOVAL>c3
+ibmi: [Y]
+     C                   MOVE      *LOVAL        C3
+     C                   EVAL      C1 = '?'
+     C                   IF        C3 = *LOVAL
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'MVR172 [' + C1 + ']'
+
+== MVR173 MOVE *LOVAL>p50
+ibmi: [-99999]
+     C                   MOVE      *LOVAL        P50
+     C                   EVAL      M = 'MVR173 [' + %CHAR(P50) + ']'
+
+== MVR174 MOVE *LOVAL>z52
+ibmi: [-999.99]
+     C                   MOVE      *LOVAL        Z52
+     C                   EVAL      M = 'MVR174 [' + %CHAR(Z52) + ']'
+
+== MVR175 MOVE *ALL12>z50
+ibmi: [12121]
+     C                   MOVE      *ALL'12'      Z50
+     C                   EVAL      M = 'MVR175 [' + %CHAR(Z50) + ']'
+
+== MVR176 MOVE *ALL12>p72
+ibmi: [12121.21]
+     C                   MOVE      *ALL'12'      P72
+     C                   EVAL      M = 'MVR176 [' + %CHAR(P72) + ']'
+
+== MVR177 MOVE *ZEROS>c5
+ibmi: [00000]
+     C                   MOVE      *ZEROS        C5
+     C                   EVAL      M = 'MVR177 [' + C5 + ']'
+
+== MVR178 MOVE c5>ds
+ibmi: [zzzzzQW   ]
+     C                   EVAL      C5 = 'QW'
+     C                   EVAL      DS1 = *ALL'z'
+     C                   MOVE      C5            DS1
+     C                   EVAL      M = 'MVR178 [' + %SUBST(DS1:1:10) + ']'
+
+== MVR179 MOVE(P) c5>ds
+ibmi: [     QW   ]
+     C                   EVAL      C5 = 'QW'
+     C                   EVAL      DS1 = *ALL'z'
+     C                   MOVE(P)   C5            DS1
+     C                   EVAL      M = 'MVR179 [' + %SUBST(DS1:1:10) + ']'
+
+== MVR180 MOVE ds>c5
+ibmi: [3    ]
+     C                   EVAL      DS1 = 'abc123'
+     C                   EVAL      C5 = '-----'
+     C                   MOVE      DS1           C5
+     C                   EVAL      M = 'MVR180 [' + C5 + ']'
+
+== MVR181 MOVE c3>new field
+ibmi: [ AB ]
+     C                   EVAL      C3 = 'AB'
+     C                   MOVE      C3            NEWE              4
+     C                   EVAL      M = 'MVR181 [' + NEWE + ']'

@@ -1,0 +1,369 @@
+== STR001 CAT f1 f2
+ibmi: [ab cd   ..]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT       C5            C10
+     C                   EVAL      M = 'STR001 [' + C10 + ']'
+
+== STR002 CAT :0
+ibmi: [abcd   ...]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT       C5:0          C10
+     C                   EVAL      M = 'STR002 [' + C10 + ']'
+
+== STR003 CAT :1
+ibmi: [ab cd   ..]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT       C5:1          C10
+     C                   EVAL      M = 'STR003 [' + C10 + ']'
+
+== STR004 CAT :3
+ibmi: [ab   cd   ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT       C5:3          C10
+     C                   EVAL      M = 'STR004 [' + C10 + ']'
+
+== STR005 CAT no f1
+ibmi: [..........]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   CAT       'Z':1         C10
+     C                   EVAL      M = 'STR005 [' + C10 + ']'
+
+== STR006 CAT no f1 noblank
+ibmi: [q w       ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = 'q w'
+     C                   CAT       'Z'           C10
+     C                   EVAL      M = 'STR006 [' + C10 + ']'
+
+== STR007 CAT blank f1
+ibmi: [ cd   ....]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      C3 = *BLANKS
+     C     C3            CAT       C5:1          C10
+     C                   EVAL      M = 'STR007 [' + C10 + ']'
+
+== STR008 CAT blank f2
+ibmi: [ab      ..]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      C5 = *BLANKS
+     C     C3            CAT       C5:1          C10
+     C                   EVAL      M = 'STR008 [' + C10 + ']'
+
+== STR009 CAT lead blank f2
+ibmi: [ab x   ...]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      C5 = ' x'
+     C     C3            CAT       C5:0          C10
+     C                   EVAL      M = 'STR009 [' + C10 + ']'
+
+== STR010 CAT trunc
+ibmi: [ab 1234567]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT       '123456789'   C10
+     C                   EVAL      M = 'STR010 [' + C10 + ']'
+
+== STR011 CAT var result
+ibmi: [ab cd  /7]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      W10 = 'xxxxxxx'
+     C     C3            CAT       C5:1          W10
+     C                   EVAL      M = 'STR011 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== STR012 CAT var f1
+ibmi: [vcd   ....]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      V10 = 'v '
+     C     V10           CAT       C5:0          C10
+     C                   EVAL      M = 'STR012 [' + C10 + ']'
+
+== STR013 CAT(P) f1 f2
+ibmi: [ab cd     ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT(P)    C5            C10
+     C                   EVAL      M = 'STR013 [' + C10 + ']'
+
+== STR014 CAT(P) :0
+ibmi: [abcd      ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT(P)    C5:0          C10
+     C                   EVAL      M = 'STR014 [' + C10 + ']'
+
+== STR015 CAT(P) :1
+ibmi: [ab cd     ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT(P)    C5:1          C10
+     C                   EVAL      M = 'STR015 [' + C10 + ']'
+
+== STR016 CAT(P) :3
+ibmi: [ab   cd   ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT(P)    C5:3          C10
+     C                   EVAL      M = 'STR016 [' + C10 + ']'
+
+== STR017 CAT(P) no f1
+ibmi: [..........]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   CAT(P)    'Z':1         C10
+     C                   EVAL      M = 'STR017 [' + C10 + ']'
+
+== STR018 CAT(P) no f1 noblank
+ibmi: [q w       ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = 'q w'
+     C                   CAT(P)    'Z'           C10
+     C                   EVAL      M = 'STR018 [' + C10 + ']'
+
+== STR019 CAT(P) blank f1
+ibmi: [ cd       ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      C3 = *BLANKS
+     C     C3            CAT(P)    C5:1          C10
+     C                   EVAL      M = 'STR019 [' + C10 + ']'
+
+== STR020 CAT(P) blank f2
+ibmi: [ab        ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      C5 = *BLANKS
+     C     C3            CAT(P)    C5:1          C10
+     C                   EVAL      M = 'STR020 [' + C10 + ']'
+
+== STR021 CAT(P) lead blank f2
+ibmi: [ab x      ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      C5 = ' x'
+     C     C3            CAT(P)    C5:0          C10
+     C                   EVAL      M = 'STR021 [' + C10 + ']'
+
+== STR022 CAT(P) trunc
+ibmi: [ab 1234567]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C     C3            CAT(P)    '123456789'   C10
+     C                   EVAL      M = 'STR022 [' + C10 + ']'
+
+== STR023 CAT(P) var result
+ibmi: [ab cd  /7]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      W10 = 'xxxxxxx'
+     C     C3            CAT(P)    C5:1          W10
+     C                   EVAL      M = 'STR023 [' + W10 + '/' + %CHAR(%LEN(W10))
+     C                             + ']'
+
+== STR024 CAT(P) var f1
+ibmi: [vcd       ]
+     C                   EVAL      C3 = 'ab'
+     C                   EVAL      C5 = 'cd'
+     C                   EVAL      C10 = '..........'
+     C                   EVAL      V10 = 'v '
+     C     V10           CAT(P)    C5:0          C10
+     C                   EVAL      M = 'STR024 [' + C10 + ']'
+
+== STR025 SUBST f1 len
+ibmi: [bcd.......]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C     3             SUBST     C5:2          C10
+     C                   EVAL      M = 'STR025 [' + C10 + ']'
+
+== STR026 SUBST no len
+ibmi: [bcde......]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C                   SUBST     C5:2          C10
+     C                   EVAL      M = 'STR026 [' + C10 + ']'
+
+== STR027 SUBST no start
+ibmi: [ab........]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C     2             SUBST     C5            C10
+     C                   EVAL      M = 'STR027 [' + C10 + ']'
+
+== STR028 SUBST lit
+ibmi: [y.........]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C                   SUBST     'xy':2        C10
+     C                   EVAL      M = 'STR028 [' + C10 + ']'
+
+== STR031 SUBST(P) f1 len
+ibmi: [bcd       ]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C     3             SUBST(P)  C5:2          C10
+     C                   EVAL      M = 'STR031 [' + C10 + ']'
+
+== STR032 SUBST(P) no len
+ibmi: [bcde      ]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C                   SUBST(P)  C5:2          C10
+     C                   EVAL      M = 'STR032 [' + C10 + ']'
+
+== STR033 SUBST(P) no start
+ibmi: [ab        ]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C     2             SUBST(P)  C5            C10
+     C                   EVAL      M = 'STR033 [' + C10 + ']'
+
+== STR034 SUBST(P) lit
+ibmi: [y         ]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C10 = '..........'
+     C                   SUBST(P)  'xy':2        C10
+     C                   EVAL      M = 'STR034 [' + C10 + ']'
+
+== STR037 SCAN found
+ibmi: [2 1]
+     C                   EVAL      N = 77
+     C                   SETOFF                                       60
+     C     'b'           SCAN      'abcabc'      N                        60
+     C                   EVAL      M = 'STR037 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== STR038 SCAN miss
+ibmi: [0 0]
+     C                   EVAL      N = 77
+     C                   SETOFF                                       60
+     C     'z'           SCAN      'abc'         N                        60
+     C                   EVAL      M = 'STR038 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== STR039 SCAN start
+ibmi: [5 1]
+     C                   EVAL      N = 77
+     C                   SETOFF                                       60
+     C     'b'           SCAN      'abcabc':3    N                        60
+     C                   EVAL      M = 'STR039 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== STR040 SCAN len
+ibmi: [3 1]
+     C                   EVAL      N = 77
+     C                   SETOFF                                       60
+     C     'ab':1        SCAN      'xxaxx':1     N                        60
+     C                   EVAL      M = 'STR040 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== STR041 SCAN array
+ibmi: [1357]
+     C                   EVAL      NA = 0
+     C     'a'           SCAN      'abababab'    NA
+     C                   EVAL      M = 'STR041 [' + %CHAR(NA(1)) + %CHAR(NA(2))
+     C                             + %CHAR(NA(3)) + %CHAR(NA(4)) + ']'
+
+== STR042 CHECK
+ibmi: [3 1]
+     C     '0123456789'  CHECK     '12a45'       N                        60
+     C                   EVAL      M = 'STR042 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== STR043 CHECK ok
+ibmi: [0 0]
+     C                   EVAL      N = 77
+     C     '12'          CHECK     '12'          N                        60
+     C                   EVAL      M = 'STR043 [' + %CHAR(N) + ' ' + *IN60 + ']'
+
+== STR044 CHECKR
+ibmi: [2]
+     C                   EVAL      C5 = 'ab'
+     C     ' '           CHECKR    C5            N
+     C                   EVAL      M = 'STR044 [' + %CHAR(N) + ']'
+
+== STR045 XLATE
+ibmi: [ABCABC....]
+     C                   EVAL      C10 = '..........'
+     C     'abc':'ABC'   XLATE     'abcabc'      C10
+     C                   EVAL      M = 'STR045 [' + C10 + ']'
+
+== STR046 XLATE(P)
+ibmi: [ABCABC    ]
+     C                   EVAL      C10 = '..........'
+     C     'abc':'ABC'   XLATE(P)  'abcabc'      C10
+     C                   EVAL      M = 'STR046 [' + C10 + ']'
+
+== STR047 XLATE start
+ibmi: [abCABC....]
+     C                   EVAL      C10 = '..........'
+     C     'abc':'ABC'   XLATE     'abcabc':3    C10
+     C                   EVAL      M = 'STR047 [' + C10 + ']'
+
+== STR048 TESTN 123
+ibmi: [100]
+     C                   EVAL      C3 = '123'
+     C                   SETOFF                                       616263
+     C                   TESTN                   C3                   616263
+     C                   EVAL      M = 'STR048 [' + *IN61 + *IN62 + *IN63 + ']'
+
+== STR049 TESTN _12
+ibmi: [010]
+     C                   EVAL      C3 = ' 12'
+     C                   SETOFF                                       616263
+     C                   TESTN                   C3                   616263
+     C                   EVAL      M = 'STR049 [' + *IN61 + *IN62 + *IN63 + ']'
+
+== STR050 TESTN __
+ibmi: [001]
+     C                   EVAL      C3 = '  '
+     C                   SETOFF                                       616263
+     C                   TESTN                   C3                   616263
+     C                   EVAL      M = 'STR050 [' + *IN61 + *IN62 + *IN63 + ']'
+
+== STR051 TESTN A12
+ibmi: [000]
+     C                   EVAL      C3 = 'A12'
+     C                   SETOFF                                       616263
+     C                   TESTN                   C3                   616263
+     C                   EVAL      M = 'STR051 [' + *IN61 + *IN62 + *IN63 + ']'
+
+== STR052 TESTN 1_2
+ibmi: [000]
+     C                   EVAL      C3 = '1 2'
+     C                   SETOFF                                       616263
+     C                   TESTN                   C3                   616263
+     C                   EVAL      M = 'STR052 [' + *IN61 + *IN62 + *IN63 + ']'
+
+== STR053 TESTN 12J
+ibmi: [100]
+     C                   EVAL      C3 = '12J'
+     C                   SETOFF                                       616263
+     C                   TESTN                   C3                   616263
+     C                   EVAL      M = 'STR053 [' + *IN61 + *IN62 + *IN63 + ']'

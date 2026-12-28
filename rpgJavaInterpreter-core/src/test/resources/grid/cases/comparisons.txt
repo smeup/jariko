@@ -1,0 +1,996 @@
+== CMP001 c3=c5 padded
+ibmi: [E  ]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C5 = 'AB'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = C5
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < C5
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > C5
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP001 [' + %SUBST(C30:1:3) + ']'
+
+== CMP002 c3 AB ? ABA
+ibmi: [ L ]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C5 = 'ABA'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = C5
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < C5
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > C5
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP002 [' + %SUBST(C30:1:3) + ']'
+
+== CMP003 v AB ? "AB "
+ibmi: [E  ]
+     C                   EVAL      V10 = 'AB'
+     C                   EVAL      W10 = 'AB '
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        V10 = W10
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        V10 < W10
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        V10 > W10
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP003 [' + %SUBST(C30:1:3) + ']'
+
+== CMP004 v empty ? *BLANKS
+ibmi: [E  ]
+     C                   EVAL      V10 = ''
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        V10 = *BLANKS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        V10 < *BLANKS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        V10 > *BLANKS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP004 [' + %SUBST(C30:1:3) + ']'
+
+== CMP005 v "  " ? *BLANKS
+ibmi: [E  ]
+     C                   EVAL      V10 = '  '
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        V10 = *BLANKS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        V10 < *BLANKS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        V10 > *BLANKS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP005 [' + %SUBST(C30:1:3) + ']'
+
+== CMP006 v empty ? lit blank
+ibmi: [E  ]
+     C                   EVAL      V10 = ''
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        V10 = ' '
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        V10 < ' '
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        V10 > ' '
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP006 [' + %SUBST(C30:1:3) + ']'
+
+== CMP007 c3 ? lit
+ibmi: [E  ]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = 'AB   '
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < 'AB   '
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > 'AB   '
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP007 [' + %SUBST(C30:1:3) + ']'
+
+== CMP008 lower ? upper
+ibmi: [ L ]
+     C                   EVAL      C3 = 'a'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = 'A'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < 'A'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > 'A'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP008 [' + %SUBST(C30:1:3) + ']'
+
+== CMP009 letter ? digit
+ibmi: [ L ]
+     C                   EVAL      C3 = 'A'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = '1'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < '1'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > '1'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP009 [' + %SUBST(C30:1:3) + ']'
+
+== CMP010 lower ? digit
+ibmi: [ L ]
+     C                   EVAL      C3 = 'z'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = '0'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < '0'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > '0'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP010 [' + %SUBST(C30:1:3) + ']'
+
+== CMP011 blank ? letter
+ibmi: [ L ]
+     C                   EVAL      C3 = ' '
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = 'A'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < 'A'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > 'A'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP011 [' + %SUBST(C30:1:3) + ']'
+
+== CMP012 £ ? A
+ibmi: [ L ]
+     C                   EVAL      C3 = '£'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = 'A'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < 'A'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > 'A'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP012 [' + %SUBST(C30:1:3) + ']'
+
+== CMP013 § ? A
+ibmi: [ L ]
+     C                   EVAL      C3 = '§'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = 'A'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < 'A'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > 'A'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP013 [' + %SUBST(C30:1:3) + ']'
+
+== CMP014 # ? A
+ibmi: [ L ]
+     C                   EVAL      C3 = '#'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = 'A'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < 'A'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > 'A'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP014 [' + %SUBST(C30:1:3) + ']'
+
+== CMP015 . ? space
+ibmi: [  G]
+     C                   EVAL      C3 = '.'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = ' '
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < ' '
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > ' '
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP015 [' + %SUBST(C30:1:3) + ']'
+
+== CMP016 _ ? -
+ibmi: [  G]
+     C                   EVAL      C3 = '_'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = '-'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < '-'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > '-'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP016 [' + %SUBST(C30:1:3) + ']'
+
+== CMP017 I ? J
+ibmi: [ L ]
+     C                   EVAL      C3 = 'I'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = 'J'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < 'J'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > 'J'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP017 [' + %SUBST(C30:1:3) + ']'
+
+== CMP018 c3 ? *BLANKS
+ibmi: [E  ]
+     C                   EVAL      C3 = ' '
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = *BLANKS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < *BLANKS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > *BLANKS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP018 [' + %SUBST(C30:1:3) + ']'
+
+== CMP019 c3 ? *ZEROS
+ibmi: [E  ]
+     C                   EVAL      C3 = '000'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = *ZEROS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < *ZEROS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > *ZEROS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP019 [' + %SUBST(C30:1:3) + ']'
+
+== CMP020 c3 0__ ? *ZEROS
+ibmi: [ L ]
+     C                   EVAL      C3 = '0'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = *ZEROS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < *ZEROS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > *ZEROS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP020 [' + %SUBST(C30:1:3) + ']'
+
+== CMP021 c3 ? *HIVAL
+ibmi: [E  ]
+     C                   EVAL      C3 = *HIVAL
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = *HIVAL
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < *HIVAL
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > *HIVAL
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP021 [' + %SUBST(C30:1:3) + ']'
+
+== CMP022 c3 text ? *HIVAL
+ibmi: [ L ]
+     C                   EVAL      C3 = 'zzz'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = *HIVAL
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < *HIVAL
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > *HIVAL
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP022 [' + %SUBST(C30:1:3) + ']'
+
+== CMP023 c3 text ? *LOVAL
+ibmi: [  G]
+     C                   EVAL      C3 = '   '
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C3 = *LOVAL
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C3 < *LOVAL
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C3 > *LOVAL
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP023 [' + %SUBST(C30:1:3) + ']'
+
+== CMP024 v ? *HIVAL
+ibmi: [ L ]
+     C                   EVAL      V10 = 'ZZ'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        V10 = *HIVAL
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        V10 < *HIVAL
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        V10 > *HIVAL
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP024 [' + %SUBST(C30:1:3) + ']'
+
+== CMP025 c5 ? *ALLab
+ibmi: [E  ]
+     C                   EVAL      C5 = 'ababa'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        C5 = *ALL'ab'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        C5 < *ALL'ab'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        C5 > *ALL'ab'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP025 [' + %SUBST(C30:1:3) + ']'
+
+== CMP026 v ? *ALLab
+ibmi: [E  ]
+     C                   EVAL      V10 = 'aba'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        V10 = *ALL'ab'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        V10 < *ALL'ab'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        V10 > *ALL'ab'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP026 [' + %SUBST(C30:1:3) + ']'
+
+== CMP027 p ? z same
+ibmi: [E  ]
+     C                   EVAL      P72 = -1.5
+     C                   EVAL      Z52 = -1.5
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        P72 = Z52
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        P72 < Z52
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        P72 > Z52
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP027 [' + %SUBST(C30:1:3) + ']'
+
+== CMP028 p 0 ? *ZEROS
+ibmi: [E  ]
+     C                   EVAL      P72 = 0
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        P72 = *ZEROS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        P72 < *ZEROS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        P72 > *ZEROS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP028 [' + %SUBST(C30:1:3) + ']'
+
+== CMP029 p neg ? *ZEROS
+ibmi: [ L ]
+     C                   EVAL      P72 = -0.01
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        P72 = *ZEROS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        P72 < *ZEROS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        P72 > *ZEROS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP029 [' + %SUBST(C30:1:3) + ']'
+
+== CMP030 p ? *HIVAL
+ibmi: [E  ]
+     C                   EVAL      P50 = 99999
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        P50 = *HIVAL
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        P50 < *HIVAL
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        P50 > *HIVAL
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP030 [' + %SUBST(C30:1:3) + ']'
+
+== CMP031 p ? *LOVAL
+ibmi: [E  ]
+     C                   EVAL      P50 = -99999
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        P50 = *LOVAL
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        P50 < *LOVAL
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        P50 > *LOVAL
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP031 [' + %SUBST(C30:1:3) + ']'
+
+== CMP032 z ? lit dec
+ibmi: [E  ]
+     C                   EVAL      Z52 = 1.10
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        Z52 = 1.1
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        Z52 < 1.1
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        Z52 > 1.1
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP032 [' + %SUBST(C30:1:3) + ']'
+
+== CMP033 int ? packed
+ibmi: [E  ]
+     C                   EVAL      I10 = -3
+     C                   EVAL      P50 = -3
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        I10 = P50
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        I10 < P50
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        I10 > P50
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP033 [' + %SUBST(C30:1:3) + ']'
+
+== CMP034 ind off ? *OFF
+ibmi: [E  ]
+     C                   EVAL      IND = *OFF
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        IND = *OFF
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        IND < *OFF
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        IND > *OFF
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP034 [' + %SUBST(C30:1:3) + ']'
+
+== CMP035 ind on ? '1'
+ibmi: [E  ]
+     C                   EVAL      IND = *ON
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        IND = '1'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        IND < '1'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        IND > '1'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP035 [' + %SUBST(C30:1:3) + ']'
+
+== CMP036 ind ? c1
+ibmi: [E  ]
+     C                   EVAL      IND = *ON
+     C                   EVAL      C1 = '1'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        IND = C1
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        IND < C1
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        IND > C1
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP036 [' + %SUBST(C30:1:3) + ']'
+
+== CMP037 ds ? c
+ibmi: [E  ]
+     C                   EVAL      DS1 = 'abc'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        DS1 = 'abc'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        DS1 < 'abc'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        DS1 > 'abc'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP037 [' + %SUBST(C30:1:3) + ']'
+
+== CMP038 ds ? *BLANKS
+ibmi: [E  ]
+     C                   EVAL      DS1 = *BLANKS
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        DS1 = *BLANKS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        DS1 < *BLANKS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        DS1 > *BLANKS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP038 [' + %SUBST(C30:1:3) + ']'
+
+== CMP039 subst ? lit
+ibmi: [E  ]
+     C                   EVAL      C5 = 'abcde'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        %SUBST(C5:2:2) = 'bc'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        %SUBST(C5:2:2) < 'bc'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        %SUBST(C5:2:2) > 'bc'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP039 [' + %SUBST(C30:1:3) + ']'
+
+== CMP040 trim ? lit
+ibmi: [E  ]
+     C                   EVAL      C5 = '  x'
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        %TRIM(C5) = 'x'
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        %TRIM(C5) < 'x'
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        %TRIM(C5) > 'x'
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP040 [' + %SUBST(C30:1:3) + ']'
+
+== CMP041 elem ? *BLANKS
+ibmi: [E  ]
+     C                   EVAL      A3 = ' '
+     C                   EVAL      C30 = *BLANKS
+     C                   IF        A3(2) = *BLANKS
+     C                   EVAL      %SUBST(C30:1:1) = 'E'
+     C                   ENDIF
+     C                   IF        A3(2) < *BLANKS
+     C                   EVAL      %SUBST(C30:2:1) = 'L'
+     C                   ENDIF
+     C                   IF        A3(2) > *BLANKS
+     C                   EVAL      %SUBST(C30:3:1) = 'G'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP041 [' + %SUBST(C30:1:3) + ']'
+
+== CMP042 IFxx c3 c5
+ibmi: [YnnYnY]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C5 = 'AB'
+     C                   EVAL      C30 = 'nnnnnn'
+     C     C3            IFEQ      C5
+     C                   EVAL      %SUBST(C30:1:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFNE      C5
+     C                   EVAL      %SUBST(C30:2:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFLT      C5
+     C                   EVAL      %SUBST(C30:3:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFLE      C5
+     C                   EVAL      %SUBST(C30:4:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFGT      C5
+     C                   EVAL      %SUBST(C30:5:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFGE      C5
+     C                   EVAL      %SUBST(C30:6:1) = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP042 [' + %SUBST(C30:1:6) + ']'
+
+== CMP043 WHENxx IFxx c3 c5
+ibmi: [=]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C5 = 'AB'
+     C                   SELECT
+     C     C3            WHENLT    C5
+     C                   EVAL      C1 = '<'
+     C     C3            WHENGT    C5
+     C                   EVAL      C1 = '>'
+     C                   OTHER
+     C                   EVAL      C1 = '='
+     C                   ENDSL
+     C                   EVAL      M = 'CMP043 [' + C1 + ']'
+
+== CMP044 COMP IFxx c3 c5
+ibmi: [001]
+     C                   EVAL      C3 = 'AB'
+     C                   EVAL      C5 = 'AB'
+     C                   SETOFF                                       919293
+     C     C3            COMP      C5                                 919293
+     C                   EVAL      M = 'CMP044 [' + *IN91 + *IN92 + *IN93 + ']'
+
+== CMP045 IFxx p lit
+ibmi: [nYYYnn]
+     C                   EVAL      P50 = -2
+     C                   EVAL      C30 = 'nnnnnn'
+     C     P50           IFEQ      1
+     C                   EVAL      %SUBST(C30:1:1) = 'Y'
+     C                   ENDIF
+     C     P50           IFNE      1
+     C                   EVAL      %SUBST(C30:2:1) = 'Y'
+     C                   ENDIF
+     C     P50           IFLT      1
+     C                   EVAL      %SUBST(C30:3:1) = 'Y'
+     C                   ENDIF
+     C     P50           IFLE      1
+     C                   EVAL      %SUBST(C30:4:1) = 'Y'
+     C                   ENDIF
+     C     P50           IFGT      1
+     C                   EVAL      %SUBST(C30:5:1) = 'Y'
+     C                   ENDIF
+     C     P50           IFGE      1
+     C                   EVAL      %SUBST(C30:6:1) = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP045 [' + %SUBST(C30:1:6) + ']'
+
+== CMP046 WHENxx IFxx p lit
+ibmi: [<]
+     C                   EVAL      P50 = -2
+     C                   SELECT
+     C     P50           WHENLT    1
+     C                   EVAL      C1 = '<'
+     C     P50           WHENGT    1
+     C                   EVAL      C1 = '>'
+     C                   OTHER
+     C                   EVAL      C1 = '='
+     C                   ENDSL
+     C                   EVAL      M = 'CMP046 [' + C1 + ']'
+
+== CMP047 COMP IFxx p lit
+ibmi: [010]
+     C                   EVAL      P50 = -2
+     C                   SETOFF                                       919293
+     C     P50           COMP      1                                  919293
+     C                   EVAL      M = 'CMP047 [' + *IN91 + *IN92 + *IN93 + ']'
+
+== CMP048 IFxx v blanks
+ibmi: [YnnYnY]
+     C                   EVAL      V10 = ''
+     C                   EVAL      C30 = 'nnnnnn'
+     C     V10           IFEQ      *BLANKS
+     C                   EVAL      %SUBST(C30:1:1) = 'Y'
+     C                   ENDIF
+     C     V10           IFNE      *BLANKS
+     C                   EVAL      %SUBST(C30:2:1) = 'Y'
+     C                   ENDIF
+     C     V10           IFLT      *BLANKS
+     C                   EVAL      %SUBST(C30:3:1) = 'Y'
+     C                   ENDIF
+     C     V10           IFLE      *BLANKS
+     C                   EVAL      %SUBST(C30:4:1) = 'Y'
+     C                   ENDIF
+     C     V10           IFGT      *BLANKS
+     C                   EVAL      %SUBST(C30:5:1) = 'Y'
+     C                   ENDIF
+     C     V10           IFGE      *BLANKS
+     C                   EVAL      %SUBST(C30:6:1) = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP048 [' + %SUBST(C30:1:6) + ']'
+
+== CMP049 WHENxx IFxx v blanks
+ibmi: [=]
+     C                   EVAL      V10 = ''
+     C                   SELECT
+     C     V10           WHENLT    *BLANKS
+     C                   EVAL      C1 = '<'
+     C     V10           WHENGT    *BLANKS
+     C                   EVAL      C1 = '>'
+     C                   OTHER
+     C                   EVAL      C1 = '='
+     C                   ENDSL
+     C                   EVAL      M = 'CMP049 [' + C1 + ']'
+
+== CMP050 COMP IFxx v blanks
+ibmi: [001]
+     C                   EVAL      V10 = ''
+     C                   SETOFF                                       919293
+     C     V10           COMP      *BLANKS                            919293
+     C                   EVAL      M = 'CMP050 [' + *IN91 + *IN92 + *IN93 + ']'
+
+== CMP051 IFxx lower upper
+ibmi: [nYYYnn]
+     C                   EVAL      C3 = 'a'
+     C                   EVAL      C30 = 'nnnnnn'
+     C     C3            IFEQ      'A'
+     C                   EVAL      %SUBST(C30:1:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFNE      'A'
+     C                   EVAL      %SUBST(C30:2:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFLT      'A'
+     C                   EVAL      %SUBST(C30:3:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFLE      'A'
+     C                   EVAL      %SUBST(C30:4:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFGT      'A'
+     C                   EVAL      %SUBST(C30:5:1) = 'Y'
+     C                   ENDIF
+     C     C3            IFGE      'A'
+     C                   EVAL      %SUBST(C30:6:1) = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP051 [' + %SUBST(C30:1:6) + ']'
+
+== CMP052 WHENxx IFxx lower upper
+ibmi: [<]
+     C                   EVAL      C3 = 'a'
+     C                   SELECT
+     C     C3            WHENLT    'A'
+     C                   EVAL      C1 = '<'
+     C     C3            WHENGT    'A'
+     C                   EVAL      C1 = '>'
+     C                   OTHER
+     C                   EVAL      C1 = '='
+     C                   ENDSL
+     C                   EVAL      M = 'CMP052 [' + C1 + ']'
+
+== CMP053 COMP IFxx lower upper
+ibmi: [010]
+     C                   EVAL      C3 = 'a'
+     C                   SETOFF                                       919293
+     C     C3            COMP      'A'                                919293
+     C                   EVAL      M = 'CMP053 [' + *IN91 + *IN92 + *IN93 + ']'
+
+== CMP054 IFEQ OREQ ANDNE
+ibmi: [Y]
+     C                   EVAL      C3 = 'B'
+     C                   EVAL      P50 = 2
+     C                   EVAL      C1 = 'n'
+     C     C3            IFEQ      'A'
+     C     C3            OREQ      'B'
+     C     P50           ANDNE     1
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP054 [' + C1 + ']'
+
+== CMP055 AND OR precedence
+ibmi: [Y]
+     C                   EVAL      P50 = 2
+     C                   EVAL      C1 = 'n'
+     C                   IF        P50 = 2 OR P50 = 3 AND P50 = 4
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP055 [' + C1 + ']'
+
+== CMP056 NOT ind
+ibmi: [Y]
+     C                   EVAL      IND = *OFF
+     C                   EVAL      C1 = 'n'
+     C                   IF        NOT IND
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP056 [' + C1 + ']'
+
+== CMP057 %LOOKUP bb
+ibmi: [2]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      N = %LOOKUP('bb': A3)
+     C                   EVAL      M = 'CMP057 [' + %CHAR(N) + ']'
+
+== CMP058 LOOKUP op bb
+ibmi: [1 2]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C3 = 'bb'
+     C                   SETOFF                                       50
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    A3(K)                                  50
+     C                   EVAL      M = 'CMP058 [' + *IN50 + ' ' + %CHAR(K) + ']'
+
+== CMP059 %LOOKUP b
+ibmi: [0]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      N = %LOOKUP('b': A3)
+     C                   EVAL      M = 'CMP059 [' + %CHAR(N) + ']'
+
+== CMP060 LOOKUP op b
+ibmi: [0 1]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C3 = 'b'
+     C                   SETOFF                                       50
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    A3(K)                                  50
+     C                   EVAL      M = 'CMP060 [' + *IN50 + ' ' + %CHAR(K) + ']'
+
+== CMP061 %LOOKUP zz
+ibmi: [0]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      N = %LOOKUP('zz': A3)
+     C                   EVAL      M = 'CMP061 [' + %CHAR(N) + ']'
+
+== CMP062 LOOKUP op zz
+ibmi: [0 1]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C3 = 'zz'
+     C                   SETOFF                                       50
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    A3(K)                                  50
+     C                   EVAL      M = 'CMP062 [' + *IN50 + ' ' + %CHAR(K) + ']'
+
+== CMP063 %LOOKUP *BLANKS
+ibmi: [3]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      N = %LOOKUP(*BLANKS: A3)
+     C                   EVAL      M = 'CMP063 [' + %CHAR(N) + ']'
+
+== CMP064 LOOKUP op *BLANKS
+ibmi: [1 3]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C3 = *BLANKS
+     C                   SETOFF                                       50
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    A3(K)                                  50
+     C                   EVAL      M = 'CMP064 [' + *IN50 + ' ' + %CHAR(K) + ']'
+
+== CMP065 %LOOKUP mm 
+ibmi: [1]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      N = %LOOKUP('mm ': A3)
+     C                   EVAL      M = 'CMP065 [' + %CHAR(N) + ']'
+
+== CMP066 LOOKUP op mm 
+ibmi: [1 1]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C3 = 'mm '
+     C                   SETOFF                                       50
+     C                   Z-ADD     1             K
+     C     C3            LOOKUP    A3(K)                                  50
+     C                   EVAL      M = 'CMP066 [' + *IN50 + ' ' + %CHAR(K) + ']'
+
+== CMP067 %LOOKUP start
+ibmi: [4]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      N = %LOOKUP('bb': A3: 3)
+     C                   EVAL      M = 'CMP067 [' + %CHAR(N) + ']'
+
+== CMP068 %LOOKUP start count
+ibmi: [0]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      N = %LOOKUP('bb': A3: 3: 1)
+     C                   EVAL      M = 'CMP068 [' + %CHAR(N) + ']'
+
+== CMP069 %LOOKUP var arg
+ibmi: [2]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      V10 = 'bb'
+     C                   EVAL      N = %LOOKUP(V10: A3)
+     C                   EVAL      M = 'CMP069 [' + %CHAR(N) + ']'
+
+== CMP070 %LOOKUP longer arg
+ibmi: [0]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C5 = 'bbxx'
+     C                   EVAL      N = %LOOKUP(C5: A3)
+     C                   EVAL      M = 'CMP070 [' + %CHAR(N) + ']'
+
+== CMP071 IF %LOOKUP > 0
+ibmi: [Y]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C1 = 'n'
+     C                   IF        %LOOKUP('mm': A3) > 0
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP071 [' + C1 + ']'
+
+== CMP072 %TLOOKUP-free in OR
+ibmi: [Y]
+     C                   EVAL      A3(1) = 'mm'
+     C                   EVAL      A3(2) = 'bb'
+     C                   EVAL      A3(3) = ''
+     C                   EVAL      A3(4) = 'bb'
+     C                   EVAL      C1 = 'n'
+     C                   IF        %LOOKUP('qq': A3) = 0
+     C                   EVAL      C1 = 'Y'
+     C                   ENDIF
+     C                   EVAL      M = 'CMP072 [' + C1 + ']'

@@ -1,0 +1,193 @@
+case	issue	jariko today	cause
+MVL003	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL004	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL007	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL008	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL011	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL012	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL015	none	[99999]	S4 MOVE/MOVEL into a numeric field does not move blanks
+MVL016	none	[-111.111111]	S4 MOVE/MOVEL into a numeric field does not move blanks
+MVL023	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL024	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL027	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL028	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL035	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL036	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL073	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
+MVL075	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVL076	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVL079	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL080	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL083	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL084	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL087	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL088	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL096	none	[-120.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL099	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL100	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL103	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL104	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL111	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL112	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL116	none	[-45.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL120	none	[-1.230000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL124	none	[-.123400]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL128	none	[-125.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL136	none	[-100.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
+MVL151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVL152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVL155	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL156	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVL157	none	[1299]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
+MVL164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
+MVL168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
+MVL178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
+MVL179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
+MVR003	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR004	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR007	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR008	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR011	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR012	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR023	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR024	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR027	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR028	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR032	none	[111.111111]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
+MVR035	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR036	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR073	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
+MVR075	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVR076	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVR079	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR080	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR083	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR084	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR087	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR088	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR099	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR100	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR103	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR104	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR111	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR112	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
+MVR151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVR152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
+MVR155	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR156	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR157	none	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
+MVR164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
+MVR168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
+MVR178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
+MVR179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
+ASG036	none	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
+ASG038	none	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
+ASG058	none	CRASH UnsupportedOperationException	C12 array concatenated with a literal (similar: #1069)
+ASG080	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
+ASG081	#1030	[1/1]	S15 *ON/*OFF into a character field sets only one character
+ASG082	#1030	[0    ]	S15 *ON/*OFF into a character field sets only one character
+ASG083	#1030	[0/1]	S15 *ON/*OFF into a character field sets only one character
+CMP030	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP031	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP035	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP036	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP037	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP038	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
+LKP012	none	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP015	none	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP016	none	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP017	none	[1]	S14 %LOOKUP with an argument shorter than the element
+LKP018	none	[5]	S14 %LOOKUP with an argument shorter than the element
+LKP032	none	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP035	none	[2]	S14 %LOOKUP with an argument shorter than the element
+LKP036	none	[4]	S14 %LOOKUP with an argument shorter than the element
+LKP037	none	[3]	S14 %LOOKUP with an argument shorter than the element
+LKP038	none	[3]	S14 %LOOKUP with an argument shorter than the element
+LKP071	none	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
+LKP072	none	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
+ART009	none	[12]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+ART011	none	[-12]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+ART022	none	[999.99]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+ART044	none	[*ERROR]	C13 DIV with an overflowing quotient
+ART053	#1004	CRASH ArithmeticException	DIV by zero
+ART080	none	[-3]	S17 %INTH of a negative value
+ART081	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+ART090	none	[54 11]	S13 increment of ENDDO/END ignored
+BIF013	#1038	[**a*b**/7]	S16 %TRIM/%TRIMR with the characters to trim
+BIF014	#1038	[*-a-*/5]	S16 %TRIM/%TRIMR with the characters to trim
+BIF015	#1038	[000/3]	S16 %TRIM/%TRIMR with the characters to trim
+BIF016	#1038	[a./2]	S16 %TRIM/%TRIMR with the characters to trim
+BIF028	none	[b    ]	S19 %SUBST out of bounds raises no error
+BIF029	#1026	[aXYZd]	S1 %SUBST on the left of EVAL ignores the length
+BIF032	#1026	[aBlan]	S1 %SUBST on the left of EVAL ignores the length
+BIF053	none	CRASH NotImplementedError	C14 %LEN of an indicator
+BIF058	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
+BIF059	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
+BIF083	none	[ERR]	C2 %INT/%DEC reject strings accepted by IBM i
+BIF086	none	[ERR]	C2 %INT/%DEC reject strings accepted by IBM i
+BIF087	none	[ERR]	C2 %INT/%DEC reject strings accepted by IBM i
+BIF108	none	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
+BIF109	none	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
+BIF110	none	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
+BIF115	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF116	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF117	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF118	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF119	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+BIF120	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+EDT025	none	[        /8]	S9 %EDITC codes A and J of zero without decimals give blanks
+EDT035	none	[       /7]	S9 %EDITC codes A and J of zero without decimals give blanks
+EDT051	none	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
+EDT069	none	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
+EDT094	none	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
+EDT095	none	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
+EDT099	none	[ 123456&KG/10]	S18 %EDITW with & or * in the edit word
+EDT103	none	[          /10]	S18 %EDITW with & or * in the edit word
+EDT107	none	[      7&KG/10]	S18 %EDITW with & or * in the edit word
+EDT111	none	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
+STR042	none	[3 0]	S10 CHECK does not set the found indicator
+STR044	none	[1]	S11 CHECKR gives a wrong position on trailing blanks
+STR045	none	[ABCABC    ]	S8 XLATE without (P) blanks the rest of the result
+STR047	none	[abCABC    ]	S8 XLATE without (P) blanks the rest of the result
+STR053	none	[000]	S12 TESTN sets no indicator
+DSV010	#997	[0         ]	numeric subfield with invalid bytes
+DSV014	none	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay leaves zeros (similar: #1000)
+FUP029	none	[45 10]	S13 increment of ENDDO/END ignored
+FUP030	none	[45 10]	S13 increment of ENDDO/END ignored
+FUP031	none	[45 10]	S13 increment of ENDDO/END ignored
+FUP032	none	[2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP033	none	[2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP034	none	[-2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP035	none	[-2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP036	none	[3]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP037	none	[3]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP038	none	[-1]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP039	none	[-1]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
+FUP045	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP046	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP047	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP048	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP049	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
+FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
+FUP052	#1026	[aXYZc]	S1 %SUBST on the left of EVAL ignores the length
+FUP054	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
+FUP055	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
+FUP056	#1030	[1  ]	S15 *ON/*OFF into a character field sets only one character
+FUP057	#1030	[1  ]	S15 *ON/*OFF into a character field sets only one character
+FUP059	#1030	[0  ]	S15 *ON/*OFF into a character field sets only one character
+FUP060	#1030	[0  ]	S15 *ON/*OFF into a character field sets only one character
+FUP062	none	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
+FUP063	none	[3 0]	S10 CHECK does not set the found indicator
+FUP065	none	[        ]	S9 %EDITC codes A and J of zero without decimals give blanks
+FUP067	none	[  1&23]	S18 %EDITW with & or * in the edit word
+FUP069	none	[99999]	S4 MOVE/MOVEL into a numeric field does not move blanks
+FUP070	none	[99999]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
+FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
+FUP074	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
+FUP077	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
+FUP078	none	[n]	S7 numeric field = *HIVAL or *LOVAL is false
+FUP080	none	[n]	S7 numeric field = *HIVAL or *LOVAL is false
+FUP082	#1044	[n000]	S21 MOVE/MOVEL *ZEROS into an indicator
