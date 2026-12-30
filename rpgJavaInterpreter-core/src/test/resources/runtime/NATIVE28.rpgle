@@ -5,7 +5,7 @@
       * otherwise; into characters a negative number moves in zoned form,
       * the sign in its last character. Run by NativeRuntimeTest, which
       * expects the same output on both runtimes:
-      * -905 -50987 -12 -4305 [ab0N], then -910 -100987 -12 -4310 [ab1I].
+      * -905 -50987 -12 -4305 [ab0N], then -910 -100987 -12 -4310 [ab1}].
       * RPG notes: fixed format, D = declarations (DS1: data structure,
       * ZF a zoned field of 6 digits, CF 4 characters; S = standalone
       * variable, length and decimals), C = code. MOVE copies the source

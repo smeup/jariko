@@ -811,6 +811,29 @@ fun decodeUnsigned(
 }
 
 /**
+ * The last character of a negative zoned number that ends with [digit]: x'D0' to x'D9' on IBM i (verified there, jariko
+ * issue 1115), that is `}` for 0 and `J` to `R` for 1 to 9 in Cp037, the code page of jariko.
+ */
+internal fun negativeZonedDigit(digit: Char): Char = if (digit == '0') '}' else digit + ('J' - '1')
+
+/** What [signedZonedDigit] gives for a character that is not a digit with a sign. */
+internal const val NOT_A_SIGNED_DIGIT = Int.MIN_VALUE
+
+/**
+ * The digit of [c], the last character of a zoned number, when it holds a sign: the digit for a positive one (`{` and
+ * `A` to `I`, x'C0' to x'C9'), its `inv()` for a negative one (see [negativeZonedDigit]), so that 0 keeps its sign.
+ * [NOT_A_SIGNED_DIGIT] for any other character, a plain digit included.
+ */
+internal fun signedZonedDigit(c: Char): Int =
+    when (c) {
+        '}' -> 0.inv()
+        in 'J'..'R' -> (c - 'J' + 1).inv()
+        '{' -> 0
+        in 'A'..'I' -> c - 'A' + 1
+        else -> NOT_A_SIGNED_DIGIT
+    }
+
+/**
  * Encode a zoned value for a data structure
  */
 fun encodeToZoned(
@@ -825,7 +848,7 @@ fun encodeToZoned(
     inChars.toCharArray(out, out.size - inChars.length)
     // the sign of a negative value is in the last digit
     if (inValue.signum() < 0) {
-        out[out.size - 1] = out[out.size - 1] + (0x0049 - 0x030)
+        out[out.size - 1] = negativeZonedDigit(out[out.size - 1])
     }
     return String(out)
 }
@@ -874,13 +897,20 @@ fun decodeFromZoned(
 ): BigDecimal {
     val builder = StringBuilder()
 
-    value.forEach {
+    value.forEachIndexed { i, it ->
         when {
             it.isDigit() -> builder.append(it)
             else -> {
+                val signed = if (i == value.length - 1) signedZonedDigit(it) else NOT_A_SIGNED_DIGIT
                 if (it.code == 0) {
                     builder.append('0')
+                } else if (signed >= 0) {
+                    builder.append('0' + signed)
+                } else if (signed != NOT_A_SIGNED_DIGIT) {
+                    builder.insert(0, '-')
+                    builder.append('0' + signed.inv())
                 } else {
+                    // not valid in a zoned number (issue #997)
                     builder.insert(0, '-')
                     builder.append((it.code - 0x0049 + 0x0030).toChar())
                 }

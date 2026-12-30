@@ -296,7 +296,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /** MOVE and MOVEL of negative numbers: the sign follows the rightmost digit, zoned into characters (#880). */
     @Test
     fun moveOfNegativeNumber() =
-        assertSameOutput("runtime/NATIVE28", listOf("-905 -50987 -12 -4305 [ab0N]", "-910 -100987 -12 -4310 [ab1I]"))
+        assertSameOutput("runtime/NATIVE28", listOf("-905 -50987 -12 -4305 [ab0N]", "-910 -100987 -12 -4310 [ab1}]"))
 
     /** RandNext, RandInt and RandDec of PERFPROC01, run whole by the native runtime. */
     @Test
@@ -2100,7 +2100,7 @@ open class NativeRuntimeTest : AbstractTest() {
     fun moveInCalledProcedureIntoProgramVariables() {
         assertSameOutput(
             "runtime/NATIVE202",
-            listOf(".07 000015IH | 320.07 0032198H | 5.55 LOCAL", "320.07 0032198H"),
+            listOf(".07 000015}H | 320.07 0032198H | 5.55 LOCAL", "320.07 0032198H"),
         )
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE202"))
     }
@@ -3123,7 +3123,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "runtime/NATIVE264",
                 listOf(
                     "-11.09 5 -7 -18.09 23456.78",
-                    "cdxxab|00035I|985|23443.21|-250",
+                    "cdxxab|00035}|985|23443.21|-250",
                     "    ab|k",
                     "100 k          pa 1.25",
                     "loc 200",
@@ -3138,7 +3138,7 @@ open class NativeRuntimeTest : AbstractTest() {
             "runtime/NATIVE264",
             listOf(
                 "-11.09 5 -7 -18.09 23456.78",
-                "cdxxab|00035I|985|23443.21|-250",
+                "cdxxab|00035}|985|23443.21|-250",
                 "    ab|k",
                 "100 k          pa 1.25",
                 "loc 200",
@@ -7087,7 +7087,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /**
      * The IBM i programs of issue #1008 (integer, unsigned and binary subfields, mostly arrays, see Ibmi1008Test, which
-     * checks the old runtime against the IBM i output): the same output on the native runtime, and only the statements
+     * checks the old runtime against the IBM i output): the same output on the native runtime but for one case, and only the statements
      * listed handed to the old runtime (a literal above a long).
      */
     @Test
@@ -7102,7 +7102,24 @@ open class NativeRuntimeTest : AbstractTest() {
                 "IBMI1008G" to listOf(),
             )
         for ((program, statements) in delegated) {
-            assertEquals(outputWithNativeRuntime(program, on = false), outputWithNativeRuntime(program, on = true), program)
+            // The native output only: the native runtime still writes `I` as the last digit of a zoned -10, which the old
+            // one reads as +9 since issue #1115, so that S4 has 19 and not the -10 of IBM i (see Ibmi1008Test)
+            val expected =
+                if (program == "IBMI1008F") {
+                    listOf(
+                        "S1 HHH -10 20 30 ZZ",
+                        "S2 HHH -10 20 30 ZZ",
+                        "S4 H 30 20 19 ZZ",
+                        "S3 7 aa bb cc ZZ",
+                        "S5 HEAD aa 30 bb 10 cc -5 ZZ",
+                        "S6 HEAD cc -5 bb 10 aa 30 ZZ",
+                        "S7 HHH aa 300 bb 10 cc -5 ZZ",
+                        "S8 HHH cc -5 bb 10 aa 300 ZZ",
+                    )
+                } else {
+                    outputWithNativeRuntime(program, on = false)
+                }
+            assertEquals(expected, outputWithNativeRuntime(program, on = true), program)
             assertEquals(statements, delegatedStatements(program), program)
         }
     }

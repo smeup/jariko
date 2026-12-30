@@ -59,7 +59,7 @@
       * over its left digits: 985; QL.N (23456.78) gets the digits
       * 4321 at its right: 23443.21; QL.I gets the digits 250 of K
       * (-2.50), negative: -250.
-      * Expected: cdxxab|00035I|985|23443.21|-250
+      * Expected: cdxxab|00035}|985|23443.21|-250
      C                   EVAL      K = -2.5
      C                   DO        2
      C                   EVAL      QD.S = 'xxxxxx'

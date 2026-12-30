@@ -37,14 +37,14 @@ class NumericEncodingTest {
         .toBigInteger()
         .toString()
 
-    /** Zoned as before the shortcut: digits left padded with '0', the sign in the last digit. */
+    /** Zoned as before the shortcut: digits left padded with '0', the sign in the last digit, `}` for 0 (jariko #1115). */
     private fun referenceZoned(
         value: BigDecimal,
         digits: Int,
         scale: Int,
     ): String {
         val chars = referenceDigits(value, scale).padStart(digits, '0').toCharArray()
-        if (value.signum() < 0) chars[chars.size - 1] = chars[chars.size - 1] + (0x0049 - 0x030)
+        if (value.signum() < 0) chars[chars.size - 1] = "}JKLMNOPQR"[chars[chars.size - 1] - '0']
         return String(chars)
     }
 
