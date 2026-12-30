@@ -340,6 +340,8 @@ internal fun indicatorConstantFill(
             is OffRefExpr -> "0"
             else -> return null
         }
+    // the indicators keep their value: nothing to read or build for *IN and the other indicator arrays
+    if (type is ArrayType && type.element is BooleanType) return null
     // only a varying field and an array need the value of the target: it can have none yet
     val needsCurrent = type is ArrayType || (type is StringType && type.varying)
     return fillWithCharacter(char, type, if (needsCurrent) current?.invoke() else null)
