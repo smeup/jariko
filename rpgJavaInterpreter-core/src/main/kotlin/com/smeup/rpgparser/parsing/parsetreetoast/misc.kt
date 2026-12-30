@@ -2710,6 +2710,7 @@ internal fun CsXLATEContext.toAst(conf: ToAstConfiguration = ToAstConfiguration(
     val result = this.cspec_fixed_standard_parts().result.text
     val dataDefinition = this.cspec_fixed_standard_parts().toDataDefinition(result, position, conf)
     return XlateStmt(
+        operationExtender = this.operationExtender?.text,
         from = from,
         to = to,
         string = string,
