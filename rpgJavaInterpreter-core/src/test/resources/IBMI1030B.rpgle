@@ -1,3 +1,15 @@
+      * IBMI1030B: the value of an indicator, unlike *ON and *OFF,
+      * stays one character when moved or assigned (jariko issue 1030).
+      * Run by Ibmi1030Test.indicatorValuesStayOneCharacter.
+      *
+      * RPG notes: fixed format; D = declarations (S = standalone
+      * field, DS = data structure with its subfields below it,
+      * VARYING = string of varying length, DIM = array, INZ = initial
+      * value); C = code. *ON and *OFF are the constants '1' and '0'.
+      * MOVE and MOVEL copy factor 2 into the result, from the right
+      * and from the left ((P) clears the rest first). Each case is in
+      * MONITOR, shows its result between [ ] with DSPLY, and has the
+      * expected one in its comment.
      D M               S             52
      D C1              S              1
      D C4              S              4
@@ -36,7 +48,7 @@
      D INZOFF          S              4    INZ(*OFF)
      D INZV            S              4    INZ(*ON) VARYING
      D INZA            S              3    DIM(2) INZ(*ON)
-      * K01 *IN50 C4
+      * K01 *IN50 C4 [abc1]
      C                   MONITOR
      C                   EVAL      *IN50 = *ON
      C                   EVAL      C4 = 'abcd'
@@ -46,7 +58,7 @@
      C                   EVAL      M = 'K01 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K02 *IN50 C4
+      * K02 *IN50 C4 [1bcd]
      C                   MONITOR
      C                   EVAL      *IN50 = *ON
      C                   EVAL      C4 = 'abcd'
@@ -56,7 +68,7 @@
      C                   EVAL      M = 'K02 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K03 *IN50 C4
+      * K03 *IN50 C4 [1   ]
      C                   MONITOR
      C                   EVAL      *IN50 = *ON
      C                   EVAL      C4 = 'abcd'
@@ -66,7 +78,7 @@
      C                   EVAL      M = 'K03 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K04 *IN50 C4
+      * K04 *IN50 C4 [1   ]
      C                   MONITOR
      C                   EVAL      *IN50 = *ON
      C                   EVAL      C4 = 'abcd'
@@ -76,7 +88,7 @@
      C                   EVAL      M = 'K04 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K05 *IN50 V10
+      * K05 *IN50 V10 [1/1]
      C                   MONITOR
      C                   EVAL      *IN50 = *ON
      C                   EVAL      V10 = 'qrs'
@@ -87,7 +99,7 @@
      C                   EVAL      M = 'K05 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K06 *IN50 A3
+      * K06 *IN50 A3 [1  /1  /1  ]
      C                   MONITOR
      C                   EVAL      *IN50 = *ON
      C                   EVAL      A3 = 'xyz'
@@ -98,7 +110,7 @@
      C                   EVAL      M = 'K06 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K07 *IN50 Z50
+      * K07 *IN50 Z50 [99991]
      C                   MONITOR
      C                   EVAL      *IN50 = *ON
      C                   EVAL      Z50 = 99999
@@ -108,7 +120,7 @@
      C                   EVAL      M = 'K07 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K08 IND C4
+      * K08 IND C4 [abc1]
      C                   MONITOR
      C                   EVAL      IND = *ON
      C                   EVAL      C4 = 'abcd'
@@ -118,7 +130,7 @@
      C                   EVAL      M = 'K08 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K09 IND C4
+      * K09 IND C4 [1bcd]
      C                   MONITOR
      C                   EVAL      IND = *ON
      C                   EVAL      C4 = 'abcd'
@@ -128,7 +140,7 @@
      C                   EVAL      M = 'K09 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K10 IND C4
+      * K10 IND C4 [1   ]
      C                   MONITOR
      C                   EVAL      IND = *ON
      C                   EVAL      C4 = 'abcd'
@@ -138,7 +150,7 @@
      C                   EVAL      M = 'K10 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K11 IND C4
+      * K11 IND C4 [1   ]
      C                   MONITOR
      C                   EVAL      IND = *ON
      C                   EVAL      C4 = 'abcd'
@@ -148,7 +160,7 @@
      C                   EVAL      M = 'K11 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K12 IND V10
+      * K12 IND V10 [1/1]
      C                   MONITOR
      C                   EVAL      IND = *ON
      C                   EVAL      V10 = 'qrs'
@@ -159,7 +171,7 @@
      C                   EVAL      M = 'K12 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K13 IND A3
+      * K13 IND A3 [1  /1  /1  ]
      C                   MONITOR
      C                   EVAL      IND = *ON
      C                   EVAL      A3 = 'xyz'
@@ -170,7 +182,7 @@
      C                   EVAL      M = 'K13 [*ERROR]'
      C                   ENDMON
      C     M             DSPLY
-      * K14 IND Z50
+      * K14 IND Z50 [99991]
      C                   MONITOR
      C                   EVAL      IND = *ON
      C                   EVAL      Z50 = 99999
