@@ -2147,6 +2147,8 @@ data class ZAddStmt(
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     var expression: Expression,
     override val position: Position? = null,
+    /** (H): the result is rounded half up to the decimals of the result field. */
+    val halfAdjust: Boolean = false,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
@@ -2164,6 +2166,7 @@ data class ZAddStmt(
             value = expression,
             target = target,
             interpreterCore = interpreter,
+            halfAdjust = halfAdjust,
         )
     }
 }
@@ -2252,6 +2255,8 @@ data class AddStmt(
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     val right: Expression,
     override val position: Position? = null,
+    /** (H): the result is rounded half up to the decimals of the result field. */
+    val halfAdjust: Boolean = false,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
@@ -2269,7 +2274,7 @@ data class AddStmt(
         get() = left ?: result
 
     override fun execute(interpreter: InterpreterCore) {
-        interpreter.assign(result, add(this.addend1, this.right, interpreter, position).truncatedToIntegerDigitsOf(result.type()))
+        interpreter.assign(result, add(this.addend1, this.right, interpreter, position).fixedResultFor(result.type(), halfAdjust))
     }
 }
 
@@ -2279,6 +2284,8 @@ data class ZSubStmt(
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     var expression: Expression,
     override val position: Position? = null,
+    /** (H): the result is rounded half up to the decimals of the result field. */
+    val halfAdjust: Boolean = false,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
@@ -2296,7 +2303,7 @@ data class ZSubStmt(
         require(value is NumberValue) {
             "$value should be a number"
         }
-        interpreter.assign(target, value.negate().truncatedToIntegerDigitsOf(target.type()))
+        interpreter.assign(target, value.negate().fixedResultFor(target.type(), halfAdjust))
     }
 }
 
@@ -2307,6 +2314,8 @@ data class SubStmt(
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     val right: Expression,
     override val position: Position? = null,
+    /** (H): the result is rounded half up to the decimals of the result field. */
+    val halfAdjust: Boolean = false,
 ) : Statement(position),
     StatementThatCanDefineData {
     override val loggableEntityName: String
@@ -2324,7 +2333,7 @@ data class SubStmt(
         get() = left ?: result
 
     override fun execute(interpreter: InterpreterCore) {
-        interpreter.assign(result, sub(minuend, right, interpreter, position).truncatedToIntegerDigitsOf(result.type()))
+        interpreter.assign(result, sub(minuend, right, interpreter, position).fixedResultFor(result.type(), halfAdjust))
     }
 }
 

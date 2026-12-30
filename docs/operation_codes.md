@@ -7,7 +7,7 @@ In this document, we are going to list which **Operation Codes** are so far impl
 | Operation Code | Support level | Rationale | Example |
 | ------ | ------ | ------ | ------ |
 | ACQ | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
-| ADD | Partial | `(H)` is ignored, and resulting indicators are not set | `Dr                S              5  1`<br>`C                   ADD(H)    1.25          r` — gives 1.2, expected 1.3; resulting indicators are not set either |
+| ADD | Partial | `(H)` works, but resulting indicators are not set | `Dr                S              5  1`<br>`C                   ADD       1             r                    505152` — indicators are not set |
 | ADDDUR | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | ALLOC | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | ANDEQ | Partial | Works on `IFxx` and `WHENxx`, but is dropped on `DOWxx` and `DOUxx` | `C     i             DOWLT     10`<br>`C     i             ANDLT     3`<br>`C                   ADD       1             i`<br>`C                   ENDDO` — ends with 10, expected 3 |
@@ -129,7 +129,7 @@ In this document, we are going to list which **Operation Codes** are so far impl
 | SORTA | Partial | Sorts arrays and array subfields, but `(D)` is ignored and the `ds(*).subfield` form does not parse | `Da                S              1A   DIM(3)`<br>`C                   MOVEA     'bac'         a`<br>`C                   SORTA(D)  a` — `(D)` is ignored: sorts ascending |
 | SQL | Partial | Executed through Reload connections (flag `EmbeddedSqlFlag`, otherwise mocked); `WHENEVER`, `DESCRIBE`, multi-row `FETCH` and others are unsupported | `C/EXEC SQL`<br>`C+ FETCH C1 FOR 10 ROWS INTO :arr`<br>`C/END-EXEC` — returns SQLCODE -84 |
 | SQRT | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
-| SUB | Partial | `(H)` is ignored, array operands crash, and resulting indicators are not set | `Dr                S              5  1`<br>`C     2             SUB(H)    1.25          r` — gives .7, expected .8 |
+| SUB | Partial | `(H)` works, but resulting indicators are not set, and array operands crash | `Dr                S              5  1`<br>`C                   SUB       1             r                    505152` — indicators are not set |
 | SUBDUR | Partial | Difference between dates and timestamps works, but subtracting a duration from a date is rejected at parse time | `Dd                S               D   INZ(D'2024-01-15')`<br>`C                   SUBDUR    5:*DAYS       d` — parse error on `*DAYS` |
 | SUBST | Partial | Length, start and `(P)` work, but `(E)` and the error indicator are ignored | `Dr                S              5A`<br>`C     5             SUBST(E)  'abcd':9      r` — `(E)` does not trap the error |
 | TAG | Full | Execute is a no-op; serves as jump target resolved at execution time by GOTO/CAB | - |
@@ -152,5 +152,5 @@ In this document, we are going to list which **Operation Codes** are so far impl
 | XLATE | Partial | Replacements are applied one after another, and without `(P)` the rest of the result is not kept | `C     'ab':'ba'     XLATE     'abab'        r` — gives `aaaa`, expected `baba` |
 | XML-INTO | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | XML-SAX | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
-| Z-ADD | Partial | `(H)` is ignored, and resulting indicators are not set | `Dr                S              5  1`<br>`C                   Z-ADD(H)  1.25          r` — gives 1.2, expected 1.3 |
-| Z-SUB | Partial | `(H)` is ignored, and resulting indicators are not set | `Dr                S              5  1`<br>`C                   Z-SUB(H)  1.25          r` — gives -1.2, expected -1.3 |
+| Z-ADD | Partial | `(H)` works, but resulting indicators are not set | `Dr                S              5  1`<br>`C                   Z-ADD     1             r                    505152` — indicators are not set |
+| Z-SUB | Partial | `(H)` works, but resulting indicators are not set, and an array in factor 2 crashes | `Dr                S              5  1`<br>`C                   Z-SUB     1             r                    505152` — indicators are not set |

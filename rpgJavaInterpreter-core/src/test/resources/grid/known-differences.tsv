@@ -107,9 +107,6 @@ LKP037	#1103	[3]	S14 %LOOKUP with an argument shorter than the element
 LKP038	#1103	[3]	S14 %LOOKUP with an argument shorter than the element
 LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
-ART009	#1085	[12]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-ART011	#1085	[-12]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-ART022	#1085	[999.99]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 ART044	#1107	[*ERROR]	C13 DIV with an overflowing quotient
 ART053	#1004	CRASH ArithmeticException	DIV by zero
 ART080	#1105	[-3]	S17 %INTH of a negative value
@@ -157,14 +154,6 @@ DSV014	#1000	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay l
 FUP029	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP030	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP031	#1098	[45 10]	S13 increment of ENDDO/END ignored
-FUP032	#1085	[2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP033	#1085	[2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP034	#1085	[-2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP035	#1085	[-2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP036	#1085	[3]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP037	#1085	[3]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP038	#1085	[-1]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP039	#1085	[-1]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 FUP045	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP046	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP047	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
