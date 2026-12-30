@@ -856,13 +856,25 @@ open class InternalInterpreter(
                 val length = target.length?.let { eval(it).asInt().value.toInt() }
                 val start = eval(target.start).asInt().value.toInt() - 1
 
-                val newValue =
-                    if (length == null) {
-                        StringValue(oldValue.replaceRange(start, oldValue.length, value.asString().value))
-                    } else {
-                        val paddedValue = value.asString().value.padEnd(length)
-                        StringValue(oldValue.replaceRange(start, start + length, paddedValue))
+                // only these characters change: the value is cut or completed to them (jariko issue 1026), except up to
+                // the end of an unlimited string, which takes the whole value
+                val openEnded = target.isOpenEnded()
+                val replaced = substTargetLength(oldValue.length, start, length, openEnded)
+                val newCharacters =
+                    when {
+                        openEnded && value is ZeroValue -> value.asString().value
+                        // a figurative constant fills them all
+                        value is BlanksValue || value is ZeroValue || value is AllValue || value is HiValValue || value is LowValValue ->
+                            coerce(value, StringType(replaced)).asString().value
+                        openEnded -> value.asString().value
+                        else ->
+                            value
+                                .asString()
+                                .value
+                                .take(replaced)
+                                .padEnd(replaced)
                     }
+                val newValue = StringValue(oldValue.replaceRange(start, start + replaced, newCharacters))
 
                 return assign(target.string as AssignableExpression, newValue)
             }
@@ -961,7 +973,13 @@ open class InternalInterpreter(
                     val amount = (value.right as IntLiteral).value
                     increment(target.variable.referred!!, amount)
                 } else {
-                    val newValue = eval(value).halfAdjusted(target, halfAdjust)
+                    val newValue =
+                        when {
+                            // *ON and *OFF fill a %SUBST; an indicator variable, also a BooleanValue, is one character
+                            target is SubstExpr && value is OnRefExpr && !target.isOpenEnded() -> AllValue("1")
+                            target is SubstExpr && value is OffRefExpr && !target.isOpenEnded() -> AllValue("0")
+                            else -> eval(value).halfAdjusted(target, halfAdjust)
+                        }
                     copyDataStructure(target, newValue) ?: assign(target, newValue)
                 }
             }
@@ -977,6 +995,12 @@ open class InternalInterpreter(
             DIVIDE_ASSIGNMENT -> assign(target, eval(DivExpr(target, value, target.position)))
             EXP_ASSIGNMENT -> assign(target, eval(ExpExpr(target, value, target.position)))
         }
+
+    /**
+     * `%SUBST(S:start)` with S an unlimited string: as the target of an EVAL the value replaces the rest of S, which
+     * grows or gets shorter. Unlimited strings are an extension of jariko, without an IBM i behaviour to follow.
+     */
+    private fun SubstExpr.isOpenEnded() = length == null && string.type() is UnlimitedStringType
 
     /**
      * EVAL of a data structure to another one copies its content into the storage of the target, as a character string
