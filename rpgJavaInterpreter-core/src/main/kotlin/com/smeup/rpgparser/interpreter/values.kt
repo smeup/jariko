@@ -1814,6 +1814,19 @@ fun BigDecimal.asValue() = DecimalValue(this)
 fun areEquals(
     value1: Value,
     value2: Value,
+): Boolean {
+    val operand1 = value1.asComparedWith(value2)
+    val operand2 = value2.asComparedWith(value1)
+    // only the blanks of a data structure are padding: its last bytes may be control characters of a packed number
+    if ((operand1 !== value1 || operand2 !== value2) && operand1 is StringValue && operand2 is StringValue) {
+        return operand1.value.trimEnd(' ') == operand2.value.trimEnd(' ')
+    }
+    return areOperandsEquals(operand1, operand2)
+}
+
+private fun areOperandsEquals(
+    value1: Value,
+    value2: Value,
 ): Boolean =
     equalsFigurative(value1, value2) ?: when {
         value1 is DecimalValue &&

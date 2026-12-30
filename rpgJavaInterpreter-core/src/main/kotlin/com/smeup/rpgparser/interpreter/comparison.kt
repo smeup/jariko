@@ -1,8 +1,10 @@
 package com.smeup.rpgparser.interpreter
 
+import com.smeup.rpgparser.parsing.ast.DataRefExpr
 import com.smeup.rpgparser.parsing.ast.Expression
 import com.smeup.rpgparser.parsing.ast.OffRefExpr
 import com.smeup.rpgparser.parsing.ast.OnRefExpr
+import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.ComparisonOperator
 import java.nio.charset.Charset
 
@@ -52,6 +54,16 @@ fun compare(
     value1: Value,
     value2: Value,
     charset: Charset,
+): Comparison {
+    val operand1 = value1.asComparedWith(value2)
+    val operand2 = value2.asComparedWith(value1)
+    return compareOperandValues(operand1, operand2, charset)
+}
+
+private fun compareOperandValues(
+    value1: Value,
+    value2: Value,
+    charset: Charset,
 ): Comparison =
     compareWithFigurative(value1, value2, charset) ?: when {
         value1 is StringValue && value2 is StringValue -> stringComparison(value1, value2, charset)
@@ -62,6 +74,53 @@ fun compare(
                 charset,
             )
         else -> value1.compareTo(value2)
+    }
+
+/**
+ * A whole data structure compared with a figurative constant, a string or another data structure is a character
+ * field holding all of its content, digits included (verified on IBM i, jariko issue 1032). With OCCURS it is the
+ * current occurrence.
+ */
+fun Value.asComparedWith(other: Value): Value {
+    val structure = asDataStructure() ?: return this
+    return if (other is StringValue || other.asDataStructure() != null || other.isFigurativeConstant()) {
+        StringValue(structure.value.toString())
+    } else {
+        this
+    }
+}
+
+@PublishedApi
+internal fun Value.isCharacters(): Boolean = this is StringValue || asDataStructure() != null
+
+/**
+ * The order (< and >) of a data structure holding packed, binary or integer numbers is not supported: jariko keeps
+ * their bytes as characters and cannot tell them from text when it compares them with the job charset, so the answer
+ * could be wrong. A subfield which holds only blanks is text.
+ */
+fun checkOrderable(
+    expression: Expression,
+    value: Value,
+) {
+    val definition = (expression as? DataRefExpr)?.variable?.referred as? DataDefinition ?: return
+    val content = value.asDataStructure()?.value?.toString() ?: return
+    val numericBytes =
+        definition.fields.any { field ->
+            val type = field.type.let { if (it is ArrayType) it.element else it }
+            type is NumberType &&
+                type.rpgType != RpgType.ZONED.rpgType &&
+                content.substring(field.startOffset, field.endOffset).any { it != ' ' }
+        }
+    if (numericBytes) {
+        TODO("Cannot compare the order of ${definition.name}: it holds packed, binary or integer numbers")
+    }
+}
+
+private fun Value.asDataStructure(): DataStructValue? =
+    when (this) {
+        is DataStructValue -> this
+        is OccurableDataStructValue -> value()
+        else -> null
     }
 
 /**
@@ -136,7 +195,7 @@ inline fun Value.asOperandOf(
     expression: Expression,
     other: () -> Value,
 ): Value =
-    if ((expression is OnRefExpr || expression is OffRefExpr) && other() is StringValue) {
+    if ((expression is OnRefExpr || expression is OffRefExpr) && other().isCharacters()) {
         indicatorConstantOfString(expression)
     } else {
         this
@@ -207,5 +266,7 @@ fun InterpreterCore.compareExpressions(
 ): Comparison {
     val value1 = eval(left)
     val value2 = eval(right)
+    checkOrderable(left, value1)
+    checkOrderable(right, value2)
     return compare(value1.asOperandOf(left, value2), value2.asOperandOf(right, value1), charset)
 }

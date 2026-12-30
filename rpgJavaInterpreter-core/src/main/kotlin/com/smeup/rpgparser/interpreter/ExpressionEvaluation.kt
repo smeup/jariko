@@ -143,7 +143,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: GreaterThanExpr): Value =
         proxyLogging(expression) {
-            compareOperands(
+            compareOrder(
                 expression.left,
                 expression.right,
             ) { left, right -> isGreaterThan(left, right, localizationContext.charset).asValue() }
@@ -151,7 +151,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: GreaterEqualThanExpr): Value =
         proxyLogging(expression) {
-            compareOperands(expression.left, expression.right) { left, right ->
+            compareOrder(expression.left, expression.right) { left, right ->
                 (
                     isGreaterThan(left, right, localizationContext.charset) ||
                         areEquals(left, right)
@@ -161,7 +161,7 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LessEqualThanExpr): Value =
         proxyLogging(expression) {
-            compareOperands(
+            compareOrder(
                 expression.left,
                 expression.right,
             ) { left, right -> (isEqualOrSmaller(left, right, localizationContext.charset)).asValue() }
@@ -169,10 +169,22 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LessThanExpr): Value =
         proxyLogging(expression) {
-            compareOperands(
+            compareOrder(
                 expression.left,
                 expression.right,
             ) { left, right -> isSmallerThan(left, right, localizationContext.charset).asValue() }
+        }
+
+    /** As [compareOperands], for the operators which need the order of the two values. */
+    private inline fun <T> compareOrder(
+        leftExpression: Expression,
+        rightExpression: Expression,
+        comparison: (Value, Value) -> T,
+    ): T =
+        compareOperands(leftExpression, rightExpression) { left, right ->
+            checkOrderable(leftExpression, left)
+            checkOrderable(rightExpression, right)
+            comparison(left, right)
         }
 
     private inline fun <T> compareOperands(
