@@ -127,18 +127,44 @@ fun String.asBigDecimal(): BigDecimal? =
         null
     }
 
+/**
+ * The number written in this string, as %INT, %INTH and %DEC read it, or null when it is not one: blanks are ignored
+ * anywhere, even between digits; one sign, before or after the digits; one decimal point or comma; at least a digit.
+ * Anything else, as an exponent, a tab or a null character, is not a number (verified on IBM i, jariko issue 1087).
+ */
+internal fun String.parseRpgNumber(): BigDecimal? {
+    val number = StringBuilder(length + 1)
+    var sign = ' '
+    var digits = false
+    var point = false
+    var closed = false
+    for (char in this) {
+        if (char == ' ') continue
+        // nothing follows a trailing sign
+        if (closed) return null
+        when (char) {
+            in '0'..'9' -> digits = true
+            '.', ',' -> if (point) return null else point = true
+            '+', '-' -> {
+                if (sign != ' ') return null
+                sign = char
+                closed = number.isNotEmpty()
+                continue
+            }
+            else -> return null
+        }
+        number.append(if (char == ',') '.' else char)
+    }
+    if (!digits) return null
+    val value = BigDecimal(number.toString())
+    return if (sign == '-') value.negate() else value
+}
+
 fun Int.ceilDiv(divisor: Int): Int = this / divisor + if (this % divisor > 0) 1 else 0
 
 fun BigDecimal?.isZero() = this != null && BigDecimal.ZERO.compareTo(this) == 0
 
 fun Any?.asNonNullString(): String = this?.toString() ?: ""
-
-fun String.moveEndingString(s: String): String =
-    if (this.trimEnd().endsWith(s)) {
-        s + this.substringBefore(s)
-    } else {
-        this
-    }
 
 fun String.repeatWithMaxSize(l: Int): String {
     val repetitions = l.ceilDiv(this.length)

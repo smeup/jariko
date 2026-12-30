@@ -211,16 +211,15 @@ class ExpressionEvaluation(
                     .evalWith(this)
                     .asInt()
                     .value
-            val valueAsString =
-                expression.value
-                    .evalWith(this)
-                    .asString()
-                    .value
-            val valueAsBigDecimal = valueAsString.asBigDecimal()
-            valueAsBigDecimal ?: throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
-                additionalInformation = "value: $valueAsString",
-                position = expression.position,
-            )
+            val value = expression.value.evalWith(this)
+            val valueAsString = value.asString().value
+            // the rules of a string are not those of the string of a number
+            val valueAsBigDecimal =
+                (if (value is NumberValue) valueAsString.asBigDecimal() else valueAsString.parseRpgNumber())
+                    ?: throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
+                        additionalInformation = "value: $valueAsString",
+                        position = expression.position,
+                    )
 
             // The result has the digits and decimals asked for (verified on IBM i, jariko issue 963): the extra
             // decimals are truncated, the missing ones are zeros, and an integer part that does not fit in
@@ -233,7 +232,8 @@ class ExpressionEvaluation(
                     position = expression.position,
                 )
             }
-            return@proxyLogging if (decDigits == 0L) {
+            // without decimals a whole number, unless it has more digits than a Long holds
+            return@proxyLogging if (decDigits == 0L && integerDigits <= MAX_LONG_DIGITS) {
                 IntValue(truncated.toLong())
             } else {
                 DecimalValue(truncated)
@@ -1323,40 +1323,43 @@ internal fun lookupIndex(
     return offsetIndex.asValue()
 }
 
-/** %INT of a string; a string that is not a number raises status 00105, as on IBM i. */
+/** %INT of a string: the decimals are dropped. */
 internal fun intOfString(
     s: String,
     position: Position?,
-): Long = numberOfString(s, position) { cleanNumericString(it).asLong() }
+): Long = integerOfString(s, RoundingMode.DOWN, position)
 
-/** %INTH of a string; a string that is not a number raises status 00105, as on IBM i. */
+/** %INTH of a string: the decimals are rounded half up (away from zero). */
 internal fun inthOfString(
     s: String,
     position: Position?,
-): Long = numberOfString(s, position) { it.toDouble().roundToLong() }
+): Long = integerOfString(s, RoundingMode.HALF_UP, position)
 
-private inline fun numberOfString(
+/** A string that is not a number raises status 00105, a number that no integer holds status 00103, as on IBM i. */
+private fun integerOfString(
+    s: String,
+    rounding: RoundingMode,
+    position: Position?,
+): Long {
+    val integer = numberOfString(s, position).setScale(0, rounding)
+    if (integer < MIN_LONG || integer > MAX_LONG) {
+        throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(additionalInformation = "value: $s", position = position)
+    }
+    return integer.toLong()
+}
+
+/** The digits that any number held by a Long can have. */
+private const val MAX_LONG_DIGITS = 18
+
+private val MIN_LONG = BigDecimal.valueOf(Long.MIN_VALUE)
+private val MAX_LONG = BigDecimal.valueOf(Long.MAX_VALUE)
+
+private fun numberOfString(
     s: String,
     position: Position?,
-    convert: (String) -> Long,
-): Long =
-    try {
-        convert(s)
-    } catch (e: NumberFormatException) {
-        // A number out of range is another error
-        if (s.asBigDecimal() != null) throw e
-        throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(additionalInformation = "value: $s", position = position)
-    }
-
-/** The integer part of a number written in [s], as %INT reads it: a trailing minus moved first, decimals dropped. */
-internal fun cleanNumericString(s: String): String {
-    val result = s.moveEndingString("-")
-    return when {
-        result.contains(".") -> result.substringBefore(".")
-        result.contains(",") -> result.substringBefore(",")
-        else -> result
-    }
-}
+): BigDecimal =
+    s.parseRpgNumber()
+        ?: throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(additionalInformation = "value: $s", position = position)
 
 /**
  * The duration between [v1] and [v2] (v1 - v2) in the unit of [code], as %DIFF and SUBDUR give it: an IntValue of

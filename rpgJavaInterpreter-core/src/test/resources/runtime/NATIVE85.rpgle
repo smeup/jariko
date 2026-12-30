@@ -14,8 +14,9 @@
      DK                S              5  0
      DJ                S              5  0
      DR                S             60    VARYING
-      * Twice, in a loop: 12346 from S; -2 from V (a half rounds up,
-      * towards the larger number); 3 from P, -2 from -P
+      * Twice, in a loop: 12346 from S; -3 from V (in a string a half
+      * rounds away from zero, as on IBM i, issue 1087); 3 from P, -2
+      * from -P
      C                   DO        2
      C                   EVAL      N = %INTH(S)
      C                   EVAL      M = %INTH(V)
