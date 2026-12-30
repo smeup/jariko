@@ -48,8 +48,6 @@ BIF117	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 BIF118	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 BIF119	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 BIF120	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-EDT025	#1088	[        /8]	S9 %EDITC codes A and J of zero without decimals give blanks
-EDT035	#1088	[       /7]	S9 %EDITC codes A and J of zero without decimals give blanks
 EDT051	#1102	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT069	#1102	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT094	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
@@ -77,7 +75,6 @@ FUP054	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 FUP055	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 FUP062	#1094	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
 FUP063	#1095	[3 0]	S10 CHECK does not set the found indicator
-FUP065	#1088	[        ]	S9 %EDITC codes A and J of zero without decimals give blanks
 FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 FUP078	#1097	[n]	S7 numeric field = *HIVAL or *LOVAL is false

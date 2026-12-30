@@ -266,11 +266,11 @@ internal fun DecimalValue.formatAs(
         wrkTotalLength += decimalSeparators()
         wrkTotalLength += cfgSign.length
 
+        // suppress leading zeros, before the sign: the zero of a number without decimals must stay
+        removeLeadingZeros()
+
         // append sign
         appendSign(cfgSign, false, padChar)
-
-        // suppress leading zeros
-        removeLeadingZeros()
 
         // padding start
         addPadding(padChar)
@@ -314,11 +314,11 @@ internal fun DecimalValue.formatAs(
         wrkTotalLength += decimalSeparators()
         wrkTotalLength += cfgSign.length
 
+        // suppress leading zeros, before the sign: the zero of a number without decimals must stay
+        removeLeadingZeros()
+
         // append sign
         appendSign(cfgSign, false, padChar)
-
-        // suppress leading zeros
-        removeLeadingZeros()
 
         // padding start
         addPadding(padChar)
@@ -362,11 +362,11 @@ internal fun DecimalValue.formatAs(
         wrkTotalLength += decimalSeparators()
         wrkTotalLength += cfgSign.length
 
+        // suppress leading zeros, before the sign: the zero of a number without decimals must stay
+        removeLeadingZeros()
+
         // append sign
         appendSign(cfgSign, false, padChar)
-
-        // suppress leading zeros
-        removeLeadingZeros()
 
         // padding start
         addPadding(padChar)
@@ -410,11 +410,11 @@ internal fun DecimalValue.formatAs(
         wrkTotalLength += decimalSeparators()
         wrkTotalLength += cfgSign.length
 
+        // suppress leading zeros, before the sign: the zero of a number without decimals must stay
+        removeLeadingZeros()
+
         // append sign
         appendSign(cfgSign, false, padChar)
-
-        // suppress leading zeros
-        removeLeadingZeros()
 
         // padding start
         addPadding(padChar)
