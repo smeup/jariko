@@ -1,5 +1,6 @@
-      * NATIVE201: MOVE of letters into a number of the program, inside
-      * a procedure that runs natively: the old runtime fails, and so
+      * NATIVE201: MOVE of 'A.' into a number of the program, inside
+      * a procedure that runs natively: '.' gives no digit, so the
+      * old runtime fails (decimal data error), and so
       * must the native one, with the same error. Run by
       * NativeRuntimeTest.moveOfLettersIntoProgramNumberInProcedure.
       *
@@ -9,9 +10,9 @@
      C                   CALLP     MV()
      C     I             DSPLY
      C                   SETON                                        LR
-      * MV: MOVE of the string 'AB' into the number I of the program
+      * MV: MOVE of the string 'A.' into the number I of the program
      PMV               B
      DMV               PI
-     DS                S              2    INZ('AB')
+     DS                S              2    INZ('A.')
      C                   MOVE      S             I
      PMV               E

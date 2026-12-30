@@ -237,7 +237,14 @@ fun move(
                             operationExtender != null,
                         ),
                         valueToApplyMoveElementType,
-                    ).withSignOfMove(source, el, isMove = true, targetLength = valueToString(el, valueToApplyMoveElementType).length),
+                    ).withSignOfMove(
+                        source,
+                        el,
+                        valueToApplyMoveElementType,
+                        isMove = true,
+                        cleared = operationExtender != null,
+                        targetLength = valueToString(el, valueToApplyMoveElementType).length,
+                    ),
                 )
             }
             return interpreterCore.assign(target, arrayValue)
@@ -282,7 +289,8 @@ fun moveString(
         } else {
             move(chars, valueToApplyMove, targetType, clear)
         }
-    return stringToValue(moved, targetType).withSignOfMove(source, current, isMove = !left, targetLength = valueToApplyMove.length)
+    return stringToValue(moved, targetType)
+        .withSignOfMove(source, current, targetType, isMove = !left, cleared = clear, targetLength = valueToApplyMove.length)
 }
 
 /**
@@ -402,19 +410,37 @@ private fun MoveSource.charsFor(targetType: Type): String =
     }
 
 /**
- * The sign of the numeric result of a MOVE/MOVEL: the one of the source when its rightmost digit is moved
- * (MOVE always, MOVEL when the source covers the whole target), otherwise the one the target already had.
+ * The numeric result of a MOVE/MOVEL with its sign: the one of the source when its rightmost digit is moved (MOVE
+ * always, MOVEL when the source covers the whole target), otherwise the one the target already had, which is lost with
+ * its digits when the target is [cleared] (the P extender; verified on IBM i, jariko issue 1099). An empty source moves
+ * nothing, not even a sign. The sign of a character source is in its last character, also when MOVEL cuts it off:
+ * negative when its zone is x'D', as in `J`, positive otherwise, as in `-` (verified on IBM i, jariko issue 1084).
+ * A result that an integer or unsigned [targetType] does not hold is status 00103.
  */
 private fun Value.withSignOfMove(
     source: MoveSource,
     target: Value,
+    targetType: Type,
     isMove: Boolean,
+    cleared: Boolean,
     targetLength: Int,
 ): Value {
     if (this !is NumberValue) return this
-    val coversRightmostDigit = isMove || source.chars.length >= targetLength
-    val negative = if (coversRightmostDigit) source.negative else (target is NumberValue && target.isNegative())
-    return if (negative) negate() else this
+    val coversRightmostDigit = source.chars.isNotEmpty() && (isMove || source.chars.length >= targetLength)
+    val negative =
+        if (coversRightmostDigit) {
+            source.negative || source.chars.last().ebcdicByte() ushr 4 == 0x0D
+        } else {
+            !cleared && target is NumberValue && target.isNegative()
+        }
+    val result = if (negative) negate() else this
+    if (targetType is NumberType &&
+        (targetType.rpgType == RpgType.INTEGER.rpgType || targetType.rpgType == RpgType.UNSIGNED.rpgType) &&
+        !targetType.holdsIntegerPartOf(result.bigDecimal)
+    ) {
+        throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable("${result.render()} does not fit in a field of type $targetType")
+    }
+    return result
 }
 
 private fun movel(
@@ -431,10 +457,10 @@ private fun movel(
             result = clear(result, valueToApplyMoveType)
         }
         // overwrite valueToMove from left to right to valueToApplyMove
-        when {
-            valueToApplyMoveType is BooleanType -> valueToMove
-            valueToApplyMoveType is NumberType && valueToMove.isBlank() -> result
-            else -> valueToMove + result.substring(valueToMove.length)
+        if (valueToApplyMoveType is BooleanType) {
+            valueToMove
+        } else {
+            valueToMove + result.substring(valueToMove.length)
         }
     } else {
         // overwrite valueToMove to valueToApplyMove
@@ -511,6 +537,31 @@ internal fun valueToString(
     }
 }
 
+/** The EBCDIC byte of each of the first 256 characters. */
+private val EBCDIC_BYTES = String(CharArray(256) { it.toChar() }).toByteArray(DEFAULT_CHARSET)
+
+/** The EBCDIC byte of this character; x'FF' for one out of the code page, as those of *HIVAL. */
+private fun Char.ebcdicByte(): Int = if (code < EBCDIC_BYTES.size) EBCDIC_BYTES[code].toInt() and 0xFF else 0xFF
+
+/**
+ * The digits that [chars] give to a numeric field: each character gives the low half of its EBCDIC byte, so `A` is 1,
+ * `X` is 7, a blank and `-` are 0. A character whose low half is not a digit, as `.` and `,`, is a decimal data error,
+ * status 00907 (verified on IBM i, jariko issue 1084).
+ */
+private fun digitsOf(chars: String): String {
+    if (chars.all { it in '0'..'9' }) return chars
+    val digits = CharArray(chars.length)
+    for (i in chars.indices) {
+        val digit = chars[i].ebcdicByte() and 0x0F
+        if (digit > 9) throw ProgramStatusCode.DECIMAL_DATA_ERROR.toThrowable("'${chars[i]}' moved into a numeric field")
+        digits[i] = '0' + digit
+    }
+    return String(digits)
+}
+
+/** The number without decimals of more than 18 [digits]. */
+private fun wholeNumberOf(digits: String): NumberValue = digits.toLongOrNull()?.let { IntValue(it) } ?: DecimalValue(BigDecimal(digits))
+
 private fun stringToValue(
     value: String,
     type: Type,
@@ -534,16 +585,15 @@ private fun stringToValue(
         is CharacterType -> return StringValue(value)
 
         is NumberType -> {
-            // As in RPG, a blank moved into a numeric field is its digit part, that is 0
-            val digits = value.replace(' ', '0')
+            val digits = digitsOf(value)
             return if (type.integer) {
-                // integer
-                if (value.isBlank()) IntValue.ZERO else digits.toLong().asValue()
+                // integer: up to 18 digits a Long holds the value
+                if (digits.length <= 18) digits.toLong().asValue() else wholeNumberOf(digits)
             } else {
                 // decimal
                 val integerPart = digits.substring(0, type.entireDigits)
                 val decimalPart = digits.substring(type.entireDigits, digits.length)
-                if (value.isBlank()) DecimalValue.ZERO else DecimalValue(BigDecimal("$integerPart.$decimalPart"))
+                DecimalValue(BigDecimal("$integerPart.$decimalPart"))
             }
         }
 
@@ -594,7 +644,14 @@ private fun ArrayValue.setElement(
     this.setElement(
         index,
         if (source != null && current != null) {
-            moved.withSignOfMove(source, current, isMove = isMove, targetLength = targetValueAsString.length)
+            moved.withSignOfMove(
+                source,
+                current,
+                targetType,
+                isMove = isMove,
+                cleared = operationExtender != null,
+                targetLength = targetValueAsString.length,
+            )
         } else {
             moved
         },
