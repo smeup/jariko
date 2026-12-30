@@ -117,8 +117,6 @@ BIF014	#1038	[*-a-*/5]	S16 %TRIM/%TRIMR with the characters to trim
 BIF015	#1038	[000/3]	S16 %TRIM/%TRIMR with the characters to trim
 BIF016	#1038	[a./2]	S16 %TRIM/%TRIMR with the characters to trim
 BIF028	#1106	[b    ]	S19 %SUBST out of bounds raises no error
-BIF029	#1026	[aXYZd]	S1 %SUBST on the left of EVAL ignores the length
-BIF032	#1026	[aBlan]	S1 %SUBST on the left of EVAL ignores the length
 BIF053	#1111	CRASH NotImplementedError	C14 %LEN of an indicator
 BIF058	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 BIF059	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
@@ -161,7 +159,6 @@ FUP048	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP049	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
 FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
-FUP052	#1026	[aXYZc]	S1 %SUBST on the left of EVAL ignores the length
 FUP054	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 FUP055	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 FUP056	#1030	[1  ]	S15 *ON/*OFF into a character field sets only one character

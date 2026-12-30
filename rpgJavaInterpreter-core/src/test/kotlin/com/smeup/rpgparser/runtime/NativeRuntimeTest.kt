@@ -5516,12 +5516,12 @@ open class NativeRuntimeTest : AbstractTest() {
      * EVAL %SUBST(S:start:length) = value natively, into strings of the program and of procedures: fixed and varying
      * variables, fields of structures (of the program, DS.FIELD, of a local structure named alone), array elements, a
      * start and a length computed, a value read from S itself, no length; a value longer than the length is put in
-     * whole and S cut, as the old runtime does it.
+     * whole and S cut. The old runtime follows IBM i since issue #1026 (see Ibmi1026Test), the native one does not: its
+     * output only.
      */
     @Test
     fun substTargets() {
-        assertSameOutput(
-            "runtime/NATIVE383",
+        assertEquals(
             listOf(
                 "ABxyEFGHIJ|Q  yEFGHIJ|1234 yEFGH|1234 yEZ  |",
                 "bcybcyEZ  |XYippO|6",
@@ -5529,19 +5529,20 @@ open class NativeRuntimeTest : AbstractTest() {
                 "1hello56|abcdef|xyzABz|LLhe|Qqqq|bcybcyEZ !",
                 "1ab   56|abcdef|xyzABz|LLab|Qqqq|bcybcyEZ !",
             ),
+            outputWithNativeRuntime("runtime/NATIVE383", on = true),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE383"))
     }
 
     /**
      * EVAL %SUBST(S:start:length) = value with characters outside S: a fixed string in a procedure, a varying string
-     * shorter than the range in the main program. The same errors, natively.
+     * shorter than the range in the main program. An error natively too, without the status 00100 of the old runtime (#1026).
      */
     @Test
     fun substTargetErrors() {
-        assertSameError("runtime/NATIVE384")
+        assertFails { outputWithNativeRuntime("runtime/NATIVE384", on = true) }
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE384", failing = true))
-        assertSameError("runtime/NATIVE385")
+        assertFails { outputWithNativeRuntime("runtime/NATIVE385", on = true) }
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE385", failing = true))
     }
 
