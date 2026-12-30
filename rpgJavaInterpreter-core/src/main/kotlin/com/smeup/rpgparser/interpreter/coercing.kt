@@ -306,9 +306,9 @@ fun coerce(
             when (type) {
                 is NumberType -> coerce(DecimalValue.ZERO, type)
                 is StringType -> StringValue("0".repeat(type.length), type.varying)
-                // every element of a numeric array: an integer, unsigned or binary array subfield is not zero when blank
+                // every element of the array: an integer, unsigned or binary array subfield is not zero when blank
                 is ArrayType ->
-                    if (type.element is NumberType || type.element is BooleanType) {
+                    if (type.element is NumberType || type.element is BooleanType || type.element is StringType) {
                         createArrayValue(type.element, type.nElements) { coerce(value, type.element) }
                     } else {
                         value
