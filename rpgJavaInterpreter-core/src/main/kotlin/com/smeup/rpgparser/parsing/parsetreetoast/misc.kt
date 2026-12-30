@@ -2109,6 +2109,9 @@ internal fun CsMOVELContext.toAst(conf: ToAstConfiguration = ToAstConfiguration(
     )
 }
 
+/** Whether the operation has the (H) extender, alone or with others. */
+private fun Cs_operationExtenderContext?.isHalfAdjust(): Boolean = this?.extender?.text?.contains('H', ignoreCase = true) ?: false
+
 internal fun CsZ_ADDContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): ZAddStmt {
     val position = toPosition(conf.considerPosition)
     val name = this.cspec_fixed_standard_parts().result.text
@@ -2116,7 +2119,13 @@ internal fun CsZ_ADDContext.toAst(conf: ToAstConfiguration = ToAstConfiguration(
         this.cspec_fixed_standard_parts().factor2Expression(conf)
             ?: this.todo(message = "Z-ADD operation requires factor 2: ${this.text} - ${position.atLine()}", conf)
     val dataDefinition = this.cspec_fixed_standard_parts().toDataDefinition(name, position, conf)
-    return ZAddStmt(this.cspec_fixed_standard_parts().result.toAst(conf), dataDefinition, expression, position)
+    return ZAddStmt(
+        this.cspec_fixed_standard_parts().result.toAst(conf),
+        dataDefinition,
+        expression,
+        position,
+        operationExtender.isHalfAdjust(),
+    )
 }
 
 internal fun CsMULTContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): MultStmt {
@@ -2277,7 +2286,14 @@ internal fun CsADDContext.toAst(conf: ToAstConfiguration = ToAstConfiguration())
         this.cspec_fixed_standard_parts().factor2Expression(conf)
             ?: this.todo(message = "ADD operation requires factor 2: ${this.text} - ${position.atLine()}", conf)
     val dataDefinition = this.cspec_fixed_standard_parts().toDataDefinition(result, position, conf)
-    return AddStmt(left, this.cspec_fixed_standard_parts().result.toAst(conf), dataDefinition, right, position)
+    return AddStmt(
+        left,
+        this.cspec_fixed_standard_parts().result.toAst(conf),
+        dataDefinition,
+        right,
+        position,
+        operationExtender.isHalfAdjust(),
+    )
 }
 
 internal fun CsZ_SUBContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): ZSubStmt {
@@ -2287,7 +2303,13 @@ internal fun CsZ_SUBContext.toAst(conf: ToAstConfiguration = ToAstConfiguration(
             ?: this.todo(message = "Z-SUB operation requires factor 2: ${this.text} - ${position.atLine()}", conf)
     val name = this.cspec_fixed_standard_parts().result.text
     val dataDefinition = this.cspec_fixed_standard_parts().toDataDefinition(name, position, conf)
-    return ZSubStmt(this.cspec_fixed_standard_parts().result.toAst(conf), dataDefinition, expression, position)
+    return ZSubStmt(
+        this.cspec_fixed_standard_parts().result.toAst(conf),
+        dataDefinition,
+        expression,
+        position,
+        operationExtender.isHalfAdjust(),
+    )
 }
 
 internal fun CsSUBContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): SubStmt {
@@ -2298,7 +2320,14 @@ internal fun CsSUBContext.toAst(conf: ToAstConfiguration = ToAstConfiguration())
         this.cspec_fixed_standard_parts().factor2Expression(conf)
             ?: this.todo(message = "SUB operation requires factor 2: ${this.text} - ${position.atLine()}", conf)
     val dataDefinition = this.cspec_fixed_standard_parts().toDataDefinition(result, position, conf)
-    return SubStmt(left, this.cspec_fixed_standard_parts().result.toAst(conf), dataDefinition, right, position)
+    return SubStmt(
+        left,
+        this.cspec_fixed_standard_parts().result.toAst(conf),
+        dataDefinition,
+        right,
+        position,
+        operationExtender.isHalfAdjust(),
+    )
 }
 
 internal fun ResultIndicatorContext?.asIntOrNull(): Int? = this?.text?.asIntOrNull()

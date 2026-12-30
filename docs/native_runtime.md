@@ -770,6 +770,7 @@ The native runtime reproduces what the old runtime does, including behaviours th
   assignments, increments and `DO` and `FOR` indexes raise that same status, through the old runtime's `assign`.
 - `ADD`, `SUB`, `Z-ADD` and `Z-SUB` instead drop the high-order digits of a result too large for the target, which then
   holds a decimal value, except in an integer or unsigned field, which refuses it as `EVAL` does (issue #883).
+  Since issue #1085 the old runtime first rounds the result with `(H)`, as IBM i does: not ported here, `(H)` is ignored.
 - `EVAL`, `Z-ADD`, `MOVE` and `MOVEL` of `*ZEROS`, `*BLANKS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into a number assign
   the constant as `EVAL` does (`InternalInterpreter.assign`: `coerce` to the type, `canBeAssigned`, `coerceForStore`;
   `Z-ADD` first cuts it to the integer digits of the target, which leaves a figurative constant as it is). Into a

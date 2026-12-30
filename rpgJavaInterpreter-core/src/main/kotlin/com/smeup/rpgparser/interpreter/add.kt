@@ -21,6 +21,7 @@ import com.smeup.rpgparser.parsing.ast.Expression
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.strumenta.kolasu.model.Position
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * Adds two numerical expressions and returns the resulting value.
@@ -192,6 +193,43 @@ internal fun Value.truncatedToIntegerDigitsOf(targetType: Type): Value {
     }
     return DecimalValue(number.remainder(modulus))
 }
+
+/**
+ * The value ADD, SUB, Z-ADD and Z-SUB assign to a result of type [targetType]: rounded with (H), see [halfAdjustedTo],
+ * and then without the high-order digits that do not fit, see [truncatedToIntegerDigitsOf]. In this order: 99.5 into a
+ * 2 0 is 100, then 0 (verified on IBM i, jariko issue 1085).
+ */
+internal fun Value.fixedResultFor(
+    targetType: Type,
+    halfAdjust: Boolean,
+): Value = (if (halfAdjust) halfAdjustedTo(targetType) else this).truncatedToIntegerDigitsOf(targetType)
+
+/**
+ * ADD, SUB, Z-ADD and Z-SUB with (H): a decimal value rounded half up, away from zero, to the decimals of the result. An
+ * unsigned result refuses a negative value also when it would round to zero, as -0.4: it is rounded to the next integer
+ * away from zero, so it stays negative and the assignment raises the error. For a whole array the value, or each of its
+ * elements, is rounded to the array element and also loses the high-order digits here, because
+ * [truncatedToIntegerDigitsOf] leaves arrays alone (verified on IBM i, jariko issue 1085).
+ */
+private fun Value.halfAdjustedTo(targetType: Type): Value =
+    when (targetType) {
+        is NumberType ->
+            if (this is DecimalValue) {
+                val refused = value.signum() < 0 && targetType.rpgType == RpgType.UNSIGNED.rpgType
+                DecimalValue(value.setScale(targetType.decimalDigits, if (refused) RoundingMode.UP else RoundingMode.HALF_UP))
+            } else {
+                this
+            }
+        is ArrayType -> {
+            val element = targetType.element
+            if (this is ArrayValue) {
+                createArrayValue(element, arrayLength()) { getElement(it + 1).fixedResultFor(element, true) }
+            } else {
+                fixedResultFor(element, true)
+            }
+        }
+        else -> this
+    }
 
 // 10^0 .. 10^18 fit a Long
 private val LONG_POWERS_OF_TEN =

@@ -22,6 +22,8 @@ import java.math.BigDecimal
  * @param value the value to be added or assigned, which may require coercion or truncation
  * @param target the target to which the value will be assigned
  * @param interpreterCore the core interpreter managing evaluation and assignments
+ * @param halfAdjust (H): the value is rounded half up to the decimals of the target. The result is then the one verified
+ * on IBM i (jariko issue 1085) also with ZAddLegacyFlag, whose cut of the digits as text would lose the sign
  * @return the resulting value after assignment
  *
  * For more information, see this documentation: https://www.ibm.com/docs/en/i/7.5?topic=codes-z-add-zero-add
@@ -30,6 +32,7 @@ fun zadd(
     value: Expression,
     target: AssignableExpression,
     interpreterCore: InterpreterCore,
+    halfAdjust: Boolean = false,
 ): Value {
     val valueCoerced =
         when {
@@ -54,12 +57,13 @@ fun zadd(
          *
          * IMPORTANT: This is possible ONLY when ZAddLegacyFlag is enabled.
          */
-        valueCoerced is NumberValue &&
+        !halfAdjust &&
+            valueCoerced is NumberValue &&
             target.type() is NumberType &&
             interpreterCore.getSystemInterface().getFeaturesFactory().isZAddLegacyEnabled() -> {
             interpreterCore.assign(target, legacyZAddValue(valueCoerced, target.type() as NumberType))
         }
-        else -> interpreterCore.assign(target, valueCoerced.truncatedToIntegerDigitsOf(target.type()))
+        else -> interpreterCore.assign(target, valueCoerced.fixedResultFor(target.type(), halfAdjust))
     }
 }
 
