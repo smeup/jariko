@@ -22,18 +22,18 @@ MVL083	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters
 MVL084	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL087	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL088	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL096	none	[-120.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL096	#1099	[-120.000000]	S6 MOVEL(P) into a negative numeric field stays negative
 MVL099	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL100	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL103	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL104	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL111	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL112	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL116	none	[-45.000000]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL120	none	[-1.230000]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL124	none	[-.123400]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL128	none	[-125.000000]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL136	none	[-100.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL116	#1099	[-45.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL120	#1099	[-1.230000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL124	#1099	[-.123400]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL128	#1099	[-125.000000]	S6 MOVEL(P) into a negative numeric field stays negative
+MVL136	#1099	[-100.000000]	S6 MOVEL(P) into a negative numeric field stays negative
 MVL149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
 MVL151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVL152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
@@ -113,8 +113,8 @@ ART022	#1085	[999.99]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 ART044	none	[*ERROR]	C13 DIV with an overflowing quotient
 ART053	#1004	CRASH ArithmeticException	DIV by zero
 ART080	none	[-3]	S17 %INTH of a negative value
-ART081	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-ART090	none	[54 11]	S13 increment of ENDDO/END ignored
+ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+ART090	#1098	[54 11]	S13 increment of ENDDO/END ignored
 BIF013	#1038	[**a*b**/7]	S16 %TRIM/%TRIMR with the characters to trim
 BIF014	#1038	[*-a-*/5]	S16 %TRIM/%TRIMR with the characters to trim
 BIF015	#1038	[000/3]	S16 %TRIM/%TRIMR with the characters to trim
@@ -128,15 +128,15 @@ BIF059	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 BIF083	#1087	[ERR]	C2 %INT/%DEC reject strings accepted by IBM i
 BIF086	#1087	[ERR]	C2 %INT/%DEC reject strings accepted by IBM i
 BIF087	#1087	[ERR]	C2 %INT/%DEC reject strings accepted by IBM i
-BIF108	none	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
-BIF109	none	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
-BIF110	none	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
-BIF115	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-BIF116	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-BIF117	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-BIF118	none	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-BIF119	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-BIF120	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+BIF108	#1091	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
+BIF109	#1091	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
+BIF110	#1091	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
+BIF115	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF116	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF117	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF118	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
+BIF119	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+BIF120	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 EDT025	#1088	[        /8]	S9 %EDITC codes A and J of zero without decimals give blanks
 EDT035	#1088	[       /7]	S9 %EDITC codes A and J of zero without decimals give blanks
 EDT051	none	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
@@ -147,16 +147,16 @@ EDT099	none	[ 123456&KG/10]	S18 %EDITW with & or * in the edit word
 EDT103	none	[          /10]	S18 %EDITW with & or * in the edit word
 EDT107	none	[      7&KG/10]	S18 %EDITW with & or * in the edit word
 EDT111	none	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
-STR042	none	[3 0]	S10 CHECK does not set the found indicator
-STR044	none	[1]	S11 CHECKR gives a wrong position on trailing blanks
+STR042	#1095	[3 0]	S10 CHECK does not set the found indicator
+STR044	#1094	[1]	S11 CHECKR gives a wrong position on trailing blanks
 STR045	#1086	[ABCABC    ]	S8 XLATE without (P) blanks the rest of the result
 STR047	#1086	[abCABC    ]	S8 XLATE without (P) blanks the rest of the result
-STR053	none	[000]	S12 TESTN sets no indicator
+STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
 DSV014	none	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay leaves zeros (similar: #1000)
-FUP029	none	[45 10]	S13 increment of ENDDO/END ignored
-FUP030	none	[45 10]	S13 increment of ENDDO/END ignored
-FUP031	none	[45 10]	S13 increment of ENDDO/END ignored
+FUP029	#1098	[45 10]	S13 increment of ENDDO/END ignored
+FUP030	#1098	[45 10]	S13 increment of ENDDO/END ignored
+FUP031	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP032	#1085	[2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 FUP033	#1085	[2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 FUP034	#1085	[-2]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
@@ -165,11 +165,11 @@ FUP036	#1085	[3]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 FUP037	#1085	[3]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 FUP038	#1085	[-1]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 FUP039	#1085	[-1]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-FUP045	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP046	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP047	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP048	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP049	none	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP045	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP046	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP047	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP048	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
+FUP049	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
 FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
 FUP052	#1026	[aXYZc]	S1 %SUBST on the left of EVAL ignores the length
@@ -179,8 +179,8 @@ FUP056	#1030	[1  ]	S15 *ON/*OFF into a character field sets only one character
 FUP057	#1030	[1  ]	S15 *ON/*OFF into a character field sets only one character
 FUP059	#1030	[0  ]	S15 *ON/*OFF into a character field sets only one character
 FUP060	#1030	[0  ]	S15 *ON/*OFF into a character field sets only one character
-FUP062	none	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
-FUP063	none	[3 0]	S10 CHECK does not set the found indicator
+FUP062	#1094	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
+FUP063	#1095	[3 0]	S10 CHECK does not set the found indicator
 FUP065	#1088	[        ]	S9 %EDITC codes A and J of zero without decimals give blanks
 FUP067	none	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP069	#1084	[99999]	S4 MOVE/MOVEL into a numeric field does not move blanks
@@ -188,6 +188,6 @@ FUP070	#1084	[99999]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 FUP074	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
 FUP077	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
-FUP078	none	[n]	S7 numeric field = *HIVAL or *LOVAL is false
-FUP080	none	[n]	S7 numeric field = *HIVAL or *LOVAL is false
+FUP078	#1097	[n]	S7 numeric field = *HIVAL or *LOVAL is false
+FUP080	#1097	[n]	S7 numeric field = *HIVAL or *LOVAL is false
 FUP082	#1044	[n000]	S21 MOVE/MOVEL *ZEROS into an indicator
