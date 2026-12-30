@@ -82,47 +82,47 @@ MVR164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an i
 MVR168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVR178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 MVR179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-ASG036	none	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
-ASG038	none	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
-ASG058	none	CRASH UnsupportedOperationException	C12 array concatenated with a literal (similar: #1069)
+ASG036	#1108	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
+ASG038	#1109	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
+ASG058	#1069	CRASH UnsupportedOperationException	C12 array concatenated with a literal (similar: #1069)
 ASG080	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
 ASG081	#1030	[1/1]	S15 *ON/*OFF into a character field sets only one character
 ASG082	#1030	[0    ]	S15 *ON/*OFF into a character field sets only one character
 ASG083	#1030	[0/1]	S15 *ON/*OFF into a character field sets only one character
-CMP030	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP031	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP035	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP036	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP037	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP038	none	CRASH NotImplementedError	C8 < and > not implemented for these operands
-LKP012	none	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP015	none	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP016	none	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP017	none	[1]	S14 %LOOKUP with an argument shorter than the element
-LKP018	none	[5]	S14 %LOOKUP with an argument shorter than the element
-LKP032	none	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP035	none	[2]	S14 %LOOKUP with an argument shorter than the element
-LKP036	none	[4]	S14 %LOOKUP with an argument shorter than the element
-LKP037	none	[3]	S14 %LOOKUP with an argument shorter than the element
-LKP038	none	[3]	S14 %LOOKUP with an argument shorter than the element
-LKP071	none	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
-LKP072	none	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
+CMP030	#1097	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP031	#1097	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP037	#1032	CRASH NotImplementedError	C8 < and > not implemented for these operands
+CMP038	#1032	CRASH NotImplementedError	C8 < and > not implemented for these operands
+LKP012	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP015	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP016	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP017	#1103	[1]	S14 %LOOKUP with an argument shorter than the element
+LKP018	#1103	[5]	S14 %LOOKUP with an argument shorter than the element
+LKP032	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
+LKP035	#1103	[2]	S14 %LOOKUP with an argument shorter than the element
+LKP036	#1103	[4]	S14 %LOOKUP with an argument shorter than the element
+LKP037	#1103	[3]	S14 %LOOKUP with an argument shorter than the element
+LKP038	#1103	[3]	S14 %LOOKUP with an argument shorter than the element
+LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
+LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 ART009	#1085	[12]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 ART011	#1085	[-12]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
 ART022	#1085	[999.99]	S3 (H) ignored on Z-ADD, Z-SUB, ADD, SUB
-ART044	none	[*ERROR]	C13 DIV with an overflowing quotient
+ART044	#1107	[*ERROR]	C13 DIV with an overflowing quotient
 ART053	#1004	CRASH ArithmeticException	DIV by zero
-ART080	none	[-3]	S17 %INTH of a negative value
+ART080	#1105	[-3]	S17 %INTH of a negative value
 ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 ART090	#1098	[54 11]	S13 increment of ENDDO/END ignored
 BIF013	#1038	[**a*b**/7]	S16 %TRIM/%TRIMR with the characters to trim
 BIF014	#1038	[*-a-*/5]	S16 %TRIM/%TRIMR with the characters to trim
 BIF015	#1038	[000/3]	S16 %TRIM/%TRIMR with the characters to trim
 BIF016	#1038	[a./2]	S16 %TRIM/%TRIMR with the characters to trim
-BIF028	none	[b    ]	S19 %SUBST out of bounds raises no error
+BIF028	#1106	[b    ]	S19 %SUBST out of bounds raises no error
 BIF029	#1026	[aXYZd]	S1 %SUBST on the left of EVAL ignores the length
 BIF032	#1026	[aBlan]	S1 %SUBST on the left of EVAL ignores the length
-BIF053	none	CRASH NotImplementedError	C14 %LEN of an indicator
+BIF053	#1111	CRASH NotImplementedError	C14 %LEN of an indicator
 BIF058	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 BIF059	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 BIF083	#1087	[ERR]	C2 %INT/%DEC reject strings accepted by IBM i
@@ -139,21 +139,21 @@ BIF119	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 BIF120	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 EDT025	#1088	[        /8]	S9 %EDITC codes A and J of zero without decimals give blanks
 EDT035	#1088	[       /7]	S9 %EDITC codes A and J of zero without decimals give blanks
-EDT051	none	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
-EDT069	none	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (to decide if it is a defect)
-EDT094	none	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
-EDT095	none	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
-EDT099	none	[ 123456&KG/10]	S18 %EDITW with & or * in the edit word
-EDT103	none	[          /10]	S18 %EDITW with & or * in the edit word
-EDT107	none	[      7&KG/10]	S18 %EDITW with & or * in the edit word
-EDT111	none	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
+EDT051	#1102	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
+EDT069	#1102	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
+EDT094	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
+EDT095	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
+EDT099	#1104	[ 123456&KG/10]	S18 %EDITW with & or * in the edit word
+EDT103	#1104	[          /10]	S18 %EDITW with & or * in the edit word
+EDT107	#1104	[      7&KG/10]	S18 %EDITW with & or * in the edit word
+EDT111	#1104	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
 STR042	#1095	[3 0]	S10 CHECK does not set the found indicator
 STR044	#1094	[1]	S11 CHECKR gives a wrong position on trailing blanks
 STR045	#1086	[ABCABC    ]	S8 XLATE without (P) blanks the rest of the result
 STR047	#1086	[abCABC    ]	S8 XLATE without (P) blanks the rest of the result
 STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
-DSV014	none	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay leaves zeros (similar: #1000)
+DSV014	#1000	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay leaves zeros (similar: #1000)
 FUP029	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP030	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP031	#1098	[45 10]	S13 increment of ENDDO/END ignored
@@ -182,7 +182,7 @@ FUP060	#1030	[0  ]	S15 *ON/*OFF into a character field sets only one character
 FUP062	#1094	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
 FUP063	#1095	[3 0]	S10 CHECK does not set the found indicator
 FUP065	#1088	[        ]	S9 %EDITC codes A and J of zero without decimals give blanks
-FUP067	none	[  1&23]	S18 %EDITW with & or * in the edit word
+FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP069	#1084	[99999]	S4 MOVE/MOVEL into a numeric field does not move blanks
 FUP070	#1084	[99999]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
