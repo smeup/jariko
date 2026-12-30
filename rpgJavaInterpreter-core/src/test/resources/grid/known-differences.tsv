@@ -22,18 +22,12 @@ MVL083	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters
 MVL084	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL087	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL088	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL096	#1099	[-120.000000]	S6 MOVEL(P) into a negative numeric field stays negative
 MVL099	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL100	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL103	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL104	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL111	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL112	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL116	#1099	[-45.000000]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL120	#1099	[-1.230000]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL124	#1099	[-.123400]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL128	#1099	[-125.000000]	S6 MOVEL(P) into a negative numeric field stays negative
-MVL136	#1099	[-100.000000]	S6 MOVEL(P) into a negative numeric field stays negative
 MVL149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
 MVL151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVL152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field

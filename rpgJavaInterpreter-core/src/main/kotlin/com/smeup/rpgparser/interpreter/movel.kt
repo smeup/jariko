@@ -237,7 +237,13 @@ fun move(
                             operationExtender != null,
                         ),
                         valueToApplyMoveElementType,
-                    ).withSignOfMove(source, el, isMove = true, targetLength = valueToString(el, valueToApplyMoveElementType).length),
+                    ).withSignOfMove(
+                        source,
+                        el,
+                        isMove = true,
+                        cleared = operationExtender != null,
+                        targetLength = valueToString(el, valueToApplyMoveElementType).length,
+                    ),
                 )
             }
             return interpreterCore.assign(target, arrayValue)
@@ -282,7 +288,8 @@ fun moveString(
         } else {
             move(chars, valueToApplyMove, targetType, clear)
         }
-    return stringToValue(moved, targetType).withSignOfMove(source, current, isMove = !left, targetLength = valueToApplyMove.length)
+    return stringToValue(moved, targetType)
+        .withSignOfMove(source, current, isMove = !left, cleared = clear, targetLength = valueToApplyMove.length)
 }
 
 /**
@@ -403,17 +410,19 @@ private fun MoveSource.charsFor(targetType: Type): String =
 
 /**
  * The sign of the numeric result of a MOVE/MOVEL: the one of the source when its rightmost digit is moved
- * (MOVE always, MOVEL when the source covers the whole target), otherwise the one the target already had.
+ * (MOVE always, MOVEL when the source covers the whole target), otherwise the one the target already had, which is lost
+ * with its digits when the target is [cleared] (the P extender; verified on IBM i, jariko issue 1099).
  */
 private fun Value.withSignOfMove(
     source: MoveSource,
     target: Value,
     isMove: Boolean,
+    cleared: Boolean,
     targetLength: Int,
 ): Value {
     if (this !is NumberValue) return this
     val coversRightmostDigit = isMove || source.chars.length >= targetLength
-    val negative = if (coversRightmostDigit) source.negative else (target is NumberValue && target.isNegative())
+    val negative = if (coversRightmostDigit) source.negative else (!cleared && target is NumberValue && target.isNegative())
     return if (negative) negate() else this
 }
 
@@ -594,7 +603,13 @@ private fun ArrayValue.setElement(
     this.setElement(
         index,
         if (source != null && current != null) {
-            moved.withSignOfMove(source, current, isMove = isMove, targetLength = targetValueAsString.length)
+            moved.withSignOfMove(
+                source,
+                current,
+                isMove = isMove,
+                cleared = operationExtender != null,
+                targetLength = targetValueAsString.length,
+            )
         } else {
             moved
         },
