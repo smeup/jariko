@@ -1,10 +1,6 @@
 case	issue	jariko today	cause
-MVL164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
-MVL168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVL178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 MVL179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-MVR164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
-MVR168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVR178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 MVR179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 ASG036	#1108	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
@@ -79,4 +75,3 @@ FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 FUP078	#1097	[n]	S7 numeric field = *HIVAL or *LOVAL is false
 FUP080	#1097	[n]	S7 numeric field = *HIVAL or *LOVAL is false
-FUP082	#1044	[n000]	S21 MOVE/MOVEL *ZEROS into an indicator
