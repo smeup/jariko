@@ -82,6 +82,8 @@ private fun compareOperandValues(
  * current occurrence.
  */
 fun Value.asComparedWith(other: Value): Value {
+    // against *ZEROS and *ALL'x' an indicator is the character '0' or '1' (verified on IBM i, jariko issue 1044)
+    if (this is BooleanValue && (other is ZeroValue || other is AllValue)) return asString()
     val structure = asDataStructure() ?: return this
     return if (other is StringValue || other.asDataStructure() != null || other.isFigurativeConstant()) {
         StringValue(structure.value.toString())
