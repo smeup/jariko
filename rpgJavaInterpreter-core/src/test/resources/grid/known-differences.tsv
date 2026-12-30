@@ -1,20 +1,8 @@
 case	issue	jariko today	cause
-MVL073	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
-MVL075	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVL076	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVL149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
-MVL151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVL152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVL164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVL168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVL178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 MVL179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-MVR073	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
-MVR075	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVR076	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVR149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
-MVR151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVR152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVR164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVR168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVR178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
@@ -22,10 +10,6 @@ MVR179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 ASG036	#1108	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
 ASG038	#1109	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
 ASG058	#1069	CRASH UnsupportedOperationException	C12 array concatenated with a literal (similar: #1069)
-ASG080	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
-ASG081	#1030	[1/1]	S15 *ON/*OFF into a character field sets only one character
-ASG082	#1030	[0    ]	S15 *ON/*OFF into a character field sets only one character
-ASG083	#1030	[0/1]	S15 *ON/*OFF into a character field sets only one character
 CMP030	#1097	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP031	#1097	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
@@ -94,10 +78,6 @@ FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
 FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
 FUP054	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 FUP055	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-FUP056	#1030	[1  ]	S15 *ON/*OFF into a character field sets only one character
-FUP057	#1030	[1  ]	S15 *ON/*OFF into a character field sets only one character
-FUP059	#1030	[0  ]	S15 *ON/*OFF into a character field sets only one character
-FUP060	#1030	[0  ]	S15 *ON/*OFF into a character field sets only one character
 FUP062	#1094	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
 FUP063	#1095	[3 0]	S10 CHECK does not set the found indicator
 FUP065	#1088	[        ]	S9 %EDITC codes A and J of zero without decimals give blanks

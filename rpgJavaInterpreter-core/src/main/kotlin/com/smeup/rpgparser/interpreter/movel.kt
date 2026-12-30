@@ -303,6 +303,7 @@ private fun figurativeConstantFor(
     value: Expression,
     interpreterCore: InterpreterCore,
 ): Value {
+    indicatorConstantFill(value, target.type()) { interpreterCore.eval(target) }?.let { return it }
     val figurative = interpreterCore.eval(value)
     // UDATE, UYEAR, UMONTH and UDAY are numbers, not figurative constants: not covered here
     if (value is UDateRefExpr || value is UYearRefExpr || value is UMonthRefExpr || value is UDayRefExpr) return figurative
@@ -319,6 +320,59 @@ private fun figurativeConstantFor(
         else -> figurative
     }
 }
+
+/**
+ * The value that *ON or *OFF ([constant]) gives a target of [type]: as *ALL'1' and *ALL'0' it fills the field, every
+ * element of an array and every byte of a data structure. MOVE and MOVEL give [current], the value of the target, so
+ * that a varying field keeps its current length; EVAL and INZ, without it, fill the declared length.
+ *
+ * Returns null when [constant] is not *ON or *OFF (the value of an indicator is one character) or for any other type
+ * of target, as an indicator.
+ */
+internal fun indicatorConstantFill(
+    constant: Expression,
+    type: Type,
+    current: (() -> Value)? = null,
+): Value? {
+    val char =
+        when (constant) {
+            is OnRefExpr -> "1"
+            is OffRefExpr -> "0"
+            else -> return null
+        }
+    // the indicators keep their value: nothing to read or build for *IN and the other indicator arrays
+    if (type is ArrayType && type.element is BooleanType) return null
+    // only a varying field and an array need the value of the target: it can have none yet
+    val needsCurrent = type is ArrayType || (type is StringType && type.varying)
+    return fillWithCharacter(char, type, if (needsCurrent) current?.invoke() else null)
+}
+
+private fun fillWithCharacter(
+    char: String,
+    type: Type,
+    current: Value?,
+): Value? =
+    when (type) {
+        is StringType ->
+            if (type.varying) {
+                StringValue(char.repeat(current?.asString()?.value?.length ?: type.length), true)
+            } else {
+                StringValue(char.repeat(type.length))
+            }
+        is CharacterType -> StringValue(char.repeat(type.size))
+        is NumberType -> coerce(AllValue(char), type)
+        is DataStructureType -> StringValue(char.repeat(type.size))
+        is OccurableDataStructureType -> StringValue(char.repeat(type.dataStructureType.size))
+        is ArrayType -> {
+            val array = current as? ArrayValue
+            val elements =
+                MutableList(array?.arrayLength() ?: type.nElements) {
+                    fillWithCharacter(char, type.element, array?.getElement(it + 1))
+                }
+            if (elements.any { it == null }) null else ConcreteArrayValue(elements.filterNotNull().toMutableList(), type.element)
+        }
+        else -> null
+    }
 
 /** A varying string with the length of `current`, filled with the figurative constant. */
 internal fun fillCurrentLength(

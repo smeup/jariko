@@ -317,7 +317,7 @@ internal class ProgramActivation(
                                         }
                                     }
 
-                                    it.initializationValue != null -> runtime.eval(it.initializationValue)
+                                    it.initializationValue != null -> initialValueOf(it.initializationValue, it.type)
                                     it.isCompileTimeArray() ->
                                         toArrayValue(
                                             compilationUnit.compileTimeArray(index++),
@@ -329,7 +329,8 @@ internal class ProgramActivation(
                             if (passedValue == null && !it.ignoreFieldValues) {
                                 it.fields.forEach { field ->
                                     if (field.initializationValue != null) {
-                                        val fieldValue = initialFieldValue(runtime.eval(field.initializationValue), field.type)
+                                        val fieldValue =
+                                            initialFieldValue(initialValueOf(field.initializationValue, field.type), field.type)
                                         when (value) {
                                             is DataStructValue -> value.set(field, fieldValue)
                                             is OccurableDataStructValue -> value.initializeField(field, fieldValue)
@@ -656,6 +657,12 @@ internal class ProgramActivation(
 
         return ConcreteArrayValue(l, arrayType.element)
     }
+
+    /** The value of an INZ: *ON and *OFF fill the field, as in an EVAL. */
+    private fun initialValueOf(
+        expression: Expression,
+        type: Type,
+    ): Value = indicatorConstantFill(expression, type) ?: runtime.eval(expression)
 
     private fun blankValue(
         dataDefinition: DataDefinition,

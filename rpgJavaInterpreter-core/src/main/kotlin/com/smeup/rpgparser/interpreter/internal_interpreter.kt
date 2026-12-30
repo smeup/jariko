@@ -978,7 +978,7 @@ open class InternalInterpreter(
                             // *ON and *OFF fill a %SUBST; an indicator variable, also a BooleanValue, is one character
                             target is SubstExpr && value is OnRefExpr && !target.isOpenEnded() -> AllValue("1")
                             target is SubstExpr && value is OffRefExpr && !target.isOpenEnded() -> AllValue("0")
-                            else -> eval(value).halfAdjusted(target, halfAdjust)
+                            else -> evalFor(target, value).halfAdjusted(target, halfAdjust)
                         }
                     copyDataStructure(target, newValue) ?: assign(target, newValue)
                 }
@@ -994,6 +994,18 @@ open class InternalInterpreter(
             // /= and **= with (H): not verified on IBM i, not rounded
             DIVIDE_ASSIGNMENT -> assign(target, eval(DivExpr(target, value, target.position)))
             EXP_ASSIGNMENT -> assign(target, eval(ExpExpr(target, value, target.position)))
+        }
+
+    /** The value of [expression] assigned to [target]: *ON and *OFF fill it, whatever its type but an indicator. */
+    private fun evalFor(
+        target: AssignableExpression,
+        expression: Expression,
+    ): Value =
+        // the type of the target is read only for these two constants: this is on the path of every EVAL
+        if (expression is OnRefExpr || expression is OffRefExpr) {
+            indicatorConstantFill(expression, target.type()) ?: eval(expression)
+        } else {
+            eval(expression)
         }
 
     /**
@@ -1059,7 +1071,7 @@ open class InternalInterpreter(
         operator: AssignmentOperator,
     ): Value =
         when (operator) {
-            NORMAL_ASSIGNMENT -> assignEachElement(target, eval(value))
+            NORMAL_ASSIGNMENT -> assignEachElement(target, evalFor(target, value))
             PLUS_ASSIGNMENT -> assignEachElement(target, eval(PlusExpr(target, value, target.position)))
             MINUS_ASSIGNMENT -> assignEachElement(target, eval(MinusExpr(target, value, target.position)))
             MULT_ASSIGNMENT -> assignEachElement(target, eval(MultExpr(target, value, target.position)))
