@@ -213,7 +213,7 @@ class ExpressionEvaluation(
                     .value
             val value = expression.value.evalWith(this)
             val valueAsString = value.asString().value
-            // a number is taken as it is: its string can have an exponent, which a character value cannot
+            // the rules of a string are not those of the string of a number
             val valueAsBigDecimal =
                 (if (value is NumberValue) valueAsString.asBigDecimal() else valueAsString.parseRpgNumber())
                     ?: throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
@@ -232,7 +232,8 @@ class ExpressionEvaluation(
                     position = expression.position,
                 )
             }
-            return@proxyLogging if (decDigits == 0L) {
+            // without decimals a whole number, unless it has more digits than a Long holds
+            return@proxyLogging if (decDigits == 0L && integerDigits <= MAX_LONG_DIGITS) {
                 IntValue(truncated.toLong())
             } else {
                 DecimalValue(truncated)
@@ -1346,6 +1347,9 @@ private fun integerOfString(
     }
     return integer.toLong()
 }
+
+/** The digits that any number held by a Long can have. */
+private const val MAX_LONG_DIGITS = 18
 
 private val MIN_LONG = BigDecimal.valueOf(Long.MIN_VALUE)
 private val MAX_LONG = BigDecimal.valueOf(Long.MAX_VALUE)
