@@ -3391,12 +3391,16 @@ data class CloseStmt(
  *  to the From and To strings (both in factor 1) and put into a receiver
  *  field (result field). Source characters with a match in the From string
  *  are translated to corresponding characters in the To string.
+ *  The result keeps its current length, fixed or varying: the translated string overwrites it from the left,
+ *  and the rest is left as it was, or blanked with (P).
+ *  A start below 1 or beyond the source is status 00100: the result is left as it is.
  *
  *  @property from characters to replace
  *  @property to replacement characters.
  *  @property string source string.
  *  @property startPos starting position in the source string.
  *  @property target result string.
+ *  @property operationExtender (P) pads the result with blanks, (E) reports the error with %ERROR.
  */
 @Serializable
 data class XlateStmt(
@@ -3408,6 +3412,7 @@ data class XlateStmt(
     val rightIndicators: WithRightIndicators,
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
+    val operationExtender: String? = null,
 ) : Statement(position),
     WithRightIndicators by rightIndicators,
     StatementThatCanDefineData {
@@ -3415,6 +3420,11 @@ data class XlateStmt(
         get() = "XLATE"
 
     override fun execute(interpreter: InterpreterCore) {
+        val errorExtender = operationExtender?.takeIf { it.contains('E', ignoreCase = true) }
+        executeCatchingError(interpreter, errorExtender) { translate(interpreter) }
+    }
+
+    private fun translate(interpreter: InterpreterCore) {
         val originalChars = interpreter.eval(from).asString().value
         val newChars = interpreter.eval(to).asString().value
         val start =
@@ -3426,8 +3436,16 @@ data class XlateStmt(
                     .toInt()
             } ?: 1
         val s = interpreter.eval(string).asString().value
-        val pair = s.divideAtIndex(start - 1)
-        var right = pair.second
+        // Without a start, an empty source is not an error
+        val startOutOfRange = startPosition != null && (start < 1 || start > s.length)
+        rightIndicators.lo?.let { interpreter.getIndicators()[it] = BooleanValue(startOutOfRange) }
+        if (startOutOfRange) {
+            if (rightIndicators.lo != null) return
+            throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("XLATE start $start out of range")
+        }
+        // Not divideAtIndex: it takes the last position as past the end
+        val before = s.take(start - 1)
+        var right = s.drop(start - 1)
         val substitutionMap = mutableMapOf<Char, Char>()
         originalChars.forEachIndexed { i, c ->
             if (newChars.length > i) {
@@ -3437,7 +3455,28 @@ data class XlateStmt(
         substitutionMap.forEach {
             right = right.replace(it.key, it.value)
         }
-        interpreter.assign(target, StringValue(pair.first + right))
+        assignKeepingLength(interpreter, before + right)
+    }
+
+    private fun assignKeepingLength(
+        interpreter: InterpreterCore,
+        translated: String,
+    ) {
+        val current = interpreter.eval(target)
+        // An unlimited string has no length to keep
+        if (current is UnlimitedStringValue) {
+            interpreter.assign(target, StringValue(translated))
+            return
+        }
+        val result = current.asString()
+        val length = result.value.length
+        val rest =
+            if (operationExtender?.contains('P', ignoreCase = true) == true) {
+                " ".repeat((length - translated.length).coerceAtLeast(0))
+            } else {
+                result.value.drop(translated.length)
+            }
+        interpreter.assign(target, StringValue(translated.take(length) + rest, result.varying))
     }
 
     override fun dataDefinition() = dataDefinition?.let { listOf(it) } ?: emptyList()

@@ -423,11 +423,13 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun lookupIndexTooLarge() = assertSameError("runtime/NATIVE43")
 
-    /** XLATE: chained and repeated characters, start, cut target. SUBST: length, (P), shorter and varying targets. */
+    /**
+     * XLATE: chained and repeated characters, start, cut target. SUBST: length, (P), shorter and varying targets.
+     * The old runtime follows IBM i for XLATE since issue #1086 (see Ibmi1086Test), the native one does not: its output only.
+     */
     @Test
-    fun xlateAndSubst() =
-        assertSameOutput(
-            "runtime/NATIVE44",
+    fun xlateAndSubst() {
+        assertEquals(
             listOf(
                 "[cccccc]",
                 "[yybbcc]",
@@ -442,7 +444,9 @@ open class NativeRuntimeTest : AbstractTest() {
                 "[abbc]",
                 "[abbcZZ]",
             ),
+            outputWithNativeRuntime("runtime/NATIVE44", on = true),
         )
+    }
 
     /** SUBST of more characters than the value has: the same error on both runtimes. */
     @Test
@@ -557,13 +561,17 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun substBeyondValueIntoField() = assertSameError("runtime/NATIVE60")
 
-    /** Fields declared with a length and A (CharacterType): EVAL, reads, a condition, XLATE and MOVEL. */
+    /**
+     * Fields declared with a length and A (CharacterType): EVAL, reads, a condition, XLATE and MOVEL.
+     * The old runtime follows IBM i for XLATE since issue #1086 (see Ibmi1086Test), the native one does not: its output only.
+     */
     @Test
-    fun characterFields() =
-        assertSameOutput(
-            "runtime/NATIVE61",
+    fun characterFields() {
+        assertEquals(
             List(2) { listOf("[XY   ][zzz]", "[zzzq ][zzz]", "EQ", "[ZZZ  ][zzz]", "[ZZZ  ][Mzz]") }.flatten(),
+            outputWithNativeRuntime("runtime/NATIVE61", on = true),
         )
+    }
 
     /** A value longer than a field declared with a length and A is cut, a shorter one padded (#881). */
     @Test
@@ -1198,12 +1206,15 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun checkNegativeStart() = assertSameError("runtime/NATIVE124")
 
-    /** SCAN, CHECK, CHECKR, XLATE and SUBST with a start or a length from variables, in loops; nothing delegated. */
+    /**
+     * SCAN, CHECK, CHECKR, XLATE and SUBST with a start or a length from variables, in loops; nothing delegated.
+     * The old runtime follows IBM i for XLATE since issue #1086 (see Ibmi1086Test), the native one does not: its output only.
+     */
     @Test
     fun positionsFromVariables() {
-        assertSameOutput(
-            "runtime/NATIVE125",
+        assertEquals(
             listOf("3-3-3-6-", "3 7", "3-3-3-4-", "8 3 0 0", "ABcAB-aBcAB-abcAB-ABcAB", "A-BC-CAB-", "[BCABCABC Z]"),
+            outputWithNativeRuntime("runtime/NATIVE125", on = true),
         )
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE125"))
     }
@@ -3312,13 +3323,13 @@ open class NativeRuntimeTest : AbstractTest() {
      * (with the hook only the CALLP of RP stays there). The test also runs it keeping CALLP inside procedures on the
      * old runtime (keepingCallPInProceduresOnTheOldRuntime: "the hook"), so that the old runtime calls the procedures,
      * as before CALLP inside procedures was native.
+     * The old runtime follows IBM i for XLATE since issue #1086 (see Ibmi1086Test), the native one does not: its output only.
      */
     @Test
     fun varyingQualifiedFieldsWritten() {
         // A CALLP inside a procedure kept on the old runtime: the procedure calling the others runs there
         keepingCallPInProceduresOnTheOldRuntime {
-            assertSameOutput(
-                "runtime/NATIVE272",
+            assertEquals(
                 listOf(
                     "[abcdef]6[      ]6[abz]3[xycde]5[q   ]",
                     "[bxnxnx]6[lon   ]6[xb  ]4[pqcde]5[   k]",
@@ -3327,12 +3338,12 @@ open class NativeRuntimeTest : AbstractTest() {
                     "loc u1",
                     "nc  7 7 [uf]2[ff    ]6",
                 ),
+                outputWithNativeRuntime("runtime/NATIVE272", on = true),
             )
             assertEquals(listOf("CallPStmt at line 104"), delegatedStatements("runtime/NATIVE272"))
         }
         // Natively since a CALLP inside a procedure is native
-        assertSameOutput(
-            "runtime/NATIVE272",
+        assertEquals(
             listOf(
                 "[abcdef]6[      ]6[abz]3[xycde]5[q   ]",
                 "[bxnxnx]6[lon   ]6[xb  ]4[pqcde]5[   k]",
@@ -3341,6 +3352,7 @@ open class NativeRuntimeTest : AbstractTest() {
                 "loc u1",
                 "nc  7 7 [uf]2[ff    ]6",
             ),
+            outputWithNativeRuntime("runtime/NATIVE272", on = true),
         )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE272"))
     }
