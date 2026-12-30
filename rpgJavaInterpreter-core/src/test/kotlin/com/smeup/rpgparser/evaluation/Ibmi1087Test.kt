@@ -287,4 +287,17 @@ open class Ibmi1087Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1087B".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun decWithNoDecimalsOfLongNumbers() {
+        val expected =
+            listOf(
+                "Q01 [99999999999999999999]",
+                "Q02 [-12345678901234567890]",
+                "Q03 [9223372036854775808]",
+                "Q04 [99999999999999999999]",
+                "Q05 [12345678901234567890]",
+            )
+        assertEquals(expected, "IBMI1087C".outputOf().map { it.trimEnd() })
+    }
 }
