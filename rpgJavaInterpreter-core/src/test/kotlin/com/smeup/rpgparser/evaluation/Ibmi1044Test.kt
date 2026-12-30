@@ -174,4 +174,36 @@ open class Ibmi1044Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1044".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun comparisonsOfIndicatorsWithZeros() {
+        val expected =
+            listOf(
+                "K01 <YnnnYYYYY>",
+                "K02 <YnnnY>",
+                "K03 <YnnnYYYYY>",
+                "K04 <YnnnY>",
+                "K05 <YnnnYYYYY>",
+                "K06 <YnnnY>",
+                "K07 <YnnnYYYYY>",
+                "K08 <YnnnY>",
+                "K09 <YnnnYYYYY>",
+                "K10 <YnnnY>",
+                "K11 <YnnnYYYYY>",
+                "K12 <YnnnY>",
+                "K13 <YnnnYYYYY>",
+                "K14 <YnnnY>",
+                "K15 <YnnnYYYYY>",
+                "K16 <YnnnY>",
+                "K17 <nYnYnYnnn>",
+                "K18 <nYYnn>",
+                "K19 <nYnYnYnnn>",
+                "K20 <nYYnn>",
+                "K21 <nYnYnYnnn>",
+                "K22 <nYYnn>",
+                "K23 <nYnYnYnnn>",
+                "K24 <nYYnn>",
+            )
+        assertEquals(expected, "IBMI1044B".outputOf().map { it.trimEnd() })
+    }
 }
