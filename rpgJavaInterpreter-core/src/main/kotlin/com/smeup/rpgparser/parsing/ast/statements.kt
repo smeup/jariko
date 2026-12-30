@@ -3515,14 +3515,21 @@ data class ResetStmt(
                 interpreter.assign(
                     dataDefinition,
                     if (initialValue != null) {
-                        initialFieldValue(interpreter.eval(initialValue), dataDefinition.type)
+                        initialFieldValue(
+                            indicatorConstantFill(initialValue, dataDefinition.type) ?: interpreter.eval(initialValue),
+                            dataDefinition.type,
+                        )
                     } else {
                         dataDefinition.type.blank()
                     },
                 )
                 dataDefinition.container.fields
                     .filter { it.initializationValue != null && it.isOverlayingOn(dataDefinition) }
-                    .forEach { interpreter.assign(it, initialFieldValue(interpreter.eval(it.initializationValue!!), it.type)) }
+                    .forEach {
+                        val expression = it.initializationValue!!
+                        val value = indicatorConstantFill(expression, it.type) ?: interpreter.eval(expression)
+                        interpreter.assign(it, initialFieldValue(value, it.type))
+                    }
             }
 
             else -> this.error("Data definition $name is not a valid instance of DataDefinition")

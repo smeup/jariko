@@ -5856,10 +5856,15 @@ open class NativeRuntimeTest : AbstractTest() {
     /**
      * MOVE and MOVEL of *ON, *OFF and decimal literals into strings, numbers, a field of a data structure and a string a
      * MOVEL defines: natively, the value the old eval gives moved by its type, as movel.kt moves it.
+     * The native output only: the old runtime fills the target with *ON and *OFF as IBM i does since issue #1030
+     * (see Ibmi1030Test), the native runtime still writes one character.
      */
     @Test
     fun movesOfIndicatorsAndDecimalLiterals() {
-        assertSameOutput("runtime/NATIVE416", listOf("1    0     11 [0  ]", "78425  65 [78425.11] 425 78425"))
+        assertEquals(
+            listOf("1    0     11 [0  ]", "78425  65 [78425.11] 425 78425"),
+            outputWithNativeRuntime("runtime/NATIVE416", on = true),
+        )
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE416"))
     }
 

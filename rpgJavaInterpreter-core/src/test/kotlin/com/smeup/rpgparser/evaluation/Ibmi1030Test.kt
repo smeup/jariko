@@ -365,4 +365,18 @@ open class Ibmi1030Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1030B".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun inzAndReset() {
+        val expected =
+            listOf(
+                "I01 [1111/000/1111]",
+                "I02 [1111]",
+                "I03 [1111/4]",
+                "I04 [1111/cd /1111]",
+                "I05 [1111/000/1111]",
+                "I06 [1111/000/1111]",
+            )
+        assertEquals(expected, "IBMI1030C".outputOf().map { it.trimEnd() })
+    }
 }

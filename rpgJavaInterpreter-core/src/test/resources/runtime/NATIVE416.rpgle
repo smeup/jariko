@@ -1,11 +1,11 @@
       * NATIVE416: MOVE and MOVEL of *ON, *OFF and of decimal literals
       * into strings and numbers. Run by NativeRuntimeTest.movesOfIndi
-      * catorsAndDecimalLiterals, which expects the same output on both
-      * runtimes and no statement left to the old runtime. The old
-      * runtime assigns *ON and *OFF to a string as EVAL does: 1 or 0
-      * followed by blanks, a varying string gets 1s over its current
-      * length, which it keeps (jariko issue 1001); it does not move
-      * them over what the target holds; *ON into a number fails
+      * catorsAndDecimalLiterals, on the native output only, with no
+      * statement left to the old runtime. The native runtime assigns
+      * *ON and *OFF to a string as one character: 1 or 0 followed by
+      * blanks, a varying string gets 1s over its current length,
+      * which it keeps (jariko issue 1001). The old runtime fills the
+      * target, as IBM i does (issue 1030); *ON into a number fails
       * there: not here. A decimal literal is moved as its digits
       * without the point (784.25 gives 78425), from the left (MOVEL)
       * or from the right (MOVE) of the target.
