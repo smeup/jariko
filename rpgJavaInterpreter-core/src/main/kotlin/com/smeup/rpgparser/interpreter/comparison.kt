@@ -52,6 +52,16 @@ fun compare(
     value1: Value,
     value2: Value,
     charset: Charset,
+): Comparison {
+    val operand1 = value1.asComparedWith(value2)
+    val operand2 = value2.asComparedWith(value1)
+    return compareOperandValues(operand1, operand2, charset)
+}
+
+private fun compareOperandValues(
+    value1: Value,
+    value2: Value,
+    charset: Charset,
 ): Comparison =
     compareWithFigurative(value1, value2, charset) ?: when {
         value1 is StringValue && value2 is StringValue -> stringComparison(value1, value2, charset)
@@ -62,6 +72,27 @@ fun compare(
                 charset,
             )
         else -> value1.compareTo(value2)
+    }
+
+/**
+ * A whole data structure compared with a figurative constant, a string or another data structure is a character
+ * field holding all of its content, digits included (verified on IBM i, jariko issue 1032). With OCCURS it is the
+ * current occurrence.
+ */
+fun Value.asComparedWith(other: Value): Value {
+    val structure = asDataStructure() ?: return this
+    return if (other is StringValue || other.asDataStructure() != null || other.isFigurativeConstant()) {
+        StringValue(structure.value.toString())
+    } else {
+        this
+    }
+}
+
+private fun Value.asDataStructure(): DataStructValue? =
+    when (this) {
+        is DataStructValue -> this
+        is OccurableDataStructValue -> value()
+        else -> null
     }
 
 /**
@@ -136,7 +167,7 @@ inline fun Value.asOperandOf(
     expression: Expression,
     other: () -> Value,
 ): Value =
-    if ((expression is OnRefExpr || expression is OffRefExpr) && other() is StringValue) {
+    if ((expression is OnRefExpr || expression is OffRefExpr) && other().let { it is StringValue || it is DataStructValue || it is OccurableDataStructValue }) {
         indicatorConstantOfString(expression)
     } else {
         this

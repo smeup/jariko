@@ -30,8 +30,6 @@ CMP030	#1097	CRASH NotImplementedError	C8 < and > not implemented for these oper
 CMP031	#1097	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP037	#1032	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP038	#1032	CRASH NotImplementedError	C8 < and > not implemented for these operands
 LKP012	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
 LKP015	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
 LKP016	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
@@ -105,8 +103,6 @@ FUP063	#1095	[3 0]	S10 CHECK does not set the found indicator
 FUP065	#1088	[        ]	S9 %EDITC codes A and J of zero without decimals give blanks
 FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
-FUP074	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
-FUP077	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
 FUP078	#1097	[n]	S7 numeric field = *HIVAL or *LOVAL is false
 FUP080	#1097	[n]	S7 numeric field = *HIVAL or *LOVAL is false
 FUP082	#1044	[n000]	S21 MOVE/MOVEL *ZEROS into an indicator

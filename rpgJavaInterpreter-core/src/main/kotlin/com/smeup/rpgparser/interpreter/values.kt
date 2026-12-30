@@ -1814,6 +1814,11 @@ fun BigDecimal.asValue() = DecimalValue(this)
 fun areEquals(
     value1: Value,
     value2: Value,
+): Boolean = areOperandsEquals(value1.asComparedWith(value2), value2.asComparedWith(value1))
+
+private fun areOperandsEquals(
+    value1: Value,
+    value2: Value,
 ): Boolean =
     equalsFigurative(value1, value2) ?: when {
         value1 is DecimalValue &&
