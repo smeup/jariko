@@ -50,7 +50,7 @@ open class StoreTest : AbstractTest() {
         )
     }
 
-    // A character field holding *LOVAL (x'00') is written as blanks: the previous behaviour, kept (jariko issue 959)
+    // A character field holding *LOVAL (x'00') is written and read back as it is (IBM i, see NulInDatabaseTest)
     @Test
     fun testWriteLowValue() {
         outputOfDBPgm(

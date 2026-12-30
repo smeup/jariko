@@ -71,14 +71,13 @@ open class Ibmi959Test : AbstractTest() {
     }
 
     /**
-     * As a key of a database file the low value of a character field stays the blanks it has always been: the x'00'
-     * of the field would be sent to the database, which cannot store it in a text (PostgreSQL rejects it). This is
-     * the previous behaviour, kept: it is not a result of the IBM i.
+     * As a key of a database file the low value of a character field is x'00', a key different from the blank
+     * (IBM i, see NulInDatabaseTest). A database that cannot store it is a matter of reload.
      */
     @Test
-    fun issue959LowValueAsDatabaseKeyIsBlanks() {
-        assertEquals("   ", LowValValue.asString(StringType(3)))
-        assertEquals("   ", StringValue("\u0000\u0000\u0000").asString(StringType(3)))
+    fun issue959LowValueAsDatabaseKeyIsNul() {
+        assertEquals("\u0000\u0000\u0000", LowValValue.asString(StringType(3)))
+        assertEquals("\u0000\u0000\u0000", StringValue("\u0000\u0000\u0000").asString(StringType(3)))
         assertEquals("ab ", StringValue("ab ").asString(StringType(3)))
     }
 }
