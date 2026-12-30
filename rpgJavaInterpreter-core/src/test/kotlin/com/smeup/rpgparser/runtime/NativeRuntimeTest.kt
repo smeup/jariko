@@ -2018,11 +2018,11 @@ open class NativeRuntimeTest : AbstractTest() {
             assertEquals(listOf("EvalStmt at line 46"), delegatedStatements("runtime/NATIVE194"))
         }
 
-    /** MOVE of letters into a number the native runtime holds: the same error. */
+    /** MOVE of `A.`, whose point gives no digit, into a number the native runtime holds: the same error. */
     @Test
     fun moveOfLettersIntoANumberTheNativeRuntimeHolds() = assertSameError("runtime/NATIVE195")
 
-    /** MOVE of letters into a number the old runtime holds: the same error. */
+    /** MOVE of `A.`, whose point gives no digit, into a number the old runtime holds: the same error. */
     @Test
     fun moveOfLettersIntoANumberTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE193", "%SQRT") {
@@ -2088,7 +2088,7 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(emptyList(), delegatedStatements("runtime/NATIVE200"))
     }
 
-    /** MOVE of letters into a number of the program inside a native procedure: the same error. */
+    /** MOVE of `A.`, whose point gives no digit, into a number of the program inside a native procedure: the same error. */
     @Test
     fun moveOfLettersIntoProgramNumberInProcedure() = assertSameError("runtime/NATIVE201")
 
@@ -2150,7 +2150,7 @@ open class NativeRuntimeTest : AbstractTest() {
             assertEquals(listOf("EvalStmt at line 39"), delegatedStatements("runtime/NATIVE205"))
         }
 
-    /** MOVE inside a procedure of letters from a string into a number of the program, both held by the old runtime. */
+    /** MOVE inside a procedure of `A.` from a string into a number of the program, both held by the old runtime: the same error. */
     @Test
     fun moveInProcedureOfLettersIntoANumberTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE206", "%SQRT") {

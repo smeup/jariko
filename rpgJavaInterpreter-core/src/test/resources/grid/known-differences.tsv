@@ -1,77 +1,20 @@
 case	issue	jariko today	cause
-MVL003	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL004	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL007	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL008	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL011	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL012	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL015	#1084	[99999]	S4 MOVE/MOVEL into a numeric field does not move blanks
-MVL016	#1084	[-111.111111]	S4 MOVE/MOVEL into a numeric field does not move blanks
-MVL023	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL024	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL027	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL028	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL035	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL036	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL073	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
 MVL075	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVL076	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVL079	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL080	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL083	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL084	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL087	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL088	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL099	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL100	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL103	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL104	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL111	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL112	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVL149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
 MVL151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVL152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVL155	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL156	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVL157	#1084	[1299]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
 MVL164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVL168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVL178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 MVL179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-MVR003	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR004	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR007	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR008	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR011	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR012	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR023	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR024	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR027	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR028	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR032	#1084	[111.111111]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
-MVR035	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR036	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVR073	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
 MVR075	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVR076	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVR079	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR080	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR083	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR084	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR087	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR088	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR099	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR100	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR103	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR104	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR111	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR112	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVR149	#1030	[1    ]	S15 *ON/*OFF into a character field sets only one character
 MVR151	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
 MVR152	#1030	CRASH NotImplementedError	C5 *ON into a numeric field
-MVR155	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR156	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
-MVR157	#1084	CRASH NumberFormatException	C1 MOVE/MOVEL of non-numeric characters into a numeric field
 MVR164	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVR168	#1044	CRASH UnsupportedOperationException	S21 MOVE/MOVEL *ZEROS into an indicator
 MVR178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
@@ -163,8 +106,6 @@ FUP062	#1094	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
 FUP063	#1095	[3 0]	S10 CHECK does not set the found indicator
 FUP065	#1088	[        ]	S9 %EDITC codes A and J of zero without decimals give blanks
 FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
-FUP069	#1084	[99999]	S4 MOVE/MOVEL into a numeric field does not move blanks
-FUP070	#1084	[99999]	S5 MOVE/MOVEL into a numeric field gives the wrong sign
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 FUP074	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
 FUP077	#1032	[n]	S2 a whole data structure compared with *BLANKS or with a data structure is never equal
