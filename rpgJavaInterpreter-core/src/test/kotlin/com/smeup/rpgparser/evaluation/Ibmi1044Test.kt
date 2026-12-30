@@ -206,4 +206,24 @@ open class Ibmi1044Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1044B".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun zerosIntoCharacterArrays() {
+        val expected =
+            listOf(
+                "K01<000|000|000>",
+                "K02<000|000|000>",
+                "K03<000|000|000>",
+                "K04<000|000|000>",
+                "K05<000|000|000>",
+                "K06<000|000|000>",
+                "K07<000|000|000>",
+                "K08<000|000|000>",
+                "K09<00|00|00>",
+                "K10<00|00|00>",
+                "K11<00|00|00>",
+                "K12<000|000|000>",
+            )
+        assertEquals(expected, "IBMI1044C".outputOf().map { it.trimEnd() })
+    }
 }
