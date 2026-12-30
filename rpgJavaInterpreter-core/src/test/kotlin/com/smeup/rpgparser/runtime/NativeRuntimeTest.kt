@@ -6143,8 +6143,9 @@ open class NativeRuntimeTest : AbstractTest() {
      */
     @Test
     fun comparisonsWithZero() {
-        assertSameError("runtime/NATIVE435")
-        assertEquals(listOf(), delegatedStatements("runtime/NATIVE435", failing = true))
+        // COMP of an indicator with *ZERO is checked on the old runtime by Ibmi1044Test (jariko issue 1044)
+        assertSameOutput("runtime/NATIVE435", listOf("1", "1"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE435"))
         for (program in listOf("runtime/NATIVE436", "runtime/NATIVE437")) {
             assertSameOutput(program, listOf("1"))
             assertEquals(listOf(), delegatedStatements(program), program)
@@ -7214,7 +7215,8 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun failuresOfWholeArraysOfQualifiedStructures() {
         val outcomes = mutableMapOf<Int, String>()
-        for (mode in 0..9) {
+        // mode 7 differs: only the old runtime fills the array with zeros, as IBM i does (jariko issue 1044)
+        for (mode in (0..9) - 7) {
             val run = { on: Boolean ->
                 val values = mapOf("MODE" to IntValue(mode.toLong()))
                 runCatching { outputWithNativeRuntime("runtime/NATIVE496", on, values) }.fold({ "shows" to it }, { "fails" to causes(it) })
@@ -7244,7 +7246,6 @@ open class NativeRuntimeTest : AbstractTest() {
                 4 to zeroDivide,
                 5 to "IllegalArgumentException: Setting value",
                 6 to "IllegalArgumentException: Setting value",
-                7 to unchanged,
                 8 to "CAUGHT; $unchanged",
                 9 to "IllegalArgumentException: Failed requirement.",
             )

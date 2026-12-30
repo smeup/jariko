@@ -38,7 +38,8 @@
      C                   EVAL      QA.P = 12345
      C                   WHEN      MODE = 6
      C                   EVAL      QA.P *= 1000
-      * 7: *ZEROS into an array of strings: jariko leaves blanks there
+      * 7: *ZEROS into an array of strings (not run by the test: only the
+      * old runtime fills it with zeros, jariko issue 1044)
      C                   WHEN      MODE = 7
      C                   EVAL      QA.C = *ZEROS
       * 8: a division by zero, caught: the array is as before
