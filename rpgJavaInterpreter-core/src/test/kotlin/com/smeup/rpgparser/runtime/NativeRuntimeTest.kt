@@ -761,7 +761,7 @@ open class NativeRuntimeTest : AbstractTest() {
 
     /** %INTH of fixed-length and varying strings and of a decimal number, halves included. */
     @Test
-    fun inthOfStringsAndDecimals() = assertSameOutput("runtime/NATIVE85", listOf("12346 -2 3 -2", "12346 -2 3 -2"))
+    fun inthOfStringsAndDecimals() = assertSameOutput("runtime/NATIVE85", listOf("12346 -3 3 -2", "12346 -3 3 -2"))
 
     /** %INTH of a string that is not a number: the same error on both runtimes. */
     @Test
