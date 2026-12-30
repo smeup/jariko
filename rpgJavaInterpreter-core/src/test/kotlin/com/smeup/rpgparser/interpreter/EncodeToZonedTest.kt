@@ -6,7 +6,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class EncodeToZonedTest {
-    /** The implementation before the optimization: [encodeToZoned] must give the same result. */
+    /**
+     * The implementation before the optimization: [encodeToZoned] must give the same result, but for the last digit of a
+     * negative value that ends with 0, x'D0' on IBM i (jariko #1115).
+     */
     private fun reference(
         inValue: BigDecimal,
         digits: Int,
@@ -23,7 +26,8 @@ class EncodeToZonedTest {
         val sign = inValue.signum()
         inChars.forEachIndexed { index, char -> buffer[index] = char.code }
         if (sign < 0) {
-            buffer[inChars.size - 1] = (buffer[inChars.size - 1] - 0x030) + 0x0049
+            val last = buffer[inChars.size - 1] - 0x030
+            buffer[inChars.size - 1] = if (last == 0) '}'.code else last + 0x0049
         }
         var s = ""
         buffer.forEach { byte -> s += byte.toChar() }

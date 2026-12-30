@@ -396,7 +396,7 @@ internal fun dateCharsToMove(
  */
 private fun MoveSource.charsFor(targetType: Type): String =
     if (negative && chars.isNotEmpty() && (targetType is StringType || targetType is CharacterType)) {
-        chars.dropLast(1) + (chars.last() + (0x0049 - 0x030))
+        chars.dropLast(1) + negativeZonedDigit(chars.last())
     } else {
         chars
     }
