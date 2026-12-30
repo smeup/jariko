@@ -1,8 +1,7 @@
       * NATIVE435: COMP of an indicator with *ZERO, as in JCODFISD
       * (`*IN51 COMP *ZERO`). Run by NativeRuntimeTest.comparisonsWith
-      * Zero, which expects the same error on both runtimes: the
-      * old runtime cannot compare an indicator with *ZERO, and natively
-      * the comparison is the same.
+      * Zero: the indicator is off, so it is equal to *ZERO and N is
+      * shown twice, natively with no statement left to the old runtime.
       *
       * RPG notes: fixed format; D = declarations (S = standalone
       * variable: length, decimals; DIM = array; DS = data structure, its
