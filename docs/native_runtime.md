@@ -770,6 +770,7 @@ The native runtime reproduces what the old runtime does, including behaviours th
   assignments, increments and `DO` and `FOR` indexes raise that same status, through the old runtime's `assign`.
 - `ADD`, `SUB`, `Z-ADD` and `Z-SUB` instead drop the high-order digits of a result too large for the target, which then
   holds a decimal value, except in an integer or unsigned field, which refuses it as `EVAL` does (issue #883).
+  Since issue #1085 the old runtime first rounds the result with `(H)`, as IBM i does: not ported here, `(H)` is ignored.
 - `EVAL`, `Z-ADD`, `MOVE` and `MOVEL` of `*ZEROS`, `*BLANKS`, `*HIVAL`, `*LOVAL` and `*ALL'x'` into a number assign
   the constant as `EVAL` does (`InternalInterpreter.assign`: `coerce` to the type, `canBeAssigned`, `coerceForStore`;
   `Z-ADD` first cuts it to the integer digits of the target, which leaves a figurative constant as it is). Into a
@@ -1666,7 +1667,9 @@ main ones:
   of a SubstExpr): the value, then S, the length and the start; S with its characters from start to start + length
   replaced by the value completed with blanks to the length, but not cut (a longer value is put in whole and the
   assignment of the result cuts S: IBM i cuts the value), without length S up to start followed by the value, then
-  assigned to S as `EVAL S = string`; a range outside S (of a varying string, its current length) fails as there;
+  assigned to S as `EVAL S = string`; a range outside S (of a varying string, its current length) fails as there.
+  Since issue #1026 the old runtime cuts the value, as IBM i does, and gives status 00100 for a range outside S: not
+  ported here;
 - `EVAL` into a whole array or into `%SUBARR`: with `**=`; into a numeric array, with `+=`, `-=`, `*=` or `/=` of
   anything but an array, `%SUBARR`, a number computed natively on the old values or a value with array operands
   computed natively as below (`ND -= NA * 2`: these run element by element by the old runtime's own functions, issue

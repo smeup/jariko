@@ -158,6 +158,30 @@ data class InterpreterProgramStatusErrorException(
         additionalInformation?.let { "${statusCode.description} - $it" } ?: statusCode.description,
     )
 
+/**
+ * How many characters `EVAL %SUBST(S:start:length) = value` changes, in a string of [size] characters (the current
+ * length of a varying one), from [start], counted from 0: [length], or up to the end of the string when it is null.
+ * As on IBM i (jariko issue 1026) a range outside the string is status 00100, also with a length of 0 or without one.
+ * A negative length is another error there, whose status is not known: a generic one here, that MONITOR catches.
+ * With [canAppend] (an unlimited string, which can grow) the start can also be the end of the string + 1.
+ */
+internal fun substTargetLength(
+    size: Int,
+    start: Int,
+    length: Int?,
+    canAppend: Boolean = false,
+): Int {
+    if (length != null && length < 0) {
+        throw ProgramStatusCode.EXCEPTION_MESSAGE_RECEIVED.toThrowable("%SUBST with length $length")
+    }
+    if (start < 0 || start > size || (start == size && !canAppend) || (length != null && length > size - start)) {
+        throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable(
+            "%SUBST from ${start + 1L}${length?.let { " with length $it" } ?: ""} of a string of $size characters",
+        )
+    }
+    return length ?: (size - start)
+}
+
 /** A numeric value that does not fit its numeric target is the RPG status 00103 (catchable by MONITOR). */
 fun notAssignable(
     name: String,
