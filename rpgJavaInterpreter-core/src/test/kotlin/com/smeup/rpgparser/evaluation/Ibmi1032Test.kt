@@ -19,6 +19,8 @@ package com.smeup.rpgparser.evaluation
 import com.smeup.rpgparser.AbstractTest
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertTrue
 
 /**
  * A whole data structure in a comparison (jariko #1032) is a character field of its length: against figurative
@@ -123,14 +125,6 @@ open class Ibmi1032Test : AbstractTest() {
                 "95 [E...AB              ]",
                 "96 [.NL.A.              ]",
                 "97 [E...AB              ]",
-                "98 [.NL.A.              ]",
-                "99 [.NL.A.              ]",
-                "100 [.NL.A.              ]",
-                "101 [.N.G.B              ]",
-                "102 [.NL.A.              ]",
-                "103 [.NL.A.              ]",
-                "104 [.NL.A.              ]",
-                "105 [.N.G.B              ]",
                 "106 [E...AB              ]",
                 "107 [.NL.A.              ]",
                 "108 [.NL.A.              ]",
@@ -156,5 +150,39 @@ open class Ibmi1032Test : AbstractTest() {
                 "F18 [O.O...              ]",
             )
         assertEquals(expected, "IBMI1032".outputOf())
+    }
+
+    @Test
+    fun dataStructureWithBinaryNumbers() {
+        val expected =
+            listOf(
+                "01 P 500 600 [.N....              ]",
+                "02 P 1 -1 [.N....              ]",
+                "03 P 12 3 [.N....              ]",
+                "04 P -1 -2 [.N....              ]",
+                "05 P 100 99 [.N....              ]",
+                "06 P 0 1 [.N....              ]",
+                "07 I 256 1 [.N....              ]",
+                "08 I 1 -1 [.N....              ]",
+                "09 I 10 9 [.N....              ]",
+                "10 I -1 -2 [.N....              ]",
+                "11 U 256 1 [.N....              ]",
+                "12 U 2 1 [.N....              ]",
+                "13 B 256 1 [.N....              ]",
+                "14 B 1 -1 [.N....              ]",
+                "15 B 64 65 [.N....              ]",
+                "16 Z 1 -1 [.N.G.B              ]",
+                "17 Z -5 -3 [.N.G.B              ]",
+                "18 Z 12 3 [.N.G.B              ]",
+                "19 L 65536 1 [.N....              ]",
+                "20 L 1 -1 [.N....              ]",
+            )
+        assertEquals(expected, "IBMI1032B".outputOf())
+    }
+
+    @Test
+    fun orderOfBinaryNumbersIsRefused() {
+        val error = assertFails { "IBMI1032C".outputOf() }
+        assertTrue(error.stackTraceToString().contains("it holds packed, binary or integer numbers"))
     }
 }

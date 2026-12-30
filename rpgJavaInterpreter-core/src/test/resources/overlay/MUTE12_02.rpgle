@@ -156,7 +156,8 @@
       *
      D  NN1            S              5  0
       *
-    MU* VAL1(£V5PDS)   VAL2('')                                  COMP(EQ)
+      * Not equal: its numeric subfields hold digits (IBM i, jariko #1032)
+    MU* VAL1(£V5PDS)   VAL2('')                                  COMP(NE)
     MU* VAL1(£V5PSA)   VAL2('  ')                                COMP(EQ)
     MU* VAL1(£V5PAZ)   VAL2('     ')                             COMP(EQ)
     MU* VAL1(£V5PPA)   VAL2('     ')                             COMP(EQ)
@@ -240,7 +241,8 @@
     MU* VAL1(£V5PSC)   VAL2('               ')                   COMP(EQ)
     MU* VAL1(NN1)      VAL2(512)                                 COMP(EQ)
      C                   EVAL      NN1=%LEN(£V5PDS)
-    MU* VAL1(DS00DS) VAL2('') COMP(EQ)
+      * Not equal: its numeric subfields hold digits (IBM i, jariko #1032)
+    MU* VAL1(DS00DS) VAL2('') COMP(NE)
     MU* VAL1(DS0000) VAL2('') COMP(EQ)
     MU* VAL1(DS0001) VAL2('') COMP(EQ)
     MU* VAL1(DS0002) VAL2('') COMP(EQ)
