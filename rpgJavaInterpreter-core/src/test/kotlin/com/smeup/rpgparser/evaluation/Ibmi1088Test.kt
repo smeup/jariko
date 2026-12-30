@@ -22,7 +22,8 @@ import kotlin.test.assertEquals
 
 /**
  * %EDITC (jariko #1088): a zero without decimals prints 0 with every code that prints the zero balance.
- * The expected lines are the output of the same program on IBM i V7R5.
+ * The expected lines are the output of the same programs on IBM i V7R5. The numbers missing in them are the X code
+ * cases whose last digit, x'D0', prints as another character in the code page of the job.
  */
 open class Ibmi1088Test : AbstractTest() {
     @Test
@@ -423,5 +424,98 @@ open class Ibmi1088Test : AbstractTest() {
                 "K396 [  7]",
             )
         assertEquals(expected, "IBMI1088".outputOf().map { it.trimEnd() })
+    }
+
+    @Test
+    fun editCodesOfBinaryNumbers() {
+        val expected =
+            listOf(
+                "K401 [    0]",
+                "K402 [     ]",
+                "K403 [   0]",
+                "K404 [    ]",
+                "K405 [    0  ]",
+                "K406 [       ]",
+                "K407 [   0  ]",
+                "K408 [      ]",
+                "K409 [    0 ]",
+                "K410 [      ]",
+                "K411 [   0 ]",
+                "K412 [     ]",
+                "K413 [     0]",
+                "K414 [      ]",
+                "K415 [    0]",
+                "K416 [     ]",
+                "K417 [    ]",
+                "K418 [    5]",
+                "K419 [    5]",
+                "K420 [   5]",
+                "K421 [   5]",
+                "K422 [    5  ]",
+                "K423 [    5  ]",
+                "K424 [   5  ]",
+                "K425 [   5  ]",
+                "K426 [    5 ]",
+                "K427 [    5 ]",
+                "K428 [   5 ]",
+                "K429 [   5 ]",
+                "K430 [     5]",
+                "K431 [     5]",
+                "K432 [    5]",
+                "K433 [    5]",
+                "K434 [   5]",
+                "K435 [    5]",
+                "K436 [    5]",
+                "K437 [   5]",
+                "K438 [   5]",
+                "K439 [    5CR]",
+                "K440 [    5CR]",
+                "K441 [   5CR]",
+                "K442 [   5CR]",
+                "K443 [    5-]",
+                "K444 [    5-]",
+                "K445 [   5-]",
+                "K446 [   5-]",
+                "K447 [    -5]",
+                "K448 [    -5]",
+                "K449 [   -5]",
+                "K450 [   -5]",
+                "K451 [   5]",
+                "K452 [          0]",
+                "K453 [           ]",
+                "K454 [        0]",
+                "K455 [         ]",
+                "K456 [          0  ]",
+                "K457 [             ]",
+                "K458 [        0  ]",
+                "K459 [           ]",
+                "K460 [          0 ]",
+                "K461 [            ]",
+                "K462 [        0 ]",
+                "K463 [          ]",
+                "K464 [           0]",
+                "K465 [            ]",
+                "K466 [         0]",
+                "K467 [          ]",
+                "K468 [         ]",
+                "K469 [      1,000]",
+                "K470 [      1,000]",
+                "K471 [     1000]",
+                "K472 [     1000]",
+                "K473 [      1,000CR]",
+                "K474 [      1,000CR]",
+                "K475 [     1000CR]",
+                "K476 [     1000CR]",
+                "K477 [      1,000-]",
+                "K478 [      1,000-]",
+                "K479 [     1000-]",
+                "K480 [     1000-]",
+                "K481 [      -1,000]",
+                "K482 [      -1,000]",
+                "K483 [     -1000]",
+                "K484 [     -1000]",
+                "K485 [     1000]",
+            )
+        assertEquals(expected, "IBMI1088E".outputOf().map { it.trimEnd() })
     }
 }
