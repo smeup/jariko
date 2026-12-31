@@ -94,4 +94,26 @@ open class Ibmi1094Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1094B".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun checkWithErrorExtender() {
+        val expected =
+            listOf(
+                "K01 <0 0>",
+                "K02 <100>",
+                "K03 <0 0>",
+                "K04 <100>",
+                "K05 <99 0>",
+                "K05 error",
+                "K06 <99 0>",
+                "K06 error",
+                "K07 <1 1>",
+                "K08 <99 0>",
+                "K08 error",
+                "K09 <99 0>",
+                "K09 error",
+                "K10 <1 1>",
+            )
+        assertEquals(expected, "IBMI1094E".outputOf().map { it.trimEnd() })
+    }
 }
