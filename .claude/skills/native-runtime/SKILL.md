@@ -63,6 +63,12 @@ Read first, every time:
 
    Never fix it in native alone. Opening or commenting an issue and pushing still need
    the approval of the user.
+
+   **Every issue opened during native runtime work has the label `native-runtime`**,
+   whoever opens it (main session or worker) and whatever the difference is: add it
+   when the issue is created (`gh issue create ... --label native-runtime`). It is used
+   for statistics and priority. A worker that gets the task of opening issues must be
+   told this rule in its prompt.
 5. **The client API does not change.** jardis and kokos-sdk-java-rpgle use jariko as a
    library: the contract tests (`contract/ClientApiContractTest`,
    `MemorySliceContractTest`) and `scripts/check-clients.sh` must pass.
