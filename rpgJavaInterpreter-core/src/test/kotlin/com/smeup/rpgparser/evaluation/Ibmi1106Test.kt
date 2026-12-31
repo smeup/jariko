@@ -209,4 +209,21 @@ open class Ibmi1106Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1106C".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun procedureResultsAndSubstWithErrorExtender() {
+        val expected =
+            listOf(
+                "F1 [ab   ]",
+                "F3 [  ]",
+                "V1 [ab]",
+                "S1 ERR [**********]",
+                "S2 ERR [**********]",
+                "S3 ERR [**********]",
+                "S4 OK  [CDEFGHIJ**]",
+                "S5 OK  [AB********]",
+                "P1 ERR [**********]",
+            )
+        assertEquals(expected, "IBMI1106D".outputOf().map { it.trimEnd() })
+    }
 }
