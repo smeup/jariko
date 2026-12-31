@@ -2538,13 +2538,15 @@ data class DoStmt(
             try {
                 val indexExpression = interpreter.optimizedIntExpression(index)
                 val nextIndex = PlusExpr(index, increment, this.position)
+                val indexType = index.type()
                 while (indexExpression() <= endLimit()) {
                     try {
                         interpreter.execute(body)
                     } catch (e: IterException) {
                         // nothing to do here
                     }
-                    interpreter.assign(index, nextIndex)
+                    // as for ADD, a zoned, packed or binary index drops the high-order digits that do not fit
+                    interpreter.assign(index, interpreter.eval(nextIndex).truncatedToIntegerDigitsOf(indexType))
                 }
             } catch (e: LeaveException) {
                 // nothing to do here
