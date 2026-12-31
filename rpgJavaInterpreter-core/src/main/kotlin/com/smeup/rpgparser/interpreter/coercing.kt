@@ -27,26 +27,45 @@ import java.math.RoundingMode
 import java.util.Date
 
 /**
- * CLEAR of a data structure sets each subfield to its default, in the order of definition: blanks for characters,
- * zeros for numbers. A character subfield defined after a numeric one that it overlays blanks it again, as on IBM i.
- * The structure has already been filled with blanks, so only the numeric subfields (and arrays of numbers) need to be
- * written, with a zero in their own encoding (zoned, packed, binary, integer), and the character subfields that
- * follow them to restore the blanks of the overlay.
+ * CLEAR of a data structure: as on IBM i, each subfield is set to the default value of its type, in the order of
+ * declaration, so a subfield overlapping an earlier one wins: zero in its own encoding for numbers (zoned, packed,
+ * binary, integer), '0' for indicators, blanks for characters.
+ * The structure has already been filled with blanks, so character subfields (and arrays of them) are written only
+ * after one of the others, to restore the blanks of an overlay.
+ * Date, time and timestamp subfields are not handled: a structure cannot store them yet (jariko #1157).
  */
 internal fun DataStructValue.clearFields(fields: List<FieldDefinition>) {
-    var zeroed = false
+    var written = false
     fields.forEach { field ->
         val type = field.type
         val emptyVarying = type.emptyVaryingOrNull()
+        val elementType = if (type is ArrayType) type.element else type
         when {
             // A varying subfield is left empty: its length is stored in the structure (see toLengthPrefixed)
-            emptyVarying != null -> set(field, emptyVarying)
-            type is NumberType || (type is ArrayType && type.element is NumberType) -> {
-                set(field, coerceBlanks(type))
-                zeroed = true
+            emptyVarying != null -> {
+                set(field, emptyVarying)
+                written = true
             }
-            zeroed && ((type is StringType && !type.varying) || type is CharacterType) -> set(field, coerceBlanks(type))
+            elementType is NumberType || elementType is BooleanType -> {
+                set(field, coerceBlanks(type))
+                written = true
+            }
+            written && type is ArrayType && (elementType is StringType || elementType is CharacterType) -> blankArray(field)
+            written && (type is StringType || type is CharacterType) -> set(field, coerceBlanks(type))
         }
+    }
+}
+
+/**
+ * Blanks a character array in one write. An array declared with from/to positions has a size which does not match
+ * them (jariko #1159), so the write stops at its end position. Elements which are not contiguous are set one by one.
+ */
+private fun DataStructValue.blankArray(field: FieldDefinition) {
+    if (field.declaredArrayInLine != null && field.stepSize != field.elementSize()) {
+        set(field, coerceBlanks(field.type))
+    } else {
+        val end = minOf(field.startOffset + field.size, field.explicitEndOffset ?: len)
+        setSubstring(field.startOffset, end, StringValue(" ".repeat(end - field.startOffset)))
     }
 }
 

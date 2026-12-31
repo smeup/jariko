@@ -46,7 +46,6 @@ EDT107	#1104	[      7&KG/10]	S18 %EDITW with & or * in the edit word
 EDT111	#1104	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
 STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
-DSV014	#1000	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay leaves zeros (similar: #1000)
 FUP029	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP030	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP031	#1098	[45 10]	S13 increment of ENDDO/END ignored
