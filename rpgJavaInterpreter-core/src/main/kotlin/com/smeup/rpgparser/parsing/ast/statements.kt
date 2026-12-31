@@ -3209,25 +3209,24 @@ data class SubstStmt(
          * Length is 1-based which is a specific prerogative of rpg,
          * not like modern programming languages whose indices are all zero-based
          */
-        val substring: String =
+        val requestedLength =
             length?.let {
-                val end =
-                    interpreter
-                        .eval(it)
-                        .asString()
-                        .value
-                        .toInt()
-                val endPosition = start + end
                 interpreter
-                    .eval(value)
+                    .eval(it)
                     .asString()
                     .value
-                    .substring(startIndex = start - 1, endIndex = endPosition - 1)
-            } ?: interpreter
+                    .toInt()
+            }
+        val source =
+            interpreter
                 .eval(value)
                 .asString()
                 .value
-                .substring(startIndex = start - 1)
+        // for the operation, unlike %SUBST, every negative length is status 00100
+        if (requestedLength != null && requestedLength < 0) {
+            throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("SUBST with length $requestedLength")
+        }
+        val substring = substringOf(value, source, start - 1, requestedLength)
 
         /** Extended operations on opcode:
          * in case of SUBST replace range of string,

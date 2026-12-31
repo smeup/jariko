@@ -24,7 +24,6 @@ BIF013	#1038	[**a*b**/7]	S16 %TRIM/%TRIMR with the characters to trim
 BIF014	#1038	[*-a-*/5]	S16 %TRIM/%TRIMR with the characters to trim
 BIF015	#1038	[000/3]	S16 %TRIM/%TRIMR with the characters to trim
 BIF016	#1038	[a./2]	S16 %TRIM/%TRIMR with the characters to trim
-BIF028	#1106	[b    ]	S19 %SUBST out of bounds raises no error
 BIF053	#1111	CRASH NotImplementedError	C14 %LEN of an indicator
 BIF058	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 BIF059	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL

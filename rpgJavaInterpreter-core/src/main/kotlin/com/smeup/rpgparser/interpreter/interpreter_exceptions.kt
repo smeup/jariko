@@ -17,6 +17,10 @@
 
 package com.smeup.rpgparser.interpreter
 
+import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
+import com.smeup.rpgparser.parsing.ast.DataRefExpr
+import com.smeup.rpgparser.parsing.ast.Expression
+import com.smeup.rpgparser.parsing.ast.QualifiedAccessExpr
 import com.smeup.rpgparser.parsing.ast.Statement
 import com.strumenta.kolasu.model.Position
 
@@ -162,7 +166,8 @@ data class InterpreterProgramStatusErrorException(
  * How many characters `EVAL %SUBST(S:start:length) = value` changes, in a string of [size] characters (the current
  * length of a varying one), from [start], counted from 0: [length], or up to the end of the string when it is null.
  * As on IBM i (jariko issue 1026) a range outside the string is status 00100, also with a length of 0 or without one.
- * A negative length is another error there, whose status is not known: a generic one here, that MONITOR catches.
+ * A negative length is status 00103 when the last position (start + length, from 0) is not negative, else 00100
+ * (jariko issue 1106).
  * With [canAppend] (an unlimited string, which can grow) the start can also be the end of the string + 1.
  */
 internal fun substTargetLength(
@@ -172,7 +177,13 @@ internal fun substTargetLength(
     canAppend: Boolean = false,
 ): Int {
     if (length != null && length < 0) {
-        throw ProgramStatusCode.EXCEPTION_MESSAGE_RECEIVED.toThrowable("%SUBST with length $length")
+        val status =
+            if (start.toLong() + length >= 0) {
+                ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL
+            } else {
+                ProgramStatusCode.VALUE_OUT_OF_RANGE
+            }
+        throw status.toThrowable("%SUBST with length $length")
     }
     if (start < 0 || start > size || (start == size && !canAppend) || (length != null && length > size - start)) {
         throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable(
@@ -180,6 +191,34 @@ internal fun substTargetLength(
         )
     }
     return length ?: (size - start)
+}
+
+/**
+ * The characters that `%SUBST(source:start:length)` and SUBST read from [value], the content of [source], with [start]
+ * counted from 0: the same range rule as [substTargetLength] (verified on IBM i, jariko issue 1106). A fixed field,
+ * data structure or array element has its declared length, also when its value is held shorter and is padded here;
+ * anything else has the length of its value. An unlimited string has no length to check.
+ */
+internal fun substringOf(
+    source: Expression,
+    value: String,
+    start: Int,
+    length: Int?,
+): String {
+    // only a variable has a declared length, and type() is not implemented for every expression (a sum of strings)
+    val type = if (source is DataRefExpr || source is ArrayAccessExpr || source is QualifiedAccessExpr) source.type() else null
+    if (type is UnlimitedStringType) {
+        return if (length == null) value.padEnd(start).substring(start) else value.padEnd(start + length).substring(start, start + length)
+    }
+    val declaredSize =
+        when {
+            type is StringType && !type.varying -> type.size
+            type is CharacterType || type is DataStructureType -> type.size
+            else -> 0
+        }
+    val size = maxOf(value.length, declaredSize)
+    val end = start + substTargetLength(size, start, length)
+    return value.padEnd(end).substring(start, end)
 }
 
 /** A numeric value that does not fit its numeric target is the RPG status 00103 (catchable by MONITOR). */
