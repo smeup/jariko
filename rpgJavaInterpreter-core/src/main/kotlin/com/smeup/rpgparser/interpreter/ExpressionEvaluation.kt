@@ -194,7 +194,10 @@ class ExpressionEvaluation(
     ): T {
         val left = leftExpression.evalWith(this)
         val right = rightExpression.evalWith(this)
-        return comparison(left.asOperandOf(leftExpression, right), right.asOperandOf(rightExpression, left))
+        return comparison(
+            left.asOperandOf(leftExpression, right).asLimitOf(right, rightExpression),
+            right.asOperandOf(rightExpression, left).asLimitOf(left, leftExpression),
+        )
     }
 
     override fun eval(expression: BlanksRefExpr) = proxyLogging(expression) { BlanksValue } as BlanksValue
