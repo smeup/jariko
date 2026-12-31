@@ -91,4 +91,39 @@ open class Ibmi1039Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1039".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun figurativeConstantIntoTheCurrentOccurrence() {
+        val expected =
+            listOf(
+                "BLE-cur [   ]",
+                "BLE-2 [qqq]",
+                "BLE-1 [ppp]",
+                "BLR-cur [   ]",
+                "BLR-2 [qqq]",
+                "BLR-1 [ppp]",
+                "BLL-cur [   ]",
+                "BLL-2 [qqq]",
+                "BLL-1 [ppp]",
+                "HIE-cur Y",
+                "HIE-2 [qqq]",
+                "HIE-1 [ppp]",
+                "HIR-cur Y",
+                "HIR-2 [qqq]",
+                "HIR-1 [ppp]",
+                "HIL-cur Y",
+                "HIL-2 [qqq]",
+                "HIL-1 [ppp]",
+                "LOE-cur Y",
+                "LOE-2 [qqq]",
+                "LOE-1 [ppp]",
+                "LOR-cur Y",
+                "LOR-2 [qqq]",
+                "LOR-1 [ppp]",
+                "LOL-cur Y",
+                "LOL-2 [qqq]",
+                "LOL-1 [ppp]",
+            )
+        assertEquals(expected, "IBMI1039B".outputOf().map { it.trimEnd() })
+    }
 }

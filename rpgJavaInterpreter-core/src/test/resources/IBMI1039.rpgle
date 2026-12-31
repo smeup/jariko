@@ -1,3 +1,14 @@
+      * IBMI1039: *ZEROS and *ALL'x' assigned to a whole data structure
+      * fill all its bytes. Run by Ibmi1039Test; the expected lines are the
+      * output on IBM i V7R5 (docs/ibmi-proof/IBMI1039.rpgle).
+      * 
+      * RPG notes: fixed format; D = declarations (DS = data structure, its
+      * subfields follow; S = standalone variable); C = code. *ALL'ab' =
+      * ababab..; OVERLAY = a subfield on the bytes of another one; OCCURS =
+      * the structure has more copies, OCCUR picks the current one; DIM = an
+      * array of structures; MOVE/MOVEL = copy to the right/left end, (P)
+      * pads with blanks. EVAL R = tag + value and DSPLY R print the lines
+      * the test asserts on. SETON LR = end of program.
      DDS2              DS
      D F1                             3
      D F2                             2
@@ -27,7 +38,8 @@
      D A                              2
      D B                              2
      DR                S             50    VARYING
-     C* From docs/ibmi-proof/test.rpgle, same IBM i output
+      * Character structure of 5 bytes, set to zzzzz and then filled by
+      * each operation: every byte gets the constant.
      C                   EVAL      DS2 = 'zzzzz'
      C                   EVAL      DS2 = *ZEROS
      C                   EVAL      R = 'EV-Z [' + DS2 + ']'
@@ -148,6 +160,8 @@
      C                   MOVEL(P)  *BLANKS       DS2
      C                   EVAL      R = 'MLP-BL [' + DS2 + ']'
      C     R             DSPLY
+      * The case of the issue: a zoned subfield filled with zeros or sevens
+      * reads as a number: [00000], x00000, 0, [77777], 777.
      C                   EVAL      DS3 = *ZEROS
      C                   EVAL      R = 'I1 [' + %TRIM(DS3) + ']'
      C     R             DSPLY
@@ -160,6 +174,7 @@
      C     R             DSPLY
      C                   EVAL      R = 'I5 [' + %CHAR(G2) + ']'
      C     R             DSPLY
+      * Zoned and indicator subfields of a mixed structure.
      C                   EVAL      DSM = *ZEROS
      C                   EVAL      R = 'MZ [' + %SUBST(DSM:1:5) + ']'
      C     R             DSPLY
@@ -179,6 +194,8 @@
      C     R             DSPLY
      C                   EVAL      R = 'MA1-MN [' + MN + ']'
      C     R             DSPLY
+      * Overlay, gap between subfields, OCCURS (only the current copy
+      * changes: CA of copy 2 keeps qqq) and DIM (only element 2 changes).
      C                   EVAL      DSO = *ZEROS
      C                   EVAL      R = 'OZ [' + DSO + ']'
      C     R             DSPLY
@@ -227,6 +244,7 @@
      C                   EVAL      DSD(2) = *ALL'abc'
      C                   EVAL      R = 'DAB [' + DSD(1) + DSD(2) + DSD(3) + ']'
      C     R             DSPLY
+      * Structure with a varying subfield: the subfield after it is filled.
      C                   EVAL      DSV = *ZEROS
      C                   EVAL      R = 'VZ-VB [' + VB + ']'
      C     R             DSPLY
