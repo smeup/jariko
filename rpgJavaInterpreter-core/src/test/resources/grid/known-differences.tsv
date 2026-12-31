@@ -19,7 +19,6 @@ LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko 
 ART044	#1107	[*ERROR]	C13 DIV with an overflowing quotient
 ART080	#1105	[-3]	S17 %INTH of a negative value
 ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-ART090	#1098	[54 11]	S13 increment of ENDDO/END ignored
 BIF013	#1038	[**a*b**/7]	S16 %TRIM/%TRIMR with the characters to trim
 BIF014	#1038	[*-a-*/5]	S16 %TRIM/%TRIMR with the characters to trim
 BIF015	#1038	[000/3]	S16 %TRIM/%TRIMR with the characters to trim
@@ -42,9 +41,6 @@ EDT094	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
 EDT095	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
 STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
-FUP029	#1098	[45 10]	S13 increment of ENDDO/END ignored
-FUP030	#1098	[45 10]	S13 increment of ENDDO/END ignored
-FUP031	#1098	[45 10]	S13 increment of ENDDO/END ignored
 FUP045	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP046	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP047	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
