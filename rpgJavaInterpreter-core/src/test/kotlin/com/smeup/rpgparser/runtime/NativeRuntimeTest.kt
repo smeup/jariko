@@ -973,10 +973,12 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * DIV by zero natively: a Java ArithmeticException, as before jariko issue 1004. The old runtime raises status
-     * 00102, as IBM i does (Ibmi1004Test); the native runtime was not changed.
+     * DIV by zero: status 00102 on the old runtime, as on IBM i (jariko issue 1004), and natively a Java
+     * ArithmeticException as before, the native runtime not being changed.
      */
-    private fun assertNativeDivByZero(programName: String) {
+    private fun assertDivByZero(programName: String) {
+        val old = assertFails { outputWithNativeRuntime(programName, on = false) }
+        assertTrue(causes(old).any { it.contains("Divide by zero") }, causes(old).toString())
         val native = assertFails { outputWithNativeRuntime(programName, on = true) }
         assertTrue(causes(native).any { it.startsWith("ArithmeticException") }, causes(native).toString())
     }
@@ -2005,7 +2007,7 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun divByZeroIntoANumberTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE191", "%SQRT") {
-            assertNativeDivByZero("runtime/NATIVE191")
+            assertDivByZero("runtime/NATIVE191")
         }
 
     /**
@@ -3212,8 +3214,8 @@ open class NativeRuntimeTest : AbstractTest() {
     /** DIV by zero into DS.FIELD, without and with MVR into DS.FIELD, natively. */
     @Test
     fun divisionByZeroIntoQualifiedField() {
-        assertNativeDivByZero("runtime/NATIVE266")
-        assertNativeDivByZero("runtime/NATIVE267")
+        assertDivByZero("runtime/NATIVE266")
+        assertDivByZero("runtime/NATIVE267")
     }
 
     /**
@@ -4555,7 +4557,7 @@ open class NativeRuntimeTest : AbstractTest() {
     fun divisionErrors() {
         for (program in listOf("NATIVE326", "NATIVE327", "NATIVE328", "NATIVE329", "NATIVE330", "NATIVE331", "NATIVE332")) {
             if (program == "NATIVE326" || program == "NATIVE331") {
-                assertNativeDivByZero("runtime/$program")
+                assertDivByZero("runtime/$program")
             } else {
                 assertSameError("runtime/$program")
             }
