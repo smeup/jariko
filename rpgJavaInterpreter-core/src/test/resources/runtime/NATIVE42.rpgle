@@ -1,6 +1,7 @@
       * SCAN, CHECK and CHECKR, natively. Run by NativeRuntimeTest, with
-      * the native runtime off and on: the output must be the same
-      * (expected values in the comments). RPG notes: fixed format, D =
+      * the native runtime off and on. The comments give the IBM i output,
+      * which the old runtime gives; natively the CHECK of the varying V
+      * and the CHECKR without a start differ. RPG notes: fixed format, D =
       * declarations (VARYING = only its current characters), C = code.
       * A:N SCAN B:S P = position in P of A (its first N characters) in B
       * from position S, 0 if none; indicator 50 (columns 75-76) on when
@@ -42,15 +43,14 @@
      C                   EXSR      SHOW
      C     'ABC 12'      CHECK     S             P
      C                   EXSR      SHOW
-      * CHECK of a varying variable counts two more blanks: with AB, the
-      * 4th (a blank, V has 3 characters) is the first not in AB: 4 F;
-      * with AB and a blank, none of the 8 (6 + 2): 0 -
+      * CHECK of a varying variable looks at its current 3 characters:
+      * V is AAB, all in AB and in AB with a blank, so 0 - twice
      C     'AB'          CHECK     V             P
      C                   EXSR      SHOW
      C     'AB '         CHECK     V             P
      C                   EXSR      SHOW
       * CHECKR from 6 back: C at 6 is not in AB: 6 F; from 5 back, the
-      * C at 3: 3 F; without a start only the 1st, A: with BC, 1 F
+      * C at 3: 3 F; without a start from the 10th, a blank: 10 F
      C     'AB'          CHECKR    S:6           P
      C                   EXSR      SHOW
      C     'AB'          CHECKR    S:5           P

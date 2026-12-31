@@ -1167,6 +1167,67 @@ data class SetgtStmt(
     ) = dbFile.setgtFound(kList)
 }
 
+/**
+ * CHECK and, with [backwards], CHECKR: looks from [startPosition] for the characters of [baseString] which are not in
+ * [comparatorString] (verified on IBM i, jariko issues 1094 and 1095). Without a start position CHECK begins at the
+ * first character and CHECKR at the last one; a `VARYING` base string has its current length. A start position
+ * outside the string is status 00100, or sets the indicator in 73-74. An array result takes every position found and
+ * zeros for the rest of its elements.
+ */
+private fun InterpreterCore.check(
+    statement: WithRightIndicators,
+    comparatorString: Expression,
+    baseString: Expression,
+    startPosition: Expression?,
+    wrongCharPosition: AssignableExpression?,
+    backwards: Boolean,
+) {
+    val baseValue = eval(baseString)
+    var base = baseValue.asString().value
+    if (baseString is DataRefExpr && !(baseValue is StringValue && baseValue.varying)) {
+        base = base.padEnd(baseString.size())
+    }
+    val charSet = eval(comparatorString).asString().value
+    val requested =
+        startPosition?.let {
+            eval(it)
+                .asString()
+                .value
+                .toInt()
+        }
+    getStatus().lastFound.set(false)
+    // the indicators are off also when the start position is refused
+    setIndicators(statement, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.FALSE)
+    if (requested != null && (requested < 1 || requested > base.length)) {
+        val errorIndicator =
+            statement.lo ?: throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("CHECK from position $requested")
+        getIndicators()[errorIndicator] = BooleanValue.TRUE
+        return
+    }
+    // without a result field the parser gives the indicator here too (the native runtime reads it so). A program
+    // compiled before rightIndicators has it only here
+    val target = wrongCharPosition?.takeIf { it !is IndicatorExpr || statement.eq == null }
+    val targetType = target?.type()
+    val limit = if (targetType is ArrayType) targetType.nElements else 1
+    val positions = mutableListOf<Value>()
+    var index = (requested ?: if (backwards) base.length else 1) - 1
+    while (index >= 0 && index < base.length && positions.size < limit) {
+        if (base[index] !in charSet) positions.add(IntValue(index + 1L))
+        if (backwards) index-- else index++
+    }
+    val found = positions.isNotEmpty()
+    if (target != null) {
+        if (targetType is ArrayType) {
+            val elements = positions.resizeTo(limit, IntValue.ZERO).toMutableList()
+            assign(target, ConcreteArrayValue(elements, targetType.element))
+        } else {
+            assign(target, positions.firstOrNull() ?: IntValue.ZERO)
+        }
+    }
+    setIndicators(statement, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue(found))
+    getStatus().lastFound.set(found)
+}
+
 @Serializable
 data class CheckStmt(
     var comparatorString: Expression, // Factor1
@@ -1175,40 +1236,19 @@ data class CheckStmt(
     val wrongCharPosition: AssignableExpression?,
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
+    val rightIndicators: WithRightIndicators = RightIndicators(null, null, null),
+    val operationExtender: String? = null,
 ) : Statement(position),
+    WithRightIndicators by rightIndicators,
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "CHECK"
 
-    override fun execute(interpreter: InterpreterCore) {
-        val start =
-            startPosition?.let {
-                interpreter
-                    .eval(it)
-                    .asString()
-                    .value
-                    .toInt()
-            } ?: 1
-        var baseString = interpreter.eval(this.baseString).asString().value
-        if (this.baseString is DataRefExpr) {
-            baseString = baseString.padEnd((this.baseString as DataRefExpr).size())
+    override fun execute(interpreter: InterpreterCore) =
+        // with (E) a bad start sets %ERROR instead of stopping the program
+        executeCatchingError(interpreter, operationExtender?.takeIf { it.contains('E', ignoreCase = true) }) {
+            interpreter.check(this, comparatorString, baseString, startPosition, wrongCharPosition, backwards = false)
         }
-        val charSet = interpreter.eval(comparatorString).asString().value
-        val wrongIndex = wrongCharPosition
-        interpreter.getStatus().lastFound.set(false)
-        if (wrongIndex != null) {
-            interpreter.assign(wrongIndex, IntValue.ZERO)
-        }
-        baseString.substring(start - 1).forEachIndexed { i, c ->
-            if (!charSet.contains(c)) {
-                if (wrongIndex != null) {
-                    interpreter.assign(wrongIndex, IntValue((i + start).toLong()))
-                }
-                interpreter.getStatus().lastFound.set(true)
-                return
-            }
-        }
-    }
 
     override fun dataDefinition(): List<InStatementDataDefinition> = dataDefinition?.let { listOf(it) } ?: emptyList()
 }
@@ -1221,44 +1261,19 @@ data class CheckrStmt(
     val wrongCharPosition: AssignableExpression?,
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
+    val rightIndicators: WithRightIndicators = RightIndicators(null, null, null),
+    val operationExtender: String? = null,
 ) : Statement(position),
+    WithRightIndicators by rightIndicators,
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "CHECKR"
 
-    override fun execute(interpreter: InterpreterCore) {
-        val start =
-            startPosition?.let {
-                interpreter
-                    .eval(it)
-                    .asString()
-                    .value
-                    .toInt()
-            } ?: 1
-        var baseString = interpreter.eval(this.baseString).asString().value
-        if (this.baseString is DataRefExpr) {
-            baseString = baseString.padEnd((this.baseString as DataRefExpr).size())
+    override fun execute(interpreter: InterpreterCore) =
+        // with (E) a bad start sets %ERROR instead of stopping the program
+        executeCatchingError(interpreter, operationExtender?.takeIf { it.contains('E', ignoreCase = true) }) {
+            interpreter.check(this, comparatorString, baseString, startPosition, wrongCharPosition, backwards = true)
         }
-        val charSet = interpreter.eval(comparatorString).asString().value
-        val wrongIndex = wrongCharPosition
-        interpreter.getStatus().lastFound.set(false)
-        if (wrongIndex != null) {
-            interpreter.assign(wrongIndex, IntValue.ZERO)
-        }
-        baseString
-            .substring(0, start)
-            .mapIndexed { i, c -> Pair(i, c) }
-            .reversed()
-            .forEach { (i, c) ->
-                if (!charSet.contains(c)) {
-                    if (wrongIndex != null) {
-                        interpreter.assign(wrongIndex, IntValue((i + 1).toLong()))
-                    }
-                    interpreter.getStatus().lastFound.set(true)
-                    return
-                }
-            }
-    }
 
     override fun dataDefinition(): List<InStatementDataDefinition> = dataDefinition?.let { listOf(it) } ?: emptyList()
 }

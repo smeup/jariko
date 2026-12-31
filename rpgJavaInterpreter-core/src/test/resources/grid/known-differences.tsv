@@ -49,8 +49,6 @@ EDT099	#1104	[ 123456&KG/10]	S18 %EDITW with & or * in the edit word
 EDT103	#1104	[          /10]	S18 %EDITW with & or * in the edit word
 EDT107	#1104	[      7&KG/10]	S18 %EDITW with & or * in the edit word
 EDT111	#1104	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
-STR042	#1095	[3 0]	S10 CHECK does not set the found indicator
-STR044	#1094	[1]	S11 CHECKR gives a wrong position on trailing blanks
 STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
 DSV014	#1000	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay leaves zeros (similar: #1000)
@@ -66,7 +64,5 @@ FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
 FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
 FUP054	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 FUP055	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-FUP062	#1094	[1 0]	S11 CHECKR gives a wrong position on trailing blanks
-FUP063	#1095	[3 0]	S10 CHECK does not set the found indicator
 FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL

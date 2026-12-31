@@ -411,13 +411,25 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun indicatorsAndControlFlow() = assertSameOutput("runtime/NATIVE41", listOf("10-30", "5 8 3 4 2", "ABXX", "3"))
 
-    /** SCAN with length and start, CHECK and CHECKR with start, a varying string, nothing found, %FOUND. */
+    /**
+     * SCAN with length and start, CHECK and CHECKR with start, a varying string, nothing found, %FOUND. The old
+     * runtime gives the IBM i output (CHECK of a varying string and CHECKR without a start, jariko issue 1094); the
+     * native one was not changed.
+     */
     @Test
-    fun scanAndCheck() =
-        assertSameOutput(
-            "runtime/NATIVE42",
-            listOf("2:FE", "5:FE", "2:FE", "0:--", "0:--", "7:F-", "8:F-", "0:--", "4:F-", "0:--", "6:F-", "3:F-", "1:F-"),
+    fun scanAndCheck() {
+        val start = listOf("2:FE", "5:FE", "2:FE", "0:--", "0:--", "7:F-", "8:F-", "0:--")
+        assertEquals(
+            start + listOf("0:--", "0:--", "6:F-", "3:F-", "10:F-"),
+            outputWithNativeRuntime("runtime/NATIVE42", on = false),
+            "old runtime",
         )
+        assertEquals(
+            start + listOf("4:F-", "0:--", "6:F-", "3:F-", "1:F-"),
+            outputWithNativeRuntime("runtime/NATIVE42", on = true),
+            "native runtime",
+        )
+    }
 
     /** LOOKUP whose index variable is too small for the index found: the same error on both runtimes. */
     @Test
@@ -983,6 +995,17 @@ open class NativeRuntimeTest : AbstractTest() {
         assertTrue(causes(native).any { it.startsWith("ArithmeticException") }, causes(native).toString())
     }
 
+    /**
+     * The old runtime raises status 00100, as IBM i does (jariko issue 1094, Ibmi1094Test); natively it is a Java
+     * StringIndexOutOfBoundsException as before, the native runtime not being changed.
+     */
+    private fun assertStartBeyondString(programName: String) {
+        val old = assertFails { outputWithNativeRuntime(programName, on = false) }
+        assertTrue(causes(old).any { it.contains("Value out of range for string operation") }, causes(old).toString())
+        val native = assertFails { outputWithNativeRuntime(programName, on = true) }
+        assertTrue(causes(native).any { it.startsWith("StringIndexOutOfBoundsException") }, causes(native).toString())
+    }
+
     private fun assertSameError(programName: String) {
         val old = assertFails { outputWithNativeRuntime(programName, on = false) }
         val native = assertFails { outputWithNativeRuntime(programName, on = true) }
@@ -1515,13 +1538,13 @@ open class NativeRuntimeTest : AbstractTest() {
     @Test
     fun scanFromZeroInProcedure() = assertSameError("runtime/NATIVE163")
 
-    /** CHECK from beyond the string in a procedure: the same error. */
+    /** CHECK from beyond the string in a procedure: an error on both runtimes, status 00100 on the old one. */
     @Test
-    fun checkBeyondStringInProcedure() = assertSameError("runtime/NATIVE164")
+    fun checkBeyondStringInProcedure() = assertStartBeyondString("runtime/NATIVE164")
 
-    /** CHECKR from beyond the string in a procedure: the same error. */
+    /** CHECKR from beyond the string in a procedure: an error on both runtimes, status 00100 on the old one. */
     @Test
-    fun checkrBeyondStringInProcedure() = assertSameError("runtime/NATIVE165")
+    fun checkrBeyondStringInProcedure() = assertStartBeyondString("runtime/NATIVE165")
 
     /**
      * LOOKUP with HI or LO, alone or with EQ, in ASCEND and DESCEND arrays of numbers and strings, from the first
