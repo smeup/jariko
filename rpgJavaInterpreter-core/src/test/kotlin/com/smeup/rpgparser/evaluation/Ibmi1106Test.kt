@@ -165,4 +165,48 @@ open class Ibmi1106Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1106B".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun substringWithNegativeLength() {
+        val expected =
+            listOf(
+                "F11 E100",
+                "V11 E100",
+                "X11 E100",
+                "O11 E100",
+                "F12 E100",
+                "V12 E100",
+                "X12 E100",
+                "O12 E100",
+                "F15 E100",
+                "V15 E100",
+                "X15 E100",
+                "O15 E100",
+                "F21 E103",
+                "V21 E103",
+                "X21 E103",
+                "O21 E100",
+                "F22 E100",
+                "V22 E100",
+                "X22 E100",
+                "O22 E100",
+                "F25 E100",
+                "V25 E100",
+                "X25 E100",
+                "O25 E100",
+                "F31 E103",
+                "V31 E103",
+                "X31 E103",
+                "O31 E100",
+                "F32 E103",
+                "V32 E103",
+                "X32 E103",
+                "O32 E100",
+                "F35 E100",
+                "V35 E100",
+                "X35 E100",
+                "O35 E100",
+            )
+        assertEquals(expected, "IBMI1106C".outputOf().map { it.trimEnd() })
+    }
 }
