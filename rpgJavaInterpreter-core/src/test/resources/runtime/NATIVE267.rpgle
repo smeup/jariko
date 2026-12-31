@@ -1,7 +1,8 @@
       * NATIVE267: DIV with MVR into a field of a QUALIFIED data structure
       * (DS.FIELD), dividing by zero: NativeRuntimeTest.
-      * divisionByZeroIntoQualifiedField expects the same error on
-      * both runtimes.
+      * divisionByZeroIntoQualifiedField expects a Java
+      * ArithmeticException natively. The old runtime raises status 00102
+      * (jariko issue 1004).
       *
       * RPG notes: fixed format, D = declarations (S = standalone
       * variable, 5 0 = a number of 5 digits, none decimal; DS = data

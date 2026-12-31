@@ -1,6 +1,7 @@
       * NATIVE331: DIV by zero into a number of a procedure (PDIV, called
       * with 0). Run by NativeRuntimeTest.divisionErrors, which expects
-      * the same error on both runtimes.
+      * a Java ArithmeticException natively. The old runtime raises
+      * status 00102 (jariko issue 1004).
       * RPG notes: see NATIVE324 (fixed format, D = declarations, S/P/I/U =
       * zoned/packed/integer/unsigned, C = code, "A DIV B Q" = Q = A / B
       * truncated to the decimals of Q, DIV(H) rounded half up, MVR = the

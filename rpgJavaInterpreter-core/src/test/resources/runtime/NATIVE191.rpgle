@@ -3,8 +3,9 @@
       * (the one with %SQRT, which
       * NativeRuntimeTest.divByZeroIntoANumberTheOldRuntimeHolds keeps
       * there), so the native runtime keeps no copy of them. The second
-      * pass divides D by Z, which is then 0: the test checks that both
-      * runtimes fail with the same error.
+      * pass divides D by Z, which is then 0: the test checks the error of
+      * the native runtime, a Java ArithmeticException. The old runtime
+      * raises status 00102 (jariko issue 1004).
       *
       * RPG notes: see NATIVE168 and NATIVE190.
      DD                S              7  2 INZ(100)

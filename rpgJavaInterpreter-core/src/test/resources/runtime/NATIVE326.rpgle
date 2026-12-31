@@ -1,9 +1,7 @@
-      * NATIVE326: DIV by a divisor that is zero: the error of the old
-      * runtime, a Java ArithmeticException (not status 00102 as an EVAL
-      * division and IBM i give), raised when the native runtime finds the
-      * divisor zero and divides as the old runtime does. Run by
-      * NativeRuntimeTest.divisionErrors, which expects the same error on
-      * both runtimes.
+      * NATIVE326: DIV by a divisor that is zero, natively: a Java
+      * ArithmeticException. The old runtime raises status 00102, as
+      * IBM i does (jariko issue 1004); the native runtime was not
+      * changed. Run by NativeRuntimeTest.divisionErrors.
       * RPG notes: see NATIVE324 (fixed format, D = declarations, S/P/I/U =
       * zoned/packed/integer/unsigned, C = code, "A DIV B Q" = Q = A / B
       * truncated to the decimals of Q, DIV(H) rounded half up, MVR = the
