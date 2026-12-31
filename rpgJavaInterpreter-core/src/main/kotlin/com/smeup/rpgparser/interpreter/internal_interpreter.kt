@@ -712,10 +712,12 @@ open class InternalInterpreter(
     override fun increment(
         dataDefinition: AbstractDataDefinition,
         amount: Long,
+        truncate: Boolean,
     ): Value {
         val value = this[dataDefinition]
         if (value is NumberValue) {
-            val newValue = value.increment(amount)
+            val sum = value.increment(amount)
+            val newValue = if (truncate) sum.truncatedToIntegerDigitsOf(dataDefinition.type) else sum
             renderLog {
                 val logSource = { LogSourceData.fromNode(dataDefinition) }
                 LazyLogEntry.produceData(logSource, dataDefinition, newValue, value)

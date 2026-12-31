@@ -2537,8 +2537,9 @@ data class DoStmt(
             interpreter.assign(index, startLimit)
             try {
                 val indexExpression = interpreter.optimizedIntExpression(index)
-                val nextIndex = PlusExpr(index, increment, this.position)
-                val indexType = index.type()
+                val step = interpreter.optimizedIntExpression(increment)
+                // a scalar index is incremented in place; an array element or a subfield goes through the sum
+                val scalarIndex = (index as? DataRefExpr)?.variable?.referred?.takeIf { it.type !is ArrayType }
                 while (indexExpression() <= endLimit()) {
                     try {
                         interpreter.execute(body)
@@ -2546,7 +2547,12 @@ data class DoStmt(
                         // nothing to do here
                     }
                     // as for ADD, a zoned, packed or binary index drops the high-order digits that do not fit
-                    interpreter.assign(index, interpreter.eval(nextIndex).truncatedToIntegerDigitsOf(indexType))
+                    if (scalarIndex != null) {
+                        interpreter.increment(scalarIndex, step(), truncate = true)
+                    } else {
+                        val next = interpreter.eval(PlusExpr(index, increment, this.position))
+                        interpreter.assign(index, next.truncatedToIntegerDigitsOf(index.type()))
+                    }
                 }
             } catch (e: LeaveException) {
                 // nothing to do here
@@ -2560,7 +2566,8 @@ data class DoStmt(
     ): LazyLogEntry {
         val entry = LogEntry(source, LogChannel.STATEMENT.getPropertyName(), action)
         return LazyLogEntry(entry) { sep ->
-            "${this.loggableEntityName}$sep${startLimit.render()} ${endLimit.render()}"
+            val by = if ((increment as? IntLiteral)?.value == 1L) "" else " BY ${increment.render()}"
+            "${this.loggableEntityName}$sep${startLimit.render()} ${endLimit.render()}$by"
         }
     }
 }

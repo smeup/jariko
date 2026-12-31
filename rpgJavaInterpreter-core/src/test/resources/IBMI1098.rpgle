@@ -28,6 +28,8 @@
      D K2              S              2S 0
      D NA              S              3P 0 DIM(3)
       * Increment as a literal, a field or with END
+      * Passes and final K: K is the first value past the limit, or the
+      * start when the loop does not run (A8).
      C                   EVAL      P50 = 0
      C                   EVAL      CNT = 0
      C     1             DO        9             K
@@ -129,6 +131,7 @@
      C                              + ' ' + %CHAR(K) + ']'
      C     MSG           DSPLY
       * DO without an index field
+      * Only the passes: B1 1, B2 5, B3 3, B4 2.
      C                   EVAL      P50 = 0
      C                   EVAL      CNT = 0
      C     1             DO                      K
@@ -175,6 +178,7 @@
      C                             + ']'
      C     MSG           DSPLY
       * Types of the index and of the increment
+      * Same rule whatever the type: passes and final K.
      C                   EVAL      NZ = 2
      C                   EVAL      P50 = 0
      C                   EVAL      CNT = 0
@@ -236,6 +240,9 @@
      C                              + ' ' + %CHAR(K) + ']'
      C     MSG           DSPLY
       * Zero and negative increments
+      * The test stays index <= limit: with 0 or a negative increment the
+      * guard ends the loop (D2, D4, D6); D5 is an error, as KU cannot go
+      * below 0; D3 does not run.
      C                   MONITOR
      C                   EVAL      N = 0
      C                   EVAL      P50 = 0
@@ -326,6 +333,7 @@
      C     MSG           DSPLY
      C                   ENDMON
       * Fields changed inside the loop
+      * Increment, limit and index are read again at each pass.
      C                   EVAL      N = 1
      C                   EVAL      P50 = 0
      C                   EVAL      CNT = 0
@@ -405,6 +413,7 @@
      C                              + ' ' + %CHAR(L) + ']'
      C     MSG           DSPLY
       * ITER and LEAVE
+      * ITER adds the increment (F1, F3), LEAVE leaves K as it is (F2).
      C                   EVAL      P50 = 0
      C                   EVAL      CNT = 0
      C     1             DO        9             K
@@ -444,6 +453,8 @@
      C                             + ']'
      C     MSG           DSPLY
       * An index that cannot hold index + increment
+      * Zoned, packed and binary drop the high-order digits and the loop
+      * goes on until the guard (G1, G2, G4-G6); unsigned is an error (G3).
      C                   MONITOR
      C                   EVAL      P50 = 0
      C                   EVAL      CNT = 0

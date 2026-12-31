@@ -151,6 +151,8 @@ interface InterpreterCore {
     fun increment(
         dataDefinition: AbstractDataDefinition,
         amount: Long,
+        // as ADD does: drop the high-order digits that do not fit instead of raising an error
+        truncate: Boolean = false,
     ): Value
 
     fun fireErrorEvent(
