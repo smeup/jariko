@@ -25,7 +25,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %DIV | Supported | Integer quotient; a zero divisor is status 00102, which `MONITOR` catches | `C                   MONITOR`<br>`C                   EVAL      r = %DIV(a:0)`<br>`C                   ON-ERROR  102`<br>`C                   ENDMON` |
 | %EDITC | Partial | The currency parameter is parsed and ignored, `*ASTFILL` does not parse and edit codes 5-9 are unsupported | `Dn                S              7  2 INZ(1234.5)`<br>`C                   EVAL      MSG=%EDITC(n:'1':'$')` — currency symbol ignored |
 | %EDITFLT | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
-| %EDITW | Partial | Floating currency symbols, `&` and asterisk fill in the edit word give wrong output | `Dn                S              7  2 INZ(1234.5)`<br>`C                   EVAL      MSG=%EDITW(n:'  , $0.  ')` — floating currency gives `12,3$4.50` |
+| %EDITW | Partial | The currency symbol is always `$`: another one set with `CURSYM` is not used | - |
 | %ELEM | Full | Arrays, data structure arrays, array subfields and multiple occurrence data structures are handled | - |
 | %EOF | Partial | Unnamed `%EOF` follows any later file operation, and a successful `SETLL` does not turn it off | `C                   READ      FILE1`<br>`C     KEY           CHAIN     FILE2`<br>`C                   IF        %EOF` — reports the `CHAIN` on `FILE2`, not the `READ` |
 | %EQUAL | Partial | The file-name variant hits `TODO`, and the unnamed variant ignores `LOOKUP` | `C                   IF        %EQUAL(MYFILE)` — file-name variant hits `TODO` |
