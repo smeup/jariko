@@ -553,11 +553,7 @@ class ExpressionEvaluation(
                     .evalWith(this)
                     .asString()
                     .value
-            return@proxyLogging if (length == null) {
-                StringValue(originalString.padEnd(start + 1).substring(start))
-            } else {
-                StringValue(originalString.padEnd(start + length + 1).substring(start, start + length))
-            }
+            return@proxyLogging StringValue(substringOf(expression.string, originalString, start, length))
         }
 
     override fun eval(expression: SubarrExpr): Value =

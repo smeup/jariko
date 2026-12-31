@@ -3196,6 +3196,13 @@ data class SubstStmt(
         get() = "SUBST"
 
     override fun execute(interpreter: InterpreterCore) {
+        // with (E) a range outside the string sets %ERROR instead of stopping the program (jariko issue 1106)
+        executeCatchingError(interpreter, operationExtender?.takeIf { it.contains('E', ignoreCase = true) }) {
+            substring(interpreter)
+        }
+    }
+
+    private fun substring(interpreter: InterpreterCore) {
         val start =
             startPosition?.let {
                 interpreter
@@ -3209,32 +3216,31 @@ data class SubstStmt(
          * Length is 1-based which is a specific prerogative of rpg,
          * not like modern programming languages whose indices are all zero-based
          */
-        val substring: String =
+        val requestedLength =
             length?.let {
-                val end =
-                    interpreter
-                        .eval(it)
-                        .asString()
-                        .value
-                        .toInt()
-                val endPosition = start + end
                 interpreter
-                    .eval(value)
+                    .eval(it)
                     .asString()
                     .value
-                    .substring(startIndex = start - 1, endIndex = endPosition - 1)
-            } ?: interpreter
+                    .toInt()
+            }
+        val source =
+            interpreter
                 .eval(value)
                 .asString()
                 .value
-                .substring(startIndex = start - 1)
+        // for the operation, unlike %SUBST, every negative length is status 00100
+        if (requestedLength != null && requestedLength < 0) {
+            throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("SUBST with length $requestedLength")
+        }
+        val substring = substringOf(value, source, start - 1, requestedLength)
 
         /** Extended operations on opcode:
          * in case of SUBST replace range of string,
          * in case of SUBST(P) replace string
          */
         val newSubstr =
-            operationExtender?.let { substring } ?: let {
+            operationExtender?.takeIf { it.contains('P', ignoreCase = true) }?.let { substring } ?: let {
                 val targetValue = interpreter.eval(target).asString().value
                 if (targetValue.length > substring.length) {
                     targetValue.replaceRange(startIndex = 0, endIndex = substring.length, replacement = substring)
