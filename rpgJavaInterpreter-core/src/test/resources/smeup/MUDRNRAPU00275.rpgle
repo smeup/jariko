@@ -10,5 +10,7 @@
      DN2               S              2  0
      D T$C5MD          S             15
      DA1               S              2
+      * a start of 0 is status 00100, as on IBM i (jariko issue 1094)
+     C                   EVAL      N2 = 1
      C     A1            CHECKR    T$C5MD:N2     N2
      C     'ok'          DSPLY

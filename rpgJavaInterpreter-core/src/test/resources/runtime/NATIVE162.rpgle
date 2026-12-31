@@ -1,7 +1,7 @@
       * NATIVE162: SCAN, CHECK and CHECKR in a procedure that runs
       * natively, in a loop: with a start from a variable, a searched
       * value cut to a length, an EQ indicator, %FOUND, into a local and
-      * into a number of the program; CHECKR from 0 finds nothing. Run by
+      * into a number of the program; a CHECKR finding nothing. Run by
       * NativeRuntimeTest.scanAndCheckInProcedures, which expects the
       * same output on both runtimes (values in the comments) and no
       * statement left to the old runtime.
@@ -60,6 +60,10 @@
      C                   EVAL      OUT = OUT + '-:'
      C                   ENDIF
      C                   EVAL      J = 6 - K
+      * a start of 0 would be status 00100; from 1 nothing is found
+     C                   IF        J = 0
+     C                   EVAL      J = 1
+     C                   ENDIF
      C     'A '          CHECKR    V:J           P
      C                   EVAL      OUT = OUT + %CHAR(P)
      C                   IF        %FOUND

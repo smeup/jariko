@@ -51,8 +51,8 @@
      C                   EVAL      R = R + %CHAR(P) + '-'
      C                   ENDDO
      C     R             DSPLY
-      * 4. CHECKR of V against 'A ' back from J: 8, 7, 2 and 0 (the old
-      * runtime finds nothing from 0). Expected: 8 3 0 0
+      * 4. CHECKR of V against 'A ' back from J: 8, 7, 2 and 1 (A, so
+      * nothing is found; 0 is status 00100). Expected: 8 3 0 0
      C                   EVAL      J = 8
      C     'A '          CHECKR    V:J           P
      C                   EVAL      R = %CHAR(P)
@@ -62,7 +62,7 @@
      C                   EVAL      J = 2
      C     'A '          CHECKR    V:J           P
      C                   EVAL      R = R + ' ' + %CHAR(P)
-     C                   EVAL      J = 0
+     C                   EVAL      J = 1
      C     'A '          CHECKR    V:J           P
      C                   EVAL      R = R + ' ' + %CHAR(P)
      C     R             DSPLY
