@@ -691,10 +691,13 @@ internal fun DecimalValue.formatAsWord(
     if (floating && suppressed > 0 && suppressed < bodyEnd) result[suppressed - 1] = '$'
 
     if (isPositive()) {
-        val cr = format.indexOf("CR", bodyEnd).let { if (it < 0) null else it + 2 }
-        val minus = format.indexOf('-', bodyEnd).let { if (it < 0) null else it + 1 }
-        val statusEnd = listOfNotNull(cr, minus).minOrNull() ?: bodyEnd
-        result.fill(' ', bodyEnd, statusEnd)
+        val cr = format.indexOf("CR", bodyEnd)
+        val minus = format.indexOf('-', bodyEnd)
+        if (cr >= 0 && (minus < 0 || cr < minus)) {
+            result.fill(' ', bodyEnd, cr + 2)
+        } else if (minus >= 0) {
+            result.fill(' ', bodyEnd, minus + 1)
+        }
     }
 
     return StringValue(String(result).replace('&', ' '))

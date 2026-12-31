@@ -1,5 +1,11 @@
       * jariko #1104: %EDITW, what the edit word does with &, *, $, 0, CR and -
       * Every line run on IBM i (V7R5, CCSID 280)
+      * Run by: evaluation/Ibmi1104Test
+      * RPG notes: %EDITW(number : edit word) formats a number on the model
+      * of the word. In the word a blank takes a digit, the first 0 or *
+      * ends zero suppression, & is a blank, CR and - show a negative one.
+      * Each case prints its id (edit word letter, value number) and the
+      * result in brackets.
      DMSG              S             52    VARYING
      DV                S             40    VARYING
      DP72              S              7P 2
@@ -8,6 +14,7 @@
      DI10              S             10I 0
      DU05              S              5U 0
      DB92              S              9B 2
+      * &, * and the sign after the digits
      C                   EVAL      P72 = 0
      C                   EVAL      V = %EDITW(P72:'   *   &KG')
      C                   EVAL      MSG = 'A1 [' + V + ']'
@@ -248,6 +255,7 @@
      C                   EVAL      V = %EDITW(P72:'&&  ,  0.  &&-&NET')
      C                   EVAL      MSG = 'J6 [' + V + ']'
      C     MSG           DSPLY
+      * A second 0 or * is a constant
      C                   EVAL      P72 = 0
      C                   EVAL      V = %EDITW(P72:'  , * 0.  ')
      C                   EVAL      MSG = 'K1 [' + V + ']'
@@ -368,6 +376,7 @@
      C                   EVAL      V = %EDITW(P72:'  ,  *.  &*CR*')
      C                   EVAL      MSG = 'O6 [' + V + ']'
      C     MSG           DSPLY
+      * $: floating, fixed or a constant
      C                   EVAL      P72 = 0
      C                   EVAL      V = %EDITW(P72:'  ,  $*.  ')
      C                   EVAL      MSG = 'P1 [' + V + ']'
@@ -464,6 +473,7 @@
      C                   EVAL      V = %EDITW(P72:'  ,  *.  $')
      C                   EVAL      MSG = 'S6 [' + V + ']'
      C     MSG           DSPLY
+      * Values without decimals
      C                   EVAL      P50 = 0
      C                   EVAL      V = %EDITW(P50:'   &  ')
      C                   EVAL      MSG = 'T1 [' + V + ']'
@@ -560,6 +570,7 @@
      C                   EVAL      V = %EDITW(P50:'  &  & ')
      C                   EVAL      MSG = 'Y4 [' + V + ']'
      C     MSG           DSPLY
+      * Zoned, integer, unsigned and binary fields
      C                   EVAL      Z72 = 0
      C                   EVAL      V = %EDITW(Z72:'   *   &KG')
      C                   EVAL      MSG = 'Z1 [' + V + ']'
@@ -600,6 +611,7 @@
      C                   EVAL      V = %EDITW(B92:'   ,   , * &CR')
      C                   EVAL      MSG = 'c2 [' + V + ']'
      C     MSG           DSPLY
+      * No 0 or *: constants after the digits, CR and -
      C                   EVAL      P72 = 0
      C                   EVAL      V = %EDITW(P72:'     .  ')
      C                   EVAL      MSG = 'd1 [' + V + ']'
@@ -720,6 +732,7 @@
      C                   EVAL      V = %EDITW(P72:'     .  &TOT-&X')
      C                   EVAL      MSG = 'h6 [' + V + ']'
      C     MSG           DSPLY
+      * Constants before and between the digits
      C                   EVAL      P72 = 0
      C                   EVAL      V = %EDITW(P72:'TOT&  ,  0.  ')
      C                   EVAL      MSG = 'i1 [' + V + ']'
@@ -824,6 +837,7 @@
      C                   EVAL      V = %EDITW(P50:'  -  0  -')
      C                   EVAL      MSG = 'm4 [' + V + ']'
      C     MSG           DSPLY
+      * Floating $ with sign and &
      C                   EVAL      P72 = 0
      C                   EVAL      V = %EDITW(P72:'  ,  $0.  -')
      C                   EVAL      MSG = 'n1 [' + V + ']'
@@ -952,6 +966,7 @@
      C                   EVAL      V = %EDITW(P72:'  &  $0.  ')
      C                   EVAL      MSG = 's6 [' + V + ']'
      C     MSG           DSPLY
+      * Constants and $ around the zero
      C                   EVAL      P50 = 0
      C                   EVAL      V = %EDITW(P50:'-&    0')
      C                   EVAL      MSG = 't1 [' + V + ']'
