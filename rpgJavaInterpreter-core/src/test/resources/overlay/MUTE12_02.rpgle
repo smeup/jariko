@@ -279,9 +279,9 @@
      C                   EVAL      DS0010=*HIVAL
     MU* VAL1(DS0010) VAL2(-9999999999,99999) COMP(EQ)
      C                   EVAL      DS0010=*LOVAL
-    MU* VAL1(DS0011) VAL2(99) COMP(EQ)
+    MU* VAL1(DS0011) VAL2(9999) COMP(EQ)
      C                   EVAL      DS0011=*HIVAL
-    MU* VAL1(DS0011) VAL2(-99) COMP(EQ)
+    MU* VAL1(DS0011) VAL2(-9999) COMP(EQ)
      C                   EVAL      DS0011=*LOVAL
     MU* VAL1(DS0012) VAL2(999999999) COMP(EQ)
      C                   EVAL      DS0012=*HIVAL
