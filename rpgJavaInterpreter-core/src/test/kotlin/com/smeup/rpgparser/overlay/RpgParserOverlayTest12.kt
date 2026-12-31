@@ -99,7 +99,8 @@ open class RpgParserOverlayTest12 : AbstractTest() {
         assertEquals(6, ds0005.size)
 
         val ds0011 = ds.getFieldByName("DS0011")
-        assertEquals(NumberType(2, 0, RpgType.BINARY), ds0011.type)
+        // 2 bytes declared by positions hold 4 digits, as on IBM i (jariko issue 1097)
+        assertEquals(NumberType(4, 0, RpgType.BINARY), ds0011.type)
         assertEquals(2, ds0011.size)
 
         // DS0012 spans 4 bytes (173-176) - before smeup/jariko#823 was fixed, that byte span was

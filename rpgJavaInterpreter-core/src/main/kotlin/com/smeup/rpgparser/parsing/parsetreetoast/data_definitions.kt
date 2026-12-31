@@ -984,8 +984,8 @@ internal fun RpgParser.Parm_fixedContext.calculateExplicitElementType(
                     // has its own truncation bug) - fail fast on a >4-byte span rather than
                     // silently mis-encode it.
                     when {
-                        // with decimals the digits are the ones of the whole 2 or 4 byte binary
-                        elementSize <= 2 -> if (decimals > 0) 4 else elementSize
+                        // the digits are the ones of the whole 2 or 4 byte binary (IBM i gives *HIVAL 9999 for 2 bytes)
+                        elementSize <= 2 -> if (elementSize == 2 || decimals > 0) 4 else elementSize
                         elementSize <= 4 -> 9
                         else ->
                             todo(

@@ -604,7 +604,8 @@ private fun computeLowValue(type: NumberType): Value {
     ) {
         return if (type.decimalDigits == 0) {
             val ed = "9".repeat(type.entireDigits)
-            IntValue("-$ed".toLong())
+            // up to 18 digits a Long holds the value
+            if (type.entireDigits <= 18) IntValue("-$ed".toLong()) else DecimalValue("-$ed".toBigDecimal())
         } else {
             val ed = "9".repeat(type.entireDigits)
             val dd = "9".repeat(type.decimalDigits)
