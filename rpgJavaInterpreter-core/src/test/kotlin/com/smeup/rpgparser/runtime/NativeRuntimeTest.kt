@@ -53,6 +53,7 @@ import com.smeup.rpgparser.parsing.ast.CallPStmt
 import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.smeup.rpgparser.parsing.ast.Statement
 import com.strumenta.kolasu.model.ancestor
+import org.junit.Ignore
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,6 +62,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The native runtime must give the same results as the old one. */
+@Ignore("The native runtime is stopped: its tests are disabled until it is resumed")
 open class NativeRuntimeTest : AbstractTest() {
     private fun outputWithNativeRuntime(
         programName: String,
