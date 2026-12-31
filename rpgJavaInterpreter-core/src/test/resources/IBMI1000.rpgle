@@ -67,6 +67,16 @@
      D OIN                            2S 0
      D OIA                     3      6A   DIM(4)
      D OIT                     7      8A
+     D DJ              DS
+     D OJV                            4    VARYING
+     D OJC                     1      6A
+     D DK              DS
+     D OKN                            4S 0
+     D OKA                     1      4A   DIM(4)
+     D DL              DS
+     D OLC                            4A
+     D OLF                     1      4N   DIM(4)
+     D OLT                     5      6A
      D DN              DS
      D NP                             5P 2
      D NI                             5I 0
@@ -77,62 +87,92 @@
      D E2              DS                  OCCURS(2)
      D E2C                            2A
      D E2F                            1N
+      * A01: indicators become 0, the zoned field 00
      C                   EVAL      DA = *ALL'x'
      C                   CLEAR                   DA
      C                   EVAL      M = 'A01 [' + DA + ']'
      C     M             DSPLY
+      * D01: array over the first 4 bytes: zeros stay in 5-6
      C                   EVAL      D1 = *ALL'x'
      C                   CLEAR                   D1
      C                   EVAL      M = 'D01 [' + D1 + ']'
      C     M             DSPLY
+      * D02: array over all 8 bytes: all blank
      C                   EVAL      D2 = *ALL'x'
      C                   CLEAR                   D2
      C                   EVAL      M = 'D02 [' + D2 + ']'
      C     M             DSPLY
+      * D03: zoned declared last: its zeros stay
      C                   EVAL      D3 = *ALL'x'
      C                   CLEAR                   D3
      C                   EVAL      M = 'D03 [' + D3 + ']'
      C     M             DSPLY
+      * D04: characters declared after indicators: blank
      C                   EVAL      D4 = *ALL'x'
      C                   CLEAR                   D4
      C                   EVAL      M = 'D04 [' + D4 + ']'
      C     M             DSPLY
+      * D05: indicator declared last: 0 in byte 2
      C                   EVAL      D5 = *ALL'x'
      C                   CLEAR                   D5
      C                   EVAL      M = 'D05 [' + D5 + ']'
      C     M             DSPLY
+      * D06: indicator over a zoned byte: 0000
      C                   EVAL      D6 = *ALL'x'
      C                   CLEAR                   D6
      C                   EVAL      M = 'D06 [' + D6 + ']'
      C     M             DSPLY
+      * D07: indicator, then zoned over the same byte: zeros
      C                   EVAL      D7 = *ALL'x'
      C                   CLEAR                   D7
      C                   EVAL      M = 'D07 [' + D7 + ']'
      C     M             DSPLY
+      * D08: character array over an indicator array: blank
      C                   EVAL      D8 = *ALL'x'
      C                   CLEAR                   D8
      C                   EVAL      M = 'D08 [' + D8 + ']'
      C     M             DSPLY
+      * D09: character array over an indicator: blank
      C                   EVAL      D9 = *ALL'x'
      C                   CLEAR                   D9
      C                   EVAL      M = 'D09 [' + D9 + ']'
      C     M             DSPLY
+      * D12: character array over a zoned array: blank
      C                   EVAL      DF = *ALL'x'
      C                   CLEAR                   DF
      C                   EVAL      M = 'D12 [' + DF + ']'
      C     M             DSPLY
+      * D13: varying then characters: all blank
      C                   EVAL      DG = *ALL'x'
      C                   CLEAR                   DG
      C                   EVAL      M = 'D13 [' + DG + ']'
      C     M             DSPLY
+      * D16: gap is blank, indicator in position 5 is 0
      C                   EVAL      DH = *ALL'x'
      C                   CLEAR                   DH
      C                   EVAL      M = 'D16 [' + DH + ']'
      C     M             DSPLY
+      * D17: from/to array after a zoned field: 00 stays
      C                   EVAL      DI = *ALL'x'
      C                   CLEAR                   DI
      C                   EVAL      M = 'D17 [' + DI + ']'
      C     M             DSPLY
+      * D18: VARYING with no type, then characters: blank
+     C                   EVAL      DJ = *ALL'x'
+     C                   CLEAR                   DJ
+     C                   EVAL      M = 'D18 [' + DJ + ']'
+     C     M             DSPLY
+      * D19: from/to array over a zoned field: blank
+     C                   EVAL      DK = *ALL'x'
+     C                   CLEAR                   DK
+     C                   EVAL      M = 'D19 [' + DK + ']'
+     C     M             DSPLY
+      * D20: from/to indicator array: 0000 then blanks
+     C                   EVAL      DL = *ALL'x'
+     C                   CLEAR                   DL
+     C                   EVAL      M = 'D20 [' + DL + ']'
+     C     M             DSPLY
+      * N01: packed, integer, unsigned, binary: zero
      C                   CLEAR                   DN
      C                   EVAL      M = 'N01 [' + %CHAR(NP) + ']'
      C     M             DSPLY
@@ -146,6 +186,7 @@
      C     M             DSPLY
      C                   EVAL      M = 'N06 [' + NF + ']'
      C     M             DSPLY
+      * E05: multiple occurrence: only the current one
      C     1             OCCUR     E2
      C                   EVAL      E2C = 'zz'
      C                   EVAL      E2F = *ON
@@ -159,12 +200,14 @@
      C     2             OCCUR     E2
      C                   EVAL      M = 'E06 [' + E2C + E2F + ']'
      C     M             DSPLY
+      * F03: CLEAR of one element of an indicator array
      C                   EVAL      AA(1) = *ON
      C                   EVAL      AA(2) = *ON
      C                   EVAL      AA(3) = *ON
      C                   CLEAR                   AA(2)
      C                   EVAL      M = 'F03 [' + AA(1) + AA(2) + AA(3) + ']'
      C     M             DSPLY
+      * F02: CLEAR of the whole indicator array
      C                   CLEAR                   AA
      C                   EVAL      M = 'F02 [' + AA(1) + AA(2) + AA(3) + ']'
      C     M             DSPLY
