@@ -1227,6 +1227,11 @@ data class CheckrStmt(
         get() = "CHECKR"
 
     override fun execute(interpreter: InterpreterCore) {
+        var baseString = interpreter.eval(this.baseString).asString().value
+        if (this.baseString is DataRefExpr) {
+            baseString = baseString.padEnd((this.baseString as DataRefExpr).size())
+        }
+        // without a start position CHECKR searches from the last character (verified on IBM i, jariko issue 1094)
         val start =
             startPosition?.let {
                 interpreter
@@ -1234,11 +1239,7 @@ data class CheckrStmt(
                     .asString()
                     .value
                     .toInt()
-            } ?: 1
-        var baseString = interpreter.eval(this.baseString).asString().value
-        if (this.baseString is DataRefExpr) {
-            baseString = baseString.padEnd((this.baseString as DataRefExpr).size())
-        }
+            } ?: baseString.length
         val charSet = interpreter.eval(comparatorString).asString().value
         val wrongIndex = wrongCharPosition
         interpreter.getStatus().lastFound.set(false)

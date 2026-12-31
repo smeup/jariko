@@ -50,7 +50,6 @@ EDT103	#1104	[          /10]	S18 %EDITW with & or * in the edit word
 EDT107	#1104	[      7&KG/10]	S18 %EDITW with & or * in the edit word
 EDT111	#1104	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
 STR042	#1095	[3 0]	S10 CHECK does not set the found indicator
-STR044	#1094	[1]	S11 CHECKR gives a wrong position on trailing blanks
 STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
 DSV014	#1000	[<  0000  >]	S20 CLEAR of a data structure with a numeric overlay leaves zeros (similar: #1000)
