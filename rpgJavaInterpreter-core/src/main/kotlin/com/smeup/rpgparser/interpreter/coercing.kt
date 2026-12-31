@@ -315,6 +315,8 @@ fun coerce(
                     }
                 // *ZEROS sets an indicator off
                 is BooleanType -> BooleanValue.FALSE
+                // a data structure is filled byte by byte, whatever its subfields are
+                is DataStructureType -> coerce(StringValue("0".repeat(type.size)), type)
                 else -> value
             }
         }
@@ -413,6 +415,7 @@ fun coerce(
                 is BooleanType -> {
                     if (value.charsToRepeat == "1") BooleanValue.TRUE else BooleanValue.FALSE
                 }
+                is DataStructureType -> coerce(StringValue(value.charsToRepeat.repeatWithMaxSize(type.size)), type)
                 else -> TODO("Converting $value to $type")
             }
         }

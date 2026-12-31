@@ -1,8 +1,4 @@
 case	issue	jariko today	cause
-MVL178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-MVL179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-MVR178	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-MVR179	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 ASG036	#1108	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
 ASG038	#1109	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
 ASG058	#1069	CRASH UnsupportedOperationException	C12 array concatenated with a literal (similar: #1069)
@@ -62,7 +58,5 @@ FUP048	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP049	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
 FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
-FUP054	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
-FUP055	#1039	CRASH NotImplementedError	C9 *ALL'x' into a whole data structure
 FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL

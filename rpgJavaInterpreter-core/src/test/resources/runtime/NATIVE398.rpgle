@@ -1,8 +1,7 @@
-      * NATIVE398: a data structure that holds *ZEROS added to a string:
-      * the old runtime keeps the figurative constant as the value of
-      * the structure, and fails on the sum. Run by
+      * NATIVE398: a data structure assigned *ZEROS added to a string:
+      * the structure is filled with zeros. Run by
       * NativeRuntimeTest.structureHoldingZerosInAConcatenation, which
-      * expects the same error on both runtimes.
+      * expects the same output on both runtimes.
       *
       * RPG notes: fixed format; D = declarations (DS = data structure,
       * its field below it with its positions FROM TO; S = standalone
@@ -13,7 +12,7 @@
      DDS1              DS
      D F1                      1      3
      DR                S             20    VARYING
-      * Expected: an error ("I do not know how to sum ...").
+      * Expected: [000]
      C                   EVAL      DS1 = *ZEROS
      C                   EVAL      R = '[' + DS1 + ']'
      C     R             DSPLY
