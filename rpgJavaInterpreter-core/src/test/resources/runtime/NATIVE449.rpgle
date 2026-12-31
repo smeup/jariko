@@ -1,8 +1,8 @@
       * NATIVE449: *LOVAL, *HIVAL and *ZEROS assigned to whole data
       * structures. Run by NativeRuntimeTest.figurativeConstantsInto
       * Structures, which expects the same output on both runtimes and
-      * no statement left to the old one. The old runtime keeps *ZEROS
-      * itself as the value of the structure: %TRIM of it gives 0.
+      * no statement left to the old one. *ZEROS fills the structure:
+      * %TRIM of it gives all its zeros.
       *
       * RPG notes: fixed format; D = declarations (DS = data structure,
       * its fields on the lines that follow: length, decimals; S =
@@ -26,7 +26,7 @@
      C                   EVAL      DS2 = *HIVAL
      C                   EVAL      R = %CHAR(%LEN(%TRIM(DS2)))
      C     R             DSPLY
-      * Expected: 0
+      * Expected: 00000
      C                   EVAL      DS3 = *ZEROS
      C                   EVAL      R = %TRIM(DS3)
      C     R             DSPLY

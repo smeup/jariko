@@ -5705,11 +5705,11 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE397"))
     }
 
-    /** A data structure holding *ZEROS added to a string: the same error on both runtimes. */
+    /** A data structure assigned *ZEROS added to a string: filled with zeros on both runtimes (#1039). */
     @Test
     fun structureHoldingZerosInAConcatenation() {
-        assertSameError("runtime/NATIVE398")
-        assertEquals(listOf(), delegatedStatements("runtime/NATIVE398", failing = true))
+        assertSameOutput("runtime/NATIVE398", listOf("[000]"))
+        assertEquals(listOf(), delegatedStatements("runtime/NATIVE398"))
     }
 
     /** %LEN of strings the old runtime holds and %CHAR of indicator values, natively. */
@@ -6337,7 +6337,7 @@ open class NativeRuntimeTest : AbstractTest() {
     /** *LOVAL, *HIVAL and *ZEROS into whole data structures, natively. */
     @Test
     fun figurativeConstantsIntoStructures() {
-        assertSameOutput("runtime/NATIVE449", listOf("5", "5", "0"))
+        assertSameOutput("runtime/NATIVE449", listOf("5", "5", "00000"))
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE449"))
     }
 
