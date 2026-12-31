@@ -972,6 +972,17 @@ open class NativeRuntimeTest : AbstractTest() {
         }
     }
 
+    /**
+     * DIV by zero: status 00102 on the old runtime, as on IBM i (jariko issue 1004), and natively a Java
+     * ArithmeticException as before, the native runtime not being changed.
+     */
+    private fun assertDivByZero(programName: String) {
+        val old = assertFails { outputWithNativeRuntime(programName, on = false) }
+        assertTrue(causes(old).any { it.contains("Divide by zero") }, causes(old).toString())
+        val native = assertFails { outputWithNativeRuntime(programName, on = true) }
+        assertTrue(causes(native).any { it.startsWith("ArithmeticException") }, causes(native).toString())
+    }
+
     private fun assertSameError(programName: String) {
         val old = assertFails { outputWithNativeRuntime(programName, on = false) }
         val native = assertFails { outputWithNativeRuntime(programName, on = true) }
@@ -1992,11 +2003,11 @@ open class NativeRuntimeTest : AbstractTest() {
             assertEquals(listOf("EvalStmt at line 61"), delegatedStatements("runtime/NATIVE190"))
         }
 
-    /** DIV by zero into a number the old runtime holds: the same error. */
+    /** DIV by zero into a number the old runtime holds, natively. */
     @Test
     fun divByZeroIntoANumberTheOldRuntimeHolds() =
         keepingOnTheOldRuntime("runtime/NATIVE191", "%SQRT") {
-            assertSameError("runtime/NATIVE191")
+            assertDivByZero("runtime/NATIVE191")
         }
 
     /**
@@ -3200,11 +3211,11 @@ open class NativeRuntimeTest : AbstractTest() {
         assertEquals(listOf(), delegatedStatements("runtime/NATIVE265"))
     }
 
-    /** DIV by zero into DS.FIELD, without and with MVR into DS.FIELD: the same error on both runtimes. */
+    /** DIV by zero into DS.FIELD, without and with MVR into DS.FIELD, natively. */
     @Test
     fun divisionByZeroIntoQualifiedField() {
-        assertSameError("runtime/NATIVE266")
-        assertSameError("runtime/NATIVE267")
+        assertDivByZero("runtime/NATIVE266")
+        assertDivByZero("runtime/NATIVE267")
     }
 
     /**
@@ -4538,13 +4549,18 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * DIV by zero, a quotient or a remainder that does not fit its target (digits, the byte range of an integer, a
-     * negative into an unsigned), in the main program and in a procedure: the error of the old runtime.
+     * A quotient or a remainder that does not fit its target (digits, the byte range of an integer, a negative into
+     * an unsigned), in the main program and in a procedure: the error of the old runtime. DIV by zero (NATIVE326,
+     * NATIVE331) is checked natively only.
      */
     @Test
     fun divisionErrors() {
         for (program in listOf("NATIVE326", "NATIVE327", "NATIVE328", "NATIVE329", "NATIVE330", "NATIVE331", "NATIVE332")) {
-            assertSameError("runtime/$program")
+            if (program == "NATIVE326" || program == "NATIVE331") {
+                assertDivByZero("runtime/$program")
+            } else {
+                assertSameError("runtime/$program")
+            }
             assertEquals(emptyList(), delegatedStatements("runtime/$program", failing = true), program)
         }
     }

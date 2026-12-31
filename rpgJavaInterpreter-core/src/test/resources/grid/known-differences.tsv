@@ -21,7 +21,6 @@ LKP038	#1103	[3]	S14 %LOOKUP with an argument shorter than the element
 LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 ART044	#1107	[*ERROR]	C13 DIV with an overflowing quotient
-ART053	#1004	CRASH ArithmeticException	DIV by zero
 ART080	#1105	[-3]	S17 %INTH of a negative value
 ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 ART090	#1098	[54 11]	S13 increment of ENDDO/END ignored

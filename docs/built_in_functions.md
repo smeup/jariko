@@ -22,7 +22,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %DECH | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DECPOS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DIFF | Partial | Day differences are computed through the JVM time zone, so a daylight saving change can shift the result by one | `C                   EVAL      n=%DIFF(d2:d1:*DAYS)` — d1=2024-03-31 and d2=2024-04-01 give 0 in the Europe/Rome time zone, expected 1 |
-| %DIV | Partial | Integer quotient works and is tested, but a zero divisor raises a plain `ArithmeticException` that `MONITOR` cannot catch | `C                   MONITOR`<br>`C                   EVAL      r = %DIV(a:0)`<br>`C                   ON-ERROR  102` — error is not handled by `MONITOR` |
+| %DIV | Supported | Integer quotient; a zero divisor is status 00102, which `MONITOR` catches | `C                   MONITOR`<br>`C                   EVAL      r = %DIV(a:0)`<br>`C                   ON-ERROR  102`<br>`C                   ENDMON` |
 | %EDITC | Partial | The currency parameter is parsed and ignored, `*ASTFILL` does not parse and edit codes 5-9 are unsupported | `Dn                S              7  2 INZ(1234.5)`<br>`C                   EVAL      MSG=%EDITC(n:'1':'$')` — currency symbol ignored |
 | %EDITFLT | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %EDITW | Partial | Floating currency symbols, `&` and asterisk fill in the edit word give wrong output | `Dn                S              7  2 INZ(1234.5)`<br>`C                   EVAL      MSG=%EDITW(n:'  , $0.  ')` — floating currency gives `12,3$4.50` |
@@ -55,7 +55,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %PARMNUM | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %PARMS | Full | Returns the number of passed parameters in programs and procedures, also with `*NOPASS` | - |
 | %REALLOC | Not implemented | Implements `MockExpression`; delegates to `onMockExpression` callback with no actual memory reallocation | - |
-| %REM | Partial | Integer remainder works, but a zero divisor raises an error that `MONITOR` cannot catch | `C                   MONITOR`<br>`C                   EVAL      i=%REM(5:z)`<br>`C                   ON-ERROR  102`<br>`C                   ENDMON` — `MONITOR` does not catch it |
+| %REM | Supported | Integer remainder; a zero divisor is status 00102, which `MONITOR` catches | `C                   MONITOR`<br>`C                   EVAL      r = %REM(a:0)`<br>`C                   ON-ERROR  102`<br>`C                   ENDMON` |
 | %REPLACE | Partial | The result is cut to the source's declared length, and a replacement longer than the source crashes | `Ds                S              8A   INZ('abcdefgh')`<br>`C                   EVAL      MSG='['+%REPLACE('XX':s:3:0)+']'` — gives `abXXcdef`, expected `abXXcdefgh` |
 | %SCAN | Full | Optional start and length parameters supported; returns 0 when not found; an empty search string raises status 00100 | - |
 | %SCANRPL | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |

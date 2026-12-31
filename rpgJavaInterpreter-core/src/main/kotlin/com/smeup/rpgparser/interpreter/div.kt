@@ -50,6 +50,13 @@ fun div(
     // TODO When will pass my PR for more robustness replace Value.render with NumericValue.bigDecimal
     val dividend = BigDecimal(interpreterCore.eval(dividendExpr).render())
     val divisor = BigDecimal(interpreterCore.eval(divisorExpr).render())
+    // status 00102, as in EVAL, with the result fields unchanged (verified on IBM i, jariko issue 1004)
+    if (divisor.signum() == 0) {
+        throw ProgramStatusCode.DIVIDE_BY_ZERO.toThrowable(
+            additionalInformation = "DIV: ${dividend.toPlainString()} / ${divisor.toPlainString()}",
+            position = position,
+        )
+    }
     val quotient = dividend.divide(divisor, MathContext.DECIMAL128)
 
     require(targetType is NumberType)

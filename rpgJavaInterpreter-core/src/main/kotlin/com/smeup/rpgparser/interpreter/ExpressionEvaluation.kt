@@ -903,10 +903,26 @@ class ExpressionEvaluation(
             }
         }
 
+    /** A zero divisor in %DIV or %REM is status 00102 (verified on IBM i, jariko issue 1004). */
+    private fun checkNotZero(
+        divisor: Long,
+        function: String,
+        dividend: Long,
+        expression: Expression,
+    ) {
+        if (divisor == 0L) {
+            throw ProgramStatusCode.DIVIDE_BY_ZERO.toThrowable(
+                additionalInformation = "$function($dividend : $divisor)",
+                position = expression.position,
+            )
+        }
+    }
+
     override fun eval(expression: RemExpr): Value =
         proxyLogging(expression) {
             val n = evalAsLong(expression.dividend)
             val m = evalAsLong(expression.divisor)
+            checkNotZero(m, "%REM", n, expression)
             IntValue(n % m)
         }
 
@@ -915,6 +931,7 @@ class ExpressionEvaluation(
             // Integer quotient, truncated toward zero (as the RPG %DIV does)
             val n = evalAsLong(expression.dividend)
             val m = evalAsLong(expression.divisor)
+            checkNotZero(m, "%DIV", n, expression)
             IntValue(n / m)
         }
 
