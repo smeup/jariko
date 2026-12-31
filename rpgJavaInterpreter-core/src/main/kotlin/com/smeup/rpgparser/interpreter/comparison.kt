@@ -1,9 +1,11 @@
 package com.smeup.rpgparser.interpreter
 
+import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
 import com.smeup.rpgparser.parsing.ast.DataRefExpr
 import com.smeup.rpgparser.parsing.ast.Expression
 import com.smeup.rpgparser.parsing.ast.OffRefExpr
 import com.smeup.rpgparser.parsing.ast.OnRefExpr
+import com.smeup.rpgparser.parsing.ast.QualifiedAccessExpr
 import com.smeup.rpgparser.parsing.parsetreetoast.RpgType
 import com.smeup.rpgparser.utils.ComparisonOperator
 import java.nio.charset.Charset
@@ -203,6 +205,24 @@ inline fun Value.asOperandOf(
         this
     }
 
+/**
+ * *HIVAL and *LOVAL against a number are the highest and lowest value of the field compared, which only its type
+ * gives (verified on IBM i, jariko issue 1097). `other` and `otherExpression` are the other operand. Against anything
+ * else, an arithmetic expression included, the constant stays as it is.
+ */
+fun Value.asLimitOf(
+    other: Value,
+    otherExpression: Expression,
+): Value {
+    if (this !is HiValValue && this !is LowValValue) return this
+    if (other !is NumberValue) return this
+    if (otherExpression !is DataRefExpr && otherExpression !is ArrayAccessExpr && otherExpression !is QualifiedAccessExpr) {
+        return this
+    }
+    val type = otherExpression.type() as? NumberType ?: return this
+    return if (this is HiValValue) type.hiValue() else type.lowValue()
+}
+
 fun indicatorConstantOfString(expression: Expression): Value = if (expression is OnRefExpr) ALL_ON else ALL_OFF
 
 fun Value.isFigurativeConstant(): Boolean =
@@ -270,5 +290,9 @@ fun InterpreterCore.compareExpressions(
     val value2 = eval(right)
     checkOrderable(left, value1)
     checkOrderable(right, value2)
-    return compare(value1.asOperandOf(left, value2), value2.asOperandOf(right, value1), charset)
+    return compare(
+        value1.asOperandOf(left, value2).asLimitOf(value2, right),
+        value2.asOperandOf(right, value1).asLimitOf(value1, left),
+        charset,
+    )
 }
