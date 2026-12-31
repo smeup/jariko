@@ -40,10 +40,6 @@ EDT051	#1102	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp0
 EDT069	#1102	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT094	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
 EDT095	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
-EDT099	#1104	[ 123456&KG/10]	S18 %EDITW with & or * in the edit word
-EDT103	#1104	[          /10]	S18 %EDITW with & or * in the edit word
-EDT107	#1104	[      7&KG/10]	S18 %EDITW with & or * in the edit word
-EDT111	#1104	[1234567&KG/10]	S18 %EDITW with & or * in the edit word
 STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
 FUP029	#1098	[45 10]	S13 increment of ENDDO/END ignored
@@ -56,5 +52,4 @@ FUP048	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP049	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
 FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
-FUP067	#1104	[  1&23]	S18 %EDITW with & or * in the edit word
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL

@@ -651,65 +651,53 @@ internal fun DecimalValue.formatAs(
     }
 }
 
+/**
+ * %EDITW of this number with the edit word [format], as IBM i does it (IBMI1104).
+ *
+ * The digits go, from the right, into the replaceable positions: the blanks, the first 0 or * (the end of zero
+ * suppression) and a floating $, the one just before that 0 and not at the start. The body of the word ends at the last
+ * of them. What follows is the status, up to the first CR or -, printed only for a negative number, and then the
+ * expansion, always printed. In all the other places a character is a constant, and & is a blank.
+ */
 internal fun DecimalValue.formatAsWord(
     format: String,
     type: Type,
 ): StringValue {
-    fun isConst(formatChar: Char): Boolean =
-        when (formatChar) {
-            '0', '*' -> false // TODO
-            ' ' -> false // TODO see if it's OK
-            else -> true
-        }
-
-    // Zero suppression: every position to the left of the first significant digit is blank, edit word constants
-    // included. It ends at the zero of the edit word (included: the digit there is blank too when it is a leading
-    // zero) or, without a zero in the edit word, it applies to the whole word: the value zero is all blanks.
-    fun CharArray.suppressLeadingZeroesAndConstants(stopPosition: Int): CharArray {
-        val lastPosition = if (stopPosition > -1) stopPosition else lastIndex
-        for (i in 0..lastPosition) {
-            if (this[i] in '1'..'9') {
-                break
-            }
-            this[i] = ' '
-        }
-        return this
-    }
-
-    fun String.handleSignum(decimalValue: DecimalValue): String =
-        if (!decimalValue.isPositive() || this.count { it == '-' } > 1) {
-            this
-        } else {
-            this.replaceFirst("-", " ")
-        }
-
     if (type !is NumberType) throw UnsupportedOperationException("Unsupported type for %EDITW: $type")
-    val firstZeroInFormat = format.indexOfFirst { it == '0' }
-    val wholeNumberAsString =
-        this
-            .significantDigitsAsStringJustDigits(type)
-            .padStart(format.length)
-            .mapIndexed { i, c -> if ((firstZeroInFormat > -1 && i > firstZeroInFormat) && c == ' ') '0' else c }
-            .reversed()
-            .iterator()
-    val reversedResult = " ".repeat(format.length).toCharArray()
-    format.reversed().forEachIndexed { i, formatChar ->
-        if (isConst(formatChar)) {
-            reversedResult[i] = formatChar
-        } else {
-            if (wholeNumberAsString.hasNext()) {
-                reversedResult[i] = wholeNumberAsString.next()
-            }
-        }
+    val stop = format.indexOfFirst { it == '0' || it == '*' }
+    val floating = stop > 1 && format[stop] == '0' && format[stop - 1] == '$'
+    val result = format.toCharArray()
+    val digits = significantDigitsAsStringJustDigits(type)
+    var nextDigit = digits.lastIndex
+    var bodyEnd = 0
+    var firstSignificant = -1
+    for (i in format.lastIndex downTo 0) {
+        if (format[i] != ' ' && i != stop && !(floating && i == stop - 1)) continue
+        if (bodyEnd == 0) bodyEnd = i + 1
+        val digit = if (nextDigit >= 0) digits[nextDigit--] else '0'
+        result[i] = digit
+        if (digit != '0') firstSignificant = i
     }
-    val result =
-        reversedResult
-            .reversedArray()
-            .suppressLeadingZeroesAndConstants(firstZeroInFormat)
-            .joinToString(separator = "")
-            .handleSignum(this)
 
-    return StringValue(result)
+    // Zero suppression: up to the first significant digit, but not beyond the 0 or * that ends it, constants included.
+    // A $ at the start of the word stays.
+    var suppressed = if (firstSignificant < 0) bodyEnd else firstSignificant
+    if (stop >= 0) suppressed = minOf(suppressed, stop + 1)
+    val fill = if (stop >= 0 && format[stop] == '*') '*' else ' '
+    for (i in (if (format.startsWith('$')) 1 else 0) until suppressed) {
+        result[i] = fill
+    }
+    // the floating $ goes just before what is left, and is not printed when nothing is left
+    if (floating && suppressed > 0 && suppressed < bodyEnd) result[suppressed - 1] = '$'
+
+    if (isPositive()) {
+        val cr = format.indexOf("CR", bodyEnd).let { if (it < 0) null else it + 2 }
+        val minus = format.indexOf('-', bodyEnd).let { if (it < 0) null else it + 1 }
+        val statusEnd = listOfNotNull(cr, minus).minOrNull() ?: bodyEnd
+        result.fill(' ', bodyEnd, statusEnd)
+    }
+
+    return StringValue(String(result).replace('&', ' '))
 }
 
 object DecimalFormatSymbolsRepository {
