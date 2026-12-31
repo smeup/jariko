@@ -160,4 +160,27 @@ open class Ibmi1097Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1065".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun limitsOfBinarySubfields() {
+        val expected =
+            listOf(
+                "K01 <nn>",
+                "K02 <nn>",
+                "K03 <Yn>",
+                "K04 <nn>",
+                "K05 <Yn>",
+                "K06 <Yn>",
+                "K07 <Yn>",
+                "K08 <9999>",
+                "K09 <999999999>",
+                "K10 <99>",
+                "K11 <9999>",
+                "K12 <-9999>",
+                "K13 <-999999999>",
+                "K14 <-99>",
+                "K15 <-9999>",
+            )
+        assertEquals(expected, "IBMI1097B".outputOf().map { it.trimEnd() })
+    }
 }
