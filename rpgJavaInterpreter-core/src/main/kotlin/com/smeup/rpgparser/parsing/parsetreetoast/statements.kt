@@ -429,13 +429,18 @@ internal fun RpgParser.BegindoContext.toAst(
     val iter = if (result.text.isBlank()) null else result.toAst(conf)
     val factor = factor()
     val start = if (factor.text.isBlank()) IntLiteral(1) else factor.content.toAst(conf)
-    val factor2 = csDO().cspec_fixed_standard_parts().factor2
-    val endLimit =
+
+    // factor 2 of DO is the limit, factor 2 of its ENDDO or END the increment: both are 1 when left blank
+    fun factor2OrOne(factor2: RpgParser.FactorContext?): Expression =
         when {
             factor2 == null || factor2.text.trim().isEmpty() -> IntLiteral(1)
             factor2.symbolicConstants() != null -> factor2.symbolicConstants().toAst()
             else -> factor2.runParserRuleContext(conf = conf) { f2 -> f2.content.toAst(conf) }
         }
+    val endLimit = factor2OrOne(csDO().cspec_fixed_standard_parts().factor2)
+    val enddo = blockContext.dostatement().enddo()
+    val closing = enddo.csENDDO()?.cspec_fixed_standard_parts() ?: enddo.csEND()?.cspec_fixed_standard_parts()
+    val increment = factor2OrOne(closing?.factor2)
     val pos = position ?: toPosition(conf.considerPosition)
     val dataDefinition = csDO().cspec_fixed_standard_parts().toDataDefinition(result.text, pos, conf)
     return DoStmt(
@@ -445,6 +450,7 @@ internal fun RpgParser.BegindoContext.toAst(
         startLimit = start,
         dataDefinition = dataDefinition,
         position = pos,
+        increment = increment,
     )
 }
 

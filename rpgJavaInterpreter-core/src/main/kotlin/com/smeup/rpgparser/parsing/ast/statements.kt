@@ -2475,6 +2475,8 @@ data class DoStmt(
     val startLimit: Expression = IntLiteral(1),
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
+    // factor 2 of the ENDDO or END that closes the loop, read again at each pass
+    val increment: Expression = IntLiteral(1),
 ) : Statement(position),
     CompositeStatement,
     StatementThatCanDefineData,
@@ -2516,6 +2518,7 @@ data class DoStmt(
         val endLimit: () -> Long = interpreter.optimizedIntExpression(endLimitExpression)
         if (index == null) {
             var myIterValue = interpreter.eval(startLimit).asInt().value
+            val step = interpreter.optimizedIntExpression(increment)
             try {
                 while (myIterValue <= endLimit()) {
                     try {
@@ -2525,7 +2528,7 @@ data class DoStmt(
                         // nothing to do here
                     }
                     loopCounter++
-                    myIterValue++
+                    myIterValue += step()
                 }
             } catch (e: LeaveException) {
                 // nothing to do here
@@ -2534,13 +2537,22 @@ data class DoStmt(
             interpreter.assign(index, startLimit)
             try {
                 val indexExpression = interpreter.optimizedIntExpression(index)
+                val step = interpreter.optimizedIntExpression(increment)
+                // a scalar index is incremented in place; an array element or a subfield goes through the sum
+                val scalarIndex = (index as? DataRefExpr)?.variable?.referred?.takeIf { it.type !is ArrayType }
                 while (indexExpression() <= endLimit()) {
                     try {
                         interpreter.execute(body)
                     } catch (e: IterException) {
                         // nothing to do here
                     }
-                    interpreter.assign(index, PlusExpr(index, IntLiteral(1), this.position))
+                    // as for ADD, a zoned, packed or binary index drops the high-order digits that do not fit
+                    if (scalarIndex != null) {
+                        interpreter.increment(scalarIndex, step(), truncate = true)
+                    } else {
+                        val next = interpreter.eval(PlusExpr(index, increment, this.position))
+                        interpreter.assign(index, next.truncatedToIntegerDigitsOf(index.type()))
+                    }
                 }
             } catch (e: LeaveException) {
                 // nothing to do here
@@ -2554,7 +2566,8 @@ data class DoStmt(
     ): LazyLogEntry {
         val entry = LogEntry(source, LogChannel.STATEMENT.getPropertyName(), action)
         return LazyLogEntry(entry) { sep ->
-            "${this.loggableEntityName}$sep${startLimit.render()} ${endLimit.render()}"
+            val by = if ((increment as? IntLiteral)?.value == 1L) "" else " BY ${increment.render()}"
+            "${this.loggableEntityName}$sep${startLimit.render()} ${endLimit.render()}$by"
         }
     }
 }
