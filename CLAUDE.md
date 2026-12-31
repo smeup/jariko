@@ -151,6 +151,8 @@ Code that runs once per statement, expression or value is hot: `interpreter/inte
 
 Never trade correctness for speed: values such as `StringValue` are mutable, so a copy can be skipped only when the value cannot be changed afterwards.
 
+A code review of a change to these files, or to performance tests, also applies the patterns of `.claude/skills/perf-check/SKILL.md` and reports what it finds. Follow the calls of each changed line into the code they reach: passing a different kind of argument can leave a shortcut, for example the `index + literal` increment in `InternalInterpreter.assign`, without touching it.
+
 ### PR descriptions
 
 When asked to write or update a pull request description, do not mention any LLM/AI reference (no "generated with", tool names, co-author lines, etc.).
