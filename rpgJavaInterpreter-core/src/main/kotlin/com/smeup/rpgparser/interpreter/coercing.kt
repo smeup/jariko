@@ -32,8 +32,7 @@ import java.util.Date
  * binary, integer), '0' for indicators, blanks for characters.
  * The structure has already been filled with blanks, so character subfields (and arrays of them) are written only
  * after one of the others, to restore the blanks of an overlay.
- * A character array declared with from/to positions gets a size which does not match them: it is left untouched,
- * because writing it would go beyond its positions.
+ * Date, time and timestamp subfields are not handled: a structure cannot store them yet (jariko #1157).
  */
 internal fun DataStructValue.clearFields(fields: List<FieldDefinition>) {
     var written = false
@@ -43,19 +42,32 @@ internal fun DataStructValue.clearFields(fields: List<FieldDefinition>) {
         val elementType = if (type is ArrayType) type.element else type
         when {
             // A varying subfield is left empty: its length is stored in the structure (see toLengthPrefixed)
-            emptyVarying != null -> set(field, emptyVarying)
+            emptyVarying != null -> {
+                set(field, emptyVarying)
+                written = true
+            }
             elementType is NumberType || elementType is BooleanType -> {
                 set(field, coerceBlanks(type))
                 written = true
             }
-            written && (elementType is StringType || elementType is CharacterType) && !field.isArrayLargerThanItsPositions() ->
-                set(field, coerceBlanks(type))
+            written && type is ArrayType && (elementType is StringType || elementType is CharacterType) -> blankArray(field)
+            written && (type is StringType || type is CharacterType) -> set(field, coerceBlanks(type))
         }
     }
 }
 
-private fun FieldDefinition.isArrayLargerThanItsPositions(): Boolean =
-    type is ArrayType && explicitEndOffset != null && size > explicitEndOffset - startOffset
+/**
+ * Blanks a character array in one write. An array declared with from/to positions has a size which does not match
+ * them (jariko #1159), so the write stops at its end position. Elements which are not contiguous are set one by one.
+ */
+private fun DataStructValue.blankArray(field: FieldDefinition) {
+    if (field.declaredArrayInLine != null && field.stepSize != field.elementSize()) {
+        set(field, coerceBlanks(field.type))
+    } else {
+        val end = minOf(field.startOffset + field.size, field.explicitEndOffset ?: len)
+        setSubstring(field.startOffset, end, StringValue(" ".repeat(end - field.startOffset)))
+    }
+}
 
 private fun coerceBlanks(type: Type): Value =
     when (type) {
