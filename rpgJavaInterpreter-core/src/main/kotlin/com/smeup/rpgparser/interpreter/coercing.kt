@@ -27,28 +27,35 @@ import java.math.RoundingMode
 import java.util.Date
 
 /**
- * CLEAR of a data structure sets each subfield to its default, in the order of definition: blanks for characters,
- * zeros for numbers. A character subfield defined after a numeric one that it overlays blanks it again, as on IBM i.
- * The structure has already been filled with blanks, so only the numeric subfields (and arrays of numbers) need to be
- * written, with a zero in their own encoding (zoned, packed, binary, integer), and the character subfields that
- * follow them to restore the blanks of the overlay.
+ * CLEAR of a data structure: as on IBM i, each subfield is set to the default value of its type, in the order of
+ * declaration, so a subfield overlapping an earlier one wins: zero in its own encoding for numbers (zoned, packed,
+ * binary, integer), '0' for indicators, blanks for characters.
+ * The structure has already been filled with blanks, so character subfields (and arrays of them) are written only
+ * after one of the others, to restore the blanks of an overlay.
+ * A character array declared with from/to positions gets a size which does not match them: it is left untouched,
+ * because writing it would go beyond its positions.
  */
 internal fun DataStructValue.clearFields(fields: List<FieldDefinition>) {
-    var zeroed = false
+    var written = false
     fields.forEach { field ->
         val type = field.type
         val emptyVarying = type.emptyVaryingOrNull()
+        val elementType = if (type is ArrayType) type.element else type
         when {
             // A varying subfield is left empty: its length is stored in the structure (see toLengthPrefixed)
             emptyVarying != null -> set(field, emptyVarying)
-            type is NumberType || (type is ArrayType && type.element is NumberType) -> {
+            elementType is NumberType || elementType is BooleanType -> {
                 set(field, coerceBlanks(type))
-                zeroed = true
+                written = true
             }
-            zeroed && ((type is StringType && !type.varying) || type is CharacterType) -> set(field, coerceBlanks(type))
+            written && (elementType is StringType || elementType is CharacterType) && !field.isArrayLargerThanItsPositions() ->
+                set(field, coerceBlanks(type))
         }
     }
 }
+
+private fun FieldDefinition.isArrayLargerThanItsPositions(): Boolean =
+    type is ArrayType && explicitEndOffset != null && size > explicitEndOffset - startOffset
 
 private fun coerceBlanks(type: Type): Value =
     when (type) {

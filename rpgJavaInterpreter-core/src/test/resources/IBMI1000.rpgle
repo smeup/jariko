@@ -8,7 +8,8 @@
       * character, N = indicator, S = zoned, P = packed, I = integer, U =
       * unsigned, B = binary. OVERLAY = a subfield on the
       * bytes of another one; two numbers before the type = from/to
-      * positions, and of an array the whole length; OCCURS = the structure has more copies, OCCUR picks the
+      * positions (the whole length of an array); OCCURS = the
+      * structure has more copies, OCCUR picks the
       * current one; DIM = array. *ALL'x' fills the structure before CLEAR.
       * EVAL M = tag + value and DSPLY M print the lines the test asserts
       * on. SETON LR = end of program.
