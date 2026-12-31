@@ -1196,15 +1196,17 @@ private fun InterpreterCore.check(
                 .toInt()
         }
     getStatus().lastFound.set(false)
+    // the indicators are off also when the start position is refused
+    setIndicators(statement, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.FALSE)
     if (requested != null && (requested < 1 || requested > base.length)) {
         val errorIndicator =
             statement.lo ?: throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("CHECK from position $requested")
-        setIndicators(statement, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.FALSE)
         getIndicators()[errorIndicator] = BooleanValue.TRUE
         return
     }
-    // without a result field the parser gives the indicator here (the native runtime reads it so)
-    val target = wrongCharPosition?.takeIf { it !is IndicatorExpr }
+    // without a result field the parser gives the indicator here too (the native runtime reads it so). A program
+    // compiled before rightIndicators has it only here
+    val target = wrongCharPosition?.takeIf { it !is IndicatorExpr || statement.eq == null }
     val targetType = target?.type()
     val limit = if (targetType is ArrayType) targetType.nElements else 1
     val positions = mutableListOf<Value>()
@@ -1235,6 +1237,7 @@ data class CheckStmt(
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
     val rightIndicators: WithRightIndicators = RightIndicators(null, null, null),
+    val operationExtender: String? = null,
 ) : Statement(position),
     WithRightIndicators by rightIndicators,
     StatementThatCanDefineData {
@@ -1242,7 +1245,10 @@ data class CheckStmt(
         get() = "CHECK"
 
     override fun execute(interpreter: InterpreterCore) =
-        interpreter.check(this, comparatorString, baseString, startPosition, wrongCharPosition, backwards = false)
+        // with (E) a bad start sets %ERROR instead of stopping the program
+        executeCatchingError(interpreter, operationExtender?.takeIf { it.contains('E', ignoreCase = true) }) {
+            interpreter.check(this, comparatorString, baseString, startPosition, wrongCharPosition, backwards = false)
+        }
 
     override fun dataDefinition(): List<InStatementDataDefinition> = dataDefinition?.let { listOf(it) } ?: emptyList()
 }
@@ -1256,6 +1262,7 @@ data class CheckrStmt(
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
     val rightIndicators: WithRightIndicators = RightIndicators(null, null, null),
+    val operationExtender: String? = null,
 ) : Statement(position),
     WithRightIndicators by rightIndicators,
     StatementThatCanDefineData {
@@ -1263,7 +1270,10 @@ data class CheckrStmt(
         get() = "CHECKR"
 
     override fun execute(interpreter: InterpreterCore) =
-        interpreter.check(this, comparatorString, baseString, startPosition, wrongCharPosition, backwards = true)
+        // with (E) a bad start sets %ERROR instead of stopping the program
+        executeCatchingError(interpreter, operationExtender?.takeIf { it.contains('E', ignoreCase = true) }) {
+            interpreter.check(this, comparatorString, baseString, startPosition, wrongCharPosition, backwards = true)
+        }
 
     override fun dataDefinition(): List<InStatementDataDefinition> = dataDefinition?.let { listOf(it) } ?: emptyList()
 }
