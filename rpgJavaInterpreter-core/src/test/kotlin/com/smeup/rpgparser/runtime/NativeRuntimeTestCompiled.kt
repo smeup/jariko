@@ -16,7 +16,10 @@
 
 package com.smeup.rpgparser.runtime
 
+import org.junit.Ignore
+
 /** [NativeRuntimeTest] on pre-compiled (serialized) programs. */
+@Ignore("The native runtime is stopped: its tests are disabled until it is resumed")
 class NativeRuntimeTestCompiled : NativeRuntimeTest() {
     override fun useCompiledVersion() = true
 }
