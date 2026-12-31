@@ -4497,14 +4497,15 @@ open class NativeRuntimeTest : AbstractTest() {
     }
 
     /**
-     * A figurative constant the old runtime refuses for the type of the number: the same error, raised by the old
-     * runtime's assignment, to which the native runtime hands the constant at every execution.
+     * A figurative constant which the native runtime hands to the old runtime's assignment at every execution: the same
+     * value on both runtimes.
      */
     @Test
     fun figurativeConstantRefused() {
         for (program in listOf("NATIVE321")) {
-            assertSameError("runtime/$program")
-            assertEquals(emptyList(), delegatedStatements("runtime/$program", failing = true), program)
+            // the old runtime has *LOVAL for 19 digits since jariko issue 1065
+            assertSameOutput("runtime/$program", listOf("-9999999999999999999"))
+            assertEquals(emptyList(), delegatedStatements("runtime/$program"), program)
         }
     }
 
