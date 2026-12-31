@@ -2,6 +2,8 @@
       * digits (jariko issue 1065).
       * Run by Ibmi1097Test.hivalAndLovalIntoLongNumbers.
       *
+      * DSPLY = the output the test asserts on; SETON LR = end.
+      *
       * RPG notes: fixed format; D = declarations (S = standalone field:
       * length, type P packed, S zoned, I integer, U unsigned, B binary,
       * and decimals); C = code. L is the value after *LOVAL, H after

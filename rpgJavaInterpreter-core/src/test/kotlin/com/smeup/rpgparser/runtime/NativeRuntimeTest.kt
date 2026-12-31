@@ -4501,7 +4501,7 @@ open class NativeRuntimeTest : AbstractTest() {
      * value on both runtimes.
      */
     @Test
-    fun figurativeConstantRefused() {
+    fun figurativeConstantDelegated() {
         for (program in listOf("NATIVE321")) {
             // the old runtime has *LOVAL for 19 digits since jariko issue 1065
             assertSameOutput("runtime/$program", listOf("-9999999999999999999"))

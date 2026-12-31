@@ -2,7 +2,7 @@
       * than a long holds. The native runtime cannot compute the value
       * once: it hands the constant to the assignment of the old runtime
       * at every execution (jariko issue 1065). Run by NativeRuntimeTest.
-      * figurativeConstantRefused: -9999999999999999999 on both runtimes.
+      * figurativeConstantDelegated: -9999999999999999999 on both runtimes.
       *
       * RPG notes: see NATIVE318 (types and figurative constants); DSPLY =
       * displayed output; SETON LR = end.
