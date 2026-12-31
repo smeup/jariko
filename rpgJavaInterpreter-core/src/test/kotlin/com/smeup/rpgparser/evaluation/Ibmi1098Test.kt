@@ -67,6 +67,9 @@ open class Ibmi1098Test : AbstractTest() {
                 "G1 [9 3]",
                 "G2 [9 46]",
                 "G3 ERR [2 65534]",
+                "G4 [7 -3]",
+                "G5 [7 -39]",
+                "G6 [7 32]",
             ),
             "IBMI1098".outputOf(),
         )

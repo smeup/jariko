@@ -495,4 +495,55 @@
      C                              + ' ' + %CHAR(KU) + ']'
      C     MSG           DSPLY
      C                   ENDMON
+     C                   MONITOR
+     C                   EVAL      P50 = 0
+     C                   EVAL      CNT = 0
+     C     1             DO        5             K1
+     C                   EVAL      CNT = CNT + 1
+     C                   IF        CNT > 6
+     C                   LEAVE
+     C                   ENDIF
+     C                   ENDDO     -4
+     C                   EVAL      MSG = 'G4 [' + %CHAR(CNT)
+     C                              + ' ' + %CHAR(K1) + ']'
+     C     MSG           DSPLY
+     C                   ON-ERROR
+     C                   EVAL      MSG = 'G4 ERR [' + %CHAR(CNT)
+     C                              + ' ' + %CHAR(K1) + ']'
+     C     MSG           DSPLY
+     C                   ENDMON
+     C                   MONITOR
+     C                   EVAL      P50 = 0
+     C                   EVAL      CNT = 0
+     C     1             DO        5             K2
+     C                   EVAL      CNT = CNT + 1
+     C                   IF        CNT > 6
+     C                   LEAVE
+     C                   ENDIF
+     C                   ENDDO     -40
+     C                   EVAL      MSG = 'G5 [' + %CHAR(CNT)
+     C                              + ' ' + %CHAR(K2) + ']'
+     C     MSG           DSPLY
+     C                   ON-ERROR
+     C                   EVAL      MSG = 'G5 ERR [' + %CHAR(CNT)
+     C                              + ' ' + %CHAR(K2) + ']'
+     C     MSG           DSPLY
+     C                   ENDMON
+     C                   MONITOR
+     C                   EVAL      P50 = 0
+     C                   EVAL      CNT = 0
+     C     9990          DO        9999          KB
+     C                   EVAL      CNT = CNT + 1
+     C                   IF        CNT > 6
+     C                   LEAVE
+     C                   ENDIF
+     C                   ENDDO     7
+     C                   EVAL      MSG = 'G6 [' + %CHAR(CNT)
+     C                              + ' ' + %CHAR(KB) + ']'
+     C     MSG           DSPLY
+     C                   ON-ERROR
+     C                   EVAL      MSG = 'G6 ERR [' + %CHAR(CNT)
+     C                              + ' ' + %CHAR(KB) + ']'
+     C     MSG           DSPLY
+     C                   ENDMON
      C                   SETON                                            LR
