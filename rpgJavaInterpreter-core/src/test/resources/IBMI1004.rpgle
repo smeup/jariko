@@ -111,7 +111,7 @@
      C                   ON-ERROR
      C                   EVAL      M = 'K05 <other '
      C                   ENDMON
-     C                   EVAL      S = *IN61 + *IN62 + *IN63 + ' ' + %CHAR(C)
+     C                   EVAL      S = ''+*IN61+*IN62+*IN63+' '+%CHAR(C)
      C                   EVAL      M = %TRIMR(M) + ' ' + %TRIMR(S) + '>'
      C     M             DSPLY
       * K06 DIV and MVR
