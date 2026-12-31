@@ -1175,7 +1175,9 @@ data class CheckStmt(
     val wrongCharPosition: AssignableExpression?,
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
+    val rightIndicators: WithRightIndicators = RightIndicators(null, null, null),
 ) : Statement(position),
+    WithRightIndicators by rightIndicators,
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "CHECK"
@@ -1194,7 +1196,9 @@ data class CheckStmt(
             baseString = baseString.padEnd((this.baseString as DataRefExpr).size())
         }
         val charSet = interpreter.eval(comparatorString).asString().value
-        val wrongIndex = wrongCharPosition
+        // without a result field the parser gives the indicator here (the native runtime reads it so)
+        val wrongIndex = wrongCharPosition?.takeIf { it !is IndicatorExpr }
+        interpreter.setIndicators(this, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.FALSE)
         interpreter.getStatus().lastFound.set(false)
         if (wrongIndex != null) {
             interpreter.assign(wrongIndex, IntValue.ZERO)
@@ -1204,6 +1208,7 @@ data class CheckStmt(
                 if (wrongIndex != null) {
                     interpreter.assign(wrongIndex, IntValue((i + start).toLong()))
                 }
+                interpreter.setIndicators(this, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.TRUE)
                 interpreter.getStatus().lastFound.set(true)
                 return
             }
@@ -1221,7 +1226,9 @@ data class CheckrStmt(
     val wrongCharPosition: AssignableExpression?,
     @Derived val dataDefinition: InStatementDataDefinition? = null,
     override val position: Position? = null,
+    val rightIndicators: WithRightIndicators = RightIndicators(null, null, null),
 ) : Statement(position),
+    WithRightIndicators by rightIndicators,
     StatementThatCanDefineData {
     override val loggableEntityName: String
         get() = "CHECKR"
@@ -1241,7 +1248,9 @@ data class CheckrStmt(
                     .toInt()
             } ?: baseString.length
         val charSet = interpreter.eval(comparatorString).asString().value
-        val wrongIndex = wrongCharPosition
+        // without a result field the parser gives the indicator here (the native runtime reads it so)
+        val wrongIndex = wrongCharPosition?.takeIf { it !is IndicatorExpr }
+        interpreter.setIndicators(this, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.FALSE)
         interpreter.getStatus().lastFound.set(false)
         if (wrongIndex != null) {
             interpreter.assign(wrongIndex, IntValue.ZERO)
@@ -1255,6 +1264,7 @@ data class CheckrStmt(
                     if (wrongIndex != null) {
                         interpreter.assign(wrongIndex, IntValue((i + 1).toLong()))
                     }
+                    interpreter.setIndicators(this, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.TRUE)
                     interpreter.getStatus().lastFound.set(true)
                     return
                 }

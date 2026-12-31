@@ -1982,6 +1982,7 @@ internal fun CsCHECKContext.toAst(conf: ToAstConfiguration): Statement {
         wrongCharExpression,
         dataDefinition,
         position,
+        this.cspec_fixed_standard_parts().rightIndicators(),
     )
 }
 
@@ -2012,6 +2013,7 @@ internal fun CsCHECKRContext.toAst(conf: ToAstConfiguration): Statement {
         wrongCharExpression,
         dataDefinition,
         position,
+        this.cspec_fixed_standard_parts().rightIndicators(),
     )
 }
 
