@@ -20,9 +20,11 @@ package com.smeup.rpgparser.interpreter
 import com.smeup.rpgparser.parsing.ast.ArrayAccessExpr
 import com.smeup.rpgparser.parsing.ast.DataRefExpr
 import com.smeup.rpgparser.parsing.ast.Expression
+import com.smeup.rpgparser.parsing.ast.FunctionCall
 import com.smeup.rpgparser.parsing.ast.QualifiedAccessExpr
 import com.smeup.rpgparser.parsing.ast.Statement
 import com.strumenta.kolasu.model.Position
+import com.strumenta.kolasu.model.collectByType
 
 // TODO: Convert current thrown exception to ProgramStatusCode based ones
 enum class ProgramStatusCode(
@@ -197,7 +199,9 @@ internal fun substTargetLength(
  * The characters that `%SUBST(source:start:length)` and SUBST read from [value], the content of [source], with [start]
  * counted from 0: the same range rule as [substTargetLength] (verified on IBM i, jariko issue 1106). A fixed field,
  * data structure or array element has its declared length, also when its value is held shorter and is padded here;
- * anything else has the length of its value. An unlimited string has no length to check.
+ * anything else has the length of its value. An unlimited string has no length to check, and neither has the result of
+ * a procedure call: its declared length is not known here and it is not padded to it (IBM i does), so beyond its value
+ * it is still padded with blanks.
  */
 internal fun substringOf(
     source: Expression,
@@ -207,8 +211,15 @@ internal fun substringOf(
 ): String {
     // only a variable has a declared length, and type() is not implemented for every expression (a sum of strings)
     val type = if (source is DataRefExpr || source is ArrayAccessExpr || source is QualifiedAccessExpr) source.type() else null
-    if (type is UnlimitedStringType) {
-        return if (length == null) value.padEnd(start).substring(start) else value.padEnd(start + length).substring(start, start + length)
+    val beyondValue = start >= 0 && (length ?: 0) >= 0 && start.toLong() + (length ?: 1) > value.length
+    // looked for only beyond the value, so that reading inside it costs nothing more
+    val unknownLength =
+        beyondValue &&
+            type == null &&
+            (source is FunctionCall || source.collectByType(FunctionCall::class.java).isNotEmpty())
+    if (type is UnlimitedStringType || unknownLength) {
+        val until = if (length == null) maxOf(value.length, start + 1) else start + length
+        return value.padEnd(until).substring(start, until)
     }
     val declaredSize =
         when {

@@ -3196,6 +3196,13 @@ data class SubstStmt(
         get() = "SUBST"
 
     override fun execute(interpreter: InterpreterCore) {
+        // with (E) a range outside the string sets %ERROR instead of stopping the program (jariko issue 1106)
+        executeCatchingError(interpreter, operationExtender?.takeIf { it.contains('E', ignoreCase = true) }) {
+            substring(interpreter)
+        }
+    }
+
+    private fun substring(interpreter: InterpreterCore) {
         val start =
             startPosition?.let {
                 interpreter
@@ -3233,7 +3240,7 @@ data class SubstStmt(
          * in case of SUBST(P) replace string
          */
         val newSubstr =
-            operationExtender?.let { substring } ?: let {
+            operationExtender?.takeIf { it.contains('P', ignoreCase = true) }?.let { substring } ?: let {
                 val targetValue = interpreter.eval(target).asString().value
                 if (targetValue.length > substring.length) {
                     targetValue.replaceRange(startIndex = 0, endIndex = substring.length, replacement = substring)
