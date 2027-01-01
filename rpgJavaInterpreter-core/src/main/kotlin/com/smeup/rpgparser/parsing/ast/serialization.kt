@@ -209,6 +209,7 @@ private val modules =
             subclass(UpperExpr::class)
             subclass(ScanReplaceExpr::class)
             subclass(CheckrExpr::class)
+            subclass(DecHalfAdjustExpr::class)
             subclass(LowerExpr::class)
             subclass(ZeroExpr::class)
             subclass(ParmsExpr::class)

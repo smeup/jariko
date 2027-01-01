@@ -48,6 +48,7 @@ internal fun RpgParser.BifContext.toAst(conf: ToAstConfiguration = ToAstConfigur
         this.bif_subarr() != null -> this.bif_subarr().toAst(conf)
         this.bif_len() != null -> this.bif_len().toAst(conf)
         this.bif_dec() != null -> this.bif_dec().toAst(conf)
+        this.bif_dech() != null -> this.bif_dech().toAst(conf)
         this.bif_char() != null -> this.bif_char().toAst(conf)
         this.bif_timestamp() != null -> this.bif_timestamp().toAst(conf)
         this.bif_diff() != null -> this.bif_diff().toAst(conf)
@@ -140,6 +141,14 @@ internal fun RpgParser.Bif_charContext.toAst(conf: ToAstConfiguration = ToAstCon
     CharExpr(
         this.expression().toAst(conf),
         this.bif_charformat()?.text?.uppercase(Locale.getDefault()),
+        toPosition(conf.considerPosition),
+    )
+
+internal fun RpgParser.Bif_dechContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): DecHalfAdjustExpr =
+    DecHalfAdjustExpr(
+        this.expression(0).toAst(conf),
+        this.expression(1).toAst(conf),
+        this.expression(2).toAst(conf),
         toPosition(conf.considerPosition),
     )
 

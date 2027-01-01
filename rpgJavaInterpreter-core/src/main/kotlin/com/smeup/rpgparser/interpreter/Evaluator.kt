@@ -142,6 +142,8 @@ interface Evaluator {
 
     fun eval(expression: CheckrExpr): Value
 
+    fun eval(expression: DecHalfAdjustExpr): Value
+
     fun eval(expression: LowerExpr): Value
 
     fun eval(expression: TrimExpr): StringValue

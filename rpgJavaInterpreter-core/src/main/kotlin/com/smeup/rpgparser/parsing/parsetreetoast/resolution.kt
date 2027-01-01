@@ -208,7 +208,8 @@ private fun CompilationUnit.validate(): List<Error> {
     this.specificProcess(AssignmentExpr::class.java) {
         val targetType = it.target.type()
         val valueType = it.value.type()
-        if (!targetType.canBeAssigned(valueType)) {
+        // the digits of %DECH are checked when it is assigned, as an overflow (jariko issue 1093)
+        if (it.value !is DecHalfAdjustExpr && !targetType.canBeAssigned(valueType)) {
             errors.add(
                 Error(
                     ErrorType.SEMANTIC,
