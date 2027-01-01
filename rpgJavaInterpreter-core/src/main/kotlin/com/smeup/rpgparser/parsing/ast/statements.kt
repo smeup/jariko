@@ -3689,26 +3689,38 @@ data class TestnStmt(
     }
 
     override fun execute(interpreter: InterpreterCore) {
-        if (expression.type() !is StringType) {
+        // a type A subfield (and a field LIKE it) is a CharacterType, and a data structure is tested as its characters
+        val type = expression.type()
+        if (type !is StringType && type !is CharacterType && type !is DataStructureType) {
             throw UnsupportedOperationException("The result expression is not a String type")
         }
-        val valStr = (interpreter.eval(expression) as StringValue).value
-        val regex = "-?[0-9]+(\\.[0-9]+)?".toRegex()
-        val isNumeric = valStr.matches(regex)
-
-        if (isNumeric) {
-            interpreter.setIndicators(this, BooleanValue.TRUE, BooleanValue.FALSE, BooleanValue.FALSE)
-        } else {
-            if (valStr.trim().isEmpty()) {
-                interpreter.setIndicators(this, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.TRUE)
-            } else {
-                if (valStr.startsWith(" ")) {
-                    interpreter.setIndicators(this, BooleanValue.FALSE, BooleanValue.TRUE, BooleanValue.FALSE)
-                } else {
-                    interpreter.setIndicators(this, BooleanValue.FALSE, BooleanValue.FALSE, BooleanValue.FALSE)
-                }
+        // until it is assigned, a CharacterType field holds a CharacterValue, not a StringValue
+        val value =
+            when (val content = interpreter.eval(expression)) {
+                is CharacterValue -> content.value.joinToString("")
+                else -> content.asString().value
             }
+        val start = value.indexOfFirst { it != ' ' }
+        val allBlanks = start < 0
+        val numeric = !allBlanks && isZonedNumber(value, start)
+        interpreter.setIndicators(
+            this,
+            BooleanValue(numeric && start == 0),
+            BooleanValue(numeric && start > 0),
+            BooleanValue(allBlanks),
+        )
+    }
+
+    /** True when [value] holds only digits from [start] on; the last one may carry a sign, as in `12J`. */
+    private fun isZonedNumber(
+        value: String,
+        start: Int,
+    ): Boolean {
+        for (i in start until value.lastIndex) {
+            if (value[i] !in '0'..'9') return false
         }
+        val last = value.last()
+        return last in '0'..'9' || signedZonedDigit(last) != NOT_A_SIGNED_DIGIT
     }
 }
 

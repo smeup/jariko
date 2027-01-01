@@ -38,7 +38,6 @@ EDT051	#1102	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp0
 EDT069	#1102	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT094	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
 EDT095	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
-STR053	#1096	[000]	S12 TESTN sets no indicator
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
 FUP045	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP046	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
