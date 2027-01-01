@@ -901,7 +901,9 @@ open class InternalInterpreter(
                 // replace elements
                 val elementType = target.type().asArray().element
                 var j = 1
-                for (i in start..to) {
+                // an array shorter than the portion leaves the rest of it as it is
+                val last = if (value is ArrayValue) minOf(to, start + value.arrayLength() - 1) else to
+                for (i in start..last) {
                     val element =
                         when {
                             value is ArrayValue -> value.getElement(j)
@@ -925,17 +927,14 @@ open class InternalInterpreter(
             is QualifiedAccessExpr -> {
                 when (val container = eval(target.container)) {
                     is DataStructValue -> {
-                        container.set(
-                            target.field.referred!!,
-                            coerce(currentOccurrenceFor(value, target.field.referred!!.type), target.field.referred!!.type),
-                        )
+                        container.set(target.field.referred!!, coerceToSubfield(value, target.field.referred!!, container))
                     }
 
                     is OccurableDataStructValue -> {
                         container.value()[target.field.referred!!]
                         container.value().set(
                             target.field.referred!!,
-                            coerce(currentOccurrenceFor(value, target.field.referred!!.type), target.field.referred!!.type),
+                            coerceToSubfield(value, target.field.referred!!, container.value()),
                         )
                     }
                 }
@@ -964,6 +963,22 @@ open class InternalInterpreter(
             }
             else -> TODO(target.toString())
         }
+    }
+
+    /** [value] as the subfield [field] of [structure] takes it: a shorter array leaves the other elements as they are. */
+    private fun coerceToSubfield(
+        value: Value,
+        field: FieldDefinition,
+        structure: DataStructValue,
+    ): Value {
+        val coerced = coerce(currentOccurrenceFor(value, field.type), field.type)
+        if (value is ArrayValue && coerced is ArrayValue && value.arrayLength() < coerced.arrayLength()) {
+            val current = structure[field] as ArrayValue
+            for (i in (value.arrayLength() + 1)..coerced.arrayLength()) {
+                coerced.setElement(i, current.getElement(i))
+            }
+        }
+        return coerced
     }
 
     override fun assign(

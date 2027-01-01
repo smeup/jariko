@@ -1,7 +1,6 @@
 case	issue	jariko today	cause
 ASG036	#1108	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
 ASG038	#1109	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
-ASG058	#1069	CRASH UnsupportedOperationException	C12 array concatenated with a literal (similar: #1069)
 CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 LKP012	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
