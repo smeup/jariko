@@ -56,4 +56,20 @@ open class Ibmi1092Test : AbstractTest() {
             "IBMI1092".outputOf(),
         )
     }
+
+    /** The type of the result of %CHECKR. */
+    @Test
+    fun issue1092CheckReverseResultType() {
+        assertEquals(
+            listOf(
+                "T1 [00000000000000000003]",
+                "T2 [00000000000000000003]",
+                "T3 [                   3]",
+                "T4 [20]",
+                "T5 [33]",
+                "T6 yes",
+            ),
+            "IBMI1092B".outputOf(),
+        )
+    }
 }
