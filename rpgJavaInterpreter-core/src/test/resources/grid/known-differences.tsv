@@ -2,8 +2,6 @@ case	issue	jariko today	cause
 LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-BIF058	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
-BIF059	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 BIF108	#1091	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
 BIF109	#1091	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
 BIF110	#1091	CRASH ParseTreeToAstError	C4 %SCANRPL not implemented
@@ -23,4 +21,3 @@ FUP046	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP047	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP048	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP049	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL

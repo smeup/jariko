@@ -23,7 +23,6 @@ import com.smeup.rpgparser.parsing.ast.*
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator.*
 import com.smeup.rpgparser.parsing.parsetreetoast.error
 import com.smeup.rpgparser.parsing.parsetreetoast.resolveAndValidate
-import com.smeup.rpgparser.parsing.parsetreetoast.todo
 import com.smeup.rpgparser.utils.ComparisonOperator.*
 import com.strumenta.kolasu.model.Position
 import com.strumenta.kolasu.model.ReferenceByName
@@ -830,6 +829,27 @@ open class InternalInterpreter(
         return createArrayValue(elementType, type.nElements) { coerce(string, elementType) }
     }
 
+    /**
+     * EVAL %LEN(field) = length: the current length of a VARYING field, which keeps its declaration. The characters
+     * added by a longer length are blanks. The statuses are those of IBM i (verified, jariko issue 1041).
+     */
+    private fun setCurrentLength(
+        field: AssignableExpression,
+        length: Long,
+    ) {
+        val type = field.type()
+        require(type is StringType && type.varying) { "%LEN can be assigned only for a VARYING field: ${field.render()}" }
+        if (length < 0) {
+            throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable("%LEN of ${field.render()} set to $length")
+        }
+        if (length > type.length) {
+            throw ProgramStatusCode.VARIABLE_LENGTH_FIELD_INVALID.toThrowable("%LEN of ${field.render()} set to $length")
+        }
+        val current = eval(field).asString().value
+        val characters = current.take(length.toInt()).padEnd(length.toInt())
+        assign(field, StringValue(characters, varying = true))
+    }
+
     override fun assign(
         target: AssignableExpression,
         value: Value,
@@ -915,13 +935,7 @@ open class InternalInterpreter(
                 return assign(target.array as AssignableExpression, array)
             }
             is LenExpr -> {
-                require((target.value as? DataRefExpr)?.variable?.referred is DataDefinition)
-                val dataDefinition: DataDefinition = (target.value as DataRefExpr).variable.referred!! as DataDefinition
-
-                when {
-                    dataDefinition.type is StringType -> dataDefinition.resizeStringSize(value.asInt().value.toInt())
-                    else -> target.todo("Implements redefinition of ${dataDefinition.type.javaClass.name}")
-                }
+                setCurrentLength(target.value as AssignableExpression, value.asInt().value)
                 return value
             }
             is QualifiedAccessExpr -> {
