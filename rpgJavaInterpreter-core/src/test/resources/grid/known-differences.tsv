@@ -9,15 +9,8 @@ BIF115	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 BIF116	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 BIF117	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 BIF118	#1092	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-BIF119	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-BIF120	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 EDT051	#1102	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT069	#1102	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT094	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
 EDT095	#1112	CRASH IllegalArgumentException	%EDITC with *ASTFILL does not parse
 DSV010	#997	[0         ]	numeric subfield with invalid bytes
-FUP045	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP046	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP047	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP048	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP049	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented

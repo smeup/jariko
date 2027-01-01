@@ -278,6 +278,8 @@ BIF_TRIMR: '%'[tT][rR][iI][mM][rR];
 BIF_UCS2: '%'[uU][cC][sS]'2';
 BIF_UNS: '%'[uU][nN][sS];
 BIF_UNSH: '%'[uU][nN][sS][hH];
+BIF_UPPER: '%'[uU][pP][pP][eE][rR];
+BIF_LOWER: '%'[lL][oO][wW][eE][rR];
 BIF_XFOOT: '%'[xX][fF][oO][oO][tT];
 BIF_XLATE: '%'[xX][lL][aA][tT][eE];
 BIF_XML: '%'[xX][mM][lL];

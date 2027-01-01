@@ -136,6 +136,10 @@ interface Evaluator {
 
     fun eval(expression: TrimlExpr): Value
 
+    fun eval(expression: UpperExpr): Value
+
+    fun eval(expression: LowerExpr): Value
+
     fun eval(expression: TrimExpr): StringValue
 
     fun eval(expression: FoundExpr): Value

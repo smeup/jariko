@@ -39,6 +39,8 @@ internal fun RpgParser.BifContext.toAst(conf: ToAstConfiguration = ToAstConfigur
         this.bif_check() != null -> this.bif_check().toAst(conf)
         this.bif_trim() != null -> this.bif_trim().toAst(conf)
         this.bif_trimr() != null -> this.bif_trimr().toAst(conf)
+        this.bif_upper() != null -> this.bif_upper().toAst(conf)
+        this.bif_lower() != null -> this.bif_lower().toAst(conf)
         this.bif_triml() != null -> this.bif_triml().toAst(conf)
         this.bif_subst() != null -> this.bif_subst().toAst(conf)
         this.bif_subarr() != null -> this.bif_subarr().toAst(conf)
@@ -235,6 +237,22 @@ internal fun RpgParser.Bif_trimrContext.toAst(conf: ToAstConfiguration = ToAstCo
     TrimrExpr(
         this.string.toAst(conf),
         this.trimcharacters?.toAst(conf),
+        toPosition(conf.considerPosition),
+    )
+
+internal fun RpgParser.Bif_upperContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): UpperExpr =
+    UpperExpr(
+        this.string.toAst(conf),
+        this.start?.let { this.expression(1).toAst(conf) },
+        this.length?.toAst(conf),
+        toPosition(conf.considerPosition),
+    )
+
+internal fun RpgParser.Bif_lowerContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): LowerExpr =
+    LowerExpr(
+        this.string.toAst(conf),
+        this.start?.let { this.expression(1).toAst(conf) },
+        this.length?.toAst(conf),
         toPosition(conf.considerPosition),
     )
 
