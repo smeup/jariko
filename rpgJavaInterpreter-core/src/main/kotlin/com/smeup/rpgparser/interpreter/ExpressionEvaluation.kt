@@ -1237,16 +1237,22 @@ private inline fun lookupBinarySearchWithComparator(
     return bestCandidateIndex
 }
 
-/** An element of a sorted array against the searched value: a figurative constant has the length of the element. */
+/**
+ * An element of a sorted array against the searched value. As in any comparison the shorter string is padded with blanks
+ * (verified on IBM i, jariko issue 1103): a data structure is its characters, and a figurative constant has the length of
+ * the element.
+ */
 private fun compareElement(
     element: Value,
     target: Value,
     charset: java.nio.charset.Charset,
 ): Int =
-    if (element is StringValue && target.isFigurativeConstant()) {
-        compare(element, target, charset)
-    } else {
-        element.compareTo(target)
+    when {
+        element !is StringValue -> element.compareTo(target)
+        target is StringValue -> stringComparison(element, target, charset)
+        target is DataStructValue -> stringComparison(element, target.asString(), charset)
+        target.isFigurativeConstant() -> compare(element, target, charset)
+        else -> element.compareTo(target)
     }
 
 private fun lookupBinarySearch(
