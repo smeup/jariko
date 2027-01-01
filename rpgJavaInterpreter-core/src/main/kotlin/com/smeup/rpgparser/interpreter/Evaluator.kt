@@ -124,6 +124,8 @@ interface Evaluator {
 
     fun eval(expression: EditcExpr): Value
 
+    fun eval(expression: EditcFillExpr): Value
+
     fun eval(expression: DiffExpr): Value
 
     fun eval(expression: DivExpr): Value

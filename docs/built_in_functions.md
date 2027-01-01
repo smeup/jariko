@@ -23,7 +23,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %DECPOS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DIFF | Partial | Day differences are computed through the JVM time zone, so a daylight saving change can shift the result by one | `C                   EVAL      n=%DIFF(d2:d1:*DAYS)` — d1=2024-03-31 and d2=2024-04-01 give 0 in the Europe/Rome time zone, expected 1 |
 | %DIV | Supported | Integer quotient; a zero divisor is status 00102, which `MONITOR` catches | `C                   MONITOR`<br>`C                   EVAL      r = %DIV(a:0)`<br>`C                   ON-ERROR  102`<br>`C                   ENDMON` |
-| %EDITC | Partial | The currency parameter is parsed and ignored, `*ASTFILL` does not parse and edit codes 5-9 are unsupported | `Dn                S              7  2 INZ(1234.5)`<br>`C                   EVAL      MSG=%EDITC(n:'1':'$')` — currency symbol ignored |
+| %EDITC | Partial | Edit codes 5-9 are unsupported; DECEDIT of the H specification is ignored | `Dn                S              7  2 INZ(1234.5)`<br>`C                   EVAL      MSG=%EDITC(n:'1':*ASTFILL)` — gives `*1,234.50` |
 | %EDITFLT | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %EDITW | Partial | The currency symbol is always `$`: another one set with `CURSYM` is not used | - |
 | %ELEM | Full | Arrays, data structure arrays, array subfields and multiple occurrence data structures are handled | - |

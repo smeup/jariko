@@ -52,7 +52,7 @@ internal fun RpgParser.BifContext.toAst(conf: ToAstConfiguration = ToAstConfigur
         this.bif_char() != null -> this.bif_char().toAst(conf)
         this.bif_timestamp() != null -> this.bif_timestamp().toAst(conf)
         this.bif_diff() != null -> this.bif_diff().toAst(conf)
-        this.bif_editc() != null -> this.bif_editc().toAst(conf)
+        this.bif_editc() != null -> this.bif_editc().toAstWithThirdParameter(conf)
         this.bif_found() != null -> this.bif_found().toAst(conf)
         this.bif_eof() != null -> this.bif_eof().toAst(conf)
         this.bif_equal() != null -> this.bif_equal().toAst(conf)
@@ -129,6 +129,22 @@ internal fun RpgParser.Bif_editcContext.toAst(conf: ToAstConfiguration = ToAstCo
         this.expression(1).toAst(conf),
         toPosition(conf.considerPosition),
     )
+
+/** %EDITC: with a third parameter it is an [EditcFillExpr]. */
+internal fun RpgParser.Bif_editcContext.toAstWithThirdParameter(conf: ToAstConfiguration = ToAstConfiguration()): Expression {
+    val third = this.bif_editccurrency() ?: return toAst(conf)
+    // a hex literal is not decoded, so it is ignored as it always was
+    if (third.literal()?.text?.startsWith("X", ignoreCase = true) == true) return toAst(conf)
+    val literal = third.literal()?.toAst(conf) as? StringLiteral
+    return EditcFillExpr(
+        this.expression(0).toAst(conf),
+        this.expression(1).toAst(conf),
+        asteriskFill = third.SPLAT_ASTFILL() != null,
+        jobCurrency = third.SPLAT_CURSYM() != null,
+        currencySymbol = literal?.value ?: "$",
+        position = toPosition(conf.considerPosition),
+    )
+}
 
 internal fun RpgParser.Bif_editwContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): EditwExpr =
     EditwExpr(

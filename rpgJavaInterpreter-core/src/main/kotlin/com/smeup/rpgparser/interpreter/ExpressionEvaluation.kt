@@ -789,14 +789,39 @@ class ExpressionEvaluation(
     override fun eval(expression: EditcExpr): Value =
         proxyLogging(expression) {
             val n = expression.value.evalWith(this)
-            val format = expression.format.evalWith(this)
-            if (format !is StringValue) {
-                throw UnsupportedOperationException(
-                    "Required string value, but got $format at ${expression.position}",
-                )
-            }
-            n.asDecimal().formatAs(format.value, expression.value.editedType(n), localizationContext.decedit)
+            editByCode(n, expression.value, editCodeOf(expression, expression.format))
         }
+
+    override fun eval(expression: EditcFillExpr): Value =
+        proxyLogging(expression) {
+            val n = expression.value.evalWith(this)
+            val code = editCodeOf(expression, expression.format)
+            val edited = editByCode(n, expression.value, code).value
+            StringValue(
+                if (expression.asteriskFill) {
+                    edited.withAsteriskFill(code)
+                } else {
+                    edited.withCurrencySymbol(code, expression.currencySymbol)
+                },
+            )
+        }
+
+    private fun editCodeOf(
+        expression: Expression,
+        format: Expression,
+    ): String {
+        val code = format.evalWith(this)
+        if (code !is StringValue) {
+            throw UnsupportedOperationException("Required string value, but got $code at ${expression.position}")
+        }
+        return code.value
+    }
+
+    private fun editByCode(
+        n: Value,
+        argument: Expression,
+        code: String,
+    ): StringValue = n.asDecimal().formatAs(code, argument.editedType(n), localizationContext.decedit)
 
     override fun eval(expression: DiffExpr): Value =
         proxyLogging(expression) {

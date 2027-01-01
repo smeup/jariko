@@ -368,7 +368,7 @@ SPLAT_HMS: '*'[hH][mM][sS]('0' | '/' | '-' | '.' | ',' | '&')?;
 SPLAT_INLR: '*'[iI][nN][lL][rR];
 SPLAT_INOF: '*'[iI][nN][oO][fF];
 SPLAT_DATA: '*'[dD][aA][tT][aA];
-SPLAT_ASTFILL: '*'[aA][sS][tT][fF][iI][lL];
+SPLAT_ASTFILL: '*'[aA][sS][tT][fF][iI][lL][lL];
 SPLAT_CURSYM: '*'[cC][uU][rR][sS][yY][mM];
 SPLAT_MAX: '*'[mM][aA][xX];
 SPLAT_LOCK: '*'[lL][oO][cC][kK];
