@@ -3689,12 +3689,17 @@ data class TestnStmt(
     }
 
     override fun execute(interpreter: InterpreterCore) {
-        // a data structure subfield declared with type A is a CharacterType
+        // a type A subfield (and a field LIKE it) is a CharacterType, and a data structure is tested as its characters
         val type = expression.type()
-        if (type !is StringType && type !is CharacterType) {
+        if (type !is StringType && type !is CharacterType && type !is DataStructureType) {
             throw UnsupportedOperationException("The result expression is not a String type")
         }
-        val value = (interpreter.eval(expression) as StringValue).value
+        // until it is assigned, a CharacterType field holds a CharacterValue, not a StringValue
+        val value =
+            when (val content = interpreter.eval(expression)) {
+                is CharacterValue -> content.value.joinToString("")
+                else -> content.asString().value
+            }
         val start = value.indexOfFirst { it != ' ' }
         val allBlanks = start < 0
         val numeric = !allBlanks && isZonedNumber(value, start)
