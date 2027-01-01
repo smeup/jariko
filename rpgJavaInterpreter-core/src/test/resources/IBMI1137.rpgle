@@ -11,6 +11,8 @@
      D CA              S              1    DIM(3)
      D SDS             DS
      D  SA                             N   DIM(2)
+     D  SN                            3S 0 DIM(2)
+     D  SC                            3    DIM(2)
       * A
       * Expected: A 1|1|1
      C                   EVAL      AI = *OFF
@@ -209,5 +211,56 @@
      C                   EVAL      M = 'X '+BI(1)+'|'+
      C                             BI(2)+'|'+
      C                             BI(3)
+     C     M             DSPLY
+      * Y
+      * Expected: Y 0|0|0
+     C                   EVAL      *IN = *ON
+     C                   MOVE      '0'           *IN
+     C                   EVAL      M = 'Y '+*IN(1)+'|'+
+     C                             *IN(2)+'|'+
+     C                             *IN(99)
+     C     M             DSPLY
+      * Z
+      * Expected: Z 1|1|1
+     C                   EVAL      *IN = *OFF
+     C                   MOVEL     '1'           *IN
+     C                   EVAL      M = 'Z '+*IN(1)+'|'+
+     C                             *IN(2)+'|'+
+     C                             *IN(99)
+     C     M             DSPLY
+      * 1
+      * Expected: 1 12|12
+     C                   EVAL      SN = 5
+     C                   MOVE      '12'          SN
+     C                   EVAL      M = '1 '+%CHAR(SN(1))+'|'+
+     C                             %CHAR(SN(2))
+     C     M             DSPLY
+      * 2
+      * Expected: 2 125|125
+     C                   EVAL      SN = 5
+     C                   MOVEL     '12'          SN
+     C                   EVAL      M = '2 '+%CHAR(SN(1))+'|'+
+     C                             %CHAR(SN(2))
+     C     M             DSPLY
+      * 3
+      * Expected: 3 qqz|qqz
+     C                   EVAL      SC = 'qqq'
+     C                   MOVE      'z'           SC
+     C                   EVAL      M = '3 '+SC(1)+'|'+
+     C                             SC(2)
+     C     M             DSPLY
+      * 4
+      * Expected: 4 zqq|zqq
+     C                   EVAL      SC = 'qqq'
+     C                   MOVEL     'z'           SC
+     C                   EVAL      M = '4 '+SC(1)+'|'+
+     C                             SC(2)
+     C     M             DSPLY
+      * 5
+      * Expected: 5 z  |z
+     C                   EVAL      SC = 'qqq'
+     C                   MOVEL(P)  'z'           SC
+     C                   EVAL      M = '5 '+SC(1)+'|'+
+     C                             SC(2)
      C     M             DSPLY
      C                   SETON                                        LR

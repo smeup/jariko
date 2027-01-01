@@ -32,6 +32,13 @@ class Ibmi1137Test : AbstractTest() {
                 "V 0|1|0",
                 "W 0|1|1",
                 "X 0|1|1",
+                "Y 0|0|0",
+                "Z 1|1|1",
+                "1 12|12",
+                "2 125|125",
+                "3 qqz|qqz",
+                "4 zqq|zqq",
+                "5 z  |z",
             )
         assertEquals(expected, "IBMI1137".outputOf().map { it.trimEnd() })
     }
