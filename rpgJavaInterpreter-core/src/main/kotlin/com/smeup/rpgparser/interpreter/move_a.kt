@@ -15,15 +15,9 @@ fun movea(
             moveaFullArray(operationExtenter, target, valueExpression, 1, interpreterCore)
         }
         is GlobalIndicatorExpr -> {
-            val value = interpreterCore.eval(valueExpression)
-            if (value is StringValue) {
-                moveaIntoIndicators(value, ALL_PREDEFINED_INDEXES.first, interpreterCore)
-            } else {
-                interpreterCore.assign(target, value)
-            }
+            moveaIntoIndicators(operationExtenter, target, valueExpression, ALL_PREDEFINED_INDEXES.first, interpreterCore)
         }
         is IndicatorExpr -> {
-            val value = interpreterCore.eval(valueExpression)
             val start =
                 target.indexExpression?.let {
                     interpreterCore
@@ -32,14 +26,10 @@ fun movea(
                         .value
                         .toInt()
                 } ?: target.index
-            if (value is StringValue) {
-                moveaIntoIndicators(value, start, interpreterCore)
-            } else {
-                for (index in start..ALL_PREDEFINED_INDEXES.last) {
-                    interpreterCore.assign(IndicatorExpr(index), value)
-                }
-                value
+            if (start !in ALL_PREDEFINED_INDEXES) {
+                throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("MOVEA into *IN($start)")
             }
+            moveaIntoIndicators(operationExtenter, target, valueExpression, start, interpreterCore)
         }
         else -> {
             require(target is ArrayAccessExpr) {
@@ -56,19 +46,43 @@ fun movea(
     }
 
 /**
- * A character value moved into the indicators sets one indicator per character, from [start] up to the last one
- * ('1' on, anything else off), and leaves the others unchanged; figurative constants fill all the indicators from
- * [start] (verified on IBM i, jariko issue 919).
+ * MOVEA into *IN or *IN(nn): the characters of the source set one indicator each from [start] ('1' on, anything else
+ * off) and leave the others, which (P) sets off; the characters of *ALL'..' go on up to the last indicator, and the
+ * other figurative constants set all of them (verified on IBM i, jariko issues 919, 990 and 1180).
  */
 private fun moveaIntoIndicators(
-    value: StringValue,
+    operationExtenter: String?,
+    target: AssignableExpression,
+    valueExpression: Expression,
     start: Int,
     interpreterCore: InterpreterCore,
 ): Value {
-    value.value.take(ALL_PREDEFINED_INDEXES.last - start + 1).forEachIndexed { offset, char ->
-        interpreterCore.assign(IndicatorExpr(start + offset), BooleanValue(char == '1'))
+    val count = ALL_PREDEFINED_INDEXES.last - start + 1
+    val characters =
+        if (valueExpression is FigurativeConstantRef) {
+            val value = interpreterCore.eval(valueExpression)
+            if (value !is AllValue) {
+                if (target is GlobalIndicatorExpr) {
+                    interpreterCore.assign(target, value)
+                } else {
+                    for (index in start..ALL_PREDEFINED_INDEXES.last) {
+                        interpreterCore.assign(IndicatorExpr(index), value)
+                    }
+                }
+                return value
+            }
+            value.charsToRepeat.repeatWithMaxSize(count)
+        } else {
+            charactersOfSource(interpreterCore, valueExpression)
+        }
+    for (offset in 0 until count) {
+        if (offset < characters.length) {
+            interpreterCore.assign(IndicatorExpr(start + offset), BooleanValue(characters[offset] == '1'))
+        } else if (operationExtenter != null) {
+            interpreterCore.assign(IndicatorExpr(start + offset), BooleanValue.FALSE)
+        }
     }
-    return value
+    return StringValue(characters)
 }
 
 private fun moveaFullArray(
@@ -88,6 +102,8 @@ private fun moveaFullArray(
         } else {
             interpreterCore.assign(target, interpreterCore.eval(value))
         }
+    } else if (targetType is ArrayType && targetType.element is BooleanType) {
+        moveaIntoIndicatorArray(operationExtenter, target, value, startIndex, interpreterCore)
     } else {
         val type =
             if (targetType is ArrayType) {
@@ -103,6 +119,59 @@ private fun moveaFullArray(
                 else -> TODO()
             }
         interpreterCore.assign(target, computedValue)
+    }
+}
+
+/**
+ * A character source sets one indicator of the array per character from the element [startIndex] ('1' on) and leaves
+ * the others, which (P) sets off; an array source goes element by element (verified on IBM i, jariko issue 990).
+ */
+private fun moveaIntoIndicatorArray(
+    operationExtenter: String?,
+    target: DataRefExpr,
+    value: Expression,
+    startIndex: Int,
+    interpreterCore: InterpreterCore,
+): Value {
+    val current = interpreterCore.eval(target).asArray()
+    if (startIndex !in 1..current.arrayLength()) {
+        throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("MOVEA from element $startIndex of ${current.arrayLength()}")
+    }
+    val characters = charactersOfSource(interpreterCore, value)
+    val inDataStructure = current is ProjectedArrayValue
+    val array = if (inDataStructure) current else current.copy()
+    for (index in startIndex..array.arrayLength()) {
+        val offset = index - startIndex
+        if (offset < characters.length) {
+            array.setElement(index, BooleanValue(characters[offset] == '1'))
+        } else if (operationExtenter != null) {
+            array.setElement(index, BooleanValue.FALSE)
+        }
+    }
+    return if (inDataStructure) array else interpreterCore.assign(target, array)
+}
+
+/** The characters MOVEA reads from a source: the elements of an array are read from the given one to the last one. */
+private fun charactersOfSource(
+    interpreterCore: InterpreterCore,
+    value: Expression,
+): String {
+    if (value is ArrayAccessExpr) {
+        val array = interpreterCore.eval(value.array).asArray()
+        val index =
+            interpreterCore
+                .eval(value.index)
+                .asInt()
+                .value
+                .toInt()
+        // an index past the end still goes through that element, to raise "array index not valid"
+        return (index..maxOf(index, array.arrayLength())).joinToString("") { array.getElement(it).asString().value }
+    }
+    val source = valueFromSourceExpression(interpreterCore, value)
+    return if (source is ArrayValue) {
+        source.elements().joinToString("") { it.asString().value }
+    } else {
+        source.asString().value
     }
 }
 
@@ -139,6 +208,10 @@ private fun moveaFigurativeIntoArray(
             val elementValue = coerce(value, StringType(length))
             indexes.forEach { array.setElement(it, elementValue) }
         }
+    } else if (element is BooleanType && value is AllValue) {
+        // one character of *ALL'..' for each indicator (verified on IBM i, jariko issue 990)
+        val characters = value.charsToRepeat.repeatWithMaxSize(indexes.count())
+        indexes.forEach { array.setElement(it, BooleanValue(characters[it - startIndex] == '1')) }
     } else {
         val elementValue = coerce(value, element)
         indexes.forEach { array.setElement(it, elementValue) }
