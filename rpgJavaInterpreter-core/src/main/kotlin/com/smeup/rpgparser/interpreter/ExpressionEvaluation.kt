@@ -873,8 +873,10 @@ class ExpressionEvaluation(
                 is StringValue ->
                     IntValue(intOfString(value.value, expression.position))
 
+                is IntValue -> value
+
                 is DecimalValue ->
-                    value.asInt()
+                    IntValue(integerOfDecimal(value.value, RoundingMode.DOWN, expression.position))
 
                 is UnlimitedStringValue ->
                     IntValue(intOfString(value.value, expression.position))
@@ -889,8 +891,10 @@ class ExpressionEvaluation(
                 is StringValue ->
                     IntValue(inthOfString(value.value, expression.position))
 
+                is IntValue -> value
+
                 is DecimalValue ->
-                    IntValue(value.value.toDouble().roundToLong())
+                    IntValue(integerOfDecimal(value.value, RoundingMode.HALF_UP, expression.position))
 
                 is UnlimitedStringValue ->
                     IntValue(inthOfString(value.value, expression.position))
@@ -1356,10 +1360,18 @@ private fun integerOfString(
     s: String,
     rounding: RoundingMode,
     position: Position?,
+): Long = integerOfDecimal(numberOfString(s, position), rounding, position)
+
+/** [number] as the integer of %INT and %INTH: status 00103 when no 20I 0 field holds it (verified on IBM i, jariko issue 1105). */
+private fun integerOfDecimal(
+    number: BigDecimal,
+    rounding: RoundingMode,
+    position: Position?,
 ): Long {
-    val integer = numberOfString(s, position).setScale(0, rounding)
-    if (integer < MIN_LONG || integer > MAX_LONG) {
-        throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(additionalInformation = "value: $s", position = position)
+    val integer = number.setScale(0, rounding)
+    // up to MAX_LONG_DIGITS digits it fits: the comparisons are only for the longer numbers
+    if (integer.precision() > MAX_LONG_DIGITS && (integer < MIN_LONG || integer > MAX_LONG)) {
+        throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(additionalInformation = "value: $number", position = position)
     }
     return integer.toLong()
 }
