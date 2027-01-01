@@ -298,12 +298,8 @@ private fun moveaString(
             if (operationExtenter == null) {
                 interpreterCore.get(target.variable.referred!!).takeLast((realSize - newValue.value.length))
             } else {
-                val valueSize =
-                    when (val valueType = value.type()) {
-                        is StringType -> valueType.length
-                        else -> valueType.size
-                    }
-                StringValue(" ".repeat((realSize - valueSize)))
+                // (P) blanks what the value moved leaves free: a VARYING one is shorter than its declared length
+                StringValue(" ".repeat(realSize - newValue.value.length))
             }
         newValue = newValue.concatenate(other).asString()
     }

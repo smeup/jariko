@@ -1,5 +1,4 @@
 case	issue	jariko today	cause
-ASG036	#1108	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an array
 ASG038	#1109	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
 CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
