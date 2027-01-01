@@ -146,8 +146,8 @@ private fun coerceString(
             // return StringValue(value.value, type.varying)
         }
         is ArrayType -> {
-            if (type.element is StringType || type.element is CharacterType) {
-                // every element of a string array gets the string, cut or padded as a single field of its type
+            if (type.element is StringType || type.element is CharacterType || type.element is BooleanType) {
+                // every element of a string or indicator array gets the string, cut or padded as a single field of its type
                 createArrayValue(type.element, type.nElements) {
                     coerceString(value, type.element)
                 }
@@ -317,9 +317,14 @@ fun coerce(
             when (type) {
                 is NumberType -> coerce(DecimalValue.ZERO, type)
                 is StringType -> StringValue("0".repeat(type.length), type.varying)
+                is CharacterType -> StringValue("0".repeat(type.nChars))
                 // every element of the array: an integer, unsigned or binary array subfield is not zero when blank
                 is ArrayType ->
-                    if (type.element is NumberType || type.element is BooleanType || type.element is StringType) {
+                    if (type.element is NumberType ||
+                        type.element is BooleanType ||
+                        type.element is StringType ||
+                        type.element is CharacterType
+                    ) {
                         createArrayValue(type.element, type.nElements) { coerce(value, type.element) }
                     } else {
                         value
@@ -420,11 +425,17 @@ fun coerce(
                 is StringType -> {
                     return StringValue(value.charsToRepeat.repeatWithMaxSize(type.length))
                 }
+                // a subfield of type A
+                is CharacterType -> {
+                    return StringValue(value.charsToRepeat.repeatWithMaxSize(type.nChars))
+                }
                 is ArrayType -> {
-                    return StringValue(value.charsToRepeat.repeatWithMaxSize(type.size))
+                    // every element gets the constant from its first character, as a single field of its type
+                    return createArrayValue(type.element, type.nElements) { allElement(value, type.element) }
                 }
                 is BooleanType -> {
-                    if (value.charsToRepeat == "1") BooleanValue.TRUE else BooleanValue.FALSE
+                    // *ALL'10' sets an indicator on
+                    if (value.charsToRepeat.startsWith("1")) BooleanValue.TRUE else BooleanValue.FALSE
                 }
                 is DataStructureType -> coerce(StringValue(value.charsToRepeat.repeatWithMaxSize(type.size)), type)
                 else -> TODO("Converting $value to $type")
@@ -462,6 +473,18 @@ fun coerce(
         else -> value
     }
 }
+
+/** An element of an array filled by *ALL'..' (verified on IBM i, jariko issues 961, 1070 and 1137). */
+private fun allElement(
+    value: AllValue,
+    type: Type,
+): Value =
+    when (type) {
+        is StringType -> StringValue(value.charsToRepeat.repeatWithMaxSize(type.length), type.varying)
+        // *ALL'10' sets every indicator of an array on
+        is BooleanType -> BooleanValue(value.charsToRepeat.startsWith("1"))
+        else -> coerce(value, type)
+    }
 
 /**
  * Coerces a given DataStructValue to a target type.
