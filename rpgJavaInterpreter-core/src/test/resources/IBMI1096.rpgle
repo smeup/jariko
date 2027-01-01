@@ -18,6 +18,11 @@
      D  ZON                           3S 0
      D  ZCH                           3A   OVERLAY(ZON)
      D  SUB                           3A
+     D X               S                   LIKE(SUB)
+     D XA              S                   LIKE(SUB) DIM(2)
+     D DS2             DS
+     D  N2                            3A
+      * 3 characters: digits and blanks give HI, LO or EQ; others none
      C                   EVAL      C3 = '123'
      C                   SETOFF                                       616263
      C                   TESTN                   C3                   616263
@@ -68,6 +73,7 @@
      C                   TESTN                   C3                   616263
      C                   EVAL      MSG = 'T10 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
+      * Signed last digit is numeric; a sign or point elsewhere is not
      C                   EVAL      C3 = '12J'
      C                   SETOFF                                       616263
      C                   TESTN                   C3                   616263
@@ -258,6 +264,7 @@
      C                   TESTN                   C3                   616263
      C                   EVAL      MSG = 'T53 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
+      * Indicators on before TESTN: the ones not matching are set off
      C                   EVAL      C3 = '123'
      C                   SETON                                        616263
      C                   TESTN                   C3                   616263
@@ -278,6 +285,7 @@
      C                   TESTN                   C3                   616263
      C                   EVAL      MSG = 'ON4 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
+      * 1 character: HI for a digit, signed too; EQ for a blank
      C                   EVAL      C1 = '5'
      C                   SETOFF                                       616263
      C                   TESTN                   C1                   61  63
@@ -318,6 +326,7 @@
      C                   TESTN                   C1                   61  63
      C                   EVAL      MSG = 'A8 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
+      * 5 characters: leading blanks give LO
      C                   EVAL      C5 = '  12J'
      C                   SETOFF                                       616263
      C                   TESTN                   C5                   616263
@@ -343,6 +352,7 @@
      C                   TESTN                   C5                   616263
      C                   EVAL      MSG = 'B5 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
+      * Varying fields; an empty one counts as all blanks: EQ
      C                   EVAL      V5 = '12J'
      C                   SETOFF                                       616263
      C                   TESTN                   V5                   616263
@@ -378,6 +388,7 @@
      C                   TESTN                   SUB                  616263
      C                   EVAL      MSG = 'P1 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
+      * Array element and type A subfields: same rules
      C                   EVAL      ARR(2) = '12J'
      C                   SETOFF                                       616263
      C                   TESTN                   ARR(2)               616263
@@ -402,5 +413,20 @@
      C                   SETOFF                                       616263
      C                   TESTN                   ZCH                  616263
      C                   EVAL      MSG = 'Z4 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
+      * Fields LIKE a type A subfield, never assigned: blank, EQ only
+     C                   SETOFF                                       616263
+     C                   TESTN                   X                    616263
+     C                   EVAL      MSG = 'L1 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
+     C                   SETOFF                                       616263
+     C                   TESTN                   XA(2)                616263
+     C                   EVAL      MSG = 'L2 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
+      * A whole data structure is tested as its characters: 12J, HI
+     C                   EVAL      N2 = '12J'
+     C                   SETOFF                                       616263
+     C                   TESTN                   DS2                  616263
+     C                   EVAL      MSG = 'D1 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
      C                   SETON                                        LR

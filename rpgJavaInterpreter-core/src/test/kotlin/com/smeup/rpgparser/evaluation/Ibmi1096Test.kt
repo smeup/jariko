@@ -106,6 +106,9 @@ open class Ibmi1096Test : AbstractTest() {
                 "Z2 [100]",
                 "Z3 [100]",
                 "Z4 [100]",
+                "L1 [001]",
+                "L2 [001]",
+                "D1 [100]",
             ),
             "IBMI1096".outputOf(),
         )
