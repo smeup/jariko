@@ -486,6 +486,7 @@ fun Expression.type(): Type {
         else -> {
             // an arithmetic expression with an array operand is an array, element by element (jariko issue 928)
             arrayOperandType()?.let { return it }
+            (this as? DecHalfAdjustExpr)?.resultType()?.let { return it }
             var size = 0L
             this.specificProcess(klass = DataRefExpr::class.java) {
                 size += it.size().toString().length
@@ -545,6 +546,21 @@ internal fun Expression.numericPrecision(): NumberType? =
         is ArrayAccessExpr -> (array.type() as? ArrayType)?.element as? NumberType
         else -> null
     }
+
+/**
+ * %DECH gives a number with the digits and decimals asked for, which are literals or named constants (verified on
+ * IBM i, jariko issue 1093).
+ */
+internal fun DecHalfAdjustExpr.resultType(): NumberType? {
+    val digits = intDigits.constantValue() ?: return null
+    val decimals = decDigits.constantValue() ?: return null
+    return NumberType(digits - decimals, decimals)
+}
+
+private fun Expression.constantValue(): Int? {
+    val literal = if (this is DataRefExpr) (variable.referred as? DataDefinition)?.initializationValue else this
+    return (literal as? IntLiteral)?.value?.toInt()
+}
 
 private fun Expression.arrayOperandType(): ArrayType? =
     when (this) {

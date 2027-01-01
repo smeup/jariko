@@ -369,6 +369,22 @@ abstract class DecExpr(
         get() = "%DEC"
 }
 
+// %DECH: %DEC with half-adjust. Not a DecNumericExpr: the native runtime, which is stopped, would truncate it
+@Serializable
+data class DecHalfAdjustExpr(
+    var value: Expression,
+    var intDigits: Expression,
+    var decDigits: Expression,
+    @Transient override val position: Position? = null,
+) : DecExpr(position) {
+    override val loggableEntityName: String
+        get() = "%DECH"
+
+    override fun render(): String = "%DECH(${value.render()} : ${intDigits.render()} : ${decDigits.render()})"
+
+    override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
+}
+
 // %DEC with numeric value
 @Serializable
 data class DecNumericExpr(

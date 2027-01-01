@@ -19,7 +19,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %DATE | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DAYS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DEC | Partial | `%DEC(date:format)` accepts only `*ISO` and `*JUL`, and a string with a trailing sign is rejected | `C                   EVAL      x=%DEC(' 12.5- ':7:2)` — trailing sign is rejected |
-| %DECH | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
+| %DECH | Full | As %DEC on a number or a string, with half-adjust | `C                   EVAL      r = %DECH(2.345:5:2)` — gives `2.35` |
 | %DECPOS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DIFF | Partial | Day differences are computed through the JVM time zone, so a daylight saving change can shift the result by one | `C                   EVAL      n=%DIFF(d2:d1:*DAYS)` — d1=2024-03-31 and d2=2024-04-01 give 0 in the Europe/Rome time zone, expected 1 |
 | %DIV | Supported | Integer quotient; a zero divisor is status 00102, which `MONITOR` catches | `C                   MONITOR`<br>`C                   EVAL      r = %DIV(a:0)`<br>`C                   ON-ERROR  102`<br>`C                   ENDMON` |

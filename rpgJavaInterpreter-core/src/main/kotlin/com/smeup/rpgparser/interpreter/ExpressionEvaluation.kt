@@ -204,44 +204,60 @@ class ExpressionEvaluation(
 
     override fun eval(expression: DecNumericExpr): Value =
         proxyLogging(expression) {
-            val digits =
-                expression.intDigits
-                    .evalWith(this)
-                    .asInt()
-                    .value
-            val decDigits =
-                expression.decDigits
-                    .evalWith(this)
-                    .asInt()
-                    .value
-            val value = expression.value.evalWith(this)
-            val valueAsString = value.asString().value
-            // the rules of a string are not those of the string of a number
-            val valueAsBigDecimal =
-                (if (value is NumberValue) valueAsString.asBigDecimal() else valueAsString.parseRpgNumber())
-                    ?: throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
-                        additionalInformation = "value: $valueAsString",
-                        position = expression.position,
-                    )
+            decimalValueOf(expression, expression.value, expression.intDigits, expression.decDigits, RoundingMode.DOWN)
+        }
 
-            // The result has the digits and decimals asked for (verified on IBM i, jariko issue 963): the extra
-            // decimals are truncated, the missing ones are zeros, and an integer part that does not fit in
-            // digits - decimals positions is status 00103.
-            val truncated = valueAsBigDecimal.setScale(decDigits.toInt(), RoundingMode.DOWN)
-            val integerDigits = truncated.precision() - truncated.scale()
-            if (integerDigits > digits - decDigits) {
-                throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(
-                    additionalInformation = "%DEC($valueAsString:$digits:$decDigits)",
+    override fun eval(expression: DecHalfAdjustExpr): Value =
+        proxyLogging(expression) {
+            decimalValueOf(expression, expression.value, expression.intDigits, expression.decDigits, RoundingMode.HALF_UP)
+        }
+
+    /** %DEC of a number or of a string, and %DECH, which rounds instead of truncating (jariko issues 963 and 1093). */
+    private fun decimalValueOf(
+        expression: DecExpr,
+        argument: Expression,
+        intDigits: Expression,
+        decimals: Expression,
+        rounding: RoundingMode,
+    ): Value {
+        val digits =
+            intDigits
+                .evalWith(this)
+                .asInt()
+                .value
+        val decDigits =
+            decimals
+                .evalWith(this)
+                .asInt()
+                .value
+        val value = argument.evalWith(this)
+        val valueAsString = value.asString().value
+        // the rules of a string are not those of the string of a number
+        val valueAsBigDecimal =
+            (if (value is NumberValue) valueAsString.asBigDecimal() else valueAsString.parseRpgNumber())
+                ?: throw ProgramStatusCode.INVALID_CHARACTERS.toThrowable(
+                    additionalInformation = "value: $valueAsString",
                     position = expression.position,
                 )
-            }
-            // without decimals a whole number, unless it has more digits than a Long holds
-            return@proxyLogging if (decDigits == 0L && integerDigits <= MAX_LONG_DIGITS) {
-                IntValue(truncated.toLong())
-            } else {
-                DecimalValue(truncated)
-            }
+
+        // The result has the digits and decimals asked for (verified on IBM i, jariko issue 963): the extra
+        // decimals are truncated, the missing ones are zeros, and an integer part that does not fit in
+        // digits - decimals positions is status 00103.
+        val truncated = valueAsBigDecimal.setScale(decDigits.toInt(), rounding)
+        val integerDigits = truncated.precision() - truncated.scale()
+        if (integerDigits > digits - decDigits) {
+            throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable(
+                additionalInformation = "${expression.loggableEntityName}($valueAsString:$digits:$decDigits)",
+                position = expression.position,
+            )
         }
+        // without decimals a whole number, unless it has more digits than a Long holds
+        return if (decDigits == 0L && integerDigits <= MAX_LONG_DIGITS) {
+            IntValue(truncated.toLong())
+        } else {
+            DecimalValue(truncated)
+        }
+    }
 
     override fun eval(expression: DecTimeExpr): Value =
         proxyLogging(expression) {
@@ -1632,6 +1648,8 @@ fun replaceString(
 internal fun Expression.numericLenOrNull(): Int? {
     // the type of %CHECKR is fixed, whatever its arguments are
     if (this is CheckrExpr) return (type() as NumberType).numberOfDigits
+    // the digits asked for, also when the arguments are literals
+    (this as? DecHalfAdjustExpr)?.resultType()?.let { return it.numberOfDigits }
     var hasDataRefs = false
     specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
     if (!hasDataRefs) return null
