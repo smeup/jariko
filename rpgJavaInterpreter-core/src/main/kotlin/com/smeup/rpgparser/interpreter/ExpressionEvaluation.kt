@@ -796,36 +796,24 @@ class ExpressionEvaluation(
 
     override fun eval(expression: TrimrExpr): Value =
         proxyLogging(expression) {
-            return@proxyLogging if (expression.charactersToTrim == null) {
-                StringValue(evalAsString(expression.value).trimEnd())
-            } else {
-                val suffix = evalAsString(expression.charactersToTrim)
-                var result = evalAsString(expression.value)
-                while (suffix.isNotEmpty() && result.endsWith(suffix)) {
-                    result = result.substringBefore(suffix)
-                }
-                StringValue(result)
-            }
+            val chars = charactersToTrim(expression.charactersToTrim)
+            StringValue(evalAsString(expression.value).trimEnd { it in chars })
         }
 
     override fun eval(expression: TrimlExpr): Value =
         proxyLogging(expression) {
-            return@proxyLogging if (expression.charactersToTrim == null) {
-                StringValue(evalAsString(expression.value).trimStart())
-            } else {
-                val prefix = evalAsString(expression.charactersToTrim)
-                var result = evalAsString(expression.value)
-                while (prefix.isNotEmpty() && result.startsWith(prefix)) {
-                    result = result.substringAfter(prefix)
-                }
-                StringValue(result)
-            }
+            val chars = charactersToTrim(expression.charactersToTrim)
+            StringValue(evalAsString(expression.value).trimStart { it in chars })
         }
 
     override fun eval(expression: TrimExpr) =
         proxyLogging(expression) {
-            StringValue(evalAsString(expression.value).trim())
+            val chars = charactersToTrim(expression.charactersToTrim)
+            StringValue(evalAsString(expression.value).trim { it in chars })
         } as StringValue
+
+    /** The set of characters %TRIM, %TRIML and %TRIMR remove: only the blank when none are given, not every whitespace. */
+    private fun charactersToTrim(expression: Expression?): String = if (expression == null) " " else evalAsString(expression)
 
     override fun eval(expression: FoundExpr): Value =
         proxyLogging(expression) {

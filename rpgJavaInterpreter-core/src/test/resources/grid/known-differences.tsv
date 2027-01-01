@@ -18,10 +18,6 @@ LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko 
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 ART044	#1107	[*ERROR]	C13 DIV with an overflowing quotient
 ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
-BIF013	#1038	[**a*b**/7]	S16 %TRIM/%TRIMR with the characters to trim
-BIF014	#1038	[*-a-*/5]	S16 %TRIM/%TRIMR with the characters to trim
-BIF015	#1038	[000/3]	S16 %TRIM/%TRIMR with the characters to trim
-BIF016	#1038	[a./2]	S16 %TRIM/%TRIMR with the characters to trim
 BIF053	#1111	CRASH NotImplementedError	C14 %LEN of an indicator
 BIF058	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
 BIF059	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL
@@ -44,6 +40,4 @@ FUP046	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP047	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP048	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
 FUP049	#1090	CRASH NullPointerException	C3 %UPPER and %LOWER not implemented
-FUP050	#1038	[00012300]	S16 %TRIM/%TRIMR with the characters to trim
-FUP051	#1038	[a-b---    ]	S16 %TRIM/%TRIMR with the characters to trim
 FUP071	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL

@@ -76,9 +76,9 @@ In this document, we are going to list which **Built in functions** are so far i
 | %TLOOKUPGT | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %TLOOKUPLE | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %TLOOKUPLT | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
-| %TRIM | Partial | Optional `charactersToTrim` parameter is silently ignored in eval; only whitespace is trimmed | `C     EVAL      r = %TRIM(str:'*')` — `'*'` argument silently ignored; only whitespace trimmed |
-| %TRIML | Partial | The second argument is treated as one prefix string, not as a set of characters | `C                   EVAL      MSG='['+%TRIML('-*abc':'*-')+']'` — gives `-*abc`, expected `abc` |
-| %TRIMR | Partial | The second argument is treated as one string and the value is cut at its first occurrence, losing data | `C                   EVAL      MSG='['+%TRIMR('a*b*':'*')+']'` — gives `a`, expected `a*b` |
+| %TRIM | Full | Removes blanks from both sides, or any of the characters given in the second argument | `C                   EVAL      r = %TRIM('**a*b**':'*')` — gives `a*b` |
+| %TRIML | Full | As %TRIM, on the left side only | `C                   EVAL      r = %TRIML('-*abc':'*-')` — gives `abc` |
+| %TRIMR | Full | As %TRIM, on the right side only | `C                   EVAL      r = %TRIMR('a*b*':'*')` — gives `a*b` |
 | %UCS2 | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %UNS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %UNSH | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
