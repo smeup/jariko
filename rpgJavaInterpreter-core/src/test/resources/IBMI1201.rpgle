@@ -1,5 +1,8 @@
      H DFTACTGRP(*NO) ACTGRP(*CALLER)
-      * Proof (jariko #1201): MOVEA into R(I), I set from decimals.
+      * Checks MOVEA into R(I), where I has no decimals and was set from a
+      * number with decimals (jariko #1201). Expected lines verified on IBM i.
+      * Run by: evaluation/Ibmi1201Test
+      * R(I): element I of R. MOVEA copies the source over R from there on.
      D M               S             52
      D SRC             S              2    DIM(3)
      D R               S              2    DIM(5)
@@ -15,6 +18,7 @@
      C                   EVAL      SRC(3) = 'cc'
      C                   EVAL      NS(1) = 11
      C                   EVAL      NS(2) = 22
+      * A: I set by EVAL from a decimal field. Expected: aa|bb|cc from R(2)
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   EVAL      I = D2
@@ -26,6 +30,7 @@
      C                   EVAL      M = 'A EVAL ERR'
      C                   ENDMON
      C     M             DSPLY
+      * B: I set by Z-ADD. Expected: aa|bb|cc from R(2)
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   Z-ADD     D2            I
@@ -37,6 +42,7 @@
      C                   EVAL      M = 'B ZADD ERR'
      C                   ENDMON
      C     M             DSPLY
+      * C: I set by a division, 5/2. Expected: aa|bb|cc from R(2)
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   EVAL      I = 5/2
@@ -48,6 +54,7 @@
      C                   EVAL      M = 'C DIVIDE ERR'
      C                   ENDMON
      C     M             DSPLY
+      * D: I set by ADD. Expected: aa|bb|cc from R(2)
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   ADD       D2            I
@@ -59,6 +66,7 @@
      C                   EVAL      M = 'D ADD ERR'
      C                   ENDMON
      C     M             DSPLY
+      * E: MOVEA(P), blanks the rest. Expected: aa|bb|cc from R(2)
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   EVAL      I = D2
@@ -70,6 +78,7 @@
      C                   EVAL      M = 'E PADDED ERR'
      C                   ENDMON
      C     M             DSPLY
+      * F: character source. Expected: wx|yz from R(2)
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   EVAL      I = D2
@@ -81,6 +90,7 @@
      C                   EVAL      M = 'F STRING ERR'
      C                   ENDMON
      C     M             DSPLY
+      * G: numeric arrays. Expected: 0,11,22,0
      C                   CLEAR                   NR
      C                   CLEAR                   I
      C                   EVAL      I = D2
@@ -94,6 +104,7 @@
      C                   EVAL      M = 'G NUMERIC ERR'
      C                   ENDMON
      C     M             DSPLY
+      * H: source element, index also from decimals. Expected: bb|cc from R(2)
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   EVAL      I = D2
@@ -106,6 +117,7 @@
      C                   EVAL      M = 'H ELEMENT ERR'
      C                   ENDMON
      C     M             DSPLY
+      * I: index past the end. Expected: ERR
      C                   CLEAR                   R
      C                   CLEAR                   I
      C                   EVAL      I = D9
