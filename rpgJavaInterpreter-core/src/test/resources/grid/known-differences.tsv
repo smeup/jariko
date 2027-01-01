@@ -3,16 +3,6 @@ ASG036	#1108	CRASH IllegalArgumentException	C10 MOVEA of a varying field into an
 ASG038	#1109	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
 CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
-LKP012	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP015	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP016	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP017	#1103	[1]	S14 %LOOKUP with an argument shorter than the element
-LKP018	#1103	[5]	S14 %LOOKUP with an argument shorter than the element
-LKP032	#1103	[0]	S14 %LOOKUP with an argument shorter than the element
-LKP035	#1103	[2]	S14 %LOOKUP with an argument shorter than the element
-LKP036	#1103	[4]	S14 %LOOKUP with an argument shorter than the element
-LKP037	#1103	[3]	S14 %LOOKUP with an argument shorter than the element
-LKP038	#1103	[3]	S14 %LOOKUP with an argument shorter than the element
 LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 ART044	#1107	[*ERROR]	C13 DIV with an overflowing quotient
