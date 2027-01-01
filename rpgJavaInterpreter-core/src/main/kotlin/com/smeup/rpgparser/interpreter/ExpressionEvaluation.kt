@@ -610,6 +610,10 @@ class ExpressionEvaluation(
                         }
                     }
                 }
+                // an indicator is one character (verified on IBM i, jariko issue 1111)
+                is BooleanValue -> {
+                    1.asValue()
+                }
                 is DataStructValue -> {
                     value.value.length.asValue()
                 }
