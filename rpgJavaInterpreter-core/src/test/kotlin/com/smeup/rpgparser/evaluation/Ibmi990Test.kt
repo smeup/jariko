@@ -66,4 +66,34 @@ open class Ibmi990Test : AbstractTest() {
             "IBMI990".outputOf(),
         )
     }
+
+    /** MOVEA of fields, arrays and indicators into *IN and *IN(nn). */
+    @Test
+    fun issue1180MoveaIntoIndicators() {
+        assertEquals(
+            listOf(
+                "X1 1010011",
+                "X2 1010011",
+                "X3 1101001",
+                "X4 0101001",
+                "X5 010100111",
+                "X6 110100111",
+                "X7 0000000",
+                "X8 010000000",
+                "X9 0100000",
+                "XA 1000000",
+                "XB 1011100",
+                "XC 1100001",
+                "XD 01111",
+                "Y1 00121",
+                "Y2 00121",
+                "Y3 00121",
+                "Y4 00121",
+                "Y5 00121",
+                "Y6 00121",
+                "Y7 00121",
+            ),
+            "IBMI990B".outputOf(),
+        )
+    }
 }
