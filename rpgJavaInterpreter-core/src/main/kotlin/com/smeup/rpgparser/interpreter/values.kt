@@ -1815,6 +1815,9 @@ fun areEquals(
     value1: Value,
     value2: Value,
 ): Boolean {
+    // IF *INxx = '1' is run very often: compared without building the character of the indicator
+    if (value1 is BooleanValue && value2 is StringValue) return value2.isCharacterOf(value1)
+    if (value2 is BooleanValue && value1 is StringValue) return value1.isCharacterOf(value2)
     val operand1 = value1.asComparedWith(value2)
     val operand2 = value2.asComparedWith(value1)
     // only the blanks of a data structure are padding: its last bytes may be control characters of a packed number
@@ -1822,6 +1825,16 @@ fun areEquals(
         return operand1.value.trimEnd(' ') == operand2.value.trimEnd(' ')
     }
     return areOperandsEquals(operand1, operand2)
+}
+
+/** Equal to the character of the indicator, '0' or '1', padded with blanks. */
+private fun StringValue.isCharacterOf(indicator: BooleanValue): Boolean {
+    val characters = value
+    if (characters.isEmpty() || characters[0] != if (indicator.value) '1' else '0') return false
+    for (index in 1 until characters.length) {
+        if (characters[index] != ' ') return false
+    }
+    return true
 }
 
 private fun areOperandsEquals(
