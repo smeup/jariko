@@ -5,7 +5,6 @@ CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these oper
 CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
-ART044	#1107	[*ERROR]	C13 DIV with an overflowing quotient
 ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
 BIF053	#1111	CRASH NotImplementedError	C14 %LEN of an indicator
 BIF058	#1041	CRASH IllegalArgumentException	C7 %LEN on the left of EVAL

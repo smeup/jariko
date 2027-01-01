@@ -25,28 +25,30 @@ import java.math.MathContext
 import java.math.RoundingMode
 
 /**
- * Divides the value of the dividend expression by the value of the divisor expression and optionally adjusts
- * the result rounding based on the `isHalfAdjust` flag. If `mvrTarget` is specified, it also calculates the remainder (rest)
- * and assigns it to the specified target expression.
+ * Divides the value of the dividend expression by the value of the divisor expression, optionally rounding the result
+ * (`isHalfAdjust`), and assigns the quotient to `target`. With `mvrTarget` it then assigns the remainder to it: in this
+ * order, so that an error of MVR leaves the quotient assigned.
+ *
+ * A quotient or a remainder too large for its field loses the high-order digits, as in ADD, see
+ * [truncatedToIntegerDigitsOf] (verified on IBM i, jariko issue 1107).
  *
  * @param dividendExpr The expression representing the dividend.
  * @param divisorExpr The expression representing the divisor.
- * @param targetType The type to which the result should be cast or scaled.
+ * @param target The result field of DIV: the quotient is scaled to its type and assigned to it.
  * @param isHalfAdjust A flag indicating whether to use half-up rounding for the result.
  * @param interpreterCore The core of the interpreter used for evaluating expressions and handling assignments.
  * @param position The position in the source code associated with this operation, or null if not applicable.
- * @param mvrTarget An optional assignable expression to store the remainder of the division; null if not required.
- * @return The result of the division as a scaled and rounded Value, depending on `targetType` and `isHalfAdjust`.
+ * @param mvrTarget The result of the MVR that follows the division; null without one.
  */
 fun div(
     dividendExpr: Expression,
     divisorExpr: Expression,
-    targetType: Type,
+    target: AssignableExpression,
     isHalfAdjust: Boolean,
     interpreterCore: InterpreterCore,
     position: Position? = null,
     mvrTarget: AssignableExpression? = null,
-): Value {
+) {
     // TODO When will pass my PR for more robustness replace Value.render with NumericValue.bigDecimal
     val dividend = BigDecimal(interpreterCore.eval(dividendExpr).render())
     val divisor = BigDecimal(interpreterCore.eval(divisorExpr).render())
@@ -59,10 +61,15 @@ fun div(
     }
     val quotient = dividend.divide(divisor, MathContext.DECIMAL128)
 
+    val targetType = target.type()
     require(targetType is NumberType)
 
+    val rounding = if (isHalfAdjust) RoundingMode.HALF_UP else RoundingMode.DOWN
+    val result = DecimalValue(quotient.setScale(targetType.decimalDigits, rounding)).truncatedToIntegerDigitsOf(targetType)
+    interpreterCore.assign(target, result)
+
     // calculation of rest
-    // NB. rest based on type of quotient
+    // NB. rest based on type of quotient, on all its digits: also on the ones the result field has no room for
     if (mvrTarget != null) {
         val restType = mvrTarget.type()
         require(restType is NumberType)
@@ -70,13 +77,7 @@ fun div(
         val rest: BigDecimal = dividend.subtract(truncatedQuotient.multiply(divisor))
         interpreterCore.assign(
             mvrTarget,
-            DecimalValue(rest.setScale(restType.decimalDigits, RoundingMode.DOWN)),
+            DecimalValue(rest.setScale(restType.decimalDigits, RoundingMode.DOWN)).truncatedToIntegerDigitsOf(restType),
         )
-    }
-
-    return if (isHalfAdjust) {
-        DecimalValue(quotient.setScale(targetType.decimalDigits, RoundingMode.HALF_UP))
-    } else {
-        DecimalValue(quotient.setScale(targetType.decimalDigits, RoundingMode.DOWN))
     }
 }
