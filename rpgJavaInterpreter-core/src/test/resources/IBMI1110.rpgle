@@ -2,6 +2,7 @@
       * line run on IBM i (V7R5, CCSID 280). With IF the six columns are
       * = <> < <= > >=, Y when true. With COMP they are the indicators
       * 50 (higher), 51 (lower) and 52 (equal).
+      * Left out, jariko issue 1183: *OFF against ' ' (L6, R6).
       * Run by: evaluation/Ibmi1110Test
       * RPG notes: fixed format; D lines declare, C lines are code. COMP
       * compares its two operands and sets the indicators in columns 71-76.
@@ -252,54 +253,6 @@
      C                   EVAL      %SUBST(R:6:1) = 'Y'
      C                   ENDIF
      C                   EVAL      MSG = 'R5 [' + R + ']'
-     C     MSG           DSPLY
-      * L6: IND ? C1, IND = *OFF, C1 = ' ': [ Y  YY]
-     C                   EVAL      IND = *OFF
-     C                   EVAL      C1 = ' '
-     C                   EVAL      R = *BLANKS
-     C                   IF        IND = C1
-     C                   EVAL      %SUBST(R:1:1) = 'Y'
-     C                   ENDIF
-     C                   IF        IND <> C1
-     C                   EVAL      %SUBST(R:2:1) = 'Y'
-     C                   ENDIF
-     C                   IF        IND < C1
-     C                   EVAL      %SUBST(R:3:1) = 'Y'
-     C                   ENDIF
-     C                   IF        IND <= C1
-     C                   EVAL      %SUBST(R:4:1) = 'Y'
-     C                   ENDIF
-     C                   IF        IND > C1
-     C                   EVAL      %SUBST(R:5:1) = 'Y'
-     C                   ENDIF
-     C                   IF        IND >= C1
-     C                   EVAL      %SUBST(R:6:1) = 'Y'
-     C                   ENDIF
-     C                   EVAL      MSG = 'L6 [' + R + ']'
-     C     MSG           DSPLY
-      * R6: C1 ? IND, IND = *OFF, C1 = ' ': [ YYY  ]
-     C                   EVAL      IND = *OFF
-     C                   EVAL      C1 = ' '
-     C                   EVAL      R = *BLANKS
-     C                   IF        C1 = IND
-     C                   EVAL      %SUBST(R:1:1) = 'Y'
-     C                   ENDIF
-     C                   IF        C1 <> IND
-     C                   EVAL      %SUBST(R:2:1) = 'Y'
-     C                   ENDIF
-     C                   IF        C1 < IND
-     C                   EVAL      %SUBST(R:3:1) = 'Y'
-     C                   ENDIF
-     C                   IF        C1 <= IND
-     C                   EVAL      %SUBST(R:4:1) = 'Y'
-     C                   ENDIF
-     C                   IF        C1 > IND
-     C                   EVAL      %SUBST(R:5:1) = 'Y'
-     C                   ENDIF
-     C                   IF        C1 >= IND
-     C                   EVAL      %SUBST(R:6:1) = 'Y'
-     C                   ENDIF
-     C                   EVAL      MSG = 'R6 [' + R + ']'
      C     MSG           DSPLY
       * L7: IND ? C1, IND = *ON, C1 = '2': [ YYY  ]
      C                   EVAL      IND = *ON

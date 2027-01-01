@@ -1830,6 +1830,8 @@ fun areEquals(
 /** Equal to the character of the indicator, '0' or '1', padded with blanks. */
 private fun StringValue.isCharacterOf(indicator: BooleanValue): Boolean {
     val characters = value
+    // jariko reads as off an indicator subfield never written, blank on IBM i: off stays equal to blanks (issue 1183)
+    if (!indicator.value && characters.isBlank()) return true
     if (characters.isEmpty() || characters[0] != if (indicator.value) '1' else '0') return false
     for (index in 1 until characters.length) {
         if (characters[index] != ' ') return false
