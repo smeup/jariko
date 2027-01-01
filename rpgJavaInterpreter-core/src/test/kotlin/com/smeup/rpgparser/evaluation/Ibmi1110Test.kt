@@ -70,4 +70,22 @@ open class Ibmi1110Test : AbstractTest() {
             "IBMI1110".outputOf(),
         )
     }
+
+    /** An indicator compared with a data structure, and looked up in an array of indicators. */
+    @Test
+    fun issue1110DataStructureAndLookup() {
+        assertEquals(
+            listOf(
+                "D1 [Y  Y Y]",
+                "D2 [ YYY  ]",
+                "D3 [ YYY  ]",
+                "D4 [Y  Y Y]",
+                "K1 [2]",
+                "K2 [1]",
+                "K3 [0]",
+                "K4 [0]",
+            ),
+            "IBMI1110B".outputOf(),
+        )
+    }
 }
