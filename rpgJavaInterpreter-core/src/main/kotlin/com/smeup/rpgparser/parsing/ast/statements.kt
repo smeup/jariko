@@ -2241,10 +2241,7 @@ data class DivStmt(
         get() = factor2
 
     override fun execute(interpreter: InterpreterCore) {
-        val (quotient, rest) = div(dividend, divisor, target.type(), halfAdjust, interpreter, position, mvrStatement?.target)
-        // in this order: an error of MVR leaves the quotient assigned (verified on IBM i, jariko issue 1107)
-        interpreter.assign(target, quotient)
-        rest?.let { interpreter.assign(mvrStatement!!.target!!, it) }
+        div(dividend, divisor, target, halfAdjust, interpreter, position, mvrStatement?.target)
     }
 
     override fun dataDefinition() = dataDefinition?.let { listOf(it) } ?: emptyList()

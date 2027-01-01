@@ -21,7 +21,7 @@
      D R53             S              5P 3
      D R10             S              1P 0
      D R3I             S              3I 0
-      * P1: DIV N = 999, D = 0.1: [990]
+      * P1: DIV without factor 1, P30 (999) / D (0.1): [990]
      C                   EVAL      P30 = 7
      C                   EVAL      N = 999
      C                   EVAL      D = 0.1
