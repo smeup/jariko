@@ -36,4 +36,17 @@ open class ProcedureSameNameTest : AbstractTest() {
             )
         assertEquals(expected, "PRNAMEA".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun eachProgramHasItsOwnStaticVariables() {
+        val expected =
+            listOf(
+                "A1 1",
+                "A2 2",
+                "B1 1",
+                "A3 3",
+                "B2 2",
+            )
+        assertEquals(expected, "STNAMEA".outputOf().map { it.trimEnd() })
+    }
 }
