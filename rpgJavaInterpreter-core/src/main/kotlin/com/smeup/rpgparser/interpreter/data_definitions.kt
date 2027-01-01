@@ -891,8 +891,18 @@ private fun absoluteDigits(
 }
 
 /** Every byte of a zoned number has a digit, and the zone of the last one is a sign, A to F. */
-internal fun isZonedData(value: String): Boolean =
-    value.isNotEmpty() && value.all { it.ebcdicByte() and 0x0F <= 9 } && value.last().ebcdicByte() >= 0xA0
+internal fun isZonedData(value: String): Boolean {
+    if (value.isEmpty()) return false
+    // the usual value, only digits, needs no look at the bytes: this runs at every read of a subfield
+    var i = 0
+    while (i < value.length && value[i] in '0'..'9') i++
+    if (i == value.length) return true
+    while (i < value.length) {
+        if (value[i].ebcdicByte() and 0x0F > 9) return false
+        i++
+    }
+    return value.last().ebcdicByte() >= 0xA0
+}
 
 /**
  * As jariko keeps it, a character for each byte: digits in all the half bytes but the last, which is a sign, A to F.
