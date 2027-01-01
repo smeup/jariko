@@ -64,4 +64,22 @@ open class Ibmi1090Test : AbstractTest() {
             "IBMI1090".outputOf(),
         )
     }
+
+    /** %UPPER and %LOWER with array elements, and inside %REPLACE. */
+    @Test
+    fun issue1090ArrayElementsAndReplace() {
+        assertEquals(
+            listOf(
+                "P1 [abCDEF]",
+                "P2 [ABcdEF]",
+                "P3 [XYZ]",
+                "P4 [xELLO WORLD]",
+                "P5 [ABello world]",
+                "P6 [xello world]",
+                "PA [HELLO|]",
+                "PB [ABCDE]",
+            ),
+            "IBMI1090B".outputOf(),
+        )
+    }
 }
