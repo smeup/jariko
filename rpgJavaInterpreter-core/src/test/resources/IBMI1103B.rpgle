@@ -1,7 +1,8 @@
       * jariko #1103: a data structure as the searched value of a sorted
       * array, compared as its characters. Run on IBM i (V7R5, CCSID 280).
       * Run by: evaluation/Ibmi1103Test
-      * RPG notes: fixed format; D lines declare, C lines are code.
+      * RPG notes: fixed format; D lines declare, C lines are code. DSPLY is
+      * the output the test asserts on, SETON LR ends the program.
      D MSG             S             52    VARYING
      D N               S              5I 0
      D S3              S              3    DIM(4) ASCEND

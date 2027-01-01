@@ -139,4 +139,37 @@ open class Ibmi1103Test : AbstractTest() {
             "IBMI1103B".outputOf(),
         )
     }
+
+    /** Figurative constants searched in sorted arrays, and a multiple-occurrence data structure as the argument. */
+    @Test
+    fun issue1103FigurativeAndOccursArguments() {
+        assertEquals(
+            listOf(
+                "NA-Z 2 1 2 3 2",
+                "NA-H 0 3 3 0 0",
+                "NA-L 0 0 0 1 1",
+                "ND-Z 2 3 2 1 2",
+                "ND-H 0 1 1 0 0",
+                "ND-L 0 0 0 3 3",
+                "ZA-Z 2 1 2 3 2",
+                "ZA-H 0 3 3 0 0",
+                "ZA-L 0 0 0 1 1",
+                "IA-Z 2 1 2 3 2",
+                "IA-H 0 3 3 0 0",
+                "IA-L 0 0 0 1 1",
+                "NB-Z 1 0 1 2 1",
+                "NB-H 3 2 3 0 3",
+                "NB-L 0 0 0 1 1",
+                "NB-9 3 2 3 0 3",
+                "NB-1 0 2 2 3 3",
+                "CA-B 1 0 1 2 1",
+                "CA-Z 2 1 2 0 0",
+                "CA-X 0 1 1 4 3",
+                "CA-H 0 4 4 0 0",
+                "CA-L 0 0 0 1 1",
+                "O-1 0 1 1 2 2",
+            ),
+            "IBMI1103C".outputOf(),
+        )
+    }
 }
