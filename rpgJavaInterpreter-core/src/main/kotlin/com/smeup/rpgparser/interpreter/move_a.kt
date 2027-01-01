@@ -229,6 +229,10 @@ private fun moveaDataStructure(
 
     val targetValue: DataStructValue = interpreterCore.eval(target) as DataStructValue
     var newValue: StringValue = valueFromSourceExpression(interpreterCore, value).asString()
+    // (P) blanks what the value moved leaves free (verified on IBM i, jariko issue 1109)
+    if (operationExtender != null && newValue.length() < targetValue.len) {
+        newValue = StringValue(newValue.value.padEnd(targetValue.len))
+    }
     var endIndex: Int = newValue.length()
 
     if (endIndex > targetValue.len) {
@@ -346,7 +350,10 @@ private fun valueFromSourceExpression(
         interpreterCore.eval(valueExpression)
     }
 
-/** *IN(nn) moved by MOVEA: as for an array, the indicators from nn to the last one, a character each. */
+/**
+ * An indicator moved by MOVEA, a character each. *IN(nn) is an element of an array: the indicators from nn to the last
+ * one are moved. *INnn is one indicator (verified on IBM i, jariko issue 1109).
+ */
 private fun indicatorsFrom(
     interpreterCore: InterpreterCore,
     indicator: IndicatorExpr,
@@ -359,8 +366,12 @@ private fun indicatorsFrom(
                 .value
                 .toInt()
         } ?: indicator.index
+    if (indicator.arrayElement && start !in ALL_PREDEFINED_INDEXES) {
+        throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("MOVEA from *IN($start)")
+    }
+    val end = if (indicator.arrayElement) ALL_PREDEFINED_INDEXES.last else start
     val characters =
-        (start..ALL_PREDEFINED_INDEXES.last).joinToString("") {
+        (start..end).joinToString("") {
             if (interpreterCore.eval(IndicatorExpr(it)).asBoolean().value) "1" else "0"
         }
     return StringValue(characters)

@@ -1418,7 +1418,7 @@ private fun annidatedReferenceExpression(
     if (text.uppercase(Locale.getDefault()).startsWith("*IN(") && text.endsWith(")")) {
         val index = text.uppercase(Locale.getDefault()).removePrefix("*IN(").removeSuffix(")")
         return when {
-            index.isInt() -> IndicatorExpr(index.toInt(), position)
+            index.isInt() -> IndicatorExpr(index.toInt(), position, arrayElement = true)
             else -> IndicatorExpr(DataRefExpr(ReferenceByName(index), position), position)
         }
     }
