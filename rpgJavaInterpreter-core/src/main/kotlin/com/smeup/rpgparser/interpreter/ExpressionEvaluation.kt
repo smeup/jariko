@@ -821,8 +821,7 @@ class ExpressionEvaluation(
         }
 
     /**
-     * %UPPER and %LOWER convert the characters from [start], for [length], and return the whole string. A start outside
-     * the string, or a length that goes past its end, is status 100; an empty string accepts start 1. A Latin-1 letter
+     * %UPPER and %LOWER convert the characters from [start], for [length], and return the whole string. A Latin-1 letter
      * whose other case is not one keeps its case, as y with diaeresis does (verified on IBM i, jariko issue 1090).
      */
     private fun convertCase(
@@ -832,13 +831,7 @@ class ExpressionEvaluation(
         convert: (Char) -> Char,
     ): Value {
         val characters = evalAsString(value).toCharArray()
-        val from = start?.let { evalAsLong(it).toInt() } ?: 1
-        val available = characters.size - from + 1
-        val count = length?.let { evalAsLong(it).toInt() } ?: available
-        if (from !in 1..maxOf(1, characters.size) || count !in 0..available) {
-            throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("Start $from and length $count of ${characters.size} characters")
-        }
-        for (index in from - 1 until from - 1 + count) {
+        for (index in stringRange(characters.size, start, length)) {
             val character = characters[index]
             val converted = convert(character)
             if (character > '\u00ff' || converted <= '\u00ff') {
@@ -847,6 +840,46 @@ class ExpressionEvaluation(
         }
         return StringValue(String(characters))
     }
+
+    /**
+     * The characters of a string of [size] that %UPPER, %LOWER and %SCANRPL work on. A start outside the string, or a
+     * length that goes past its end, is status 100; an empty string accepts start 1 (verified on IBM i, jariko issues
+     * 1090 and 1091).
+     */
+    private fun stringRange(
+        size: Int,
+        start: Expression?,
+        length: Expression?,
+    ): IntRange {
+        val from = start?.let { evalAsLong(it).toInt() } ?: 1
+        val available = size - from + 1
+        val count = length?.let { evalAsLong(it).toInt() } ?: available
+        if (from !in 1..maxOf(1, size) || count !in 0..available) {
+            throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("Start $from and length $count of $size characters")
+        }
+        return from - 1 until from - 1 + count
+    }
+
+    // matches lie entirely within start and length, do not overlap and the replacement is not scanned again
+    override fun eval(expression: ScanReplaceExpr): Value =
+        proxyLogging(expression) {
+            val search = evalAsString(expression.search)
+            val replacement = evalAsString(expression.replacement)
+            val source = evalAsString(expression.source)
+            val range = stringRange(source.length, expression.start, expression.length)
+            if (search.isEmpty()) {
+                throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("%SCANRPL of an empty search string")
+            }
+            val result = StringBuilder(source.length)
+            var copied = 0
+            var found = source.indexOf(search, range.first)
+            while (found >= 0 && found + search.length - 1 <= range.last) {
+                result.append(source, copied, found).append(replacement)
+                copied = found + search.length
+                found = source.indexOf(search, copied)
+            }
+            StringValue(result.append(source, copied, source.length).toString())
+        }
 
     override fun eval(expression: TrimExpr) =
         proxyLogging(expression) {

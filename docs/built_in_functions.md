@@ -59,7 +59,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %REM | Supported | Integer remainder; a zero divisor is status 00102, which `MONITOR` catches | `C                   MONITOR`<br>`C                   EVAL      r = %REM(a:0)`<br>`C                   ON-ERROR  102`<br>`C                   ENDMON` |
 | %REPLACE | Partial | The result is cut to the source's declared length, and a replacement longer than the source crashes | `Ds                S              8A   INZ('abcdefgh')`<br>`C                   EVAL      MSG='['+%REPLACE('XX':s:3:0)+']'` — gives `abXXcdef`, expected `abXXcdefgh` |
 | %SCAN | Full | Optional start and length parameters supported; returns 0 when not found; an empty search string raises status 00100 | - |
-| %SCANRPL | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
+| %SCANRPL | Full | Replaces every occurrence inside start and length; the result can be longer than the source | `C                   EVAL      r = %SCANRPL('a':'o':'banana')` — gives `bonono` |
 | %SECONDS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %SHTDN | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %SIZE | Partial | Literals and qualified subfields throw, and an array without `*ALL` returns the size of all elements | `Da                S              7A   DIM(3)`<br>`C                   EVAL      MSG=%CHAR(%SIZE(a))` — gives 21, expected 7 |
