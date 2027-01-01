@@ -1223,7 +1223,18 @@ class ProjectedArrayValue(
         container.setSubstring(startIndex, endIndex, coercedValue)
     }
 
-    override fun getElement(index: Int): Value {
+    override fun getElement(index: Int): Value = element(index, checked = true)
+
+    /**
+     * The element as a MOVEA keeps it: it is not a read of its value, so bytes which are not a number are no error
+     * (verified on IBM i, jariko issue 997).
+     */
+    fun getKeptElement(index: Int): Value = element(index, checked = false)
+
+    private fun element(
+        index: Int,
+        checked: Boolean,
+    ): Value {
         if (index < 1) {
             throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $index")
         }
@@ -1240,6 +1251,7 @@ class ProjectedArrayValue(
             container.getLengthPrefixed(startIndex, elementType)?.let { return it }
         }
         val substringValue = container.getSubstring(startIndex, endIndex)
+        if (checked) (elementType as? NumberType)?.let { DataStructValue.checkDecimalData(substringValue.value, it) }
 
         return coerce(substringValue, elementType)
     }
@@ -1603,9 +1615,7 @@ data class DataStructValue(
                     ?: getVaryingFromLastNonBlank(data)
             else -> {
                 val substring = this.getSubstring(data.startOffset, data.endOffset)
-                if (data.type is NumberType && !checkNumberSyntax(substring.value, data.type)) {
-                    throw UnsupportedOperationException("Cannot coerce sub-string `${substring.value}` to ${data.type}.")
-                }
+                if (data.type is NumberType) checkDecimalData(substring.value, data.type)
                 coerce(substring, data.type)
             }
         }
@@ -1742,22 +1752,29 @@ data class DataStructValue(
         }
 
         /**
-         * On AS400 for DS there are some syntax rule for number. In example,
-         *  ZONED number with at least space at the end is not allowed. Instead, is allowed `value` as
-         *   only blank chars.
-         * This function provides to check if the number follow these requirements.
-         * @param value to check.
-         * @param type necessary for checking based of `RpgType`
-         * @return true if the `value` follows the syntax.
+         * The bytes of a zoned or packed subfield must be a number, as on IBM i, or reading it is a decimal data
+         * error, status 00907 (verified on IBM i, jariko issue 997), all blanks excepted. A value with a decimal point is not an encoding
+         * but a number kept as text, as those read from a database, and is left to the coercion.
          */
-        internal fun checkNumberSyntax(
+        internal fun checkDecimalData(
             value: String,
             type: NumberType,
-        ): Boolean =
-            when {
-                type.rpgType == RpgType.ZONED.rpgType -> value.isBlank() || value.trimEnd().length == value.length
-                else -> true
-            }
+        ) {
+            // A blank field still reads 0: IBM i raises the error, but jariko can hold blanks where IBM i has a number
+            if (value.all { it == ' ' }) return
+            val valid =
+                when (type.rpgType) {
+                    RpgType.ZONED.rpgType -> isZonedData(value) || type.isDecimalText(value)
+                    RpgType.PACKED.rpgType -> isPackedData(value, type.numberOfDigits) || value.isNumberText()
+                    else -> true
+                }
+            if (!valid) throw ProgramStatusCode.DECIMAL_DATA_ERROR.toThrowable("Cannot coerce sub-string `$value` to $type.")
+        }
+
+        // not isNumber(), whose pattern takes any character for the decimal point
+        private fun String.isNumberText(): Boolean = trim().toBigDecimalOrNull() != null
+
+        private fun NumberType.isDecimalText(value: String): Boolean = decimalDigits > 0 && value.contains('.') && value.isNumberText()
     }
 
     override fun toString(): String = "DataStructureValue[${value.length}]($value)"

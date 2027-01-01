@@ -890,6 +890,38 @@ private fun absoluteDigits(
         .toString()
 }
 
+/** Every byte of a zoned number has a digit, and the zone of the last one is a sign, A to F. */
+internal fun isZonedData(value: String): Boolean {
+    if (value.isEmpty()) return false
+    // the usual value, only digits, needs no look at the bytes: this runs at every read of a subfield
+    var i = 0
+    while (i < value.length && value[i] in '0'..'9') i++
+    if (i == value.length) return true
+    while (i < value.length) {
+        if (value[i].ebcdicByte() and 0x0F > 9) return false
+        i++
+    }
+    return value.last().ebcdicByte() >= 0xA0
+}
+
+/**
+ * As jariko keeps it, a character for each byte: digits in all the half bytes but the last, which is a sign, A to F.
+ * With an even number of digits the first half byte is not used, and IBM i does not look at it.
+ */
+internal fun isPackedData(
+    value: String,
+    digits: Int,
+): Boolean {
+    for (i in value.indices) {
+        val code = value[i].code
+        val unused = i == 0 && digits % 2 == 0
+        if (code > 0xFF || (!unused && code shr 4 > 9)) return false
+        val low = code and 0x0F
+        if (if (i == value.lastIndex) low < 0xA else low > 9) return false
+    }
+    return value.isNotEmpty()
+}
+
 fun decodeFromZoned(
     value: String,
     digits: Int,
@@ -909,8 +941,14 @@ fun decodeFromZoned(
                 } else if (signed != NOT_A_SIGNED_DIGIT) {
                     builder.insert(0, '-')
                     builder.append('0' + signed.inv())
+                } else if ((i < value.length - 1 && it != '-') || it.ebcdicByte() >= 0xA0) {
+                    // Before the last byte only the digit counts. The last one may have any sign zone, A to F: D is
+                    // negative, as B in a packed field, and the others are positive (verified on IBM i). A '-' is left out: a
+                    // negative number kept as text must not be read as positive
+                    val byte = it.ebcdicByte()
+                    if (i == value.length - 1 && (byte shr 4 == 0x0B || byte shr 4 == 0x0D)) builder.insert(0, '-')
+                    builder.append('0' + (byte and 0x0F))
                 } else {
-                    // not valid in a zoned number (issue #997)
                     builder.insert(0, '-')
                     builder.append((it.code - 0x0049 + 0x0030).toChar())
                 }
@@ -918,6 +956,9 @@ fun decodeFromZoned(
         }
     }
     if (scale != 0) {
+        // a value with fewer digits than decimals, as one with leading blanks
+        val sign = if (builder.startsWith("-")) 1 else 0
+        while (builder.length - sign < scale) builder.insert(sign, '0')
         builder.insert(builder.length - scale, ".")
     }
 

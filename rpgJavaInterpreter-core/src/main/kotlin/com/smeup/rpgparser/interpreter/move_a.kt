@@ -236,10 +236,12 @@ private fun moveaNumber(
 
     val targetArray = interpreterCore.get(target.variable.referred!!).asArray()
     val newValue = interpreterCore.toArray(value, targetArray.elementType)
+
+    fun kept(index: Int) = (targetArray as? ProjectedArrayValue)?.getKeptElement(index) ?: targetArray.getElement(index)
     val arrayValue =
         createArrayValue(baseType(target.type()), target.type().numberOfElements()) {
             if (it < (startIndex - 1)) {
-                targetArray.getElement(it + 1)
+                kept(it + 1)
             } else {
                 val newValueIndex = it - startIndex + 1
                 var elementValue =
@@ -247,7 +249,7 @@ private fun moveaNumber(
                         newValue.getElement(newValueIndex + 1)
                     } else {
                         if (operationExtenter == null) {
-                            targetArray.getElement(it + 1)
+                            kept(it + 1)
                         } else {
                             IntValue.ZERO
                         }

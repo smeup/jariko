@@ -595,7 +595,7 @@ internal fun valueToString(
 private val EBCDIC_BYTES = String(CharArray(256) { it.toChar() }).toByteArray(DEFAULT_CHARSET)
 
 /** The EBCDIC byte of this character; x'FF' for one out of the code page, as those of *HIVAL. */
-private fun Char.ebcdicByte(): Int = if (code < EBCDIC_BYTES.size) EBCDIC_BYTES[code].toInt() and 0xFF else 0xFF
+internal fun Char.ebcdicByte(): Int = if (code < EBCDIC_BYTES.size) EBCDIC_BYTES[code].toInt() and 0xFF else 0xFF
 
 /**
  * The digits that [chars] give to a numeric field: each character gives the low half of its EBCDIC byte, so `A` is 1,
