@@ -39,7 +39,11 @@ fun movea(
                 operationExtenter,
                 target.array as DataRefExpr,
                 valueExpression,
-                (interpreterCore.eval(target.index) as IntValue).value.toInt(),
+                interpreterCore
+                    .eval(target.index)
+                    .asInt()
+                    .value
+                    .toInt(),
                 interpreterCore,
             )
         }
