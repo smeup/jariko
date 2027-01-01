@@ -1,11 +1,13 @@
       * jariko #1105, #1133: %INT and %INTH of decimal, integer and
       * character values. %INT cuts the decimals, %INTH rounds half away
-      * from zero; a value that no 20I 0 field holds is status 103 (IBMI1105B)
+      * from zero; a value that no 20I 0 field holds is status 103
       * Every line run on IBM i (V7R5, CCSID 280). No float: jariko has no F
       * Run by: evaluation/Ibmi1105Test
-      * RPG notes: MONITOR ... ON-ERROR ... ENDMON catches an error; DSPLY is
-      * the output the test asserts on. Each case prints its id and the
-      * result, or ERR: ids ending in a are %INT, those in b %INTH.
+      * RPG notes: fixed format; D lines declare, C lines are code. MONITOR
+      * ... ON-ERROR ... ENDMON catches an error (ON-ERROR 103: only that
+      * status). DSPLY is the output the test asserts on, SETON LR ends the
+      * program. Each case prints its id and the result, or ERR: ids ending
+      * in a are %INT, those in b %INTH.
      D MSG             S             52    VARYING
      D R               S             20I 0
      D P               S              7P 3
@@ -22,6 +24,7 @@
      D ARR             S             10I 0 DIM(3)
      D CH              S             10
       * Packed decimals, halves both sides of zero
+      * -3.5 gives -3 and -4, -0.5 gives 0 and -1, -0.499 gives 0 and 0.
      C                   MONITOR
      C                   EVAL      P = -3.5
      C                   EVAL      R = %INT(P)
@@ -167,6 +170,7 @@
      C     MSG           DSPLY
      C                   ENDMON
       * Zoned field, literals and expressions
+      * The same rule: -3.5 is -3 and -4, 3.5 is 3 and 4.
      C                   MONITOR
      C                   EVAL      Z = -3.5
      C                   EVAL      R = %INT(Z)
@@ -254,6 +258,7 @@
      C     MSG           DSPLY
      C                   ENDMON
       * More digits than a floating point number holds
+      * Every digit is kept: ...567.49 stays ...567 with %INTH too.
      C                   MONITOR
      C                   EVAL      BIG = -12345678901234567.50
      C                   EVAL      R = %INT(BIG)
@@ -309,12 +314,13 @@
      C     MSG           DSPLY
      C                   ENDMON
       * Too large for an integer: ERR
+      * Both functions raise status 103.
      C                   MONITOR
      C                   EVAL      HUGE = 99999999999999999999
      C                   EVAL      R = %INT(HUGE)
      C                   EVAL      MSG = 'OAa [' + %CHAR(R) + ']'
      C     MSG           DSPLY
-     C                   ON-ERROR
+     C                   ON-ERROR  103
      C                   EVAL      MSG = 'OAa ERR'
      C     MSG           DSPLY
      C                   ENDMON
@@ -323,7 +329,7 @@
      C                   EVAL      R = %INTH(HUGE)
      C                   EVAL      MSG = 'OAb [' + %CHAR(R) + ']'
      C     MSG           DSPLY
-     C                   ON-ERROR
+     C                   ON-ERROR  103
      C                   EVAL      MSG = 'OAb ERR'
      C     MSG           DSPLY
      C                   ENDMON
@@ -332,7 +338,7 @@
      C                   EVAL      R = %INT(HUGE)
      C                   EVAL      MSG = 'OBa [' + %CHAR(R) + ']'
      C     MSG           DSPLY
-     C                   ON-ERROR
+     C                   ON-ERROR  103
      C                   EVAL      MSG = 'OBa ERR'
      C     MSG           DSPLY
      C                   ENDMON
@@ -341,11 +347,12 @@
      C                   EVAL      R = %INTH(HUGE)
      C                   EVAL      MSG = 'OBb [' + %CHAR(R) + ']'
      C     MSG           DSPLY
-     C                   ON-ERROR
+     C                   ON-ERROR  103
      C                   EVAL      MSG = 'OBb ERR'
      C     MSG           DSPLY
      C                   ENDMON
       * Integer values are returned as they are; 20U maximum: ERR
+      * The 20U maximum does not fit in 20I: status 103.
      C                   MONITOR
      C                   EVAL      I3 = -7
      C                   EVAL      R = %INT(I3)
@@ -423,7 +430,7 @@
      C                   EVAL      R = %INT(U20)
      C                   EVAL      MSG = 'IEa [' + %CHAR(R) + ']'
      C     MSG           DSPLY
-     C                   ON-ERROR
+     C                   ON-ERROR  103
      C                   EVAL      MSG = 'IEa ERR'
      C     MSG           DSPLY
      C                   ENDMON
@@ -432,7 +439,7 @@
      C                   EVAL      R = %INTH(U20)
      C                   EVAL      MSG = 'IEb [' + %CHAR(R) + ']'
      C     MSG           DSPLY
-     C                   ON-ERROR
+     C                   ON-ERROR  103
      C                   EVAL      MSG = 'IEb ERR'
      C     MSG           DSPLY
      C                   ENDMON
@@ -559,6 +566,7 @@
      C     MSG           DSPLY
      C                   ENDMON
       * Character values
+      * '-3.5' is -3 and -4; ' - 2.5' and '2.5-' are -2 and -3.
      C                   MONITOR
      C                   EVAL      R = %INT('-3.5')
      C                   EVAL      MSG = 'SAa [' + %CHAR(R) + ']'
