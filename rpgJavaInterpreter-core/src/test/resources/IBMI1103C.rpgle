@@ -31,9 +31,9 @@
      C                   EVAL      NB(2) = 10
      C                   EVAL      NB(3) = 99
      C                   EVAL      CA(1) = *BLANKS
-     C                   EVAL      CA(2) = '000'
-     C                   EVAL      CA(3) = 'xxx'
-     C                   EVAL      CA(4) = 'zzz'
+     C                   EVAL      CA(2) = 'xxx'
+     C                   EVAL      CA(3) = 'zzz'
+     C                   EVAL      CA(4) = '000'
       * NA-Z: %LOOKUP(*ZEROS: NA)
       * LOOKUP, LT, LE, GT, GE give 2 1 2 3 2
      C                   EVAL      N = %LOOKUP(*ZEROS: NA)
@@ -269,7 +269,7 @@
      C                   EVAL      MSG = MSG + ' ' + %CHAR(N)
      C     MSG           DSPLY
       * CA-Z: %LOOKUP(*ZEROS: CA)
-      * LOOKUP, LT, LE, GT, GE give 2 1 2 0 0
+      * LOOKUP, LT, LE, GT, GE give 4 3 4 0 4
      C                   EVAL      N = %LOOKUP(*ZEROS: CA)
      C                   EVAL      MSG = 'CA-Z ' + %CHAR(N)
      C                   EVAL      N = %LOOKUPLT(*ZEROS: CA)
@@ -282,7 +282,7 @@
      C                   EVAL      MSG = MSG + ' ' + %CHAR(N)
      C     MSG           DSPLY
       * CA-X: %LOOKUP(*ALL'x': CA)
-      * LOOKUP, LT, LE, GT, GE give 0 1 1 4 3
+      * LOOKUP, LT, LE, GT, GE give 2 1 2 3 2
      C                   EVAL      N = %LOOKUP(*ALL'x': CA)
      C                   EVAL      MSG = 'CA-X ' + %CHAR(N)
      C                   EVAL      N = %LOOKUPLT(*ALL'x': CA)

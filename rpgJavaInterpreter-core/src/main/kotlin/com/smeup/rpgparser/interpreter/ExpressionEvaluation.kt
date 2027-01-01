@@ -1240,7 +1240,7 @@ private inline fun lookupBinarySearchWithComparator(
 /**
  * An element of a sorted array against the searched value. As in any comparison the shorter string is padded with blanks
  * (verified on IBM i, jariko issue 1103): a data structure is its characters, and a figurative constant has the length of
- * the element.
+ * the element. Strings are ordered by the charset SORTA sorts with, not by the one of the job.
  */
 private fun compareElement(
     element: Value,
@@ -1249,8 +1249,9 @@ private fun compareElement(
 ): Int =
     when {
         element !is StringValue -> element.compareTo(target)
-        target is StringValue -> stringComparison(element, target, charset)
-        target is DataStructValue -> stringComparison(element, target.asString(), charset)
+        target is StringValue -> stringComparison(element, target, DEFAULT_CHARSET)
+        target is DataStructValue -> stringComparison(element, target.asString(), DEFAULT_CHARSET)
+        target is OccurableDataStructValue -> stringComparison(element, target.value().asString(), DEFAULT_CHARSET)
         target.isFigurativeConstant() -> compare(element, target, charset)
         else -> element.compareTo(target)
     }
@@ -1331,7 +1332,9 @@ internal fun lookupIndex(
 
     val index =
         if (isSequenced) {
-            lookupBinarySearch(candidates, target, operator, arrayType.ascend!!, charset)
+            // against numbers a figurative constant is a number of the element: *HIVAL, *ALL'9'
+            val sought = if (elementType is NumberType && target.isFigurativeConstant()) coerce(target, elementType) else target
+            lookupBinarySearch(candidates, sought, operator, arrayType.ascend!!, charset)
         } else {
             lookupLinearSearch(candidates, target)
         }
