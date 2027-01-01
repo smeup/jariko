@@ -1,0 +1,38 @@
+package com.smeup.rpgparser.evaluation
+
+import com.smeup.rpgparser.AbstractTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class Ibmi1137Test : AbstractTest() {
+    @Test
+    fun valuesMovedIntoIndicatorArrays() {
+        val expected =
+            listOf(
+                "A 1|1|1",
+                "B 0|0|0",
+                "C 1|1|1",
+                "E 1|1|1",
+                "F 0|0|0",
+                "G 1|1|1",
+                "H 0|0|0",
+                "I 1|1|1",
+                "J 1|1|1",
+                "K 1|1|1",
+                "L 1|1",
+                "M 0|0",
+                "N 1|1",
+                "O 1|1",
+                "P 1|1|1",
+                "Q 1|1|1",
+                "R 1|1|1",
+                "S 1|0|1",
+                "T 1|0|1",
+                "U 1|0|1",
+                "V 0|1|0",
+                "W 0|1|1",
+                "X 0|1|1",
+            )
+        assertEquals(expected, "IBMI1137".outputOf().map { it.trimEnd() })
+    }
+}
