@@ -1,6 +1,4 @@
 case	issue	jariko today	cause
-CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
-CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 ART081	#1093	CRASH ParseTreeToAstError	C6 %CHECKR and %DECH not implemented
