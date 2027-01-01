@@ -64,4 +64,22 @@ open class Ibmi997Test : AbstractTest() {
             "IBMI997".outputOf(),
         )
     }
+
+    /** What must keep working around subfields holding no number. */
+    @Test
+    fun issue997LikeSubfieldsLeadingBlanksAndWrites() {
+        assertEquals(
+            listOf(
+                "L1 [12345]",
+                "L2 [-7]",
+                "L3 [42]",
+                "B1 [.05]",
+                "W1 [12   00001]",
+                "W2 [777]",
+                "W3 [ERR907]",
+                "P17 [ERR907]",
+            ),
+            "IBMI997B".outputOf(),
+        )
+    }
 }
