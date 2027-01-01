@@ -61,6 +61,7 @@ open class Ibmi990Test : AbstractTest() {
                 "VX 010100",
                 "VY 010101",
                 "VZ 110000",
+                "W0 101010",
             ),
             "IBMI990".outputOf(),
         )

@@ -380,4 +380,20 @@
      C                   EVAL      R = R + *IN35
      C                   EVAL      R = R + *IN36
      C     R             DSPLY
+      * W0: MOVEA *ALL'10' *IN gives 101010
+     C                   EVAL      *IN31 = *OFF
+     C                   EVAL      *IN32 = *OFF
+     C                   EVAL      *IN33 = *OFF
+     C                   EVAL      *IN34 = *OFF
+     C                   EVAL      *IN35 = *OFF
+     C                   EVAL      *IN36 = *OFF
+     C                   MOVEA     *ALL'10'      *IN
+     C                   EVAL      R = 'W0 '
+     C                   EVAL      R = R + *IN31
+     C                   EVAL      R = R + *IN32
+     C                   EVAL      R = R + *IN33
+     C                   EVAL      R = R + *IN34
+     C                   EVAL      R = R + *IN35
+     C                   EVAL      R = R + *IN36
+     C     R             DSPLY
      C                   SETON                                        LR
