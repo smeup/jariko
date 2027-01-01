@@ -146,18 +146,10 @@ private fun coerceString(
             // return StringValue(value.value, type.varying)
         }
         is ArrayType -> {
-            if (type.element is StringType) {
-                // We are coercing a String into an array of Strings
-                // We split the string in substrings and copy each piece into
-                // an element of the array
-
-                val elementSize = type.element.size
+            if (type.element is StringType || type.element is CharacterType) {
+                // every element of a string array gets the string, cut or padded as a single field of its type
                 createArrayValue(type.element, type.nElements) {
-                    val valueForArray =
-                        value.value
-                            .substring(0, Math.min(elementSize, value.value.length))
-                            .padEnd(elementSize)
-                    StringValue(valueForArray)
+                    coerceString(value, type.element)
                 }
             } else {
                 createArrayValue(type.element, type.nElements) {
