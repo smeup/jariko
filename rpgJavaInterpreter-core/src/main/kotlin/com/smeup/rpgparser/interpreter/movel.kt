@@ -140,6 +140,23 @@ fun movelFactorAsArray(
     }
 
 /**
+ * True when the source is an empty varying field and the target one or more indicators: MOVE and MOVEL without (P)
+ * leave them as they are (verified on IBM i, jariko issue 1137).
+ */
+private fun movesNothingIntoIndicators(
+    target: AssignableExpression,
+    value: Expression,
+    source: MoveSource,
+    interpreterCore: InterpreterCore,
+): Boolean {
+    // a blank source gives "0" for a single indicator: only then, or with no characters, is the source read again
+    if (source.chars.isNotEmpty() && source.chars != "0") return false
+    val type = target.type()
+    val indicators = target is GlobalIndicatorExpr || type is BooleanType || (type is ArrayType && type.element is BooleanType)
+    return indicators && (interpreterCore.eval(value) as? StringValue)?.value?.isEmpty() == true
+}
+
+/**
  * Performs `MOVEL` operation when `value` (Factor 2) is a scalar, assigning it to `target`.
  * Handles specific transformations if `value` is a date type, and applies the value to each
  * element if `target` is an array. If `operationExtender` is specified, enables clearing
@@ -167,6 +184,7 @@ fun movelFactorAsScalar(
 ): Value {
     moveIntoDateOrTimestamp(target, value, dataAttributes, interpreterCore, temporalSourceOnly = true)?.let { return it }
     val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
+    if (operationExtender == null && movesNothingIntoIndicators(target, value, source, interpreterCore)) return interpreterCore.eval(target)
     // *IN evaluates to a string, not to an array: MOVEL gives every indicator the leftmost character
     if (target is GlobalIndicatorExpr) return interpreterCore.assign(target, BooleanValue(source.chars.take(1) == "1"))
     val valueToMove: String = source.chars
@@ -223,6 +241,9 @@ fun move(
         }
         moveIntoDateOrTimestamp(target, value, dataAttributes, interpreterCore)?.let { return it }
         val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
+        if (operationExtender == null && movesNothingIntoIndicators(target, value, source, interpreterCore)) {
+            return interpreterCore.eval(target)
+        }
         // *IN evaluates to a string, not to an array: MOVE gives every indicator the rightmost character
         if (target is GlobalIndicatorExpr) return interpreterCore.assign(target, BooleanValue(source.chars.takeLast(1) == "1"))
         val valueToMove: String = source.chars
