@@ -44,6 +44,7 @@ internal fun RpgParser.BifContext.toAst(conf: ToAstConfiguration = ToAstConfigur
         this.bif_triml() != null -> this.bif_triml().toAst(conf)
         this.bif_subst() != null -> this.bif_subst().toAst(conf)
         this.bif_scanrpl() != null -> this.bif_scanrpl().toAst(conf)
+        this.bif_checkr() != null -> this.bif_checkr().toAst(conf)
         this.bif_subarr() != null -> this.bif_subarr().toAst(conf)
         this.bif_len() != null -> this.bif_len().toAst(conf)
         this.bif_dec() != null -> this.bif_dec().toAst(conf)
@@ -289,6 +290,15 @@ internal fun RpgParser.Bif_checkContext.toAst(conf: ToAstConfiguration = ToAstCo
         value = this.comparator.toAst(conf),
         source = this.base.toAst(conf),
         start = this.start?.toAst(conf),
+        toPosition(conf.considerPosition),
+    )
+
+internal fun RpgParser.Bif_checkrContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): CheckrExpr =
+    CheckrExpr(
+        this.comparator.toAst(conf),
+        this.base.toAst(conf),
+        // "start" is also the first token of the context: the argument is reached by its position
+        this.expression(2)?.toAst(conf),
         toPosition(conf.considerPosition),
     )
 

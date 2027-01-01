@@ -406,6 +406,10 @@ fun Expression.type(): Type {
         is ScanReplaceExpr -> {
             return StringType(MAX_VARYING_LENGTH, true)
         }
+        // an unsigned number of 20 digits, as %EDITC and %LEN show it (verified on IBM i, jariko issue 1092)
+        is CheckrExpr -> {
+            return NumberType(20, decimalDigits = 0)
+        }
         is UpperExpr -> {
             return this.value.type()
         }

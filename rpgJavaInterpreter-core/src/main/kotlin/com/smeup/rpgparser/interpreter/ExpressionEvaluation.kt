@@ -534,6 +534,23 @@ class ExpressionEvaluation(
             IntValue(result.toLong())
         }
 
+    // the last position, from start back, whose character is not in the comparator (verified on IBM i, jariko issue 1092)
+    override fun eval(expression: CheckrExpr): Value =
+        proxyLogging(expression) {
+            val comparator = evalAsString(expression.value)
+            val base = evalAsString(expression.source)
+            // without a start an empty base gives 0, a start given has to be inside the base
+            val start = expression.start?.let { evalAsLong(it) }
+            if (start != null && start !in 1L..base.length) {
+                throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("Start $start of ${base.length} characters")
+            }
+            var index = (start?.toInt() ?: base.length) - 1
+            while (index >= 0 && base[index] in comparator) {
+                index--
+            }
+            IntValue((index + 1).toLong())
+        }
+
     override fun eval(expression: SubstExpr): Value =
         proxyLogging(expression) {
             val length =
@@ -1613,6 +1630,8 @@ fun replaceString(
  * (an expression of literals only is computed at compile time on IBM i: not verified for %LEN, previous path).
  */
 internal fun Expression.numericLenOrNull(): Int? {
+    // the type of %CHECKR is fixed, whatever its arguments are
+    if (this is CheckrExpr) return (type() as NumberType).numberOfDigits
     var hasDataRefs = false
     specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
     if (!hasDataRefs) return null

@@ -132,6 +132,25 @@ data class CheckExpr(
     override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
 }
 
+// %CHECKR
+@Serializable
+data class CheckrExpr(
+    var value: Expression,
+    var source: Expression,
+    var start: Expression? = null,
+    override val position: Position? = null,
+) : Expression(position) {
+    override val loggableEntityName: String
+        get() = "%CHECKR"
+
+    override fun render(): String {
+        val arguments = listOfNotNull(value, source, start).joinToString(" : ") { it.render() }
+        return "%CHECKR($arguments)"
+    }
+
+    override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
+}
+
 // %XLATE
 @Serializable
 data class TranslateExpr(
