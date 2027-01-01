@@ -208,6 +208,7 @@ private val modules =
             subclass(TrimrExpr::class)
             subclass(UpperExpr::class)
             subclass(ScanReplaceExpr::class)
+            subclass(CheckrExpr::class)
             subclass(LowerExpr::class)
             subclass(ZeroExpr::class)
             subclass(ParmsExpr::class)

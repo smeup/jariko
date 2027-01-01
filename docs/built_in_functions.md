@@ -15,7 +15,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %BITXOR | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %CHAR | Partial | Numbers and `*ISO`/`*JUL` dates work, but other date formats, including `*ISO0`, throw at run time | `Dd                S               D   INZ(D'2024-01-15')`<br>`C                   EVAL      MSG=%CHAR(d:*ISO0)` — format not supported |
 | %CHECK | Full | Handles start position and comparator-set scanning; returns first non-match position | - |
-| %CHECKR | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
+| %CHECKR | Full | Last position, from start back, whose character is not one of the first argument, 0 if none | `C                   EVAL      n = %CHECKR('0123456789':'12a45')` — gives `3` |
 | %DATE | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DAYS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %DEC | Partial | `%DEC(date:format)` accepts only `*ISO` and `*JUL`, and a string with a trailing sign is rejected | `C                   EVAL      x=%DEC(' 12.5- ':7:2)` — trailing sign is rejected |
