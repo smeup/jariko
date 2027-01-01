@@ -1,5 +1,4 @@
 case	issue	jariko today	cause
-ASG038	#1109	CRASH NotImplementedError	C11 MOVEA of *IN(nn) into a character field (similar: #990)
 CMP035	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 CMP036	#1110	CRASH NotImplementedError	C8 < and > not implemented for these operands
 LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
