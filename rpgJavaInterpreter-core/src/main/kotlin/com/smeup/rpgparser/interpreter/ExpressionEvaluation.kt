@@ -1077,11 +1077,13 @@ internal fun plusValues(
         left is NumberValue && right is NumberValue -> {
             DecimalValue(left.bigDecimal.plus(right.bigDecimal))
         }
-        left is ArrayValue && right is ArrayValue -> {
-            sumArrays(left, right, position)
-        }
-        // a numeric array with a number (a string array with a string is not verified on IBM i)
-        left is ArrayValue && right is NumberValue || left is NumberValue && right is ArrayValue ->
+        // element by element: only the elements both arrays have, so the others of the target stay as they are
+        left is ArrayValue && right is ArrayValue -> elementByElement(left, right) { l, r -> plusValues(l, r, position) }
+        // an array with a number or a string
+        left is ArrayValue &&
+            (right is NumberValue || right is AbstractStringValue) ||
+            right is ArrayValue &&
+            (left is NumberValue || left is AbstractStringValue) ->
             elementByElement(left, right) { l, r -> plusValues(l, r, position) }
         left is StringValue && right is DataStructValue -> {
             val s = left.value + right.value
@@ -1140,7 +1142,7 @@ internal fun elementByElement(
     return ConcreteArrayValue(elements.toMutableList(), (leftArray ?: rightArray)!!.elementType)
 }
 
-/** The sum of two arrays, element by element, as PlusExpr evaluates it (EVAL ARR += ARR2 too). */
+/** The sum of two arrays as the native runtime evaluates it: PlusExpr uses [elementByElement] instead. */
 internal fun sumArrays(
     left: ArrayValue,
     right: ArrayValue,

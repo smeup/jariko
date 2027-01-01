@@ -422,9 +422,13 @@ fun Expression.type(): Type {
                 // element by element (jariko issue 928)
                 leftType is ArrayType -> leftType
                 rightType is ArrayType -> rightType
-                else -> TODO("We do not know the type of a sum of types $leftType and $rightType")
+                // a concatenation: one value, never of the type of an array element, so it goes to every element
+                else -> StringType(0, true)
             }
         }
+        is TrimExpr -> this.value.type()
+        is TrimlExpr -> this.value.type()
+        is TrimrExpr -> this.value.type()
         is MinusExpr -> {
             val leftType = this.left.type()
             val rightType = this.right.type()

@@ -548,19 +548,18 @@ data class EvalStmt(
 
     override fun execute(interpreter: InterpreterCore) {
         // Should I assign it one by one?
-        if (target.type().isArray() &&
-            target
-                .type()
-                .asArray()
-                .element
-                .canBeAssigned(expression.type()) &&
-            expression.type() !is ArrayType
-        ) {
+        if (target.type().isArray() && goesToEachElement(target.type().asArray().element, expression.type())) {
             interpreter.assignEachElement(target, expression, operator)
         } else {
             interpreter.assign(target, expression, operator, flags.halfAdjust)
         }
     }
+
+    /** True for a single value that every element of a whole array gets; a string of any length into a string array. */
+    private fun goesToEachElement(
+        element: Type,
+        value: Type,
+    ): Boolean = value !is ArrayType && (element is StringType && value is StringType || element.canBeAssigned(value))
 
     override fun getStatementLogRenderer(
         source: LogSourceProvider,
