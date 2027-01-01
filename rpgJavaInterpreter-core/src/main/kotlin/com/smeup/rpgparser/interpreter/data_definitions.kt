@@ -890,6 +890,28 @@ private fun absoluteDigits(
         .toString()
 }
 
+/** Every byte of a zoned number has a digit, and the zone of the last one is a sign, A to F. */
+internal fun isZonedData(value: String): Boolean =
+    value.isNotEmpty() && value.all { it.ebcdicByte() and 0x0F <= 9 } && value.last().ebcdicByte() >= 0xA0
+
+/**
+ * As jariko keeps it, a character for each byte: digits in all the half bytes but the last, which is a sign, A to F.
+ * With an even number of digits the first half byte is not used, and IBM i does not look at it.
+ */
+internal fun isPackedData(
+    value: String,
+    digits: Int,
+): Boolean {
+    for (i in value.indices) {
+        val code = value[i].code
+        val unused = i == 0 && digits % 2 == 0
+        if (code > 0xFF || (!unused && code shr 4 > 9)) return false
+        val low = code and 0x0F
+        if (if (i == value.lastIndex) low < 0xA else low > 9) return false
+    }
+    return value.isNotEmpty()
+}
+
 fun decodeFromZoned(
     value: String,
     digits: Int,
@@ -909,8 +931,13 @@ fun decodeFromZoned(
                 } else if (signed != NOT_A_SIGNED_DIGIT) {
                     builder.insert(0, '-')
                     builder.append('0' + signed.inv())
+                } else if (i < value.length - 1 || it.ebcdicByte() >= 0xA0) {
+                    // Before the last byte only the digit counts. The last one may have any sign zone, A to F: D is
+                    // negative, as B in a packed field, and the others are positive (verified on IBM i)
+                    val byte = it.ebcdicByte()
+                    if (i == value.length - 1 && (byte shr 4 == 0x0B || byte shr 4 == 0x0D)) builder.insert(0, '-')
+                    builder.append('0' + (byte and 0x0F))
                 } else {
-                    // not valid in a zoned number (issue #997)
                     builder.insert(0, '-')
                     builder.append((it.code - 0x0049 + 0x0030).toChar())
                 }

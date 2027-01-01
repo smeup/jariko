@@ -822,7 +822,9 @@ class JarikoCallbackTest : AbstractTest() {
             SourceReferenceType.Program,
             "ERROR41",
             mapOf(
-                24 to "Cannot coerce sub-string `0052 ` to NumberType(entireDigits=3, decimalDigits=2, rpgType=S).",
+                24 to
+                    "Decimal data error (digit or sign not valid) - " +
+                    "Cannot coerce sub-string `0052 ` to NumberType(entireDigits=3, decimalDigits=2, rpgType=S).",
             ),
         )
     }
@@ -839,7 +841,9 @@ class JarikoCallbackTest : AbstractTest() {
             SourceReferenceType.Program,
             "ERROR42",
             mapOf(
-                24 to "Cannot coerce sub-string `0052 ` to NumberType(entireDigits=3, decimalDigits=2, rpgType=S).",
+                24 to
+                    "Decimal data error (digit or sign not valid) - " +
+                    "Cannot coerce sub-string `0052 ` to NumberType(entireDigits=3, decimalDigits=2, rpgType=S).",
             ),
         )
     }
@@ -856,7 +860,9 @@ class JarikoCallbackTest : AbstractTest() {
             SourceReferenceType.Program,
             "ERROR43",
             mapOf(
-                23 to "Cannot coerce sub-string `0005 ` to NumberType(entireDigits=5, decimalDigits=0, rpgType=S).",
+                23 to
+                    "Decimal data error (digit or sign not valid) - " +
+                    "Cannot coerce sub-string `0005 ` to NumberType(entireDigits=5, decimalDigits=0, rpgType=S).",
             ),
         )
     }
