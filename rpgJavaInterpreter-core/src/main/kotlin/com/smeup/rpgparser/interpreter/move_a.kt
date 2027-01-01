@@ -291,6 +291,10 @@ private fun moveaString(
     interpreterCore: InterpreterCore,
     value: Expression,
 ): Value {
+    // status as for an array index out of range, with nothing moved (verified on IBM i, jariko issue 1108)
+    if (target.type() is ArrayType && startIndex !in 1..target.type().numberOfElements()) {
+        throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("MOVEA from element $startIndex of ${target.type().numberOfElements()}")
+    }
     val realSize = target.type().elementSize() * (target.type().numberOfElements() - startIndex + 1)
     var newValue = valueFromSourceExpression(interpreterCore, value).takeFirst(realSize).asString()
     if (newValue.value.length < realSize) {
