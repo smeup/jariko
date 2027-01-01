@@ -42,4 +42,31 @@ class Ibmi1137Test : AbstractTest() {
             )
         assertEquals(expected, "IBMI1137".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun figurativeAndEmptyValuesIntoIndicatorsAndTypeAArrays() {
+        val expected =
+            listOf(
+                "A ---|---",
+                "B ---|---|qqq",
+                "C ---|---|qqq",
+                "D ---|---|qqq",
+                "E qqq|qqq|---",
+                "F 000|000|qqq",
+                "G 000|000|qqq",
+                "H qqq|qqq|000",
+                "I 1|1|1",
+                "J 1|1|1",
+                "K 0|0|0",
+                "L 1|0|1",
+                "M 1",
+                "N 1",
+                "O 0|0|0",
+                "P 1|1|1",
+                "Q 1",
+                "R 1",
+                "T 0|1|0",
+            )
+        assertEquals(expected, "IBMI1137B".outputOf().map { it.trimEnd() })
+    }
 }
