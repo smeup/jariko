@@ -19,8 +19,24 @@ package com.smeup.rpgparser.interpreter
 import com.smeup.rpgparser.execution.MainExecutionContext
 import java.math.BigDecimal
 
-/** The attribute key of the static symbol table of each procedure name: built once, it is needed at every call. */
+/** The attribute key of the static symbol table of each procedure: built once, it is needed at every call. */
 private val staticSymbolTableKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/** [staticStorageName] by program and procedure: it is read at every access to a static variable, so nothing is built. */
+private val staticStorageNames =
+    java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, String>>()
+
+/**
+ * The name of the static storage of [procedureName]: it belongs to the program that declares the procedure, which is
+ * the one on top of the program stack (a procedure call does not push on it).
+ */
+internal fun staticStorageName(procedureName: String): String {
+    val stack = MainExecutionContext.getProgramStack()
+    if (stack.isEmpty()) return procedureName
+    val program = stack.peek().name
+    val names = staticStorageNames[program] ?: staticStorageNames.computeIfAbsent(program) { java.util.concurrent.ConcurrentHashMap() }
+    return names[procedureName] ?: names.computeIfAbsent(procedureName) { "$program.$it" }
+}
 
 interface ISymbolTable {
     var parentSymbolTable: ISymbolTable?
@@ -50,7 +66,7 @@ interface ISymbolTable {
      */
     fun getStaticSymbolTable(procedureName: String): ISymbolTable =
         MainExecutionContext.getAttributes().computeIfAbsent(
-            staticSymbolTableKeys.computeIfAbsent(procedureName) { "ISymbolTable.staticSymbolTable.${it.uppercase()}" },
+            staticSymbolTableKeys.computeIfAbsent(staticStorageName(procedureName)) { "ISymbolTable.staticSymbolTable.${it.uppercase()}" },
         ) {
             SymbolTable()
         } as SymbolTable

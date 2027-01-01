@@ -288,9 +288,9 @@ private fun getProcedureUnit(functionName: String): CompilationUnit =
 
 private val staticMemorySliceKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-/** The context attribute of the memory slice of the static data of [procedureName], built once per name. */
-private fun staticMemorySliceKey(procedureName: String): String =
-    staticMemorySliceKeys.computeIfAbsent(procedureName) {
+/** The context attribute of the memory slice of the static data of [storageName], built once per name. */
+private fun staticMemorySliceKey(storageName: String): String =
+    staticMemorySliceKeys.computeIfAbsent(storageName) {
         MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$it.static").getAttributeKey()
     }
 
@@ -306,11 +306,12 @@ internal fun prepareStaticData(
 ) {
     val staticSymbolTable = globalSymbolTable.getStaticSymbolTable(procedureName)
     initialValues.forEach { (data, value) -> if (!staticSymbolTable.contains(data.name)) globalSymbolTable[data] = value }
-    if (MainExecutionContext.getAttributes()[staticMemorySliceKey(procedureName)] == null) {
+    val storageName = staticStorageName(procedureName)
+    if (MainExecutionContext.getAttributes()[staticMemorySliceKey(storageName)] == null) {
         val slice =
             staticSymbolTable.restoreFromMemorySlice(
                 memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
-                memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$procedureName.static"),
+                memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$storageName.static"),
             )
         // Static storage is kept whatever happens to the program, also when the procedure fails
         slice?.persist = true
@@ -347,11 +348,10 @@ private class FunctionInterpreter(
 
     private val functionName: String get() = "FunctionInterpreter.$procedureName.static"
 
-    /** The context attribute of the memory slice of the static variables, built once per procedure name */
-    private val staticMemorySliceKey =
-        staticMemorySliceKeys.computeIfAbsent(procedureName) {
-            MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$it.static").getAttributeKey()
-        }
+    private val storageName = staticStorageName(procedureName)
+
+    /** The context attribute of the memory slice of the static variables */
+    private val staticMemorySliceKey = staticMemorySliceKey(storageName)
 
     /**
      * No memory slice: [getMemorySliceMgr] is null, so the symbol table of a call is never stored or restored, and an
@@ -396,7 +396,8 @@ private class FunctionInterpreter(
             val slice =
                 staticSymbolTable.restoreFromMemorySlice(
                     memorySliceMgr = MainExecutionContext.getMemorySliceMgr(),
-                    memorySliceId = MemorySliceId(activationGroup = "*STATIC", programName = functionName),
+                    memorySliceId =
+                        MemorySliceId(activationGroup = "*STATIC", programName = "FunctionInterpreter.$storageName.static"),
                 )
             // Static storage is kept whatever happens to the program, also when the procedure fails
             slice?.persist = true
