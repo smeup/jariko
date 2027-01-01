@@ -291,6 +291,10 @@ private fun moveaString(
     interpreterCore: InterpreterCore,
     value: Expression,
 ): Value {
+    // status as for an array index out of range, with nothing moved (verified on IBM i, jariko issue 1108)
+    if (target.type() is ArrayType && startIndex !in 1..target.type().numberOfElements()) {
+        throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("MOVEA from element $startIndex of ${target.type().numberOfElements()}")
+    }
     val realSize = target.type().elementSize() * (target.type().numberOfElements() - startIndex + 1)
     var newValue = valueFromSourceExpression(interpreterCore, value).takeFirst(realSize).asString()
     if (newValue.value.length < realSize) {
@@ -298,12 +302,8 @@ private fun moveaString(
             if (operationExtenter == null) {
                 interpreterCore.get(target.variable.referred!!).takeLast((realSize - newValue.value.length))
             } else {
-                val valueSize =
-                    when (val valueType = value.type()) {
-                        is StringType -> valueType.length
-                        else -> valueType.size
-                    }
-                StringValue(" ".repeat((realSize - valueSize)))
+                // (P) blanks what the value moved leaves free: a VARYING one is shorter than its declared length
+                StringValue(" ".repeat(realSize - newValue.value.length))
             }
         newValue = newValue.concatenate(other).asString()
     }
