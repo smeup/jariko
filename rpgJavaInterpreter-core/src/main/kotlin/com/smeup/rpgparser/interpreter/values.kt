@@ -1223,7 +1223,18 @@ class ProjectedArrayValue(
         container.setSubstring(startIndex, endIndex, coercedValue)
     }
 
-    override fun getElement(index: Int): Value {
+    override fun getElement(index: Int): Value = element(index, checked = true)
+
+    /**
+     * The element as a MOVEA keeps it: it is not a read of its value, so bytes which are not a number are no error
+     * (verified on IBM i, jariko issue 997).
+     */
+    fun getKeptElement(index: Int): Value = element(index, checked = false)
+
+    private fun element(
+        index: Int,
+        checked: Boolean,
+    ): Value {
         if (index < 1) {
             throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("Indexes should be >=1. Index asked: $index")
         }
@@ -1240,7 +1251,7 @@ class ProjectedArrayValue(
             container.getLengthPrefixed(startIndex, elementType)?.let { return it }
         }
         val substringValue = container.getSubstring(startIndex, endIndex)
-        (elementType as? NumberType)?.let { DataStructValue.checkDecimalData(substringValue.value, it) }
+        if (checked) (elementType as? NumberType)?.let { DataStructValue.checkDecimalData(substringValue.value, it) }
 
         return coerce(substringValue, elementType)
     }
@@ -1754,13 +1765,16 @@ data class DataStructValue(
             val valid =
                 when (type.rpgType) {
                     RpgType.ZONED.rpgType -> isZonedData(value) || type.isDecimalText(value)
-                    RpgType.PACKED.rpgType, "" -> isPackedData(value, type.numberOfDigits) || value.trim().isNumber()
+                    RpgType.PACKED.rpgType -> isPackedData(value, type.numberOfDigits) || value.isNumberText()
                     else -> true
                 }
             if (!valid) throw ProgramStatusCode.DECIMAL_DATA_ERROR.toThrowable("Cannot coerce sub-string `$value` to $type.")
         }
 
-        private fun NumberType.isDecimalText(value: String): Boolean = decimalDigits > 0 && value.contains('.') && value.trim().isNumber()
+        // not isNumber(), whose pattern takes any character for the decimal point
+        private fun String.isNumberText(): Boolean = trim().toBigDecimalOrNull() != null
+
+        private fun NumberType.isDecimalText(value: String): Boolean = decimalDigits > 0 && value.contains('.') && value.isNumberText()
     }
 
     override fun toString(): String = "DataStructureValue[${value.length}]($value)"
