@@ -1630,6 +1630,8 @@ fun replaceString(
  * (an expression of literals only is computed at compile time on IBM i: not verified for %LEN, previous path).
  */
 internal fun Expression.numericLenOrNull(): Int? {
+    // the type of %CHECKR is fixed, whatever its arguments are
+    if (this is CheckrExpr) return (type() as NumberType).numberOfDigits
     var hasDataRefs = false
     specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
     if (!hasDataRefs) return null
