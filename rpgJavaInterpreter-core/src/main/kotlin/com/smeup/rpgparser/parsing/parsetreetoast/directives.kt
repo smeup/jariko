@@ -5,12 +5,35 @@ import com.smeup.rpgparser.RpgParser.SetActGrpContext
 import com.smeup.rpgparser.RpgParser.SetDeceditContext
 import com.smeup.rpgparser.parsing.ast.*
 import com.strumenta.kolasu.mapping.toPosition
+import com.strumenta.kolasu.model.specificProcess
 
 fun RpgParser.Hspec_fixedContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): List<Directive> {
     val content = this.hspec_content()
     val deceditDirectives = content.filterIsInstance<SetDeceditContext>().map { it.hs_decedit_set().toAst(conf) }
     val actgrpDirectives = content.filterIsInstance<SetActGrpContext>().map { it.hs_actgrp().toAst(conf) }
     return deceditDirectives + actgrpDirectives
+}
+
+/** The symbol of the CURSYM keyword of the H specifications, null when there is none. */
+fun List<RpgParser.Hspec_fixedContext>.currencySymbol(): String? =
+    firstNotNullOfOrNull { hspec ->
+        hspec
+            .hspec_content()
+            .filterIsInstance<RpgParser.HspecExpressionContext>()
+            .map { it.hs_expression() }
+            .firstOrNull { it.ID().text.equals("CURSYM", ignoreCase = true) }
+            ?.hs_parm_expr(0)
+            ?.hs_string()
+            ?.content
+            ?.joinToString(separator = "") { it.text }
+    }
+
+/** *CURSYM of %EDITC is the symbol set in the H specifications (jariko issue 1112). */
+internal fun CompilationUnit.applyCurrencySymbol(hspecs: List<RpgParser.Hspec_fixedContext>) {
+    val symbol = hspecs.currencySymbol() ?: return
+    specificProcess(EditcFillExpr::class.java) {
+        if (it.jobCurrency) it.currencySymbol = symbol
+    }
 }
 
 fun RpgParser.Hs_actgrpContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): ActivationGroupDirective {

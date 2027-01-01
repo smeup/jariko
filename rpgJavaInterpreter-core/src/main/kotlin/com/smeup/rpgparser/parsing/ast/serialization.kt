@@ -149,6 +149,7 @@ private val modules =
             subclass(DivExpr::class)
             subclass(NegationExpr::class)
             subclass(EditcExpr::class)
+            subclass(EditcFillExpr::class)
             subclass(EditwExpr::class)
             subclass(EndValExpr::class)
             subclass(EofExpr::class)

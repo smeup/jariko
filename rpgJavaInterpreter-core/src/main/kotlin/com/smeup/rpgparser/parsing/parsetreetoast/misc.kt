@@ -533,6 +533,7 @@ fun RContext.toAst(
         procedures?.onEach { procedureUnit ->
             procedureUnit.parent = compilationUnit
         }
+        compilationUnit.applyCurrencySymbol(this.findAllDescendants(Hspec_fixedContext::class))
         compilationUnit
     }.postProcess()
 }

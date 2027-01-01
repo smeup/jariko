@@ -651,6 +651,44 @@ internal fun DecimalValue.formatAs(
     }
 }
 
+/** The positions after the number in a value edited by %EDITC: CR for the codes A-D, - for J-M. */
+private fun trailingSignLength(code: String): Int =
+    when (code) {
+        "A", "B", "C", "D" -> 2
+        "J", "K", "L", "M" -> 1
+        else -> 0
+    }
+
+private fun String.leadingBlanksBeforeSign(code: String): Int {
+    val end = length - trailingSignLength(code)
+    var blanks = 0
+    while (blanks < end && this[blanks] == ' ') blanks++
+    return blanks
+}
+
+/**
+ * *ASTFILL of %EDITC: the leading blanks of the edited value become asterisks, the place of a leading sign included
+ * and the one of a trailing sign excluded (verified on IBM i, jariko issue 1112).
+ */
+internal fun String.withAsteriskFill(code: String): String {
+    val blanks = leadingBlanksBeforeSign(code)
+    return "*".repeat(blanks) + substring(blanks)
+}
+
+/**
+ * A currency symbol of %EDITC goes before the first digit or decimal point, after a leading sign, and makes the value
+ * longer; a number edited as blanks stays blank (verified on IBM i, jariko issue 1112).
+ */
+internal fun String.withCurrencySymbol(
+    code: String,
+    symbol: String,
+): String {
+    val blanks = leadingBlanksBeforeSign(code)
+    if (blanks == length - trailingSignLength(code)) return " ".repeat(symbol.length) + this
+    val at = if (this[blanks] == '-') blanks + 1 else blanks
+    return substring(0, at) + symbol + substring(at)
+}
+
 /**
  * %EDITW of this number with the edit word [format], as IBM i does it (IBMI1104).
  *

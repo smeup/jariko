@@ -466,6 +466,24 @@ data class EditcExpr(
     override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
 }
 
+// %EDITC with *ASTFILL, *CURSYM or a currency literal. Not an EditcExpr: the native runtime, which is stopped, would
+// not apply the third parameter
+@Serializable
+data class EditcFillExpr(
+    var value: Expression,
+    val format: Expression,
+    val asteriskFill: Boolean,
+    // *CURSYM: the symbol is the one of CURSYM in the H specification, $ when there is none
+    val jobCurrency: Boolean,
+    var currencySymbol: String,
+    override val position: Position? = null,
+) : Expression(position) {
+    override val loggableEntityName: String
+        get() = "%EDITC"
+
+    override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
+}
+
 // %EDITW
 // TODO add other parameters
 @Serializable
