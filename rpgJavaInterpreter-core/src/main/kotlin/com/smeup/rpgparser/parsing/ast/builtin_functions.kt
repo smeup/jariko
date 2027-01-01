@@ -546,6 +546,27 @@ data class DiffExpr(
     override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
 }
 
+// %SCANRPL
+@Serializable
+data class ScanReplaceExpr(
+    var search: Expression,
+    var replacement: Expression,
+    var source: Expression,
+    var start: Expression? = null,
+    var length: Expression? = null,
+    override val position: Position? = null,
+) : Expression(position) {
+    override val loggableEntityName: String
+        get() = "%SCANRPL"
+
+    override fun render(): String {
+        val arguments = listOfNotNull(search, replacement, source, start, length).joinToString(" : ") { it.render() }
+        return "%SCANRPL($arguments)"
+    }
+
+    override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
+}
+
 // %REPLACE
 @Serializable
 data class ReplaceExpr(

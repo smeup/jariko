@@ -43,6 +43,7 @@ internal fun RpgParser.BifContext.toAst(conf: ToAstConfiguration = ToAstConfigur
         this.bif_lower() != null -> this.bif_lower().toAst(conf)
         this.bif_triml() != null -> this.bif_triml().toAst(conf)
         this.bif_subst() != null -> this.bif_subst().toAst(conf)
+        this.bif_scanrpl() != null -> this.bif_scanrpl().toAst(conf)
         this.bif_subarr() != null -> this.bif_subarr().toAst(conf)
         this.bif_len() != null -> this.bif_len().toAst(conf)
         this.bif_dec() != null -> this.bif_dec().toAst(conf)
@@ -209,6 +210,17 @@ internal fun RpgParser.DurationCodeContext.toAst(conf: ToAstConfiguration = ToAs
         SPLAT_YEARS() != null || SPLAT_Y() != null -> DurationInYears
         else -> todo(conf = conf)
     }
+
+internal fun RpgParser.Bif_scanrplContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): ScanReplaceExpr =
+    ScanReplaceExpr(
+        this.scanstring.toAst(conf),
+        this.replacement.toAst(conf),
+        this.source.toAst(conf),
+        // "start" is also the first token of the context: the argument is reached by its position
+        this.expression(3)?.toAst(conf),
+        this.length?.toAst(conf),
+        toPosition(conf.considerPosition),
+    )
 
 internal fun RpgParser.Bif_substContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): SubstExpr =
     SubstExpr(

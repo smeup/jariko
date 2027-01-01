@@ -366,6 +366,9 @@ data class FieldType(
     val type: Type,
 )
 
+/** The longest varying length character value of RPG. */
+private const val MAX_VARYING_LENGTH = 16_773_104
+
 fun Expression.type(): Type {
     return when (this) {
         is DataRefExpr -> {
@@ -398,6 +401,10 @@ fun Expression.type(): Type {
         }
         is SubstExpr -> {
             return this.string.type()
+        }
+        // the result can be longer than the source: %REPLACE cuts its result to this size (jariko issue 1091)
+        is ScanReplaceExpr -> {
+            return StringType(MAX_VARYING_LENGTH, true)
         }
         is UpperExpr -> {
             return this.value.type()

@@ -138,6 +138,8 @@ interface Evaluator {
 
     fun eval(expression: UpperExpr): Value
 
+    fun eval(expression: ScanReplaceExpr): Value
+
     fun eval(expression: LowerExpr): Value
 
     fun eval(expression: TrimExpr): StringValue
