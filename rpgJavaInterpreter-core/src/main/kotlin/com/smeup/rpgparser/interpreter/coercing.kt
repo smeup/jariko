@@ -421,7 +421,8 @@ fun coerce(
                     return StringValue(value.charsToRepeat.repeatWithMaxSize(type.length))
                 }
                 is ArrayType -> {
-                    return StringValue(value.charsToRepeat.repeatWithMaxSize(type.size))
+                    // every element gets the constant from its first character, as a single field of its type
+                    return createArrayValue(type.element, type.nElements) { allElement(value, type.element) }
                 }
                 is BooleanType -> {
                     if (value.charsToRepeat == "1") BooleanValue.TRUE else BooleanValue.FALSE
@@ -462,6 +463,18 @@ fun coerce(
         else -> value
     }
 }
+
+/** An element of an array filled by *ALL'..' (verified on IBM i, jariko issues 961, 1070 and 1137). */
+private fun allElement(
+    value: AllValue,
+    type: Type,
+): Value =
+    when (type) {
+        is StringType -> StringValue(value.charsToRepeat.repeatWithMaxSize(type.length), type.varying)
+        // *ALL'10' sets every indicator of an array on
+        is BooleanType -> BooleanValue(value.charsToRepeat.startsWith("1"))
+        else -> coerce(value, type)
+    }
 
 /**
  * Coerces a given DataStructValue to a target type.
