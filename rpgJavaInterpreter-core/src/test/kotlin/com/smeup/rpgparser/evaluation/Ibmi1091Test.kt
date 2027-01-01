@@ -67,6 +67,8 @@ open class Ibmi1091Test : AbstractTest() {
                 "E8 []",
                 "E9 00100",
                 "EA 00100",
+                "EB 00100",
+                "EC 00100",
             ),
             "IBMI1091".outputOf(),
         )

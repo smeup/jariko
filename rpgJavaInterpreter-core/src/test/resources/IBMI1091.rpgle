@@ -18,6 +18,7 @@
      D AR              S              3    VARYING DIM(2)
      D I               S              3P 0
      D J               S              3P 0
+     D BIG             S             11P 0
       * Common data: W = C10 = 'banana', C3 = 'a', E = '', AR = 'an' 'AN'
      C                   EVAL      C10 = 'banana'
      C                   EVAL      C3 = 'a'
@@ -322,6 +323,26 @@
      C                   EVAL      R = 'EA 00100'
      C                   ON-ERROR  *PROGRAM
      C                   EVAL      R = 'EA other'
+     C                   ENDMON
+     C     R             DSPLY
+      * EB: %SCANRPL('a' : 'o' : W : BIG)
+      *   gives 00100
+     C                   EVAL      BIG = 4294967297
+     C                   MONITOR
+     C                   EVAL      V = %SCANRPL('a' : 'o' : W : BIG)
+     C                   EVAL      R = 'EB [' + V + ']'
+     C                   ON-ERROR  100
+     C                   EVAL      R = 'EB 00100'
+     C                   ENDMON
+     C     R             DSPLY
+      * EC: %SCANRPL('a' : 'o' : W : 1 : BIG)
+      *   gives 00100
+     C                   EVAL      BIG = 4294967296
+     C                   MONITOR
+     C                   EVAL      V = %SCANRPL('a' : 'o' : W : 1 : BIG)
+     C                   EVAL      R = 'EC [' + V + ']'
+     C                   ON-ERROR  100
+     C                   EVAL      R = 'EC 00100'
      C                   ENDMON
      C     R             DSPLY
      C                   SETON                                        LR
