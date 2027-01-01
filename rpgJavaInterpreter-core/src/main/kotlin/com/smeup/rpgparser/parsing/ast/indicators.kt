@@ -13,6 +13,8 @@ data class IndicatorExpr(
     val index: IndicatorKey,
     override val position: Position? = null,
     val indexExpression: Expression? = null,
+    /** Written *IN(nn), an element of the array *IN, and not *INnn: MOVEA goes on from it to the last element. */
+    val arrayElement: Boolean = false,
 ) : AssignableExpression(position) {
     constructor(dataWrapUpChoice: DataWrapUpChoice, position: Position? = null) :
         this(index = dataWrapUpChoice.name.toIndicatorKey(), position = position)
@@ -21,7 +23,7 @@ data class IndicatorExpr(
      * Constructor for *IN where the index is an expression
      * */
     constructor(index: Expression, position: Position?) :
-        this(index = 0, position = position, indexExpression = index)
+        this(index = 0, position = position, indexExpression = index, arrayElement = true)
 
     override fun size(): Int = 1
 

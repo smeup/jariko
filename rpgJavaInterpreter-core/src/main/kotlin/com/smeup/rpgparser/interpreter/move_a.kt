@@ -228,7 +228,11 @@ private fun moveaDataStructure(
     }
 
     val targetValue: DataStructValue = interpreterCore.eval(target) as DataStructValue
-    var newValue: StringValue = interpreterCore.eval(value).asString()
+    var newValue: StringValue = valueFromSourceExpression(interpreterCore, value).asString()
+    // (P) blanks what the value moved leaves free (verified on IBM i, jariko issue 1109)
+    if (operationExtender != null && newValue.length() < targetValue.len) {
+        newValue = StringValue(newValue.value.padEnd(targetValue.len))
+    }
     var endIndex: Int = newValue.length()
 
     if (endIndex > targetValue.len) {
@@ -295,7 +299,17 @@ private fun moveaString(
     if (target.type() is ArrayType && startIndex !in 1..target.type().numberOfElements()) {
         throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("MOVEA from element $startIndex of ${target.type().numberOfElements()}")
     }
-    val realSize = target.type().elementSize() * (target.type().numberOfElements() - startIndex + 1)
+    val targetType = target.type()
+    // a VARYING field that is not an array keeps its current length (verified on IBM i, jariko issue 1109)
+    val realSize =
+        if (targetType is StringType && targetType.varying) {
+            interpreterCore
+                .get(target.variable.referred!!)
+                .asString()
+                .value.length
+        } else {
+            targetType.elementSize() * (targetType.numberOfElements() - startIndex + 1)
+        }
     var newValue = valueFromSourceExpression(interpreterCore, value).takeFirst(realSize).asString()
     if (newValue.value.length < realSize) {
         val other =
@@ -326,13 +340,42 @@ private fun valueFromSourceExpression(
     interpreterCore: InterpreterCore,
     valueExpression: Expression,
 ): Value =
-    if (valueExpression is ArrayAccessExpr) {
+    if (valueExpression is IndicatorExpr) {
+        indicatorsFrom(interpreterCore, valueExpression)
+    } else if (valueExpression is ArrayAccessExpr) {
         val arrayValueRaw = interpreterCore.eval(valueExpression.array) as ArrayValue
         val index = (interpreterCore.eval(valueExpression.index) as NumberValue).bigDecimal.toInt()
         arrayValueRaw.concatenateElementsFrom(index)
     } else {
         interpreterCore.eval(valueExpression)
     }
+
+/**
+ * An indicator moved by MOVEA, a character each. *IN(nn) is an element of an array: the indicators from nn to the last
+ * one are moved. *INnn is one indicator (verified on IBM i, jariko issue 1109).
+ */
+private fun indicatorsFrom(
+    interpreterCore: InterpreterCore,
+    indicator: IndicatorExpr,
+): StringValue {
+    val start =
+        indicator.indexExpression?.let {
+            interpreterCore
+                .eval(it)
+                .asInt()
+                .value
+                .toInt()
+        } ?: indicator.index
+    if (indicator.arrayElement && start !in ALL_PREDEFINED_INDEXES) {
+        throw ProgramStatusCode.ARRAY_INDEX_NOT_VALID.toThrowable("MOVEA from *IN($start)")
+    }
+    val end = if (indicator.arrayElement) ALL_PREDEFINED_INDEXES.last else start
+    val characters =
+        (start..end).joinToString("") {
+            if (interpreterCore.eval(IndicatorExpr(it)).asBoolean().value) "1" else "0"
+        }
+    return StringValue(characters)
+}
 
 /**
  * Coerces `sourceValue` to match `targetType` based on specified numeric conversion rules, especially
