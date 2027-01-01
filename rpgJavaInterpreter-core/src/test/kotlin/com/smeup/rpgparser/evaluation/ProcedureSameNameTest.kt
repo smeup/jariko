@@ -49,4 +49,16 @@ open class ProcedureSameNameTest : AbstractTest() {
             )
         assertEquals(expected, "STNAMEA".outputOf().map { it.trimEnd() })
     }
+
+    @Test
+    fun staticVariablesGetTheValuesOfTheCalledProgram() {
+        val expected =
+            listOf(
+                "ARRAY 1",
+                "COPY 1",
+                "ARRAY 2",
+                "COPY 2",
+            )
+        assertEquals(expected, "STCALLA".outputOf().map { it.trimEnd() })
+    }
 }
