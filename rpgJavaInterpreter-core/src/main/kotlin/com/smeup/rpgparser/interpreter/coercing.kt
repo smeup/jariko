@@ -146,8 +146,8 @@ private fun coerceString(
             // return StringValue(value.value, type.varying)
         }
         is ArrayType -> {
-            if (type.element is StringType || type.element is CharacterType) {
-                // every element of a string array gets the string, cut or padded as a single field of its type
+            if (type.element is StringType || type.element is CharacterType || type.element is BooleanType) {
+                // every element of a string or indicator array gets the string, cut or padded as a single field of its type
                 createArrayValue(type.element, type.nElements) {
                     coerceString(value, type.element)
                 }

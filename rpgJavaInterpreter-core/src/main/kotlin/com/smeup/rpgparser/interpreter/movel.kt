@@ -167,13 +167,15 @@ fun movelFactorAsScalar(
 ): Value {
     moveIntoDateOrTimestamp(target, value, dataAttributes, interpreterCore, temporalSourceOnly = true)?.let { return it }
     val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
+    // *IN evaluates to a string, not to an array: MOVEL gives every indicator the leftmost character
+    if (target is GlobalIndicatorExpr) return interpreterCore.assign(target, BooleanValue(source.chars.take(1) == "1"))
     val valueToMove: String = source.chars
     return when (target.type()) {
         is ArrayType -> {
             // For each element of array apply MOVEL
-            val arrayValue: ConcreteArrayValue = interpreterCore.eval(target) as ConcreteArrayValue
+            val arrayValue: ArrayValue = interpreterCore.eval(target) as ArrayValue
             val valueToApplyMoveElementType: Type = (target.type() as ArrayType).element
-            arrayValue.elements.forEachIndexed { index, el ->
+            arrayValue.elements().forEachIndexed { index, el ->
                 arrayValue.setElement(
                     index + 1,
                     source.charsFor(valueToApplyMoveElementType),
@@ -221,12 +223,14 @@ fun move(
         }
         moveIntoDateOrTimestamp(target, value, dataAttributes, interpreterCore)?.let { return it }
         val source = getStringOfValueBaseOfTarget(target, interpreterCore, value, dataAttributes)
+        // *IN evaluates to a string, not to an array: MOVE gives every indicator the rightmost character
+        if (target is GlobalIndicatorExpr) return interpreterCore.assign(target, BooleanValue(source.chars.takeLast(1) == "1"))
         val valueToMove: String = source.chars
         if (target.type() is ArrayType) {
             // for each element of array apply move
-            val arrayValue: ConcreteArrayValue = interpreterCore.eval(target) as ConcreteArrayValue
+            val arrayValue: ArrayValue = interpreterCore.eval(target) as ArrayValue
             val valueToApplyMoveElementType: Type = (target.type() as ArrayType).element
-            arrayValue.elements.forEachIndexed { index, el ->
+            arrayValue.elements().forEachIndexed { index, el ->
                 arrayValue.setElement(
                     index + 1,
                     stringToValue(
@@ -651,7 +655,7 @@ private fun stringToValue(
             }
         }
 
-        is BooleanType -> return StringValue(value)
+        is BooleanType -> return BooleanValue(value == "1")
 
         is DataStructureType -> {
             return DataStructValue(value)
