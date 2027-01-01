@@ -17,6 +17,7 @@
 package com.smeup.rpgparser.jvminterop
 
 import com.smeup.rpgparser.execution.Configuration
+import com.smeup.rpgparser.execution.MainExecutionContext
 import com.smeup.rpgparser.interpreter.*
 import com.smeup.rpgparser.interpreter.Function
 import com.smeup.rpgparser.logging.defaultLoggingConfiguration
@@ -24,6 +25,7 @@ import com.smeup.rpgparser.logging.loadLogConfiguration
 import com.smeup.rpgparser.parsing.ast.Api
 import com.smeup.rpgparser.parsing.ast.ApiDescriptor
 import com.smeup.rpgparser.parsing.ast.ApiId
+import com.smeup.rpgparser.parsing.ast.CompilationUnit
 import com.smeup.rpgparser.parsing.ast.MuteAnnotationExecuted
 import com.smeup.rpgparser.parsing.facade.Copy
 import com.smeup.rpgparser.parsing.facade.CopyId
@@ -104,7 +106,11 @@ open class JavaSystemInterface(
     private val copies = HashMap<CopyId, Copy?>()
     private val apiDescriptors = HashMap<ApiId, ApiDescriptor>()
     private val apis = HashMap<ApiId, Api>()
-    private val functions = HashMap<String, Function>()
+    private val javaFunctions = HashMap<String, Optional<Function>>()
+
+    // A procedure name belongs to its module: two programs can have different procedures with the same name.
+    // By identity, because hashing a CompilationUnit means hashing its whole tree.
+    private val rpgFunctions = IdentityHashMap<CompilationUnit, HashMap<String, Function>>()
 
     fun addJavaInteropPackage(packageName: String) {
         javaInteropPackages.add(packageName)
@@ -152,10 +158,12 @@ open class JavaSystemInterface(
     override fun findFunction(
         globalSymbolTable: ISymbolTable,
         name: String,
-    ): Function? =
-        functions.computeIfAbsent(name) {
-            findFunctionInPackages(name) ?: RpgFunction.fromCurrentProgram(name)
-        }
+    ): Function? {
+        val javaFunction = javaFunctions.getOrPut(name) { Optional.ofNullable(findFunctionInPackages(name)) }
+        if (javaFunction.isPresent) return javaFunction.get()
+        val cu = MainExecutionContext.getProgramStack().peek().cu
+        return rpgFunctions.getOrPut(cu) { HashMap() }.getOrPut(name) { RpgFunction.fromCurrentProgram(name) }
+    }
 
     private fun findFunctionInPackages(functionName: String): Function? =
         javaInteropPackages

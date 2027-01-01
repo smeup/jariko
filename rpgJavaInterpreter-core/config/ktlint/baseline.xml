@@ -190,8 +190,8 @@
         <error line="31" column="7" source="standard:class-naming" />
     </file>
     <file name="src/main/kotlin/com/smeup/rpgparser/jvminterop/JavaSystemInterface.kt">
-        <error line="20" column="1" source="standard:no-wildcard-imports" />
-        <error line="33" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+        <error line="35" column="1" source="standard:no-wildcard-imports" />
     </file>
     <file name="src/main/kotlin/com/smeup/rpgparser/jvminterop/jvm_program.kt">
         <error line="1" column="1" source="standard:filename" />
