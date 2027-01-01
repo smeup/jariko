@@ -64,4 +64,30 @@ open class Ibmi1069Test : AbstractTest() {
             "IBMI1069".outputOf(),
         )
     }
+
+    /** Arrays of different size into a subfield or %SUBARR, type A subfields, integer and binary arrays. */
+    @Test
+    fun issue1069ShorterArraysAndTypeASubfields() {
+        assertEquals(
+            listOf(
+                "Q1 11|18|30|",
+                "Q2 11|18|30|",
+                "Q3 1|-2|30|",
+                "Q4 1  |22 |z  |",
+                "Q5 1  |22 |z  |",
+                "U1 2|-4|30|",
+                "U2 10|2|-4|",
+                "U3 1|-2|30|",
+                "A1 aw |aw |aw |",
+                "A2 ab |ab |ab |",
+                "A3 z  |z  |z  |",
+                "A4 -2 |-2 |-2 |",
+                "I1 11|18|30|",
+                "I2 11|18|30|",
+                "I3 11|18|30|",
+                "I4 11|18|30|",
+            ),
+            "IBMI1069C".outputOf(),
+        )
+    }
 }
