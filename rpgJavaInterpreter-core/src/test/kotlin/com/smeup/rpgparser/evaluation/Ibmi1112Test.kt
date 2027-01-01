@@ -259,4 +259,16 @@ open class Ibmi1112Test : AbstractTest() {
             "IBMI1112B".outputOf(),
         )
     }
+
+    /** *CURSYM in a subprocedure. */
+    @Test
+    fun issue1112CurrencySymbolInProcedure() {
+        assertEquals(listOf("P1 [ £1,234.50]"), "IBMI1112C".outputOf())
+    }
+
+    /** *CURSYM with the currency symbol of ctl-opt. */
+    @Test
+    fun issue1112CtlOptCurrencySymbol() {
+        assertEquals(listOf("F1 [    £12.50]"), "IBMI1112D".outputOf())
+    }
 }
