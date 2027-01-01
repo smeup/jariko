@@ -16,7 +16,7 @@
      D V10             S             10    VARYING
      D DS              DS
      D  F8                            8
-      * C1: MOVEA '11011' *IN(41) gives [11011]
+      * C1: MOVEA *IN(41) C5 gives [11011]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -27,7 +27,7 @@
      C                   EVAL      MSG = MSG + C5
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C2: MOVEA '11011' *IN(41) gives [101]
+      * C2: MOVEA *IN(42) C3 gives [101]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -38,7 +38,7 @@
      C                   EVAL      MSG = MSG + C3
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C3: MOVEA '11011' *IN(41) gives [101zz]
+      * C3: MOVEA *IN(97) C5 gives [101zz]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -49,7 +49,7 @@
      C                   EVAL      MSG = MSG + C5
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C4: MOVEA '11011' *IN(41) gives [101  ]
+      * C4: MOVEA(P) *IN(97) C5 gives [101  ]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -60,7 +60,7 @@
      C                   EVAL      MSG = MSG + C5
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C5: MOVEA '11011' *IN(41) gives [10000/00101]
+      * C5: MOVEA *IN C99 gives [10000/00101]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -73,7 +73,7 @@
      C                   EVAL      MSG = MSG + %SUBST(C99:95:5)
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C6: MOVEA '11011' *IN(41) gives [011/000]
+      * C6: MOVEA *IN(43) A3 gives [011/000]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -89,7 +89,7 @@
      C                   EVAL      MSG = MSG + A3(2)
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C7: MOVEA '11011' *IN(41) gives [101/   ]
+      * C7: MOVEA(P) *IN(97) A3 gives [101/   ]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -105,7 +105,7 @@
      C                   EVAL      MSG = MSG + A3(2)
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C8: MOVEA '11011' *IN(41) gives [zzz/110/110]
+      * C8: MOVEA *IN(41) A3(3) gives [zzz/110/110]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -123,7 +123,7 @@
      C                   EVAL      MSG = MSG + A3(4)
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * C9: MOVEA '11011' *IN(41) gives [11011000]
+      * C9: MOVEA *IN(41) F8 gives [11011000]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -134,7 +134,7 @@
      C                   EVAL      MSG = MSG + F8
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CA: MOVEA '11011' *IN(41) gives [1       ]
+      * CA: MOVEA(P) *IN(99) F8 gives [1       ]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -145,7 +145,7 @@
      C                   EVAL      MSG = MSG + F8
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CB: MOVEA '11011' *IN(41) gives [1101100]
+      * CB: MOVEA *IN(41) V10 gives [1101100]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -156,7 +156,7 @@
      C                   EVAL      MSG = MSG + V10
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CC: MOVEA '11011' *IN(41) gives [11011000]
+      * CC: MOVEA *IN(41) DS gives [11011000]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -167,7 +167,7 @@
      C                   EVAL      MSG = MSG + F8
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CG: MOVEA '11011' *IN(41) gives [1101100]
+      * CG: MOVEA(P) *IN(41) V10 gives [1101100]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -181,7 +181,7 @@
      C                   EVAL      AV(1) = 'ABC'
      C                   EVAL      AV(2) = 'DEF'
      C                   EVAL      AV(3) = 'GHI'
-      * CJ: MOVEA '11011' *IN(41) gives [ABCDEFG]
+      * CJ: MOVEA AV V10 gives [ABCDEFG]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -192,7 +192,7 @@
      C                   EVAL      MSG = MSG + V10
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CK: MOVEA '11011' *IN(41) gives [AB]
+      * CK: MOVEA AV V10 gives [AB]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -203,7 +203,7 @@
      C                   EVAL      MSG = MSG + V10
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CL: MOVEA '11011' *IN(41) gives [ABCDEFGHI ]
+      * CL: MOVEA(P) AV V10 gives [ABCDEFGHI ]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -214,7 +214,7 @@
      C                   EVAL      MSG = MSG + V10
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CM: MOVEA '11011' *IN(41) gives [1      ]
+      * CM: MOVEA(P) *IN(99) V10 gives [1      ]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -225,7 +225,7 @@
      C                   EVAL      MSG = MSG + V10
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CN: MOVEA '11011' *IN(41) gives []
+      * CN: MOVEA AV V10 gives []
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)
@@ -236,7 +236,7 @@
      C                   EVAL      MSG = MSG + V10
      C                   EVAL      MSG = MSG + ']'
      C     MSG           DSPLY
-      * CO: MOVEA '11011' *IN(41) gives [GHI    ]
+      * CO: MOVEA(P) AV(3) V10 gives [GHI    ]
      C                   SETOFF                                       414243
      C                   MOVEA     '11011'       *IN(41)
      C                   MOVEA     '101'         *IN(97)

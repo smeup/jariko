@@ -52,4 +52,23 @@ open class Ibmi1109Test : AbstractTest() {
             "IBMI1109".outputOf(),
         )
     }
+
+    /** MOVEA from one indicator, from a wrong index, and into a data structure with (P). */
+    @Test
+    fun issue1109SingleIndicatorAndBadIndex() {
+        assertEquals(
+            listOf(
+                "S1 [1zzzzz]",
+                "S2 [1     ]",
+                "S3 [1zzzzz]",
+                "S4 ERR [zzzzz]",
+                "S5 ERR [zzzzz]",
+                "S6 [01zzz]",
+                "D1 [1       ]",
+                "D2 [DEFGHIzz]",
+                "D3 [GHI     ]",
+            ),
+            "IBMI1109B".outputOf(),
+        )
+    }
 }
