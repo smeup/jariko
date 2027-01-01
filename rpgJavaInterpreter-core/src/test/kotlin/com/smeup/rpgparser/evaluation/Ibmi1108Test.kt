@@ -55,4 +55,18 @@ open class Ibmi1108Test : AbstractTest() {
             "IBMI1108".outputOf(),
         )
     }
+
+    /** MOVEA starting past the end of the array. */
+    @Test
+    fun issue1108MoveaPastTheEnd() {
+        assertEquals(
+            listOf(
+                "P5 ERR [zzz]",
+                "P6 ERR [zzz]",
+                "N5 ERR [zzz]",
+                "N6 ERR [zzz]",
+            ),
+            "IBMI1108B".outputOf(),
+        )
+    }
 }
