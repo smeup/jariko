@@ -133,6 +133,8 @@ internal fun RpgParser.Bif_editcContext.toAst(conf: ToAstConfiguration = ToAstCo
 /** %EDITC: with a third parameter it is an [EditcFillExpr]. */
 internal fun RpgParser.Bif_editcContext.toAstWithThirdParameter(conf: ToAstConfiguration = ToAstConfiguration()): Expression {
     val third = this.bif_editccurrency() ?: return toAst(conf)
+    // a hex literal is not decoded, so it is ignored as it always was
+    if (third.literal()?.text?.startsWith("X", ignoreCase = true) == true) return toAst(conf)
     val literal = third.literal()?.toAst(conf) as? StringLiteral
     return EditcFillExpr(
         this.expression(0).toAst(conf),

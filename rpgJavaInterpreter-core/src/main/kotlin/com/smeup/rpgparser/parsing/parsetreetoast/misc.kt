@@ -466,9 +466,9 @@ fun RContext.toAst(
         } ?: emptyList()
     checkAstCreationErrors(phase = AstHandlingPhase.CompileTimeArraysCreation)
 
+    val hspecs = this.findAllDescendants(Hspec_fixedContext::class)
     val directives =
-        this
-            .findAllDescendants(Hspec_fixedContext::class)
+        hspecs
             .mapNotNull {
                 it.runParserRuleContext(conf) { context -> kotlin.runCatching { context.toAst(conf) }.getOrNull() }
             }.flatten()
@@ -533,7 +533,7 @@ fun RContext.toAst(
         procedures?.onEach { procedureUnit ->
             procedureUnit.parent = compilationUnit
         }
-        compilationUnit.applyCurrencySymbol(this.findAllDescendants(Hspec_fixedContext::class))
+        compilationUnit.applyCurrencySymbol(hspecs, this.ctl_opt())
         compilationUnit
     }.postProcess()
 }

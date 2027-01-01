@@ -28,13 +28,30 @@ fun List<RpgParser.Hspec_fixedContext>.currencySymbol(): String? =
             ?.joinToString(separator = "") { it.text }
     }
 
-/** *CURSYM of %EDITC is the symbol set in the H specifications (jariko issue 1112). */
-internal fun CompilationUnit.applyCurrencySymbol(hspecs: List<RpgParser.Hspec_fixedContext>) {
-    val symbol = hspecs.currencySymbol() ?: return
-    specificProcess(EditcFillExpr::class.java) {
-        if (it.jobCurrency) it.currencySymbol = symbol
+/** *CURSYM of %EDITC is the symbol set in the H specifications or in ctl-opt (jariko issue 1112). */
+internal fun CompilationUnit.applyCurrencySymbol(
+    hspecs: List<RpgParser.Hspec_fixedContext>,
+    ctlOpts: List<RpgParser.Ctl_optContext>,
+) {
+    val symbol = hspecs.currencySymbol() ?: ctlOpts.ctlOptCurrencySymbol() ?: return
+    // the subprocedures are not children of the compilation unit
+    (listOf(this) + procedures.orEmpty()).forEach { unit ->
+        unit.specificProcess(EditcFillExpr::class.java) {
+            if (it.jobCurrency) it.currencySymbol = symbol
+        }
     }
 }
+
+// in ctl-opt the keyword and its parenthesized argument are two nodes
+private val CTL_OPT_ARGUMENT = Regex("\\('(.+)'\\)")
+
+private fun List<RpgParser.Ctl_optContext>.ctlOptCurrencySymbol(): String? =
+    asSequence()
+        .flatMap { it.children.zipWithNext() }
+        .firstOrNull { (keyword, _) -> keyword.text.equals("CURSYM", ignoreCase = true) }
+        ?.let { (_, argument) -> CTL_OPT_ARGUMENT.matchEntire(argument.text) }
+        ?.groupValues
+        ?.get(1)
 
 fun RpgParser.Hs_actgrpContext.toAst(conf: ToAstConfiguration = ToAstConfiguration()): ActivationGroupDirective {
     require(this.hs_actgrp_parm() != null)

@@ -788,13 +788,15 @@ class ExpressionEvaluation(
 
     override fun eval(expression: EditcExpr): Value =
         proxyLogging(expression) {
-            editByCode(expression, expression.value, editCodeOf(expression, expression.format))
+            val n = expression.value.evalWith(this)
+            editByCode(n, expression.value, editCodeOf(expression, expression.format))
         }
 
     override fun eval(expression: EditcFillExpr): Value =
         proxyLogging(expression) {
+            val n = expression.value.evalWith(this)
             val code = editCodeOf(expression, expression.format)
-            val edited = editByCode(expression, expression.value, code).value
+            val edited = editByCode(n, expression.value, code).value
             StringValue(
                 if (expression.asteriskFill) {
                     edited.withAsteriskFill(code)
@@ -816,13 +818,10 @@ class ExpressionEvaluation(
     }
 
     private fun editByCode(
-        expression: Expression,
+        n: Value,
         argument: Expression,
         code: String,
-    ): StringValue {
-        val n = argument.evalWith(this)
-        return n.asDecimal().formatAs(code, argument.editedType(n), localizationContext.decedit)
-    }
+    ): StringValue = n.asDecimal().formatAs(code, argument.editedType(n), localizationContext.decedit)
 
     override fun eval(expression: DiffExpr): Value =
         proxyLogging(expression) {
