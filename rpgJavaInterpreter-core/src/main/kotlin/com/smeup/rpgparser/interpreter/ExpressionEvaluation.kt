@@ -851,13 +851,14 @@ class ExpressionEvaluation(
         start: Expression?,
         length: Expression?,
     ): IntRange {
-        val from = start?.let { evalAsLong(it).toInt() } ?: 1
+        // checked as long values: as int ones, values over the range would wrap to legal ones
+        val from = start?.let { evalAsLong(it) } ?: 1L
         val available = size - from + 1
-        val count = length?.let { evalAsLong(it).toInt() } ?: available
+        val count = length?.let { evalAsLong(it) } ?: available
         if (from !in 1..maxOf(1, size) || count !in 0..available) {
             throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("Start $from and length $count of $size characters")
         }
-        return from - 1 until from - 1 + count
+        return (from - 1).toInt() until (from - 1 + count).toInt()
     }
 
     // matches lie entirely within start and length, do not overlap and the replacement is not scanned again
@@ -870,9 +871,12 @@ class ExpressionEvaluation(
             if (search.isEmpty()) {
                 throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("%SCANRPL of an empty search string")
             }
+            var found = source.indexOf(search, range.first)
+            if (found < 0 || found + search.length - 1 > range.last) {
+                return@proxyLogging StringValue(source)
+            }
             val result = StringBuilder(source.length)
             var copied = 0
-            var found = source.indexOf(search, range.first)
             while (found >= 0 && found + search.length - 1 <= range.last) {
                 result.append(source, copied, found).append(replacement)
                 copied = found + search.length
