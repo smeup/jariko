@@ -23,6 +23,7 @@ import com.smeup.rpgparser.parsing.ast.*
 import com.smeup.rpgparser.parsing.ast.AssignmentOperator.*
 import com.smeup.rpgparser.parsing.parsetreetoast.error
 import com.smeup.rpgparser.parsing.parsetreetoast.resolveAndValidate
+import com.smeup.rpgparser.parsing.parsetreetoast.todo
 import com.smeup.rpgparser.utils.ComparisonOperator.*
 import com.strumenta.kolasu.model.Position
 import com.strumenta.kolasu.model.ReferenceByName
@@ -838,7 +839,8 @@ open class InternalInterpreter(
         length: Long,
     ) {
         val type = field.type()
-        require(type is StringType && type.varying) { "%LEN can be assigned only for a VARYING field: ${field.render()}" }
+        // IBM i does not compile it for a fixed-length field
+        if (type !is StringType || !type.varying) field.todo("%LEN can be assigned only for a VARYING field")
         if (length < 0) {
             throw ProgramStatusCode.INTERMEDIATE_RESULT_TOO_SMALL.toThrowable("%LEN of ${field.render()} set to $length")
         }
