@@ -3689,7 +3689,9 @@ data class TestnStmt(
     }
 
     override fun execute(interpreter: InterpreterCore) {
-        if (expression.type() !is StringType) {
+        // a data structure subfield declared with type A is a CharacterType
+        val type = expression.type()
+        if (type !is StringType && type !is CharacterType) {
             throw UnsupportedOperationException("The result expression is not a String type")
         }
         val value = (interpreter.eval(expression) as StringValue).value
