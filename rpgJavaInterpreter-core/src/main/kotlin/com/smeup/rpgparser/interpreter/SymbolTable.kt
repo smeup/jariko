@@ -37,6 +37,12 @@ class SymbolTable : ISymbolTable {
     internal var version = 0L
         private set
 
+    /** The program that declares the procedure this table belongs to, see [staticStorageName]. */
+    internal var declaringProgram: String? = null
+
+    override fun getStaticSymbolTable(procedureName: String): ISymbolTable =
+        staticSymbolTableOf(staticStorageName(procedureName, declaringProgram))
+
     /**
      * The data stored in this table while a native frame watches it (see WriteLog), so that after a call the frame
      * reads again only what was stored; null while nothing watches, the old runtime's case: one test per store.
