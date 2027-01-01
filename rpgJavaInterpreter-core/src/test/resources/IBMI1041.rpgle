@@ -142,5 +142,5 @@
      C                   EVAL      MSG = 'E2 00103 [' + V + '] '
      C                   EVAL      MSG = MSG + %CHAR(%LEN(V))
      C     MSG           DSPLY
-     C                   SETON                                        LR
      C                   ENDMON
+     C                   SETON                                        LR
