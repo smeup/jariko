@@ -399,6 +399,12 @@ fun Expression.type(): Type {
         is SubstExpr -> {
             return this.string.type()
         }
+        is UpperExpr -> {
+            return this.value.type()
+        }
+        is LowerExpr -> {
+            return this.value.type()
+        }
         is SubarrExpr -> {
             return this.array.type()
         }

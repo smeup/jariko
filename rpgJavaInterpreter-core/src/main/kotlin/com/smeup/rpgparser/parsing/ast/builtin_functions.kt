@@ -187,8 +187,8 @@ data class TrimrExpr(
 @Serializable
 data class UpperExpr(
     var value: Expression,
-    val start: Expression? = null,
-    val length: Expression? = null,
+    var start: Expression? = null,
+    var length: Expression? = null,
     override val position: Position? = null,
 ) : Expression(position) {
     override val loggableEntityName: String
@@ -206,8 +206,8 @@ data class UpperExpr(
 @Serializable
 data class LowerExpr(
     var value: Expression,
-    val start: Expression? = null,
-    val length: Expression? = null,
+    var start: Expression? = null,
+    var length: Expression? = null,
     override val position: Position? = null,
 ) : Expression(position) {
     override val loggableEntityName: String

@@ -45,6 +45,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %LOOKUPGT | Full | Binary search for first value > target; requires ASCEND or DESCEND array definition | - |
 | %LOOKUPLE | Full | Binary search for last value <= target; requires ASCEND or DESCEND array definition | - |
 | %LOOKUPLT | Full | Binary search for last value < target; requires ASCEND or DESCEND array definition | - |
+| %LOWER | Full | As %UPPER, to lower case | `C                   EVAL      r = %LOWER('ABC':2)` — gives `Abc` |
 | %MINUTES | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %MONTHS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %MSECONDS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
@@ -82,6 +83,7 @@ In this document, we are going to list which **Built in functions** are so far i
 | %UCS2 | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %UNS | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
 | %UNSH | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
+| %UPPER | Full | Upper case of the whole string, or of the characters from start, for length | `C                   EVAL      r = %UPPER('abc':2)` — gives `aBC` |
 | %XFOOT | Partial | Only a plain array name is accepted, so qualified subfields and `%SUBARR` throw | `Da                S              5  0 DIM(3)`<br>`Dn                S              7  0`<br>`C                   EVAL      n=%XFOOT(%SUBARR(a:1:2))` — throws "only allowed for array expression" |
 | %XLATE | Partial | The last character is not translated when it is at the start position, and replacements are chained | `C                   EVAL      MSG='['+%XLATE('ab':'bc':'ab')+']'` — gives `cc`, expected `bc` |
 | %XML | Not implemented | Accepted by the grammar, but the AST conversion has no case for it | - |
