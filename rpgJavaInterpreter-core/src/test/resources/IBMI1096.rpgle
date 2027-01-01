@@ -14,6 +14,10 @@
      D C5              S              5A
      D V5              S              5A    VARYING
      D ARR             S              3A    DIM(2)
+     D DS1             DS
+     D  ZON                           3S 0
+     D  ZCH                           3A   OVERLAY(ZON)
+     D  SUB                           3A
      C                   EVAL      C3 = '123'
      C                   SETOFF                                       616263
      C                   TESTN                   C3                   616263
@@ -369,9 +373,34 @@
      C                   TESTN                   V5                   616263
      C                   EVAL      MSG = 'V6 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
+     C                   EVAL      SUB = '12J'
+     C                   SETOFF                                       616263
+     C                   TESTN                   SUB                  616263
+     C                   EVAL      MSG = 'P1 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
      C                   EVAL      ARR(2) = '12J'
      C                   SETOFF                                       616263
      C                   TESTN                   ARR(2)               616263
      C                   EVAL      MSG = 'E1 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
+     C                   EVAL      ZON = -12
+     C                   SETOFF                                       616263
+     C                   TESTN                   ZCH                  616263
+     C                   EVAL      MSG = 'Z1 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
+     C                   EVAL      ZON = 12
+     C                   SETOFF                                       616263
+     C                   TESTN                   ZCH                  616263
+     C                   EVAL      MSG = 'Z2 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
+     C                   EVAL      ZON = -120
+     C                   SETOFF                                       616263
+     C                   TESTN                   ZCH                  616263
+     C                   EVAL      MSG = 'Z3 [' + *IN61 + *IN62 + *IN63 + ']'
+     C     MSG           DSPLY
+     C                   EVAL      ZON = 0
+     C                   SETOFF                                       616263
+     C                   TESTN                   ZCH                  616263
+     C                   EVAL      MSG = 'Z4 [' + *IN61 + *IN62 + *IN63 + ']'
      C     MSG           DSPLY
      C                   SETON                                        LR
