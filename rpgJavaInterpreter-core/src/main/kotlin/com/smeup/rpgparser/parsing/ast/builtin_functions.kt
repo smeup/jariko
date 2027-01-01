@@ -183,6 +183,44 @@ data class TrimrExpr(
     override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
 }
 
+// %UPPER
+@Serializable
+data class UpperExpr(
+    var value: Expression,
+    var start: Expression? = null,
+    var length: Expression? = null,
+    override val position: Position? = null,
+) : Expression(position) {
+    override val loggableEntityName: String
+        get() = "%UPPER"
+
+    override fun render(): String {
+        val arguments = listOfNotNull(value, start, length).joinToString(" : ") { it.render() }
+        return "%UPPER($arguments)"
+    }
+
+    override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
+}
+
+// %LOWER
+@Serializable
+data class LowerExpr(
+    var value: Expression,
+    var start: Expression? = null,
+    var length: Expression? = null,
+    override val position: Position? = null,
+) : Expression(position) {
+    override val loggableEntityName: String
+        get() = "%LOWER"
+
+    override fun render(): String {
+        val arguments = listOfNotNull(value, start, length).joinToString(" : ") { it.render() }
+        return "%LOWER($arguments)"
+    }
+
+    override fun evalWith(evaluator: Evaluator): Value = evaluator.eval(this)
+}
+
 // %TRIML
 @Serializable
 data class TrimlExpr(

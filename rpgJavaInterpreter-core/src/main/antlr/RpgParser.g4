@@ -2203,6 +2203,8 @@ bif: bif_abs
       | bif_ucs2
       | bif_uns
       | bif_unsh
+      | bif_upper
+      | bif_lower
       | bif_xfoot
       | bif_xlate
       | bif_xml
@@ -2299,6 +2301,8 @@ bif_trimr: BIF_TRIMR OPEN_PAREN string=expression (COLON trimcharacters=expressi
 bif_ucs2: BIF_UCS2 OPEN_PAREN expression CLOSE_PAREN;
 bif_uns: BIF_UNS OPEN_PAREN expression CLOSE_PAREN;
 bif_unsh: BIF_UNSH OPEN_PAREN expression CLOSE_PAREN;
+bif_upper: BIF_UPPER OPEN_PAREN string=expression (COLON start=expression (COLON length=expression)? )? CLOSE_PAREN;
+bif_lower: BIF_LOWER OPEN_PAREN string=expression (COLON start=expression (COLON length=expression)? )? CLOSE_PAREN;
 bif_xfoot: BIF_XFOOT OPEN_PAREN arrayexpression=expression CLOSE_PAREN;
 bif_xlate: BIF_XLATE OPEN_PAREN from=expression COLON to=expression COLON string=expression (COLON startpos=expression)? CLOSE_PAREN;
 bif_xml: BIF_XML OPEN_PAREN xmldocument=expression (COLON options=expression)? CLOSE_PAREN;
@@ -2380,6 +2384,8 @@ bif_code: BIF_ABS
 	  | BIF_UCS2
 	  | BIF_UNS
 	  | BIF_UNSH
+	  | BIF_UPPER
+	  | BIF_LOWER
 	  | BIF_XFOOT
 	  | BIF_XLATE
 	  | BIF_XML

@@ -810,6 +810,44 @@ class ExpressionEvaluation(
             StringValue(evalAsString(expression.value).trimStart { it in chars })
         }
 
+    override fun eval(expression: UpperExpr): Value =
+        proxyLogging(expression) {
+            convertCase(expression.value, expression.start, expression.length, Char::uppercaseChar)
+        }
+
+    override fun eval(expression: LowerExpr): Value =
+        proxyLogging(expression) {
+            convertCase(expression.value, expression.start, expression.length, Char::lowercaseChar)
+        }
+
+    /**
+     * %UPPER and %LOWER convert the characters from [start], for [length], and return the whole string. A start outside
+     * the string, or a length that goes past its end, is status 100; an empty string accepts start 1. A Latin-1 letter
+     * whose other case is not one keeps its case, as y with diaeresis does (verified on IBM i, jariko issue 1090).
+     */
+    private fun convertCase(
+        value: Expression,
+        start: Expression?,
+        length: Expression?,
+        convert: (Char) -> Char,
+    ): Value {
+        val characters = evalAsString(value).toCharArray()
+        val from = start?.let { evalAsLong(it).toInt() } ?: 1
+        val available = characters.size - from + 1
+        val count = length?.let { evalAsLong(it).toInt() } ?: available
+        if (from !in 1..maxOf(1, characters.size) || count !in 0..available) {
+            throw ProgramStatusCode.VALUE_OUT_OF_RANGE.toThrowable("Start $from and length $count of ${characters.size} characters")
+        }
+        for (index in from - 1 until from - 1 + count) {
+            val character = characters[index]
+            val converted = convert(character)
+            if (character > '\u00ff' || converted <= '\u00ff') {
+                characters[index] = converted
+            }
+        }
+        return StringValue(String(characters))
+    }
+
     override fun eval(expression: TrimExpr) =
         proxyLogging(expression) {
             val chars = charactersToTrim(expression.charactersToTrim)
