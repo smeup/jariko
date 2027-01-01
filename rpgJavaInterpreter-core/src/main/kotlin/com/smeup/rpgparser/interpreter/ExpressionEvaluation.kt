@@ -1261,29 +1261,30 @@ private fun lookupBinarySearch(
     operator: ComparisonOperator,
     isAscending: Boolean,
     charset: java.nio.charset.Charset,
-): Int =
-    when (operator) {
-        ComparisonOperator.LE ->
-            lookupBinarySearchWithComparator(values, { compareElement(it, target, charset) <= 0 }, isAscending, true)
-        ComparisonOperator.LT ->
-            lookupBinarySearchWithComparator(values, { compareElement(it, target, charset) < 0 }, isAscending, true)
-        ComparisonOperator.GE ->
-            lookupBinarySearchWithComparator(values, { compareElement(it, target, charset) >= 0 }, isAscending, false)
-        ComparisonOperator.GT ->
-            lookupBinarySearchWithComparator(values, { compareElement(it, target, charset) > 0 }, isAscending, false)
-        ComparisonOperator.EQ -> {
-            // the first element, in the order of the array, that is not before the target, if equal to it: the
-            // first of several equal elements, on ASCEND and DESCEND arrays (verified on IBM i, jariko issue 894)
-            val candidate =
-                if (isAscending) {
-                    lookupBinarySearchWithComparator(values, { compareElement(it, target, charset) >= 0 }, true, false)
-                } else {
-                    lookupBinarySearchWithComparator(values, { compareElement(it, target, charset) <= 0 }, false, true)
-                }
-            if (candidate != -1 && areEquals(values[candidate], target)) candidate else -1
-        }
+): Int {
+    fun nearest(
+        searchingForLower: Boolean,
+        predicate: (Int) -> Boolean,
+    ) = lookupBinarySearchWithComparator(values, { predicate(compareElement(it, target, charset)) }, isAscending, searchingForLower)
+
+    // the first element, in the order of the array, that is not before the target, if equal to it: the first of several
+    // equal elements, on ASCEND and DESCEND arrays (verified on IBM i, jariko issue 894)
+    fun firstEqual(): Int {
+        val candidate = if (isAscending) nearest(false) { it >= 0 } else nearest(true) { it <= 0 }
+        return if (candidate != -1 && areEquals(values[candidate], target)) candidate else -1
+    }
+
+    // %LOOKUPLE and GE give the first equal element as %LOOKUP does, and without one the result of LT and GT
+    // (verified on IBM i, jariko issue 1021)
+    return when (operator) {
+        ComparisonOperator.LE -> firstEqual().takeIf { it != -1 } ?: nearest(true) { it < 0 }
+        ComparisonOperator.LT -> nearest(true) { it < 0 }
+        ComparisonOperator.GE -> firstEqual().takeIf { it != -1 } ?: nearest(false) { it > 0 }
+        ComparisonOperator.GT -> nearest(false) { it > 0 }
+        ComparisonOperator.EQ -> firstEqual()
         else -> -1
     }
+}
 
 /**
  * The index (from 1, 0 when none) %LOOKUP and %LOOKUPxx give: a binary search in an array declared with ASCEND or
