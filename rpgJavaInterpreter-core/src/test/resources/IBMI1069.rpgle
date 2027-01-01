@@ -18,6 +18,9 @@
      D N               S              3  0 INZ(7)
      D DS1             DS                  QUALIFIED
      D  F                             4    DIM(3)
+     D N3              S              3  0 DIM(3)
+     D N2              S              3  0 DIM(2)
+     D NR              S              5  0 DIM(3)
       * S01: B = T + 'w'
       * gives [a    |a    |a    ]
      C                   EVAL      A(1) = 'a'
@@ -437,5 +440,30 @@
      C                   EVAL      MSG = 'R13 [' + B(1) + '|'
      C                   EVAL      MSG = MSG + B(2) + '|'
      C                   EVAL      MSG = MSG + B(3) + ']'
+     C     MSG           DSPLY
+      * N1-N3: numeric arrays of different size. Only the elements both
+      * have are summed, the others of the target stay as they are:
+      * N1 11/22/99, N2 11/22/99, N3 11/22/30
+     C                   EVAL      N3(1) = 10
+     C                   EVAL      N3(2) = 20
+     C                   EVAL      N3(3) = 30
+     C                   EVAL      N2(1) = 1
+     C                   EVAL      N2(2) = 2
+     C                   EVAL      NR = 99
+     C                   EVAL      NR = N3 + N2
+     C                   EVAL      MSG = 'N1 ' + %CHAR(NR(1)) + '/'
+     C                   EVAL      MSG = MSG + %CHAR(NR(2)) + '/'
+     C                   EVAL      MSG = MSG + %CHAR(NR(3))
+     C     MSG           DSPLY
+     C                   EVAL      NR = 99
+     C                   EVAL      NR = N2 + N3
+     C                   EVAL      MSG = 'N2 ' + %CHAR(NR(1)) + '/'
+     C                   EVAL      MSG = MSG + %CHAR(NR(2)) + '/'
+     C                   EVAL      MSG = MSG + %CHAR(NR(3))
+     C     MSG           DSPLY
+     C                   EVAL      N3 += N2
+     C                   EVAL      MSG = 'N3 ' + %CHAR(N3(1)) + '/'
+     C                   EVAL      MSG = MSG + %CHAR(N3(2)) + '/'
+     C                   EVAL      MSG = MSG + %CHAR(N3(3))
      C     MSG           DSPLY
      C                   SETON                                        LR

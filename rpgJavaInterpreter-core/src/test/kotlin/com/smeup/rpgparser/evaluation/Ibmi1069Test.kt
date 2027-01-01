@@ -24,7 +24,7 @@ import kotlin.test.assertEquals
  * Each test runs a program whose output was verified on a real IBM i (jariko issue 1069).
  */
 open class Ibmi1069Test : AbstractTest() {
-    /** A string expression into a whole array (S cases) and string arrays in a sum (R cases). */
+    /** A string expression into a whole array (S cases) string arrays in a sum (R cases), numeric ones (N cases). */
     @Test
     fun issue1069StringSumIntoArray() {
         assertEquals(
@@ -57,6 +57,9 @@ open class Ibmi1069Test : AbstractTest() {
                 "R11 [aw   |aw   |aw   ]",
                 "R12 [a  1 |bb 22|aw   ]",
                 "R13 [1  . |22 . |aw   ]",
+                "N1 11/22/99",
+                "N2 11/22/99",
+                "N3 11/22/30",
             ),
             "IBMI1069".outputOf(),
         )
