@@ -27,15 +27,23 @@ private val staticStorageNames =
     java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, String>>()
 
 /**
- * The name of the static storage of [procedureName]: it belongs to the program that declares the procedure, which is
- * the one on top of the program stack (a procedure call does not push on it).
+ * The name of the static storage of [procedureName]: it belongs to the program that declares the procedure.
+ * [declaringProgram] is null when it is the one on top of the program stack (a procedure call does not push on it).
+ * That is not so while a CALL of the procedure gives back its parameters: the called program is still on top.
  */
-internal fun staticStorageName(procedureName: String): String {
-    val stack = MainExecutionContext.getProgramStack()
-    if (stack.isEmpty()) return procedureName
-    val program = stack.peek().name
+internal fun staticStorageName(
+    procedureName: String,
+    declaringProgram: String? = null,
+): String {
+    val program = declaringProgram ?: currentProgramName() ?: return procedureName
     val names = staticStorageNames[program] ?: staticStorageNames.computeIfAbsent(program) { java.util.concurrent.ConcurrentHashMap() }
     return names[procedureName] ?: names.computeIfAbsent(procedureName) { "$program.$it" }
+}
+
+/** The program on top of the program stack, null outside a program. */
+internal fun currentProgramName(): String? {
+    val stack = MainExecutionContext.getProgramStack()
+    return if (stack.isEmpty()) null else stack.peek().name
 }
 
 interface ISymbolTable {
@@ -64,9 +72,12 @@ interface ISymbolTable {
      * @param procedureName the name of the procedure
      * @return the static symbol table for a procedure
      */
-    fun getStaticSymbolTable(procedureName: String): ISymbolTable =
+    fun getStaticSymbolTable(procedureName: String): ISymbolTable = staticSymbolTableOf(staticStorageName(procedureName))
+
+    /** The static symbol table named [storageName], see [staticStorageName]. */
+    fun staticSymbolTableOf(storageName: String): ISymbolTable =
         MainExecutionContext.getAttributes().computeIfAbsent(
-            staticSymbolTableKeys.computeIfAbsent(staticStorageName(procedureName)) { "ISymbolTable.staticSymbolTable.${it.uppercase()}" },
+            staticSymbolTableKeys.computeIfAbsent(storageName) { "ISymbolTable.staticSymbolTable.${it.uppercase()}" },
         ) {
             SymbolTable()
         } as SymbolTable

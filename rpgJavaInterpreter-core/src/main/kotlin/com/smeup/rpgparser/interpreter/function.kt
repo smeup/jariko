@@ -344,6 +344,11 @@ private class FunctionInterpreter(
 ) : InternalInterpreter(systemInterface = systemInterface) {
     private var initializing = false
 
+    // Set before anything reads the static data: here the program of the procedure is on top of the program stack
+    init {
+        (getGlobalSymbolTable() as SymbolTable).declaringProgram = currentProgramName()
+    }
+
     private val staticSymbolTable = getGlobalSymbolTable().getStaticSymbolTable(procedureName)
 
     private val functionName: String get() = "FunctionInterpreter.$procedureName.static"
