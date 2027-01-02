@@ -82,4 +82,19 @@ open class Ibmi997Test : AbstractTest() {
             "IBMI997B".outputOf(),
         )
     }
+
+    @Test
+    fun issue997BlankSubfieldsAndLen() {
+        val expected =
+            listOf(
+                "LEN SF(2) 4",
+                "LEN SF(I) 4",
+                "LEN PF 5",
+                "LEN ZF 3",
+                "ZF error",
+                "PF error",
+                "LEN SF(9) 4",
+            )
+        assertEquals(expected, "IBMI997G".outputOf())
+    }
 }
