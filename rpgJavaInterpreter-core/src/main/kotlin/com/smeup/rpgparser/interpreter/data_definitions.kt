@@ -466,10 +466,6 @@ data class FieldDefinition(
     // I moved here for more readability when we need to evaluate the state of FieldDefinition
     internal var overlayTarget: String? = null,
 ) : AbstractDataDefinition(name = name, type = type, position = position, const = const) {
-    // INZ without a value: zoned and packed arrays have no initializationValue for it.
-    // Not in the constructor, which is part of the client API
-    internal var inzWithoutValue: Boolean = false
-
     init {
         require((explicitStartOffset != null) != (calculatedStartOffset != null)) {
             "Field $name should have either an explicit start offset ($explicitStartOffset) or a calculated one ($calculatedStartOffset)"
