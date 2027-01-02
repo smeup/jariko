@@ -1416,21 +1416,52 @@ fun createBlankFor(dataDefinition: DataDefinition): Value =
     }
 
 private fun DataStructValue.initialise(definition: DataDefinition) {
+    // The bytes covered by the numeric subfields initialised so far
+    var numericStart = Int.MAX_VALUE
+    var numericEnd = Int.MIN_VALUE
     definition.fields.forEach {
-        if (it.type is NumberType && (definition.inz || it.initializationValue != null)) set(it, it.type.toRPGValue())
-        // The blanks of a binary, integer or unsigned array are not zeros, unlike the ones of a zoned or packed array
         val type = it.type
-        if (type is ArrayType &&
-            type.element is NumberType &&
-            !type.element.isZonedOrPacked() &&
-            (definition.inz || it.initializationValue != null)
-        ) {
-            set(it, createArrayValue(type.element, type.nElements) { type.element.toRPGValue() })
+        val numeric = type is NumberType || (type is ArrayType && type.element is NumberType)
+        // A LIKEDS structure without INZ reuses the subfields of its model, but not their INZ
+        val ownInz = it.inzWithoutValue && it.container.name == definition.name
+        if (numeric && (definition.inz || it.initializationValue != null || ownInz)) {
+            if (type is ArrayType) {
+                val element = type.element as NumberType
+                set(it, createArrayValue(element, type.nElements) { element.toRPGValue() })
+            } else {
+                set(it, (type as NumberType).toRPGValue())
+            }
+            numericStart = minOf(numericStart, it.startOffset)
+            numericEnd = maxOf(numericEnd, it.endOfLastElement())
+        }
+        // On IBM i the subfields of an INZ data structure are initialised in declaration order: a character subfield
+        // declared after a numeric one, over the same bytes, blanks them again
+        if (definition.inz && type.isCharacter() && it.startOffset < numericEnd && it.endOfLastElement() > numericStart) {
+            set(it, type.blankCharacters())
         }
         // A varying subfield of an INZ data structure is empty, as on IBM i: the blanks would be a length
-        if (definition.inz) it.type.emptyVaryingOrNull()?.let { empty -> set(it, empty) }
+        if (definition.inz) type.emptyVaryingOrNull()?.let { empty -> set(it, empty) }
     }
 }
+
+// endOffset of an array is the end of its first element
+private fun FieldDefinition.endOfLastElement(): Int =
+    (type as? ArrayType)?.let { startOffset + (it.nElements - 1) * stepSize + elementSize() } ?: endOffset
+
+// A from/to character subfield is a CharacterType, whose blank is not the StringValue a DS expects
+private fun Type.blankCharacters(): Value =
+    when (this) {
+        is CharacterType -> StringValue.blank(size)
+        is ArrayType -> createArrayValue(element, nElements) { element.blankCharacters() }
+        else -> blank()
+    }
+
+private fun Type.isCharacter(): Boolean =
+    when (this) {
+        is StringType, is CharacterType -> true
+        is ArrayType -> element.isCharacter()
+        else -> false
+    }
 
 /** An empty value for a varying field, or an array of them; null for any other type. */
 internal fun Type.emptyVaryingOrNull(): Value? =
@@ -1443,7 +1474,7 @@ internal fun Type.emptyVaryingOrNull(): Value? =
 
 private fun NumberType.toRPGValue(): Value =
     when (rpgType) {
-        RpgType.ZONED.rpgType, RpgType.PACKED.rpgType -> DecimalValue.ZERO
+        RpgType.ZONED.rpgType, RpgType.PACKED.rpgType, "" -> DecimalValue.ZERO
         RpgType.BINARY.rpgType -> if (integer) IntValue.ZERO else DecimalValue.ZERO
         RpgType.INTEGER.rpgType, RpgType.UNSIGNED.rpgType -> IntValue.ZERO
         else -> TODO("Please handle RpgType $rpgType")
@@ -1582,7 +1613,9 @@ data class DataStructValue(
                 // The elements of an array overlaying a DIM field are not contiguous in the DS (as in the IBM i):
                 // each element lives at the beginning of the corresponding element of the overlaid field
                 val projectedArray = ProjectedArrayValue.forData(this, field)
-                for (i in 1..minOf(projectedArray.arrayLength(), value.arrayLength())) {
+                // An array overlaying each element of a DIM field can have more elements than the DS has room for
+                val fitting = (this.value.length - field.startOffset - field.elementSize()) / field.stepSize + 1
+                for (i in 1..minOf(projectedArray.arrayLength(), value.arrayLength(), fitting)) {
                     projectedArray.setElement(i, value.getElement(i))
                 }
                 return
