@@ -1786,18 +1786,17 @@ data class DataStructValue(
 
         /**
          * The bytes of a zoned or packed subfield must be a number, as on IBM i, or reading it is a decimal data
-         * error, status 00907 (verified on IBM i, jariko issue 997), all blanks excepted. A value with a decimal point is not an encoding
+         * error, status 00907 (verified on IBM i, jariko issue 997), all blanks included. A value with a decimal point is not an encoding
          * but a number kept as text, as those read from a database, and is left to the coercion.
          */
         internal fun checkDecimalData(
             value: String,
             type: NumberType,
         ) {
-            // A blank field still reads 0: IBM i raises the error, but jariko can hold blanks where IBM i has a number
-            if (value.all { it == ' ' }) return
             val valid =
                 when (type.rpgType) {
-                    RpgType.ZONED.rpgType -> isZonedData(value) || type.isDecimalText(value)
+                    // the bytes of a blank end in a digit, so isZonedData alone takes an all-blank field
+                    RpgType.ZONED.rpgType -> (isZonedData(value) && value.any { it != ' ' }) || type.isDecimalText(value)
                     RpgType.PACKED.rpgType -> isPackedData(value, type.numberOfDigits) || value.isNumberText()
                     else -> true
                 }

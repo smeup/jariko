@@ -614,8 +614,9 @@ open class MULANGT02ConstAndDSpecTest : MULANGTTest() {
      */
     @Test
     fun executeMUDRNRAPU00131() {
-        val expected = listOf(".00", "0")
-        assertEquals(expected, "smeup/MUDRNRAPU00131".outputOf())
+        // the subfield is blank: IBM i stops with a decimal data error (MCH1202)
+        val error = assertFails { "smeup/MUDRNRAPU00131".outputOf() }
+        assertTrue(error.stackTraceToString().contains("Decimal data"))
     }
 
     /**

@@ -621,6 +621,8 @@ class ExpressionEvaluation(
 
     override fun eval(expression: LenExpr): Value =
         proxyLogging(expression) {
+            // The digits of a numeric field are in its definition: IBM i does not read it, so a blank one is no error
+            expression.value.digitsWithoutReading()?.let { return@proxyLogging it.asValue() }
             return@proxyLogging when (val value = expression.value.evalWith(this)) {
                 is StringValue -> {
                     when (expression.value) {
@@ -1679,6 +1681,17 @@ internal fun Expression.numericLenOrNull(): Int? {
     specificProcess(DataRefExpr::class.java) { hasDataRefs = true }
     if (!hasDataRefs) return null
     return numericPrecision()?.numberOfDigits
+}
+
+/** The digits of a numeric variable or of an element of a numeric array, null for any other expression. */
+private fun Expression.digitsWithoutReading(): Int? {
+    val declared =
+        when (this) {
+            is DataRefExpr -> variable.referred?.type
+            is ArrayAccessExpr -> ((array as? DataRefExpr)?.variable?.referred?.type as? ArrayType)?.element
+            else -> null
+        }
+    return (declared as? NumberType)?.numberOfDigits
 }
 
 /**

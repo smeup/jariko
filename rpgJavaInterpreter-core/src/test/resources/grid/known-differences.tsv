@@ -3,4 +3,3 @@ LKP071	#1102	[   a  /£  A  1  ]	depends on the CCSID: IBM i run in 280, jariko 
 LKP072	#1102	[1  A  £  /a     ]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT051	#1102	[012345}/7]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
 EDT069	#1102	[00050000}/9]	depends on the CCSID: IBM i run in 280, jariko uses Cp037 (not a defect: memo)
-DSV010	#997	[0         ]	numeric subfield with invalid bytes

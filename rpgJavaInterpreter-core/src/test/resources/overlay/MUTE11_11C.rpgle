@@ -20,7 +20,8 @@
      D £FUNW1          S                   LIKE(£FUND1)
      D £FUNW2          S                   LIKE(£FUND2)
       *----------------------------------------------------------------
-     D £FUND1          DS           512
+      * INZ: a numeric subfield never given a value cannot be read (jariko #997)
+     D £FUND1          DS           512    INZ
      D  £FUNCO                 1     10
      D  £FUNNR                11     19  0
      D  £FUNGR                20     22

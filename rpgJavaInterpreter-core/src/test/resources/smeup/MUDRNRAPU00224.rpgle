@@ -1,5 +1,6 @@
      D £DBG_Str        S             2
-     D                 DS
+      * INZ: a numeric subfield never given a value cannot be read (jariko #997)
+     D                 DS                  INZ
      D SMET                         100    DIM(60)
      D  SMET_NUM                     07  0 OVERLAY(SMET:*NEXT)
      D $B              S             06  0
