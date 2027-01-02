@@ -776,6 +776,8 @@ data class FieldInfo(
     val compileTimeRecordsPerLine: Int? = null,
     // ASCEND (true) or DESCEND (false) of an array subfield, null without them (verified on IBM i, jariko issue 925)
     val ascend: Boolean? = null,
+    // INZ without a value on the subfield
+    val inzWithoutValue: Boolean = false,
 ) {
     var startOffset: Int? = explicitStartOffset // these are mutable as they can be calculated using next
 
@@ -835,7 +837,7 @@ data class FieldInfo(
             descend = this.descend,
             position = if (conf.considerPosition) this.position else null,
             declaredArrayInLineOnThisField = arraySizeDeclaredOnThisField,
-        )
+        ).also { it.inzWithoutValue = this.inzWithoutValue }
 }
 
 internal fun RpgParser.Parm_fixedContext.arraySizeDeclared(conf: ToAstConfiguration): Int? {
@@ -1179,6 +1181,7 @@ private fun RpgParser.Parm_fixedContext.toFieldInfo(
         position = this.toPosition(conf.considerPosition),
         compileTimeRecordsPerLine = compileTimeRecordsPerLine,
         ascend = ascend,
+        inzWithoutValue = hasInitValue != null && hasInitValue.keyword_inz().simpleExpression() == null,
     )
 }
 

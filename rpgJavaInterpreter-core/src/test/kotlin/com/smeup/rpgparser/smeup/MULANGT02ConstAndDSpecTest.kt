@@ -574,7 +574,7 @@ open class MULANGT02ConstAndDSpecTest : MULANGTTest() {
      */
     @Test
     fun executeMUDRNRAPU00249() {
-        val expected = listOf(List(99) { "0" }.toString())
+        val expected = listOf(List(99) { ".000000" }.toString())
         assertEquals(expected, "smeup/MUDRNRAPU00249".outputOf(configuration = smeupConfig))
     }
 
